@@ -1,0 +1,558 @@
+//! The live engine: the only owner of live presentation state.
+//!
+//! User interfaces never change live state directly. They send a [`Command`]
+//! to [`Engine::apply`], which either changes state and returns the
+//! [`Event`]s that describe the change, or refuses with an [`EngineError`]
+//! and changes nothing. Windows and outputs read state through
+//! [`Engine::snapshot`], an immutable copy they can keep and draw from.
+//!
+//! `apply` is synchronous and does no I/O, so live navigation never waits on
+//! media loading or saving. Slow work is done elsewhere and reported back as
+//! further commands.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::model::{Presentation, Slide};
+
+/// A position in a presentation: an item index and a slide index within it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Cursor {
+    /// Index into [`Presentation::items`].
+    pub item: usize,
+    /// Index into that item's slides.
+    pub slide: usize,
+}
+
+impl Cursor {
+    /// Creates a cursor.
+    pub fn new(item: usize, slide: usize) -> Self {
+        Cursor { item, slide }
+    }
+}
+
+/// A request to change live state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Prepare a presentation. Refused while a presentation is live, so the
+    /// show on screen can't be swapped out by accident.
+    Load(Presentation),
+    /// Remove the prepared presentation. Refused while live.
+    Unload,
+    /// Start showing the presentation, at the given slide or, if `None`, at
+    /// the first slide of the first item that has slides.
+    GoLive(Option<Cursor>),
+    /// Show the next slide, moving into the next item at the end of an item.
+    /// Does nothing at the last slide of the presentation.
+    Next,
+    /// Show the previous slide, moving into the previous item at the start of
+    /// an item. Does nothing at the first slide of the presentation.
+    Previous,
+    /// Show a specific slide.
+    GoTo(Cursor),
+    /// Take the slide off the audience output, keeping the position. The next
+    /// navigation command shows a slide again.
+    ClearSlide,
+    /// Turn the audience output black (`true`) or back on (`false`). The
+    /// stage output keeps showing the current slide. Navigation still works
+    /// while blanked, so the operator can line up the next slide.
+    Blank(bool),
+    /// Stop showing the presentation. It stays loaded.
+    End,
+}
+
+/// A change that [`Engine::apply`] made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// A presentation was loaded.
+    Loaded,
+    /// The loaded presentation was removed.
+    Unloaded,
+    /// The presentation went live at this position.
+    WentLive(Cursor),
+    /// The live position changed.
+    Moved {
+        /// Where the cursor was.
+        from: Cursor,
+        /// Where it is now.
+        to: Cursor,
+    },
+    /// The slide was taken off the audience output.
+    SlideCleared,
+    /// A slide is on the audience output again after being cleared.
+    SlideRestored,
+    /// The audience output was blanked or unblanked.
+    BlankChanged(bool),
+    /// The presentation stopped being live.
+    Ended,
+}
+
+/// Why [`Engine::apply`] refused a command. A refused command changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineError {
+    /// The command needs a loaded presentation.
+    NoPresentation,
+    /// The presentation has no slides to show.
+    NoSlides,
+    /// The command needs a live presentation.
+    NotLive,
+    /// The command can't run while a presentation is live.
+    Live,
+    /// The cursor doesn't point at a slide.
+    OutOfRange(Cursor),
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EngineError::NoPresentation => write!(f, "no presentation is loaded"),
+            EngineError::NoSlides => write!(f, "the presentation has no slides"),
+            EngineError::NotLive => write!(f, "the presentation is not live"),
+            EngineError::Live => write!(f, "end the live presentation first"),
+            EngineError::OutOfRange(c) => {
+                write!(
+                    f,
+                    "there is no slide {} in item {}",
+                    c.slide + 1,
+                    c.item + 1
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+/// An immutable copy of live state, cheap to clone and safe to hand to any
+/// window or output.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveSnapshot {
+    /// Increases by one with every change. Outputs can skip redrawing when
+    /// the version they last drew is current.
+    pub version: u64,
+    /// The prepared presentation, if any. The live copy is separate from any
+    /// copy being edited, so edits don't reach the screen until reloaded.
+    pub presentation: Option<Arc<Presentation>>,
+    /// The live position, or `None` when nothing is live.
+    pub cursor: Option<Cursor>,
+    /// Whether the slide has been taken off the audience output.
+    pub slide_cleared: bool,
+    /// Whether the audience output is black.
+    pub blanked: bool,
+}
+
+impl LiveSnapshot {
+    /// Whether a presentation is live.
+    pub fn is_live(&self) -> bool {
+        self.cursor.is_some()
+    }
+
+    /// The live slide, if any, whether or not it is cleared or blanked.
+    pub fn current_slide(&self) -> Option<&Slide> {
+        let cursor = self.cursor?;
+        self.presentation.as_ref()?.slide(cursor.item, cursor.slide)
+    }
+
+    /// The position `Next` would move to, if any.
+    pub fn next_cursor(&self) -> Option<Cursor> {
+        next_cursor(self.presentation.as_ref()?, self.cursor?)
+    }
+}
+
+/// The single owner of live state.
+#[derive(Debug, Default)]
+pub struct Engine {
+    state: Arc<LiveSnapshot>,
+}
+
+impl Engine {
+    /// An engine with nothing loaded.
+    pub fn new() -> Self {
+        Engine::default()
+    }
+
+    /// The current state. Holding a snapshot never blocks the engine.
+    pub fn snapshot(&self) -> Arc<LiveSnapshot> {
+        Arc::clone(&self.state)
+    }
+
+    /// Applies a command. On success returns what changed, which may be
+    /// nothing (for example `Next` on the last slide). On error nothing
+    /// changed.
+    pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, EngineError> {
+        let mut next = (*self.state).clone();
+        let events = step(&mut next, command)?;
+        if !events.is_empty() {
+            next.version = self.state.version + 1;
+            self.state = Arc::new(next);
+        }
+        Ok(events)
+    }
+}
+
+fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, EngineError> {
+    match command {
+        Command::Load(presentation) => {
+            if state.is_live() {
+                return Err(EngineError::Live);
+            }
+            state.presentation = Some(Arc::new(presentation));
+            Ok(vec![Event::Loaded])
+        }
+        Command::Unload => {
+            if state.is_live() {
+                return Err(EngineError::Live);
+            }
+            if state.presentation.take().is_none() {
+                return Ok(vec![]);
+            }
+            Ok(vec![Event::Unloaded])
+        }
+        Command::GoLive(start) => {
+            let presentation = state
+                .presentation
+                .as_ref()
+                .ok_or(EngineError::NoPresentation)?;
+            let cursor = match start {
+                Some(c) => check(presentation, c)?,
+                None => first_cursor(presentation).ok_or(EngineError::NoSlides)?,
+            };
+            if state.is_live() {
+                return move_to(state, cursor);
+            }
+            state.cursor = Some(cursor);
+            state.slide_cleared = false;
+            Ok(vec![Event::WentLive(cursor)])
+        }
+        Command::Next => {
+            let (presentation, from) = live(state)?;
+            match next_cursor(presentation, from) {
+                Some(to) => move_to(state, to),
+                None => Ok(vec![]),
+            }
+        }
+        Command::Previous => {
+            let (presentation, from) = live(state)?;
+            match previous_cursor(presentation, from) {
+                Some(to) => move_to(state, to),
+                None => Ok(vec![]),
+            }
+        }
+        Command::GoTo(to) => {
+            let (presentation, _) = live(state)?;
+            let to = check(presentation, to)?;
+            move_to(state, to)
+        }
+        Command::ClearSlide => {
+            live(state)?;
+            if state.slide_cleared {
+                return Ok(vec![]);
+            }
+            state.slide_cleared = true;
+            Ok(vec![Event::SlideCleared])
+        }
+        Command::Blank(on) => {
+            if state.blanked == on {
+                return Ok(vec![]);
+            }
+            state.blanked = on;
+            Ok(vec![Event::BlankChanged(on)])
+        }
+        Command::End => {
+            if !state.is_live() {
+                return Ok(vec![]);
+            }
+            state.cursor = None;
+            state.slide_cleared = false;
+            Ok(vec![Event::Ended])
+        }
+    }
+}
+
+fn live(state: &LiveSnapshot) -> Result<(&Presentation, Cursor), EngineError> {
+    let presentation = state
+        .presentation
+        .as_ref()
+        .ok_or(EngineError::NoPresentation)?;
+    let cursor = state.cursor.ok_or(EngineError::NotLive)?;
+    Ok((presentation, cursor))
+}
+
+/// Moves the live cursor, showing the slide again if it was cleared.
+fn move_to(state: &mut LiveSnapshot, to: Cursor) -> Result<Vec<Event>, EngineError> {
+    let from = state.cursor.ok_or(EngineError::NotLive)?;
+    let mut events = Vec::new();
+    if from != to {
+        state.cursor = Some(to);
+        events.push(Event::Moved { from, to });
+    }
+    if state.slide_cleared {
+        state.slide_cleared = false;
+        events.push(Event::SlideRestored);
+    }
+    Ok(events)
+}
+
+fn check(presentation: &Presentation, cursor: Cursor) -> Result<Cursor, EngineError> {
+    presentation
+        .slide(cursor.item, cursor.slide)
+        .map(|_| cursor)
+        .ok_or(EngineError::OutOfRange(cursor))
+}
+
+fn first_cursor(presentation: &Presentation) -> Option<Cursor> {
+    presentation
+        .items
+        .iter()
+        .position(|item| !item.slides.is_empty())
+        .map(|item| Cursor::new(item, 0))
+}
+
+pub(crate) fn next_cursor(presentation: &Presentation, from: Cursor) -> Option<Cursor> {
+    let item = presentation.items.get(from.item)?;
+    if from.slide + 1 < item.slides.len() {
+        return Some(Cursor::new(from.item, from.slide + 1));
+    }
+    presentation
+        .items
+        .iter()
+        .enumerate()
+        .skip(from.item + 1)
+        .find(|(_, item)| !item.slides.is_empty())
+        .map(|(index, _)| Cursor::new(index, 0))
+}
+
+fn previous_cursor(presentation: &Presentation, from: Cursor) -> Option<Cursor> {
+    if from.slide > 0 {
+        return Some(Cursor::new(from.item, from.slide - 1));
+    }
+    presentation.items[..from.item.min(presentation.items.len())]
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, item)| !item.slides.is_empty())
+        .map(|(index, item)| Cursor::new(index, item.slides.len() - 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Item, Slide};
+
+    /// Items: A (2 slides), empty, B (1 slide), C (3 slides).
+    fn sample() -> Presentation {
+        Presentation::new(
+            1,
+            "Sunday",
+            vec![
+                Item::new(1, "A", vec![Slide::text(1, "a1"), Slide::text(2, "a2")]),
+                Item::new(2, "Empty", vec![]),
+                Item::new(3, "B", vec![Slide::text(1, "b1")]),
+                Item::new(
+                    4,
+                    "C",
+                    vec![
+                        Slide::text(1, "c1"),
+                        Slide::text(2, "c2"),
+                        Slide::text(3, "c3"),
+                    ],
+                ),
+            ],
+        )
+    }
+
+    fn live_engine() -> Engine {
+        let mut engine = Engine::new();
+        engine.apply(Command::Load(sample())).unwrap();
+        engine.apply(Command::GoLive(None)).unwrap();
+        engine
+    }
+
+    fn cursor(engine: &Engine) -> Cursor {
+        engine.snapshot().cursor.expect("live")
+    }
+
+    #[test]
+    fn go_live_starts_at_first_slide() {
+        let engine = live_engine();
+        assert_eq!(cursor(&engine), Cursor::new(0, 0));
+        assert!(engine.snapshot().is_live());
+    }
+
+    #[test]
+    fn go_live_skips_leading_empty_items() {
+        let mut p = sample();
+        p.items.insert(0, Item::new(9, "Empty first", vec![]));
+        let mut engine = Engine::new();
+        engine.apply(Command::Load(p)).unwrap();
+        engine.apply(Command::GoLive(None)).unwrap();
+        assert_eq!(cursor(&engine), Cursor::new(1, 0));
+    }
+
+    #[test]
+    fn next_walks_every_slide_skipping_empty_items() {
+        let mut engine = live_engine();
+        let mut seen = vec![cursor(&engine)];
+        for _ in 0..10 {
+            engine.apply(Command::Next).unwrap();
+            seen.push(cursor(&engine));
+        }
+        seen.dedup();
+        assert_eq!(
+            seen,
+            vec![
+                Cursor::new(0, 0),
+                Cursor::new(0, 1),
+                Cursor::new(2, 0),
+                Cursor::new(3, 0),
+                Cursor::new(3, 1),
+                Cursor::new(3, 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn next_at_end_changes_nothing() {
+        let mut engine = live_engine();
+        engine.apply(Command::GoTo(Cursor::new(3, 2))).unwrap();
+        let before = engine.snapshot();
+        assert_eq!(engine.apply(Command::Next).unwrap(), vec![]);
+        assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn previous_moves_back_into_previous_item_last_slide() {
+        let mut engine = live_engine();
+        engine.apply(Command::GoTo(Cursor::new(2, 0))).unwrap();
+        engine.apply(Command::Previous).unwrap();
+        assert_eq!(cursor(&engine), Cursor::new(0, 1));
+    }
+
+    #[test]
+    fn previous_at_start_changes_nothing() {
+        let mut engine = live_engine();
+        assert_eq!(engine.apply(Command::Previous).unwrap(), vec![]);
+        assert_eq!(cursor(&engine), Cursor::new(0, 0));
+    }
+
+    #[test]
+    fn goto_out_of_range_is_refused_and_changes_nothing() {
+        let mut engine = live_engine();
+        let before = engine.snapshot();
+        for bad in [Cursor::new(1, 0), Cursor::new(0, 2), Cursor::new(99, 0)] {
+            assert_eq!(
+                engine.apply(Command::GoTo(bad)),
+                Err(EngineError::OutOfRange(bad))
+            );
+        }
+        assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn navigation_needs_a_live_presentation() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.apply(Command::Next),
+            Err(EngineError::NoPresentation)
+        );
+        engine.apply(Command::Load(sample())).unwrap();
+        assert_eq!(engine.apply(Command::Next), Err(EngineError::NotLive));
+        assert_eq!(engine.apply(Command::ClearSlide), Err(EngineError::NotLive));
+    }
+
+    #[test]
+    fn go_live_needs_slides() {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::Load(Presentation::new(2, "Empty", vec![])))
+            .unwrap();
+        assert_eq!(
+            engine.apply(Command::GoLive(None)),
+            Err(EngineError::NoSlides)
+        );
+    }
+
+    #[test]
+    fn load_and_unload_are_refused_while_live() {
+        let mut engine = live_engine();
+        assert_eq!(
+            engine.apply(Command::Load(sample())),
+            Err(EngineError::Live)
+        );
+        assert_eq!(engine.apply(Command::Unload), Err(EngineError::Live));
+        engine.apply(Command::End).unwrap();
+        assert_eq!(
+            engine.apply(Command::Unload).unwrap(),
+            vec![Event::Unloaded]
+        );
+    }
+
+    #[test]
+    fn clear_keeps_position_and_next_shows_a_slide_again() {
+        let mut engine = live_engine();
+        assert_eq!(
+            engine.apply(Command::ClearSlide).unwrap(),
+            vec![Event::SlideCleared]
+        );
+        assert!(engine.snapshot().slide_cleared);
+        assert_eq!(cursor(&engine), Cursor::new(0, 0));
+        let events = engine.apply(Command::Next).unwrap();
+        assert_eq!(
+            events,
+            vec![
+                Event::Moved {
+                    from: Cursor::new(0, 0),
+                    to: Cursor::new(0, 1)
+                },
+                Event::SlideRestored
+            ]
+        );
+        assert!(!engine.snapshot().slide_cleared);
+    }
+
+    #[test]
+    fn retaking_the_cleared_slide_restores_it() {
+        let mut engine = live_engine();
+        engine.apply(Command::ClearSlide).unwrap();
+        let events = engine.apply(Command::GoTo(Cursor::new(0, 0))).unwrap();
+        assert_eq!(events, vec![Event::SlideRestored]);
+    }
+
+    #[test]
+    fn blank_survives_navigation() {
+        let mut engine = live_engine();
+        engine.apply(Command::Blank(true)).unwrap();
+        engine.apply(Command::Next).unwrap();
+        assert!(engine.snapshot().blanked);
+        assert_eq!(cursor(&engine), Cursor::new(0, 1));
+        assert_eq!(engine.apply(Command::Blank(true)).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn version_increases_only_on_change() {
+        let mut engine = live_engine();
+        let v = engine.snapshot().version;
+        engine.apply(Command::Previous).unwrap();
+        assert_eq!(engine.snapshot().version, v);
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(engine.snapshot().version, v + 1);
+    }
+
+    #[test]
+    fn held_snapshots_do_not_change() {
+        let mut engine = live_engine();
+        let held = engine.snapshot();
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(held.cursor, Some(Cursor::new(0, 0)));
+    }
+
+    #[test]
+    fn end_stops_live_and_keeps_presentation() {
+        let mut engine = live_engine();
+        assert_eq!(engine.apply(Command::End).unwrap(), vec![Event::Ended]);
+        let s = engine.snapshot();
+        assert!(!s.is_live());
+        assert!(s.presentation.is_some());
+        assert_eq!(engine.apply(Command::End).unwrap(), vec![]);
+    }
+}

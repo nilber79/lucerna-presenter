@@ -1,0 +1,156 @@
+//! Presentations, items and slides.
+//!
+//! A presentation is an ordered list of items. Each item produces the slides
+//! that the engine steps through. For now the only item kind is plain text
+//! slides; songs, scripture, images and video will be added as content kinds
+//! that produce slides, so the engine never needs to know about them.
+
+use std::fmt;
+
+macro_rules! id_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(pub u64);
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "{}", self.0)
+            }
+        }
+    };
+}
+
+id_type!(
+    /// Identifies a presentation.
+    PresentationId
+);
+id_type!(
+    /// Identifies an item within a presentation.
+    ItemId
+);
+id_type!(
+    /// Identifies a slide within an item.
+    SlideId
+);
+
+/// A rectangle in slide coordinates, where (0, 0) is the top left of the slide
+/// and (1, 1) the bottom right. Outputs scale it to their own resolution.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    /// Left edge, 0.0 to 1.0.
+    pub x: f32,
+    /// Top edge, 0.0 to 1.0.
+    pub y: f32,
+    /// Width, 0.0 to 1.0.
+    pub width: f32,
+    /// Height, 0.0 to 1.0.
+    pub height: f32,
+}
+
+impl Rect {
+    /// The whole slide.
+    pub const FULL: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+}
+
+/// Something drawn on a slide for the audience.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Element {
+    /// A block of text.
+    Text {
+        /// The text, with `\n` for line breaks.
+        text: String,
+        /// Where the text box sits on the slide.
+        bounds: Rect,
+    },
+}
+
+/// One screen of content.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slide {
+    /// The slide's id, unique within its item.
+    pub id: SlideId,
+    /// What the audience sees.
+    pub elements: Vec<Element>,
+    /// Notes for the stage display only. Never shown to the audience.
+    pub stage_notes: String,
+}
+
+impl Slide {
+    /// A slide with one full-size text box and no stage notes.
+    pub fn text(id: u64, text: impl Into<String>) -> Self {
+        Slide {
+            id: SlideId(id),
+            elements: vec![Element::Text {
+                text: text.into(),
+                bounds: Rect::FULL,
+            }],
+            stage_notes: String::new(),
+        }
+    }
+
+    /// Returns the slide with the given stage notes.
+    pub fn with_stage_notes(mut self, notes: impl Into<String>) -> Self {
+        self.stage_notes = notes.into();
+        self
+    }
+}
+
+/// An entry in a presentation's running order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    /// The item's id, unique within its presentation.
+    pub id: ItemId,
+    /// Name shown in the operator's running order.
+    pub name: String,
+    /// The slides this item shows, in order. May be empty.
+    pub slides: Vec<Slide>,
+}
+
+impl Item {
+    /// Creates an item from its slides.
+    pub fn new(id: u64, name: impl Into<String>, slides: Vec<Slide>) -> Self {
+        Item {
+            id: ItemId(id),
+            name: name.into(),
+            slides,
+        }
+    }
+}
+
+/// A running order of items.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Presentation {
+    /// The presentation's id.
+    pub id: PresentationId,
+    /// Name shown to the operator.
+    pub name: String,
+    /// Items in running order.
+    pub items: Vec<Item>,
+}
+
+impl Presentation {
+    /// Creates a presentation from its items.
+    pub fn new(id: u64, name: impl Into<String>, items: Vec<Item>) -> Self {
+        Presentation {
+            id: PresentationId(id),
+            name: name.into(),
+            items,
+        }
+    }
+
+    /// The slide at an item and slide index, if both exist.
+    pub fn slide(&self, item: usize, slide: usize) -> Option<&Slide> {
+        self.items.get(item)?.slides.get(slide)
+    }
+
+    /// Whether the presentation has at least one slide in any item.
+    pub fn has_slides(&self) -> bool {
+        self.items.iter().any(|item| !item.slides.is_empty())
+    }
+}

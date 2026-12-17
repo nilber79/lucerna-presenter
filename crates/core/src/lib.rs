@@ -1,0 +1,18 @@
+//! Presentation model and live engine.
+//!
+//! This crate owns what a presentation is and how it behaves when it is live.
+//! It has no user interface, no file or network I/O and no media code, so all
+//! of its behaviour can be tested headless. The desktop app, storage and media
+//! crates depend on it; it depends on none of them.
+//!
+//! - [`model`]: presentations, items and slides.
+//! - [`engine`]: the single owner of live state. Commands go in, events come out.
+//! - [`projection`]: what each output role (audience, stage) is allowed to see.
+
+pub mod engine;
+pub mod model;
+pub mod projection;
+
+pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
+pub use model::{Element, Item, ItemId, Presentation, PresentationId, Rect, Slide, SlideId};
+pub use projection::{AudienceView, StageView};
