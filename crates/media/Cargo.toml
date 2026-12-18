@@ -1,0 +1,19 @@
+[package]
+name = "lucerna-media"
+description = "Lucerna Presenter media playback: players that turn files into frames."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["mpv"]
+# libmpv backend. Needs libmpv at build and run time (ADR-0005).
+mpv = ["dep:libmpv2-sys"]
+
+[dependencies]
+lucerna-core = { path = "../core" }
+libmpv2-sys = { version = "4.0.1", optional = true }
+
+[lints]
+workspace = true

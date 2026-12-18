@@ -14,5 +14,7 @@ pub mod model;
 pub mod projection;
 
 pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
-pub use model::{Element, Item, ItemId, Presentation, PresentationId, Rect, Slide, SlideId};
+pub use model::{
+    Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
+};
 pub use projection::{AudienceView, StageSlide, StageView};

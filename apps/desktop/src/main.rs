@@ -1,4 +1,4 @@
-//! Lucerna Presenter desktop app (milestone M2 spike).
+//! Lucerna Presenter desktop app (milestone M3 spike).
 //!
 //! Opens the operator window, lets the operator put an audience output and a
 //! stage output on chosen displays, and drives them from the core engine.
@@ -10,6 +10,7 @@ mod audience;
 mod demo;
 mod fonts;
 mod live;
+mod media;
 mod operator;
 mod outputs;
 #[cfg(windows)]
@@ -24,7 +25,7 @@ use gpui::{
 };
 use lucerna_core::Command;
 
-use crate::{live::Live, operator::OperatorWindow, outputs::Outputs};
+use crate::{live::Live, media::Media, operator::OperatorWindow, outputs::Outputs};
 
 actions!(
     lucerna,
@@ -39,6 +40,8 @@ actions!(
         ToggleBlank,
         /// Go live from the first slide.
         GoLive,
+        /// Show or hide the measurement overlay.
+        ToggleMeasurements,
     ]
 );
 
@@ -50,8 +53,9 @@ fn main() {
         cx.set_quit_mode(QuitMode::Explicit);
 
         let live = cx.new(|_| Live::new(demo::presentation()));
-        let outputs = cx.new(|cx| Outputs::new(live.clone(), cx));
-        bind_keys(cx, &live);
+        let media = cx.new(|cx| Media::new(live.clone(), cx));
+        let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), cx));
+        bind_keys(cx, &live, &media);
 
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         let options = WindowOptions {
@@ -66,12 +70,13 @@ fn main() {
         };
         let operator_live = live.clone();
         let operator_outputs = outputs.clone();
+        let operator_media = media.clone();
         cx.open_window(options, move |window, cx| {
             window.on_window_should_close(cx, |_, cx| {
                 cx.quit();
                 true
             });
-            cx.new(|cx| OperatorWindow::new(operator_live, operator_outputs, cx))
+            cx.new(|cx| OperatorWindow::new(operator_live, operator_outputs, operator_media, cx))
         })
         .detach();
         cx.activate(true);
@@ -80,7 +85,7 @@ fn main() {
 
 /// Keys work in every window, so a click on an output can't take the
 /// controls away from the operator.
-fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>) {
+fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media>) {
     cx.bind_keys([
         KeyBinding::new("right", Next, None),
         KeyBinding::new("down", Next, None),
@@ -92,7 +97,10 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>) {
         KeyBinding::new("c", ClearSlide, None),
         KeyBinding::new("b", ToggleBlank, None),
         KeyBinding::new("enter", GoLive, None),
+        KeyBinding::new("f9", ToggleMeasurements, None),
     ]);
+    let m = media.clone();
+    cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
     let l = live.clone();
     cx.on_action(move |_: &Next, cx| l.update(cx, |l, cx| l.apply(Command::Next, cx)));
     let l = live.clone();

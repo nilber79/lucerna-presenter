@@ -1,0 +1,360 @@
+//! Background video for the live slide.
+//!
+//! [`Media`] keeps one player for the live slide's background and turns its
+//! newest frame into a GPUI image once, for every window that draws it. Old
+//! images are freed as soon as a newer one exists, so long playback doesn't
+//! fill GPU memory (M3 proposal, "frame layer").
+//!
+//! It also keeps the numbers for the F9 measurement overlay.
+
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use gpui::{Context, Entity, RenderImage, Subscription};
+use image::{Frame, RgbaImage};
+use lucerna_core::MediaRef;
+use lucerna_media::{Backend, Player, PlayerState, PlayerStats};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use crate::live::Live;
+
+/// How far back the per-second numbers look.
+const WINDOW: Duration = Duration::from_secs(1);
+
+/// The live background player and the image made from its newest frame.
+pub struct Media {
+    live: Entity<Live>,
+    backend: Backend,
+    /// A video the operator opened, used behind every slide instead of the
+    /// slides' own backgrounds.
+    replacement: Option<MediaRef>,
+    current: Option<Current>,
+    last_error: Option<String>,
+    overlay: bool,
+    measure: Measure,
+    _observe: Subscription,
+}
+
+struct Current {
+    media: MediaRef,
+    player: Box<dyn Player>,
+    image: Option<Arc<RenderImage>>,
+    sequence: Option<u64>,
+}
+
+impl Media {
+    /// Starts following the live slide's background.
+    pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
+        let observe = cx.observe(&live, |media, _, cx| media.sync(cx));
+        let mut media = Self {
+            live,
+            backend: Backend::available()
+                .first()
+                .copied()
+                .unwrap_or(Backend::Mpv),
+            replacement: None,
+            current: None,
+            last_error: None,
+            overlay: false,
+            measure: Measure::new(),
+            _observe: observe,
+        };
+        media.sync(cx);
+        media
+    }
+
+    /// The video the live slide wants, whether or not the output is blanked:
+    /// blank hides the video but keeps it playing, so it comes back in step.
+    fn wanted(&self, cx: &Context<Self>) -> Option<MediaRef> {
+        let snapshot = self.live.read(cx).snapshot();
+        let background = snapshot.current_slide()?.background.clone();
+        match &self.replacement {
+            Some(replacement) => Some(replacement.clone()),
+            None => background,
+        }
+    }
+
+    /// Starts, keeps or stops the player to match the live slide. The same
+    /// video on the next slide keeps playing without a restart.
+    fn sync(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.wanted(cx);
+        if self.current.as_ref().map(|c| &c.media) == wanted.as_ref() {
+            return;
+        }
+        if let Some(image) = self.current.take().and_then(|old| old.image) {
+            cx.drop_image(image, None);
+        }
+        self.measure.reset();
+        if let Some(media) = wanted {
+            match lucerna_media::open(&media, self.backend) {
+                Ok(player) => {
+                    self.last_error = None;
+                    self.current = Some(Current {
+                        media,
+                        player,
+                        image: None,
+                        sequence: None,
+                    });
+                }
+                Err(error) => self.last_error = Some(format!("{}: {error}", media.path)),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Plays `path` behind every slide until [`Media::use_slide_backgrounds`].
+    pub fn replace_with(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.replacement = Some(MediaRef::looping(path.to_string_lossy()));
+        self.sync(cx);
+    }
+
+    /// Goes back to each slide's own background.
+    pub fn use_slide_backgrounds(&mut self, cx: &mut Context<Self>) {
+        self.replacement = None;
+        self.sync(cx);
+    }
+
+    /// The video the operator opened, if any.
+    pub fn replacement(&self) -> Option<&MediaRef> {
+        self.replacement.as_ref()
+    }
+
+    /// The video playing now, if any.
+    pub fn playing(&self) -> Option<&MediaRef> {
+        self.current.as_ref().map(|c| &c.media)
+    }
+
+    /// Whether windows showing video should redraw every display frame.
+    pub fn animating(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| {
+            matches!(
+                c.player.state(),
+                PlayerState::Playing | PlayerState::Loading
+            )
+        })
+    }
+
+    /// The newest frame as an image. Converts each frame once, however many
+    /// windows ask, and frees the image it replaces.
+    pub fn frame(&mut self, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let current = self.current.as_mut()?;
+        let Some(frame) = current.player.latest_frame() else {
+            return current.image.clone();
+        };
+        if current.sequence == Some(frame.sequence) {
+            return current.image.clone();
+        }
+        let started = Instant::now();
+        let Some(buffer) = RgbaImage::from_raw(frame.width, frame.height, frame.bgra.clone())
+        else {
+            return current.image.clone();
+        };
+        let image = Arc::new(RenderImage::new([Frame::new(buffer)]));
+        let skipped = current
+            .sequence
+            .map_or(0, |last| frame.sequence.saturating_sub(last + 1));
+        self.measure
+            .new_frame(skipped, started.elapsed(), frame.ready_at.elapsed());
+        current.sequence = Some(frame.sequence);
+        if let Some(old) = current.image.replace(image.clone()) {
+            cx.drop_image(old, None);
+        }
+        Some(image)
+    }
+
+    /// Called by the audience output each time it draws, to measure how
+    /// often outputs redraw.
+    pub fn audience_drew(&mut self) {
+        self.measure.audience_drew();
+    }
+
+    /// Error from the last video that failed to open or play.
+    pub fn last_error(&self) -> Option<String> {
+        if let Some(PlayerState::Failed(message)) = self.current.as_ref().map(|c| c.player.state())
+        {
+            return Some(message);
+        }
+        self.last_error.clone()
+    }
+
+    /// Whether the F9 overlay is on.
+    pub fn overlay(&self) -> bool {
+        self.overlay
+    }
+
+    /// Turns the F9 overlay on or off.
+    pub fn toggle_overlay(&mut self, cx: &mut Context<Self>) {
+        self.overlay = !self.overlay;
+        cx.notify();
+    }
+
+    /// The overlay's lines, also used by "Copy measurements".
+    pub fn measurements(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let Some(current) = &self.current else {
+            lines.push("No video playing".into());
+            lines.push(format!("App CPU: {}", self.measure.cpu()));
+            return lines;
+        };
+        let stats: PlayerStats = current.player.stats();
+        let state = current.player.state();
+        lines.push(format!("Video: {}", file_name(&current.media.path)));
+        lines.push(format!(
+            "Backend: {} · state {state:?} · hardware decoding {}",
+            stats.backend,
+            stats.hardware_decoding.as_deref().unwrap_or("unknown")
+        ));
+        if let Some((w, h)) = stats.video_size {
+            let fps = stats.file_fps.map_or("?".into(), |f| format!("{f:.2}"));
+            lines.push(format!("Size: {w}×{h} at {fps} fps"));
+        }
+        let m = &mut self.measure;
+        m.prune();
+        lines.push(format!(
+            "New frames shown: {} per second (output redraws {} per second)",
+            m.frames.len(),
+            m.draws.len()
+        ));
+        lines.push(format!(
+            "Frames skipped by us: {} last second, {} since start",
+            m.skipped_recent(),
+            m.skipped_total
+        ));
+        lines.push(format!(
+            "Dropped by player: decoder {}, output {}",
+            opt(stats.decoder_drops),
+            opt(stats.output_drops)
+        ));
+        lines.push(format!(
+            "Frame cost: player {:.1} ms, image {:.1} ms; decode to screen {:.1} ms",
+            ms(stats.last_frame_cost),
+            ms(m.last_convert),
+            ms(m.last_latency)
+        ));
+        lines.push(format!("App CPU: {}", m.cpu()));
+        lines
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn opt(value: Option<i64>) -> String {
+    value.map_or("?".into(), |v| v.to_string())
+}
+
+fn ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+/// Rolling numbers for the overlay.
+struct Measure {
+    frames: VecDeque<(Instant, u64)>,
+    draws: VecDeque<Instant>,
+    skipped_total: u64,
+    last_convert: Duration,
+    last_latency: Duration,
+    system: Option<System>,
+    /// When CPU time was last read, and the app's total CPU time then (ms).
+    cpu_checked: Option<(Instant, u64)>,
+    cpu: Option<f32>,
+}
+
+impl Measure {
+    fn new() -> Self {
+        Self {
+            frames: VecDeque::new(),
+            draws: VecDeque::new(),
+            skipped_total: 0,
+            last_convert: Duration::ZERO,
+            last_latency: Duration::ZERO,
+            system: System::new().ok(),
+            cpu_checked: None,
+            cpu: None,
+        }
+    }
+
+    /// Clears the video numbers for a new video; CPU keeps its history.
+    fn reset(&mut self) {
+        self.frames.clear();
+        self.draws.clear();
+        self.skipped_total = 0;
+        self.last_convert = Duration::ZERO;
+        self.last_latency = Duration::ZERO;
+    }
+
+    fn new_frame(&mut self, skipped: u64, convert: Duration, latency: Duration) {
+        self.frames.push_back((Instant::now(), skipped));
+        self.skipped_total += skipped;
+        self.last_convert = convert;
+        self.last_latency = latency;
+        self.prune();
+    }
+
+    fn audience_drew(&mut self) {
+        self.draws.push_back(Instant::now());
+        self.prune();
+    }
+
+    fn prune(&mut self) {
+        let now = Instant::now();
+        while self
+            .frames
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > WINDOW)
+        {
+            self.frames.pop_front();
+        }
+        while self
+            .draws
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > WINDOW)
+        {
+            self.draws.pop_front();
+        }
+    }
+
+    fn skipped_recent(&self) -> u64 {
+        self.frames.iter().map(|(_, s)| s).sum()
+    }
+
+    /// The app's CPU use, as a share of one core (100% = one core busy),
+    /// from the change in its total CPU time over about a second. Starts
+    /// counting when the overlay first asks, so the first second reads
+    /// "measuring…".
+    fn cpu(&mut self) -> String {
+        let now = Instant::now();
+        let due = self
+            .cpu_checked
+            .is_none_or(|(t, _)| now.duration_since(t) >= WINDOW);
+        if due && let Some(system) = &mut self.system {
+            let pid = Pid::from_u32(std::process::id());
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::nothing().with_cpu(),
+            );
+            if let Some(total) = system.process(pid).map(|p| p.accumulated_cpu_time()) {
+                if let Some((then, before)) = self.cpu_checked {
+                    let wall = now.duration_since(then).as_secs_f32() * 1000.0;
+                    let used = total.saturating_sub(before) as f32;
+                    self.cpu = Some(used / wall * 100.0);
+                }
+                self.cpu_checked = Some((now, total));
+            }
+        }
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        match self.cpu {
+            Some(cpu) => format!(
+                "{cpu:.0}% of one core ({:.0}% of all {cores})",
+                cpu / cores as f32
+            ),
+            None => "measuring…".into(),
+        }
+    }
+}

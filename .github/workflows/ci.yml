@@ -14,12 +14,26 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
-      - name: Linux libraries for GPUI
+      - name: Linux libraries for GPUI and libmpv
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev
+            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
+            libmpv-dev
+      - name: libmpv (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install mpv
+          echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: libmpv (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -31,19 +45,53 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  clips:
+    name: Test clips
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Make clips
+        run: scripts/make-test-clips.sh clips 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-clips
+          path: clips
+          retention-days: 30
+
   windows-app:
     name: Windows app for testing
     runs-on: windows-latest
+    needs: clips
     steps:
       - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: libmpv
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
       - name: Build
         run: cargo build --release -p lucerna-desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-clips
+          path: package/clips
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item target/release/lucerna.exe package/
+          Copy-Item $env:LIBMPV_DLL package/
+          Get-ChildItem -Recurse package | Select-Object FullName, Length
       - uses: actions/upload-artifact@v4
         with:
           name: lucerna-windows
-          path: target/release/lucerna.exe
+          path: package
           retention-days: 30

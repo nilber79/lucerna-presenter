@@ -4,17 +4,21 @@ Code for Lucerna Presenter, the project described in `../Project_Documentation`.
 
 ## Status
 
-Milestone M2 of `Project_Documentation/docs/TECHNICAL_PROPOSAL.md`: a spike that puts an audience output and a stage output on chosen displays and drives them from the core engine. There is no editing, storage or media yet; the app opens a built-in demo presentation.
+Milestone M3 (step 1 of 4) of `Project_Documentation/docs/TECHNICAL_PROPOSAL.md`, following `docs/M3_PROPOSAL.md`: video behind slide text, played through libmpv, with a measurement overlay. M2 added the audience and stage outputs. There is no editing or storage yet; the app opens a built-in demo presentation.
 
 | Folder | What it holds |
 | --- | --- |
 | `crates/core` (`lucerna-core`) | Presentation model, live engine (commands in, events out, immutable snapshots), audience and stage projections. No UI, no I/O, no dependencies. |
+| `crates/media` (`lucerna-media`) | A player interface that hands out decoded frames, with no GPUI types, and its libmpv backend (raw `libmpv2-sys` bindings to mpv's software renderer). |
 | `apps/desktop` (`lucerna-desktop`, program `lucerna`) | GPUI 0.3.0 app: operator window, full-screen audience and stage windows, display picker, display event log. |
 | `brand` | Brand kit v0.1 (logos, colours, guidelines). |
+| `scripts` | `make-test-clips.sh` (generates the test videos with FFmpeg) and `get-libmpv-windows.ps1` (CI's libmpv for Windows). |
 
 ## Build and test
 
-Needs the latest stable Rust toolchain (`rustup update stable`; GPUI 0.3.0 needs Rust 1.100 or newer), on Windows, macOS or Linux. Linux also needs the libraries listed in `.github/workflows/ci.yml`.
+Needs the latest stable Rust toolchain (`rustup update stable`; GPUI 0.3.0 needs Rust 1.100 or newer), on Windows, macOS or Linux. Linux also needs the libraries listed in `.github/workflows/ci.yml`. Every system needs libmpv: `libmpv-dev` on Debian and Ubuntu, `brew install mpv` on macOS (and `RUSTFLAGS="-L native=$(brew --prefix)/lib"`), and on Windows see `scripts/get-libmpv-windows.ps1`.
+
+The demo's video slides look for the clips in a `clips` folder next to the app, or in the current folder. Make them with `scripts/make-test-clips.sh clips` (needs FFmpeg) and copy the folder next to the built program.
 
 ```
 cargo fmt --all --check
@@ -23,16 +27,19 @@ cargo test --workspace
 cargo run -p lucerna-desktop
 ```
 
-CI runs the checks on Windows, macOS and Linux, and builds `lucerna.exe` for Windows as a downloadable artifact (`lucerna-windows`).
+CI runs the checks on Windows, macOS and Linux, generates the test clips, and packs `lucerna.exe`, `libmpv-2.dll` and the clips for Windows as a downloadable artifact (`lucerna-windows`). That libmpv build is GPL, so the artifact is for private testing only; publishing needs an LGPL build first.
 
-## Using the M2 app
+## Using the app
 
 - Click a slide to show it (the first click goes live). The gold outline marks the live slide.
 - Keys work in any of the app's windows: Enter goes live, Right/Down/Space/Page Down next, Left/Up/Page Up previous, C clear, B blank.
 - Under Outputs, pick a display for Audience and for Stage, then Turn on. Outputs open full screen without borders and never take focus from the operator window.
 - If an output's display is unplugged, its window closes (so slides never jump onto the operator's screen) and the output shows "Display lost". When the display comes back, the output reopens on it.
 - Displays and the event log at the bottom of the side panel record what the system reported. Copy it into the M2 findings.
+- The "Video tests" slides have background videos (marked VIDEO). Clear takes the text off and leaves the video; Blank hides the video but keeps it playing. Two slides in a row with the same video keep playing without a restart.
+- "Open video…" plays a file of your own behind every slide until "Use slide backgrounds".
+- F9, or "Measurements (F9)", shows frames shown per second, skipped and dropped frames, frame cost, time from decode to screen and the app's CPU use, on the audience output and in the side panel. "Copy measurements" copies them.
 
 ## Licence
 
-None yet (D-002). Do not add one until the owner decides. Bundled third-party files: Inter font (SIL Open Font License 1.1, `apps/desktop/assets/fonts/OFL.txt`).
+None yet (D-002). Do not add one until the owner decides. Bundled third-party files: Inter font (SIL Open Font License 1.1, `apps/desktop/assets/fonts/OFL.txt`). The Windows test artifact also carries a GPL build of libmpv (see above).

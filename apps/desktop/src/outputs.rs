@@ -14,7 +14,7 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use crate::{audience::AudienceWindow, live::Live, stage::StageWindow};
+use crate::{audience::AudienceWindow, live::Live, media::Media, stage::StageWindow};
 
 /// What an output shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +74,7 @@ struct Output {
 /// All outputs, the display list and a log of display events.
 pub struct Outputs {
     live: Entity<Live>,
+    media: Entity<Media>,
     displays: Vec<DisplayInfo>,
     audience: Output,
     stage: Output,
@@ -86,7 +87,7 @@ const LOG_LINES: usize = 12;
 impl Outputs {
     /// Reads the displays and picks defaults: audience on the first display
     /// that isn't the primary one, stage on the next.
-    pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
+    pub fn new(live: Entity<Live>, media: Entity<Media>, cx: &mut Context<Self>) -> Self {
         let weak = cx.weak_entity();
         let observer = cx.observe_displays(move |event, cx| {
             weak.update(cx, |this, cx| this.display_event(event, cx))
@@ -101,6 +102,7 @@ impl Outputs {
         let stage_target = others.next();
         let mut this = Self {
             live,
+            media,
             audience: Output {
                 target: audience_target,
                 status: Status::Off,
@@ -210,12 +212,13 @@ impl Outputs {
         self.note(format!("{}: opening on {}", role.label(), display.name));
         let options = output_window_options(role, &display);
         let live = self.live.clone();
+        let media = self.media.clone();
         let outputs = cx.weak_entity();
         let task = match role {
             Role::Audience => {
                 let task = cx.open_window(options, move |window, cx| {
                     prepare_output_window(window, outputs.clone(), role, cx);
-                    cx.new(|cx| AudienceWindow::new(live, cx))
+                    cx.new(|cx| AudienceWindow::new(live, media, cx))
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await.map(AnyWindowHandle::from);
@@ -496,6 +499,8 @@ fn prepare_output_window(
 ) {
     #[cfg(windows)]
     crate::platform_windows::exclude_from_peek(window);
+    #[cfg(windows)]
+    crate::platform_windows::keep_on_top(window);
     window.on_window_should_close(cx, move |_, cx| {
         outputs
             .update(cx, |this, cx| this.window_closed_by_user(role, cx))

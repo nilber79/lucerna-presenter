@@ -6,7 +6,7 @@
 //! by mistake: the type has nowhere to put it.
 
 use crate::engine::{Cursor, LiveSnapshot};
-use crate::model::{Element, Presentation, Slide};
+use crate::model::{Element, MediaRef, Presentation, Slide};
 
 /// What the audience output shows.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -16,6 +16,9 @@ pub struct AudienceView {
     /// The elements of the live slide. Empty when nothing is live, the slide
     /// is cleared or the output is blanked.
     pub elements: Vec<Element>,
+    /// The live slide's background video. It stays when the slide is
+    /// cleared (only the text goes) and goes when the output is blanked.
+    pub background: Option<MediaRef>,
 }
 
 impl AudienceView {
@@ -25,9 +28,14 @@ impl AudienceView {
             Some(slide) if !snapshot.slide_cleared && !snapshot.blanked => slide.elements.clone(),
             _ => Vec::new(),
         };
+        let background = match snapshot.current_slide() {
+            Some(slide) if !snapshot.blanked => slide.background.clone(),
+            _ => None,
+        };
         AudienceView {
             blanked: snapshot.blanked,
             elements,
+            background,
         }
     }
 }
@@ -116,6 +124,35 @@ mod tests {
         let mut e = Engine::new();
         e.apply(Command::Load(p)).unwrap();
         e
+    }
+
+    #[test]
+    fn background_stays_on_clear_and_goes_on_blank() {
+        let video = crate::model::MediaRef::looping("waves.mp4");
+        let p = Presentation::new(
+            1,
+            "Test",
+            vec![Item::new(
+                1,
+                "Song",
+                vec![Slide::text(1, "Verse 1").with_background(video.clone())],
+            )],
+        );
+        let mut e = Engine::new();
+        e.apply(Command::Load(p)).unwrap();
+        assert_eq!(AudienceView::from_snapshot(&e.snapshot()).background, None);
+
+        e.apply(Command::GoLive(None)).unwrap();
+        let view = AudienceView::from_snapshot(&e.snapshot());
+        assert_eq!(view.background.as_ref(), Some(&video));
+
+        e.apply(Command::ClearSlide).unwrap();
+        let view = AudienceView::from_snapshot(&e.snapshot());
+        assert!(view.elements.is_empty());
+        assert_eq!(view.background.as_ref(), Some(&video));
+
+        e.apply(Command::Blank(true)).unwrap();
+        assert_eq!(AudienceView::from_snapshot(&e.snapshot()).background, None);
     }
 
     #[test]

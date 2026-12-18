@@ -70,6 +70,26 @@ pub enum Element {
     },
 }
 
+/// A video file shown behind a slide's elements. Core only names the file;
+/// playing it is the media crate's job.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MediaRef {
+    /// Path to the file, as the operator chose it.
+    pub path: String,
+    /// Start again from the beginning when it ends.
+    pub looping: bool,
+}
+
+impl MediaRef {
+    /// A video that loops, as backgrounds usually do.
+    pub fn looping(path: impl Into<String>) -> Self {
+        MediaRef {
+            path: path.into(),
+            looping: true,
+        }
+    }
+}
+
 /// One screen of content.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slide {
@@ -79,6 +99,8 @@ pub struct Slide {
     pub elements: Vec<Element>,
     /// Notes for the stage display only. Never shown to the audience.
     pub stage_notes: String,
+    /// Video behind the elements, if any.
+    pub background: Option<MediaRef>,
 }
 
 impl Slide {
@@ -91,7 +113,14 @@ impl Slide {
                 bounds: Rect::FULL,
             }],
             stage_notes: String::new(),
+            background: None,
         }
+    }
+
+    /// Returns the slide with a video behind its elements.
+    pub fn with_background(mut self, media: MediaRef) -> Self {
+        self.background = Some(media);
+        self
     }
 
     /// Returns the slide with the given stage notes.

@@ -1,16 +1,18 @@
 //! The operator window: the presentation's slides, the live preview,
 //! transport controls, output setup and the display event log.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use gpui::{
     AnyElement, Context, Div, ElementId, Entity, FontWeight, Hsla, Image, ImageFormat,
-    SharedString, Stateful, Subscription, Window, div, img, prelude::*, px, size,
+    PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div, img, prelude::*,
+    px, size,
 };
 use lucerna_core::{AudienceView, Cursor, Element};
 
 use crate::{
     live::Live,
+    media::Media,
     outputs::{Outputs, Role, Status, describe},
     slide, theme,
 };
@@ -22,20 +24,49 @@ const SIDE_WIDTH: f32 = 380.0;
 pub struct OperatorWindow {
     live: Entity<Live>,
     outputs: Entity<Outputs>,
+    media: Entity<Media>,
     logo: Arc<Image>,
-    _observers: [Subscription; 2],
+    _observers: [Subscription; 3],
+    _ticker: Task<()>,
 }
+
+/// How often the operator window redraws while video plays: enough for a
+/// moving preview and live numbers without redrawing the whole window at
+/// the display's full rate.
+const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 
 impl OperatorWindow {
     /// Creates the view, redrawing when live state or outputs change.
-    pub fn new(live: Entity<Live>, outputs: Entity<Outputs>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        live: Entity<Live>,
+        outputs: Entity<Outputs>,
+        media: Entity<Media>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
+            cx.observe(&media, |_, _, cx| cx.notify()),
         ];
+        let ticker = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PREVIEW_INTERVAL).await;
+                let alive = this.update(cx, |this, cx| {
+                    let media = this.media.read(cx);
+                    if media.animating() || media.overlay() {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
         Self {
             live,
             outputs,
+            media,
+            _ticker: ticker,
             logo: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
                 include_bytes!("../assets/lucerna-symbol.svg").to_vec(),
@@ -144,7 +175,10 @@ impl OperatorWindow {
                         .on_click(move |_, _, cx| {
                             live.update(cx, |live, cx| live.show(cursor, cx));
                         })
-                        .child(slide::canvas(&s.elements, thumb))
+                        .child(
+                            slide::canvas(&s.elements, thumb)
+                                .children(s.background.as_ref().map(|_| video_tag())),
+                        )
                         .child(
                             div()
                                 .text_size(px(12.0))
@@ -175,7 +209,7 @@ impl OperatorWindow {
         list
     }
 
-    fn preview(&self, cx: &Context<Self>) -> Div {
+    fn preview(&self, cx: &mut Context<Self>) -> Div {
         let snapshot = self.live.read(cx).snapshot();
         let view = AudienceView::from_snapshot(&snapshot);
         let canvas = size(
@@ -183,7 +217,92 @@ impl OperatorWindow {
             px((SIDE_WIDTH - 32.0) / slide::ASPECT),
         );
         let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
-        section("Audience sees").child(slide::canvas(elements, canvas))
+        let frame = if view.blanked {
+            None
+        } else {
+            self.media.update(cx, |media, cx| media.frame(cx))
+        };
+        section("Audience sees").child(slide::canvas_with_video(elements, frame, canvas))
+    }
+
+    fn video(&self, cx: &mut Context<Self>) -> Div {
+        let media = self.media.clone();
+        let (playing, replacement, error, overlay) = {
+            let m = media.read(cx);
+            (
+                m.playing().map(|p| p.path.clone()),
+                m.replacement().is_some(),
+                m.last_error(),
+                m.overlay(),
+            )
+        };
+        let mut buttons = div().flex().flex_wrap().gap_2().child(action_button(
+            "open-video",
+            "Open video…",
+            false,
+            {
+                let media = media.clone();
+                move |cx| open_video(media.clone(), cx)
+            },
+        ));
+        if replacement {
+            buttons = buttons.child(action_button(
+                "slide-backgrounds",
+                "Use slide backgrounds",
+                false,
+                {
+                    let media = media.clone();
+                    move |cx| media.update(cx, |m, cx| m.use_slide_backgrounds(cx))
+                },
+            ));
+        }
+        buttons = buttons
+            .child(action_button("overlay", "Measurements (F9)", overlay, {
+                let media = media.clone();
+                move |cx| media.update(cx, |m, cx| m.toggle_overlay(cx))
+            }))
+            .child(action_button(
+                "copy-measurements",
+                "Copy measurements",
+                false,
+                {
+                    let media = media.clone();
+                    move |cx| {
+                        let text = media.update(cx, |m, _| m.measurements().join("\n"));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    }
+                },
+            ));
+        let status = match (&playing, replacement) {
+            (Some(path), true) => format!("Your video behind every slide: {path}"),
+            (Some(path), false) => format!("Playing: {path}"),
+            (None, true) => "Your video plays once a slide is live".into(),
+            (None, false) => "No video on the live slide".into(),
+        };
+        let mut col = section("Video").child(buttons).child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child(status),
+        );
+        if let Some(error) = error {
+            col = col.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(error),
+            );
+        }
+        if overlay {
+            let lines = media.update(cx, |m, _| m.measurements());
+            col = col.children(lines.into_iter().map(|line| {
+                div()
+                    .text_size(px(11.0))
+                    .text_color(theme::mist())
+                    .child(line)
+            }));
+        }
+        col
     }
 
     fn controls(&self, cx: &Context<Self>) -> Div {
@@ -386,11 +505,45 @@ impl Render for OperatorWindow {
                             .overflow_y_scroll()
                             .child(self.preview(cx))
                             .child(self.controls(cx))
+                            .child(self.video(cx))
                             .child(self.output_setup(cx))
                             .child(self.display_log(cx)),
                     ),
             )
     }
+}
+
+/// Asks for a video file and plays it behind every slide.
+fn open_video(media: Entity<Media>, cx: &mut gpui::App) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some("Play behind slides".into()),
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = paths.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            media.update(cx, |m, cx| m.replace_with(path, cx));
+        }
+    })
+    .detach();
+}
+
+/// Marks a thumbnail whose slide has a background video.
+fn video_tag() -> Div {
+    div()
+        .absolute()
+        .bottom(px(4.0))
+        .right(px(4.0))
+        .px_1()
+        .rounded_sm()
+        .bg(theme::warm_gold())
+        .text_color(theme::ink())
+        .text_size(px(10.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child("VIDEO")
 }
 
 fn section(title: &'static str) -> Div {

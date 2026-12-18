@@ -2,7 +2,12 @@
 //! output, the stage display and the operator's thumbnails, so what the
 //! operator sees is what the audience gets.
 
-use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
+use std::sync::Arc;
+
+use gpui::{
+    Div, FontWeight, ImageSource, ObjectFit, Pixels, RenderImage, Size, div, img, prelude::*, px,
+    relative, size,
+};
 use lucerna_core::Element;
 
 use crate::theme;
@@ -26,6 +31,16 @@ pub fn fit(area: Size<Pixels>) -> Size<Pixels> {
 
 /// A slide of the given size, black behind its elements.
 pub fn canvas(elements: &[Element], canvas: Size<Pixels>) -> Div {
+    canvas_with_video(elements, None, canvas)
+}
+
+/// A slide of the given size with a video frame, filling the slide, under
+/// its elements.
+pub fn canvas_with_video(
+    elements: &[Element],
+    video: Option<Arc<RenderImage>>,
+    canvas: Size<Pixels>,
+) -> Div {
     let width = f32::from(canvas.width);
     let height = f32::from(canvas.height);
     div()
@@ -35,6 +50,15 @@ pub fn canvas(elements: &[Element], canvas: Size<Pixels>) -> Div {
         .h(px(height))
         .overflow_hidden()
         .bg(theme::output_black())
+        .children(video.map(|frame| {
+            img(ImageSource::Render(frame))
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(width))
+                .h(px(height))
+                .object_fit(ObjectFit::Cover)
+        }))
         .children(elements.iter().map(|element| draw(element, width, height)))
 }
 
