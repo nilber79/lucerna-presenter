@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Context, Entity, RenderImage, Subscription};
+use gpui::{Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
 use lucerna_core::MediaRef;
 use lucerna_media::{Backend, Player, PlayerState, PlayerStats};
@@ -37,7 +37,11 @@ pub struct Media {
     overlay: bool,
     measure: Measure,
     _observe: Subscription,
+    _watch: Task<()>,
 }
+
+/// How often Media checks whether the player started or stopped moving.
+const WATCH_INTERVAL: Duration = Duration::from_millis(100);
 
 struct Current {
     media: MediaRef,
@@ -50,6 +54,26 @@ impl Media {
     /// Starts following the live slide's background.
     pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&live, |media, _, cx| media.sync(cx));
+        // Outputs redraw every display frame only while video moves. Tell
+        // them whenever that changes (a video starting, ending, pausing or
+        // looping), or an output that stopped redrawing would freeze on its
+        // last frame until something else made it redraw.
+        let watch = cx.spawn(async move |this, cx| {
+            let mut was_animating = false;
+            loop {
+                cx.background_executor().timer(WATCH_INTERVAL).await;
+                let alive = this.update(cx, |media, cx| {
+                    let animating = media.animating();
+                    if animating != was_animating {
+                        was_animating = animating;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
         let mut media = Self {
             live,
             backend: Backend::available()
@@ -62,6 +86,7 @@ impl Media {
             overlay: false,
             measure: Measure::new(),
             _observe: observe,
+            _watch: watch,
         };
         media.sync(cx);
         media
@@ -110,6 +135,24 @@ impl Media {
     pub fn replace_with(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.replacement = Some(MediaRef::looping(path.to_string_lossy()));
         self.sync(cx);
+    }
+
+    /// The backend new videos play with.
+    pub fn backend(&self) -> Backend {
+        self.backend
+    }
+
+    /// Switches backend, restarting the current video with it.
+    pub fn set_backend(&mut self, backend: Backend, cx: &mut Context<Self>) {
+        if backend == self.backend {
+            return;
+        }
+        self.backend = backend;
+        if let Some(image) = self.current.take().and_then(|old| old.image) {
+            cx.drop_image(image, None);
+        }
+        self.sync(cx);
+        cx.notify();
     }
 
     /// Goes back to each slide's own background.
@@ -204,7 +247,7 @@ impl Media {
         let state = current.player.state();
         lines.push(format!("Video: {}", file_name(&current.media.path)));
         lines.push(format!(
-            "Backend: {} · state {state:?} · hardware decoding {}",
+            "Backend: {} · state {state:?} · video decoding {}",
             stats.backend,
             stats.hardware_decoding.as_deref().unwrap_or("unknown")
         ));

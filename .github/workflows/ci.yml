@@ -20,11 +20,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
-            libmpv-dev
-      - name: libmpv (macOS)
+            libmpv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+      - name: libmpv and GStreamer (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install mpv
+          brew install mpv gstreamer
           echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
@@ -34,6 +35,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
+      - name: GStreamer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/get-gstreamer-windows.ps1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -74,6 +79,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
+      - name: GStreamer
+        shell: pwsh
+        run: scripts/get-gstreamer-windows.ps1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -89,7 +97,16 @@ jobs:
         run: |
           Copy-Item target/release/lucerna.exe package/
           Copy-Item $env:LIBMPV_DLL package/
-          Get-ChildItem -Recurse package | Select-Object FullName, Length
+          # GStreamer: its libraries beside the app, its plugins and plugin
+          # scanner in package/gstreamer (the app points GStreamer there).
+          Copy-Item "$env:GSTREAMER_ROOT\bin\*.dll" package/
+          New-Item -ItemType Directory -Force package/gstreamer/plugins | Out-Null
+          Copy-Item "$env:GSTREAMER_ROOT\lib\gstreamer-1.0\*.dll" package/gstreamer/plugins/
+          Copy-Item "$env:GSTREAMER_ROOT\libexec\gstreamer-1.0\gst-plugin-scanner.exe" package/gstreamer/
+          $total = (Get-ChildItem -Recurse -File package | Measure-Object Length -Sum).Sum
+          Write-Host ("Package size: {0:N0} MB" -f ($total / 1MB))
+          Get-ChildItem -Recurse -File package | Sort-Object Length -Descending |
+            Select-Object -First 25 FullName, Length
       - uses: actions/upload-artifact@v4
         with:
           name: lucerna-windows

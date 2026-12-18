@@ -13,6 +13,8 @@ use std::{
 
 use lucerna_core::MediaRef;
 
+#[cfg(feature = "gstreamer")]
+mod gst;
 #[cfg(feature = "mpv")]
 mod mpv;
 
@@ -75,7 +77,8 @@ pub struct PlayerStats {
     pub last_frame_cost: Duration,
     /// Size of the video, if known.
     pub video_size: Option<(u32, u32)>,
-    /// Hardware decoding in use, as the backend names it ("no" if none).
+    /// The video decoding in use, as the backend names it: libmpv's
+    /// hardware decoder ("no" for software), or GStreamer's decoder element.
     pub hardware_decoding: Option<String>,
 }
 
@@ -84,6 +87,8 @@ pub struct PlayerStats {
 pub enum Backend {
     /// libmpv (mpv's library).
     Mpv,
+    /// GStreamer's playbin.
+    Gstreamer,
 }
 
 impl Backend {
@@ -92,6 +97,8 @@ impl Backend {
         [
             #[cfg(feature = "mpv")]
             Backend::Mpv,
+            #[cfg(feature = "gstreamer")]
+            Backend::Gstreamer,
         ]
         .to_vec()
     }
@@ -100,6 +107,7 @@ impl Backend {
     pub fn label(self) -> &'static str {
         match self {
             Backend::Mpv => "libmpv",
+            Backend::Gstreamer => "GStreamer",
         }
     }
 }
@@ -137,5 +145,9 @@ pub fn open(media: &MediaRef, backend: Backend) -> Result<Box<dyn Player>, OpenE
         Backend::Mpv => mpv::MpvPlayer::open(media).map(|p| Box::new(p) as Box<dyn Player>),
         #[cfg(not(feature = "mpv"))]
         Backend::Mpv => Err(OpenError("this build has no libmpv backend".into())),
+        #[cfg(feature = "gstreamer")]
+        Backend::Gstreamer => gst::GstPlayer::open(media).map(|p| Box::new(p) as Box<dyn Player>),
+        #[cfg(not(feature = "gstreamer"))]
+        Backend::Gstreamer => Err(OpenError("this build has no GStreamer backend".into())),
     }
 }

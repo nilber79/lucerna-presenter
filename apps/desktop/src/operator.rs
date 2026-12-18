@@ -279,12 +279,41 @@ impl OperatorWindow {
             (None, true) => "Your video plays once a slide is live".into(),
             (None, false) => "No video on the live slide".into(),
         };
-        let mut col = section("Video").child(buttons).child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child(status),
+        let current_backend = media.read(cx).backend();
+        let engines = div().flex().flex_wrap().gap_2().children(
+            lucerna_media::Backend::available()
+                .into_iter()
+                .map(|backend| {
+                    let media = media.clone();
+                    choice_button(
+                        ElementId::Name(format!("backend-{}", backend.label()).into()),
+                        backend.label().to_string(),
+                        backend == current_backend,
+                        move |cx| media.update(cx, |m, cx| m.set_backend(backend, cx)),
+                    )
+                }),
         );
+        let mut col = section("Video")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme::mist())
+                            .child("Engine"),
+                    )
+                    .child(engines),
+            )
+            .child(buttons)
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(status),
+            );
         if let Some(error) = error {
             col = col.child(
                 div()

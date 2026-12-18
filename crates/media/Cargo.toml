@@ -7,13 +7,18 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-default = ["mpv"]
+default = ["mpv", "gstreamer"]
 # libmpv backend. Needs libmpv at build and run time (ADR-0005).
 mpv = ["dep:libmpv2-sys"]
+# GStreamer backend. Needs GStreamer 1.20+ at build and run time.
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 
 [dependencies]
 lucerna-core = { path = "../core" }
 libmpv2-sys = { version = "4.0.1", optional = true }
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
+gstreamer-video = { version = "0.25", optional = true }
 
 [lints]
 workspace = true
