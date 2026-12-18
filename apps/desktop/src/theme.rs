@@ -1,0 +1,53 @@
+//! Brand colours and type from the Lucerna Presenter brand kit v0.1
+//! (`brand/BRAND_GUIDELINES.md`). Navy and neutral surfaces carry the
+//! interface; gold marks live and selected states only.
+
+use gpui::{Hsla, rgb};
+
+/// The interface font. Bundled in `assets/fonts` (SIL Open Font License).
+pub const FONT: &str = "Inter";
+
+/// Primary dark surface.
+pub fn midnight_navy() -> Hsla {
+    rgb(0x071629).into()
+}
+
+/// Elevated dark surface: panels, cards, buttons.
+pub fn deep_navy() -> Hsla {
+    rgb(0x0D2038).into()
+}
+
+/// Signature accent: live and selected states.
+pub fn warm_gold() -> Hsla {
+    rgb(0xF5A623).into()
+}
+
+/// Highlight accent.
+pub fn gold_light() -> Hsla {
+    rgb(0xFFD15A).into()
+}
+
+/// Primary text on dark surfaces.
+pub fn soft_white() -> Hsla {
+    rgb(0xF5F7FA).into()
+}
+
+/// Secondary text on dark surfaces.
+pub fn mist() -> Hsla {
+    rgb(0xB8C2D0).into()
+}
+
+/// Muted interface text and borders.
+pub fn slate() -> Hsla {
+    rgb(0x64748B).into()
+}
+
+/// Text on light surfaces (used on gold buttons).
+pub fn ink() -> Hsla {
+    rgb(0x172334).into()
+}
+
+/// Black for output backgrounds: slides are content, not brand surfaces.
+pub fn output_black() -> Hsla {
+    rgb(0x000000).into()
+}

@@ -1,16 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "apps/desktop"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.100"
 publish = false
 # No licence yet: see docs/OPEN_DECISIONS.md (D-002). Do not add one here until the owner decides.
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# deny, not forbid: one Windows call in apps/desktop/src/platform_windows.rs
+# needs `unsafe`, allowed there alone with a SAFETY note.
+unsafe_code = "deny"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
