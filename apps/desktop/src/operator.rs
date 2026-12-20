@@ -4,16 +4,20 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, Entity, FontWeight, Hsla, Image, ImageFormat,
-    PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div, img, prelude::*,
-    px, size,
+    AnyElement, App, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla, Image,
+    ImageFormat, PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div, img,
+    prelude::*, px, size,
 };
 use lucerna_core::{AudienceView, Cursor, Element};
 
 use crate::{
+    NewFile, OpenFile, SaveFile, SaveFileAs,
+    document::Document,
+    file_actions,
     live::Live,
     media::Media,
     outputs::{Outputs, Role, Status, describe},
+    settings::AppSettings,
     slide, theme,
 };
 
@@ -25,8 +29,13 @@ pub struct OperatorWindow {
     live: Entity<Live>,
     outputs: Entity<Outputs>,
     media: Entity<Media>,
+    document: Entity<Document>,
+    settings: Entity<AppSettings>,
     logo: Arc<Image>,
-    _observers: [Subscription; 3],
+    /// Focus for the window's root, so the file shortcuts (Ctrl+S and so
+    /// on) reach this view. Main focuses it when the window opens.
+    pub focus: FocusHandle,
+    _observers: [Subscription; 5],
     _ticker: Task<()>,
 }
 
@@ -41,12 +50,16 @@ impl OperatorWindow {
         live: Entity<Live>,
         outputs: Entity<Outputs>,
         media: Entity<Media>,
+        document: Entity<Document>,
+        settings: Entity<AppSettings>,
         cx: &mut Context<Self>,
     ) -> Self {
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
             cx.observe(&media, |_, _, cx| cx.notify()),
+            cx.observe(&document, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |_, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -66,11 +79,14 @@ impl OperatorWindow {
             live,
             outputs,
             media,
+            document,
+            settings,
             _ticker: ticker,
             logo: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
                 include_bytes!("../assets/lucerna-symbol.svg").to_vec(),
             )),
+            focus: cx.focus_handle(),
             _observers: observers,
         }
     }
@@ -113,7 +129,8 @@ impl OperatorWindow {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::mist())
                             .child("PRESENTER"),
-                    ),
+                    )
+                    .child(div().ml_4().text_color(theme::mist()).child(self.title(cx))),
             )
             .child(
                 div()
@@ -126,6 +143,96 @@ impl OperatorWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(state),
             )
+    }
+
+    /// The presentation's name, marked when it has unsaved changes.
+    fn title(&self, cx: &Context<Self>) -> String {
+        let document = self.document.read(cx);
+        let name = document.display_name();
+        if document.dirty() {
+            format!("{name} \u{2022} unsaved changes")
+        } else {
+            name
+        }
+    }
+
+    fn file(&self, cx: &Context<Self>) -> Div {
+        let document = self.document.read(cx);
+        let status = match (document.path(), document.dirty()) {
+            (Some(path), false) => format!("Saved: {}", path.display()),
+            (Some(path), true) => format!("Unsaved changes \u{00b7} {}", path.display()),
+            (None, _) => "Not saved yet".into(),
+        };
+        let message = document.message().map(str::to_string);
+        let doc = &self.document;
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(window_button("file-new", "New", {
+                let doc = doc.clone();
+                move |window, cx| file_actions::new_presentation(doc.clone(), window, cx)
+            }))
+            .child(window_button("file-open", "Open\u{2026}", {
+                let doc = doc.clone();
+                move |window, cx| file_actions::open_presentation(doc.clone(), window, cx)
+            }))
+            .child(action_button("file-save", "Save", false, {
+                let doc = doc.clone();
+                move |cx| file_actions::save(doc.clone(), cx)
+            }))
+            .child(action_button("file-save-as", "Save as\u{2026}", false, {
+                let doc = doc.clone();
+                move |cx| file_actions::save_as(doc.clone(), cx, None)
+            }));
+        let mut col = section("Presentation file").child(buttons).child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child(status),
+        );
+        if let Some(message) = message {
+            col = col.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(message),
+            );
+        }
+        let recent: Vec<_> = self
+            .settings
+            .read(cx)
+            .get()
+            .recent
+            .iter()
+            .take(5)
+            .cloned()
+            .collect();
+        if !recent.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(theme::slate())
+                    .child("Recent"),
+            );
+            let mut list = div().flex().flex_wrap().gap_1();
+            for (index, path) in recent.into_iter().enumerate() {
+                let label = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                let doc = doc.clone();
+                list = list.child(window_button(
+                    SharedString::from(format!("recent-{index}")),
+                    label,
+                    move |window, cx| {
+                        file_actions::open_recent(doc.clone(), path.clone(), window, cx)
+                    },
+                ));
+            }
+            col = col.child(list);
+        }
+        col
     }
 
     fn slides(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -145,7 +252,7 @@ impl OperatorWindow {
             div()
                 .text_size(px(18.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(presentation.name.clone()),
+                .child(self.document.read(cx).display_name()),
         );
         let thumb = size(px(THUMB_WIDTH), px(THUMB_WIDTH / slide::ASPECT));
         for (item_index, item) in presentation.items.iter().enumerate() {
@@ -263,6 +370,33 @@ impl OperatorWindow {
                 },
             ));
         }
+        let snapshot = self.live.read(cx).snapshot();
+        let live_cursor = snapshot.cursor;
+        let live_background = snapshot
+            .current_slide()
+            .and_then(|slide| slide.background.clone());
+        if let (Some(cursor), Some(opened)) = (live_cursor, media.read(cx).replacement().cloned()) {
+            let document = self.document.clone();
+            let media = media.clone();
+            buttons = buttons.child(action_button(
+                "set-background",
+                "Keep on this slide",
+                false,
+                move |cx| {
+                    document.update(cx, |d, cx| d.set_background(cursor, opened.clone(), cx));
+                    media.update(cx, |m, cx| m.use_slide_backgrounds(cx));
+                },
+            ));
+        }
+        if let (Some(cursor), Some(_), false) = (live_cursor, &live_background, replacement) {
+            let document = self.document.clone();
+            buttons = buttons.child(action_button(
+                "remove-background",
+                "Remove from this slide",
+                false,
+                move |cx| document.update(cx, |d, cx| d.remove_background(cursor, cx)),
+            ));
+        }
         if replacement {
             buttons = buttons.child(action_button(
                 "slide-backgrounds",
@@ -350,6 +484,107 @@ impl OperatorWindow {
             }));
         }
         col
+    }
+
+    /// Where media sound goes and how loud. Saved as app settings.
+    fn sound(&self, cx: &Context<Self>) -> Div {
+        let settings = self.settings.read(cx).get().clone();
+        let media = self.media.read(cx);
+        let set = |change: Box<dyn Fn(&mut lucerna_storage::settings::Settings)>| {
+            let settings = self.settings.clone();
+            move |cx: &mut App| settings.update(cx, |s, cx| s.update(|s| change(s), cx))
+        };
+
+        let mut devices = div().flex().flex_wrap().gap_2().child(choice_button(
+            "device-default".into(),
+            "System default".into(),
+            settings.audio_device.is_none(),
+            set(Box::new(|s| {
+                s.audio_device = None;
+                s.audio_device_name = None;
+            })),
+        ));
+        let listed = media.devices();
+        for (index, device) in listed.unwrap_or_default().iter().enumerate() {
+            let (id, name) = (device.id.clone(), device.name.clone());
+            devices = devices.child(choice_button(
+                ElementId::Name(format!("device-{index}").into()),
+                device.name.clone(),
+                settings.audio_device.as_deref() == Some(device.id.as_str()),
+                set(Box::new(move |s| {
+                    s.audio_device = Some(id.clone());
+                    s.audio_device_name = Some(name.clone());
+                })),
+            ));
+        }
+        devices = devices.child(action_button("device-refresh", "Refresh list", false, {
+            let media = self.media.clone();
+            move |cx| media.update(cx, |m, cx| m.refresh_devices(cx))
+        }));
+
+        let percent = (settings.volume * 100.0).round() as i32;
+        let volume = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(action_button(
+                "volume-down",
+                "−",
+                false,
+                set(Box::new(|s| s.volume = step_volume(s.volume, -1))),
+            ))
+            .child(
+                div()
+                    .w(px(96.0))
+                    .text_center()
+                    .text_color(theme::soft_white())
+                    .child(format!("Volume {percent}%")),
+            )
+            .child(action_button(
+                "volume-up",
+                "+",
+                false,
+                set(Box::new(|s| s.volume = step_volume(s.volume, 1))),
+            ))
+            .child(action_button(
+                "mute",
+                if settings.muted { "Muted" } else { "Mute" },
+                settings.muted,
+                set(Box::new(|s| s.muted = !s.muted)),
+            ));
+
+        let mut notes = Vec::new();
+        if listed.is_none() {
+            notes.push("Looking for audio devices…".to_string());
+        }
+        let chosen_missing = settings
+            .audio_device
+            .as_ref()
+            .is_some_and(|id| listed.is_some_and(|list| !list.iter().any(|d| &d.id == id)));
+        if chosen_missing || media.device_missing() {
+            let name = settings
+                .audio_device_name
+                .clone()
+                .unwrap_or_else(|| "The chosen device".into());
+            notes.push(format!(
+                "{name} isn't connected. Sound plays on the system default until it is."
+            ));
+        }
+        if media.backend() == lucerna_media::Backend::Mpv && settings.audio_device.is_some() {
+            notes.push(
+                "The libmpv engine always plays on the system default. Choose GStreamer to use this device."
+                    .into(),
+            );
+        }
+        section("Sound")
+            .child(devices)
+            .child(volume)
+            .children(notes.into_iter().map(|note| {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(note)
+            }))
     }
 
     fn controls(&self, cx: &Context<Self>) -> Div {
@@ -523,11 +758,25 @@ impl OperatorWindow {
 }
 
 impl Render for OperatorWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_window_title(&format!("{} \u{2014} Lucerna Presenter", self.title(cx)));
         div()
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
+            .on_action(cx.listener(|this, _: &NewFile, window, cx| {
+                file_actions::new_presentation(this.document.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenFile, window, cx| {
+                file_actions::open_presentation(this.document.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SaveFile, _, cx| {
+                file_actions::save(this.document.clone(), cx)
+            }))
+            .on_action(cx.listener(|this, _: &SaveFileAs, _, cx| {
+                file_actions::save_as(this.document.clone(), cx, None)
+            }))
             .bg(theme::midnight_navy())
             .font_family(theme::FONT)
             .text_size(px(14.0))
@@ -552,7 +801,9 @@ impl Render for OperatorWindow {
                             .overflow_y_scroll()
                             .child(self.preview(cx))
                             .child(self.controls(cx))
+                            .child(self.file(cx))
                             .child(self.video(cx))
+                            .child(self.sound(cx))
                             .child(self.output_setup(cx))
                             .child(self.display_log(cx)),
                     ),
@@ -590,6 +841,11 @@ fn open_video(media: Entity<Media>, cx: &mut gpui::App) {
     .detach();
 }
 
+/// Moves the volume one 10% step up or down.
+fn step_volume(volume: f64, direction: i32) -> f64 {
+    ((volume * 10.0).round() + f64::from(direction)).clamp(0.0, 10.0) / 10.0
+}
+
 /// Marks a thumbnail whose slide has a background video.
 fn video_tag() -> Div {
     div()
@@ -619,30 +875,39 @@ fn action_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     highlighted: bool,
-    on_click: impl Fn(&mut gpui::App) + 'static,
+    on_click: impl Fn(&mut App) + 'static,
 ) -> AnyElement {
     button(
         ElementId::Name(id.into()),
         label.into(),
         highlighted,
-        on_click,
+        move |_, cx| on_click(cx),
     )
+}
+
+/// A button whose action needs the window, for example to ask a question.
+fn window_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    button(ElementId::Name(id.into()), label.into(), false, on_click)
 }
 
 fn choice_button(
     id: ElementId,
     label: String,
     selected: bool,
-    on_click: impl Fn(&mut gpui::App) + 'static,
+    on_click: impl Fn(&mut App) + 'static,
 ) -> AnyElement {
-    button(id, label.into(), selected, on_click)
+    button(id, label.into(), selected, move |_, cx| on_click(cx))
 }
 
 fn button(
     id: ElementId,
     label: SharedString,
     highlighted: bool,
-    on_click: impl Fn(&mut gpui::App) + 'static,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let (bg, fg, border): (Hsla, Hsla, Hsla) = if highlighted {
         (theme::warm_gold(), theme::ink(), theme::warm_gold())
@@ -661,7 +926,7 @@ fn button(
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(move |style| style.border_color(theme::gold_light()))
-        .on_click(move |_, _, cx| on_click(cx))
+        .on_click(move |_, window, cx| on_click(window, cx))
         .child(label)
         .into_any_element()
 }

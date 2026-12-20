@@ -18,6 +18,9 @@ web = ["lucerna-media/web"]
 [dependencies]
 lucerna-core = { path = "../../crates/core" }
 lucerna-media = { path = "../../crates/media" }
+lucerna-storage = { path = "../../crates/storage" }
+# Standard folders (Documents, app data) on each system.
+dirs = "6"
 # Pinned exactly: GPUI is pre-1.0 and can break between releases (ADR-0002).
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }

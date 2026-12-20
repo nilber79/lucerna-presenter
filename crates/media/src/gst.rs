@@ -18,7 +18,10 @@ use gstreamer_app as gst_app;
 use gstreamer_video::{self as gst_video, prelude::*};
 use lucerna_core::MediaRef;
 
-use crate::{OpenError, Player, PlayerState, PlayerStats, VideoFrame};
+use crate::{
+    AudioOutput, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
+    audio::{DeviceSink, restart_clock},
+};
 
 /// Everything the appsink callback, the bus thread and the player share.
 #[derive(Default)]
@@ -50,6 +53,7 @@ impl Shared {
 /// A file playing through GStreamer.
 pub struct GstPlayer {
     pipeline: gst::Element,
+    audio: Arc<DeviceSink>,
     shared: Arc<Shared>,
     bus_thread: Option<JoinHandle<()>>,
 }
@@ -57,7 +61,7 @@ pub struct GstPlayer {
 /// Initialises GStreamer once. When the app ships GStreamer's plugins in a
 /// `gstreamer` folder beside it (the Windows test build), point GStreamer
 /// there before it loads anything.
-fn init() -> Result<(), OpenError> {
+pub(crate) fn init() -> Result<(), OpenError> {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         if let Some(dir) = std::env::current_exe()
@@ -101,8 +105,18 @@ fn uri_for(path: &str) -> Result<String, OpenError> {
 
 impl GstPlayer {
     /// Builds the pipeline and starts playing.
-    pub fn open(media: &MediaRef) -> Result<Self, OpenError> {
+    pub fn open(media: &MediaRef, output: &AudioOutput) -> Result<Self, OpenError> {
         init()?;
+        let audio = DeviceSink::new(output.device.as_deref())?;
+        Self::open_with(media, output, audio)
+    }
+
+    fn open_with(
+        media: &MediaRef,
+        output: &AudioOutput,
+        audio: DeviceSink,
+    ) -> Result<Self, OpenError> {
+        let audio = Arc::new(audio);
         let uri = uri_for(&media.path)?;
         let shared = Arc::new(Shared::default());
 
@@ -132,11 +146,13 @@ impl GstPlayer {
         let pipeline = gst::ElementFactory::make("playbin")
             .property("uri", &uri)
             .property("video-sink", &sink)
+            .property("audio-sink", audio.element())
             .build()
             .map_err(|_| {
                 OpenError("GStreamer has no playbin (is gst-plugins-base installed?)".into())
             })?;
 
+        audio.set_level(output.volume, output.muted);
         let bus = pipeline
             .bus()
             .ok_or_else(|| OpenError("GStreamer pipeline has no bus".into()))?;
@@ -145,11 +161,15 @@ impl GstPlayer {
         let looping = media.looping;
         let bus_thread = std::thread::Builder::new()
             .name("gst-bus".into())
-            .spawn(move || watch_bus(&bus, &bus_pipeline, &bus_shared, looping))
+            .spawn({
+                let audio = audio.clone();
+                move || watch_bus(&bus, &bus_pipeline, &bus_shared, &audio, looping)
+            })
             .map_err(|error| OpenError(format!("could not start a thread: {error}")))?;
 
         let player = Self {
             pipeline,
+            audio,
             shared,
             bus_thread: Some(bus_thread),
         };
@@ -221,23 +241,62 @@ fn publish(shared: &Shared, sample: &gst::SampleRef) {
         .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
 }
 
+/// Restarts the stream where it was after the audio device failed and was
+/// replaced: the failure stopped the stream, and a flushing seek to the
+/// same place starts it again.
+fn resume_after_device_loss(pipeline: &gst::Element) {
+    let position = pipeline
+        .query_position::<gst::ClockTime>()
+        .unwrap_or(gst::ClockTime::ZERO);
+    let (_, current, pending) = pipeline.state(gst::ClockTime::ZERO);
+    let was_playing = current == gst::State::Playing || pending == gst::State::Playing;
+    let _ = pipeline.set_state(gst::State::Paused);
+    let _ = pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, position);
+    if was_playing {
+        let _ = pipeline.set_state(gst::State::Playing);
+    }
+}
+
 fn watch_bus(
     bus: &gst::Bus,
     pipeline: &gst::glib::WeakRef<gst::Element>,
     shared: &Shared,
+    audio: &DeviceSink,
     looping: bool,
 ) {
     use gst::MessageView;
+    // When the audio device fails, other elements report errors too (the
+    // stream stopped under them), sometimes before the device's own error
+    // arrives. Errors wait this long before they count, and errors just
+    // after a recovery are the same failure echoing.
+    const SETTLE: Duration = Duration::from_millis(400);
+    let mut pending_error: Option<(Instant, String)> = None;
+    let mut recovered_at: Option<Instant> = None;
     while !shared.stop.load(Ordering::SeqCst) {
-        let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(250)) else {
+        if let Some((since, text)) = &pending_error
+            && since.elapsed() >= SETTLE
+        {
+            shared.set_state(PlayerState::Failed(format!(
+                "could not play the file: {text}"
+            )));
+            pending_error = None;
+        }
+        let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) else {
             continue;
         };
         match message.view() {
+            MessageView::Error(_)
+                if audio.owns(message.src())
+                    && let Some(pipeline) = pipeline.upgrade()
+                    && audio.fall_back_to_default().is_ok() =>
+            {
+                pending_error = None;
+                recovered_at = Some(Instant::now());
+                resume_after_device_loss(&pipeline);
+            }
+            MessageView::Error(_) if recovered_at.is_some_and(|at| at.elapsed() < SETTLE * 3) => {}
             MessageView::Error(error) => {
-                shared.set_state(PlayerState::Failed(format!(
-                    "could not play the file: {}",
-                    error.error()
-                )));
+                pending_error.get_or_insert_with(|| (Instant::now(), error.error().to_string()));
             }
             MessageView::Eos(_) => {
                 if looping {
@@ -272,6 +331,12 @@ fn watch_bus(
                     }
                 }
             }
+            // The audio device moved and its clock went with it.
+            MessageView::ClockLost(_) => {
+                if let Some(pipeline) = pipeline.upgrade() {
+                    restart_clock(&pipeline);
+                }
+            }
             MessageView::Qos(qos) => {
                 let (_, dropped) = qos.stats();
                 if let gst::GenericFormattedValue::Buffers(Some(dropped)) = dropped {
@@ -294,6 +359,18 @@ impl Player for GstPlayer {
 
     fn state(&self) -> PlayerState {
         self.shared.state()
+    }
+
+    fn set_audio(&self, output: &AudioOutput) {
+        self.audio.set_level(output.volume, output.muted);
+        if let Err(error) = self.audio.switch(output.device.as_deref()) {
+            self.shared
+                .set_state(PlayerState::Failed(error.to_string()));
+        }
+    }
+
+    fn audio_device_missing(&self) -> bool {
+        self.audio.device_missing()
     }
 
     fn latest_frame(&self) -> Option<Arc<VideoFrame>> {
@@ -327,5 +404,122 @@ impl Drop for GstPlayer {
         if let Some(thread) = self.bus_thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLIP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/160x90-1s-tone.mp4");
+
+    fn fake_sink(name: &str) -> gst::Element {
+        gst::ElementFactory::make("fakesink")
+            .name(name)
+            .property("sync", true)
+            .build()
+            .expect("fakesink")
+    }
+
+    fn frames(player: &GstPlayer) -> u64 {
+        player.shared.frames.load(Ordering::Relaxed)
+    }
+
+    fn wait(what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "no {what} after 10 seconds");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Moving the sound to another device mid-play keeps the video going
+    /// and the new device receiving sound.
+    #[test]
+    fn sound_moves_to_another_device_while_playing() {
+        init().expect("GStreamer starts");
+        let media = MediaRef {
+            path: CLIP.into(),
+            looping: true,
+        };
+        let first = fake_sink("first");
+        let audio = DeviceSink::for_test(first.clone()).expect("audio output");
+        let output = AudioOutput {
+            device: Some("test-a".into()),
+            volume: 0.5,
+            muted: false,
+        };
+        let player = GstPlayer::open_with(&media, &output, audio).expect("opens");
+        wait("first frames", || frames(&player) > 5);
+        let (gain, _) = player.audio.level();
+        assert!(
+            (gain - 0.125).abs() < 1e-6,
+            "volume 0.5 as heard is gain 0.125"
+        );
+
+        let second = fake_sink("second");
+        player
+            .audio
+            .switch_to_test_sink(second.clone())
+            .expect("switches");
+        wait("the old device leaving", || first.parent().is_none());
+        let bin = player.audio.element();
+        assert_eq!(
+            second.parent().as_ref(),
+            Some(bin.upcast_ref::<gst::Object>())
+        );
+
+        // Video keeps moving after the switch, including through a loop.
+        let before = frames(&player);
+        wait("video after the switch", || frames(&player) > before + 40);
+        assert_eq!(player.state(), PlayerState::Playing);
+        // The new device has been given sound.
+        let last: Option<gst::Sample> = second.property("last-sample");
+        assert!(last.is_some(), "the new device received sound");
+
+        player.set_audio(&AudioOutput {
+            device: Some("test-b".into()),
+            volume: 1.0,
+            muted: true,
+        });
+        let (gain, muted) = player.audio.level();
+        assert!((gain - 1.0).abs() < 1e-6);
+        assert!(muted);
+    }
+
+    /// An unplugged device makes its element fail mid-stream. The video
+    /// must keep going, with the sound moved to the system default.
+    #[test]
+    fn video_keeps_playing_when_the_audio_device_fails() {
+        init().expect("GStreamer starts");
+        let media = MediaRef {
+            path: CLIP.into(),
+            looping: true,
+        };
+        let failing = gst_app::AppSink::builder().sync(true).build();
+        let received = Arc::new(AtomicU64::new(0));
+        let count = received.clone();
+        failing.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_sample(move |sink| {
+                    let _ = sink.pull_sample();
+                    if count.fetch_add(1, Ordering::SeqCst) < 5 {
+                        return Ok(gst::FlowSuccess::Ok);
+                    }
+                    // What WASAPI does when the device is unplugged.
+                    gst::element_error!(sink, gst::ResourceError::Write, ["device unplugged"]);
+                    Err(gst::FlowError::Error)
+                })
+                .build(),
+        );
+        let failing: gst::Element = failing.upcast();
+        let audio = DeviceSink::for_test(failing.clone()).expect("audio output");
+        let player = GstPlayer::open_with(&media, &AudioOutput::default(), audio).expect("opens");
+        wait("the device failing", || received.load(Ordering::SeqCst) > 5);
+        wait("the failed device leaving", || failing.parent().is_none());
+        let before = frames(&player);
+        wait("video after the failure", || frames(&player) > before + 40);
+        assert_eq!(player.state(), PlayerState::Playing);
+        assert!(player.audio_device_missing());
     }
 }

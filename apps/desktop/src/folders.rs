@@ -1,0 +1,34 @@
+//! Where Lucerna keeps things on this computer.
+
+use std::path::PathBuf;
+
+const APP_FOLDER: &str = "Lucerna Presenter";
+
+/// Lucerna's own data folder: settings and recovery copies.
+pub fn app_data() -> PathBuf {
+    dirs::data_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(APP_FOLDER)
+}
+
+/// The settings file.
+pub fn settings_file() -> PathBuf {
+    app_data().join("settings.json")
+}
+
+/// Autosaved copies of unsaved work.
+pub fn recovery() -> PathBuf {
+    app_data().join("recovery")
+}
+
+/// Where new presentations are saved by default: `Documents\Lucerna
+/// Presenter`. Created on first use.
+pub fn presentations() -> PathBuf {
+    let folder = dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(APP_FOLDER);
+    let _ = std::fs::create_dir_all(&folder);
+    folder
+}

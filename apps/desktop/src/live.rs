@@ -57,6 +57,22 @@ impl Live {
         }
     }
 
+    /// Applies a command and returns the engine's refusal instead of only
+    /// showing it, for callers that must react to it.
+    pub fn try_apply(&mut self, command: Command, cx: &mut Context<Self>) -> Result<(), String> {
+        match self.engine.apply(command) {
+            Ok(events) => {
+                self.last_error = None;
+                if !events.is_empty() {
+                    self.snapshot = self.engine.snapshot();
+                }
+                cx.notify();
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     /// Shows a slide, going live first if needed.
     pub fn show(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
         let command = if self.snapshot.is_live() {

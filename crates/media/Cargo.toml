@@ -14,7 +14,8 @@ mpv = ["dep:libmpv2-sys"]
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 # Web pages through Chromium (CEF) offscreen rendering. Windows and Linux
 # only for now (see src/web.rs). Adds about 200-300 MB of runtime files.
-web = ["dep:cef"]
+# Needs GStreamer too: page sound plays through it to the chosen device.
+web = ["dep:cef", "gstreamer"]
 
 [dependencies]
 lucerna-core = { path = "../core" }

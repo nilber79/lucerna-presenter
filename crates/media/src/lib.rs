@@ -14,7 +14,12 @@ use std::{
 use lucerna_core::MediaRef;
 
 #[cfg(feature = "gstreamer")]
+mod audio;
+#[cfg(feature = "gstreamer")]
 mod gst;
+
+#[cfg(feature = "gstreamer")]
+pub use audio::output_devices;
 #[cfg(feature = "mpv")]
 mod mpv;
 #[cfg(all(feature = "web", not(target_os = "macos")))]
@@ -44,6 +49,37 @@ impl fmt::Debug for VideoFrame {
             .field("height", &self.height)
             .field("sequence", &self.sequence)
             .finish_non_exhaustive()
+    }
+}
+
+/// One of the computer's audio outputs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// Names the device the same way every time; saved in the settings.
+    pub id: String,
+    /// Name for the operator, as the system shows it.
+    pub name: String,
+}
+
+/// Where media sound goes and how loud. These are app settings, not part
+/// of a presentation, so they follow the computer, not the file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioOutput {
+    /// An [`AudioDevice::id`], or `None` for the system default.
+    pub device: Option<String>,
+    /// From 0 (silent) to 1 (full), as heard.
+    pub volume: f64,
+    /// Silences sound without losing the volume.
+    pub muted: bool,
+}
+
+impl Default for AudioOutput {
+    fn default() -> Self {
+        Self {
+            device: None,
+            volume: 1.0,
+            muted: false,
+        }
     }
 }
 
@@ -97,10 +133,11 @@ impl Backend {
     /// Backends compiled into this build.
     pub fn available() -> Vec<Backend> {
         [
-            #[cfg(feature = "mpv")]
-            Backend::Mpv,
+            // GStreamer first: it is the default engine (ADR-0005).
             #[cfg(feature = "gstreamer")]
             Backend::Gstreamer,
+            #[cfg(feature = "mpv")]
+            Backend::Mpv,
         ]
         .to_vec()
     }
@@ -126,6 +163,13 @@ pub trait Player: Send {
     fn latest_frame(&self) -> Option<Arc<VideoFrame>>;
     /// Numbers for the measurement overlay.
     fn stats(&self) -> PlayerStats;
+    /// Applies a new device, volume or mute while playing.
+    fn set_audio(&self, output: &AudioOutput);
+    /// Whether the chosen device wasn't found, so sound plays on the system
+    /// default instead.
+    fn audio_device_missing(&self) -> bool {
+        false
+    }
 }
 
 /// Why a player couldn't be created.
@@ -142,18 +186,24 @@ impl std::error::Error for OpenError {}
 
 /// Opens `media` and starts playing it: web pages through Chromium,
 /// anything else with `backend`.
-pub fn open(media: &MediaRef, backend: Backend) -> Result<Box<dyn Player>, OpenError> {
+pub fn open(
+    media: &MediaRef,
+    backend: Backend,
+    output: &AudioOutput,
+) -> Result<Box<dyn Player>, OpenError> {
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     if web::is_web(media) {
-        return web::WebPage::open(media).map(|p| Box::new(p) as Box<dyn Player>);
+        return web::WebPage::open(media, output).map(|p| Box::new(p) as Box<dyn Player>);
     }
     match backend {
         #[cfg(feature = "mpv")]
-        Backend::Mpv => mpv::MpvPlayer::open(media).map(|p| Box::new(p) as Box<dyn Player>),
+        Backend::Mpv => mpv::MpvPlayer::open(media, output).map(|p| Box::new(p) as Box<dyn Player>),
         #[cfg(not(feature = "mpv"))]
         Backend::Mpv => Err(OpenError("this build has no libmpv backend".into())),
         #[cfg(feature = "gstreamer")]
-        Backend::Gstreamer => gst::GstPlayer::open(media).map(|p| Box::new(p) as Box<dyn Player>),
+        Backend::Gstreamer => {
+            gst::GstPlayer::open(media, output).map(|p| Box::new(p) as Box<dyn Player>)
+        }
         #[cfg(not(feature = "gstreamer"))]
         Backend::Gstreamer => Err(OpenError("this build has no GStreamer backend".into())),
     }

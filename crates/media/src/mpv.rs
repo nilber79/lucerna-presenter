@@ -26,7 +26,7 @@ use std::{
 use libmpv2_sys as sys;
 use lucerna_core::MediaRef;
 
-use crate::{OpenError, Player, PlayerState, PlayerStats, VideoFrame};
+use crate::{AudioOutput, OpenError, Player, PlayerState, PlayerStats, VideoFrame};
 
 /// The mpv client handle. mpv's client API is thread-safe, so the handle may
 /// be shared between threads; it is destroyed once, in `MpvPlayer::drop`,
@@ -75,7 +75,7 @@ pub struct MpvPlayer {
 
 impl MpvPlayer {
     /// Creates an mpv instance, starts its threads and loads the file.
-    pub fn open(media: &MediaRef) -> Result<Self, OpenError> {
+    pub fn open(media: &MediaRef, output: &AudioOutput) -> Result<Self, OpenError> {
         // SAFETY: mpv_create has no preconditions; a null result is handled.
         let raw = unsafe { sys::mpv_create() };
         if raw.is_null() {
@@ -87,6 +87,10 @@ impl MpvPlayer {
             unsafe { sys::mpv_terminate_destroy(handle.0) }
         };
 
+        // mpv's volume is already "as heard" (cubic), 0-100. It plays to
+        // the system default device: choosing one is GStreamer only, since
+        // libmpv goes away once the GPU path is proven (ADR-0005).
+        let volume = format!("{:.0}", output.volume.clamp(0.0, 1.0) * 100.0);
         let options = [
             ("vo", "libmpv"),
             ("hwdec", "auto-copy-safe"),
@@ -95,6 +99,8 @@ impl MpvPlayer {
             ("terminal", "no"),
             ("input-default-bindings", "no"),
             ("audio-display", "no"),
+            ("volume", volume.as_str()),
+            ("mute", if output.muted { "yes" } else { "no" }),
         ];
         for (name, value) in options {
             if let Err(error) = set_option(&handle, name, value) {
@@ -238,6 +244,16 @@ impl MpvPlayer {
 }
 
 impl Player for MpvPlayer {
+    fn set_audio(&self, output: &AudioOutput) {
+        let volume = format!("{:.0}", output.volume.clamp(0.0, 1.0) * 100.0);
+        let _ = set_property(&self.handle, "volume", &volume);
+        let _ = set_property(
+            &self.handle,
+            "mute",
+            if output.muted { "yes" } else { "no" },
+        );
+    }
+
     fn play(&self) {
         self.set_pause(false);
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());

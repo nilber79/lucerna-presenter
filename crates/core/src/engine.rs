@@ -37,6 +37,10 @@ pub enum Command {
     /// Prepare a presentation. Refused while a presentation is live, so the
     /// show on screen can't be swapped out by accident.
     Load(Presentation),
+    /// Replace the prepared presentation with an edited copy. Allowed while
+    /// live, so an edit can reach the screen at once, as long as the live
+    /// slide still exists in the edited copy.
+    Update(Presentation),
     /// Remove the prepared presentation. Refused while live.
     Unload,
     /// Start showing the presentation, at the given slide or, if `None`, at
@@ -66,6 +70,8 @@ pub enum Command {
 pub enum Event {
     /// A presentation was loaded.
     Loaded,
+    /// The prepared presentation was replaced by an edited copy.
+    Updated,
     /// The loaded presentation was removed.
     Unloaded,
     /// The presentation went live at this position.
@@ -198,6 +204,16 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             }
             state.presentation = Some(Arc::new(presentation));
             Ok(vec![Event::Loaded])
+        }
+        Command::Update(presentation) => {
+            if state.presentation.is_none() {
+                return Err(EngineError::NoPresentation);
+            }
+            if let Some(cursor) = state.cursor {
+                check(&presentation, cursor)?;
+            }
+            state.presentation = Some(Arc::new(presentation));
+            Ok(vec![Event::Updated])
         }
         Command::Unload => {
             if state.is_live() {
@@ -370,6 +386,42 @@ mod tests {
 
     fn cursor(engine: &Engine) -> Cursor {
         engine.snapshot().cursor.expect("live")
+    }
+
+    #[test]
+    fn update_while_live_keeps_the_position() {
+        let mut engine = live_engine();
+        engine.apply(Command::Next).unwrap();
+        let mut edited = sample();
+        edited.name = "Edited".into();
+        let events = engine.apply(Command::Update(edited)).unwrap();
+        assert_eq!(events, vec![Event::Updated]);
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.presentation.as_ref().unwrap().name, "Edited");
+        assert_eq!(snapshot.cursor, Some(Cursor::new(0, 1)));
+    }
+
+    #[test]
+    fn update_that_removes_the_live_slide_is_refused() {
+        let mut engine = live_engine();
+        engine.apply(Command::Next).unwrap();
+        let mut edited = sample();
+        edited.items[0].slides.truncate(1);
+        let before = engine.snapshot();
+        assert_eq!(
+            engine.apply(Command::Update(edited)),
+            Err(EngineError::OutOfRange(Cursor::new(0, 1)))
+        );
+        assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn update_needs_a_loaded_presentation() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.apply(Command::Update(sample())),
+            Err(EngineError::NoPresentation)
+        );
     }
 
     #[test]

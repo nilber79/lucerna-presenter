@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "presentation": {
+    "id": 3,
+    "name": "Fixture service",
+    "items": [
+      {
+        "id": 1,
+        "name": "Opening",
+        "slides": [
+          {
+            "id": 1,
+            "elements": [
+              {
+                "type": "text",
+                "text": "Welcome",
+                "bounds": { "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0 }
+              }
+            ],
+            "stage_notes": "Stage only",
+            "background": { "path": "https://example.com/page", "looping": true }
+          }
+        ]
+      }
+    ]
+  }
+}

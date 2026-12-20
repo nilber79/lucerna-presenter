@@ -3356,12 +3356,14 @@ name = "lucerna-desktop"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "dirs",
  "gpui",
  "gpui_platform",
  "image",
  "jiff",
  "lucerna-core",
  "lucerna-media",
+ "lucerna-storage",
  "raw-window-handle",
  "sysinfo 0.40.5",
  "windows 0.62.2",
@@ -3378,6 +3380,16 @@ dependencies = [
  "gstreamer-video",
  "libmpv2-sys",
  "lucerna-core",
+]
+
+[[package]]
+name = "lucerna-storage"
+version = "0.0.1"
+dependencies = [
+ "lucerna-core",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

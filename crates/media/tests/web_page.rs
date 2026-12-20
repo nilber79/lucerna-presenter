@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 #[cfg(not(target_os = "macos"))]
 fn main() {
     use lucerna_core::MediaRef;
-    use lucerna_media::{Backend, PlayerState, open, web};
+    use lucerna_media::{AudioOutput, Backend, PlayerState, open, web};
 
     if let Some(code) = web::run_helper_process() {
         std::process::exit(code);
@@ -23,7 +23,8 @@ fn main() {
         requestAnimationFrame(f)}requestAnimationFrame(f)</script></body>";
     let media = MediaRef::looping(format!("data:text/html,{html}"));
     assert!(web::is_web(&media));
-    let page = open(&media, Backend::available()[0]).expect("Chromium opens the page");
+    let page = open(&media, Backend::available()[0], &AudioOutput::default())
+        .expect("Chromium opens the page");
 
     let deadline = Instant::now() + Duration::from_secs(60);
     let frame = loop {

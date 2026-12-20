@@ -1,4 +1,4 @@
-//! Lucerna Presenter desktop app (milestone M3 spike).
+//! Lucerna Presenter desktop app (milestone M4).
 //!
 //! Opens the operator window, lets the operator put an audience output and a
 //! stage output on chosen displays, and drives them from the core engine.
@@ -8,6 +8,9 @@
 
 mod audience;
 mod demo;
+mod document;
+mod file_actions;
+mod folders;
 mod fonts;
 mod live;
 mod media;
@@ -15,6 +18,7 @@ mod operator;
 mod outputs;
 #[cfg(windows)]
 mod platform_windows;
+mod settings;
 mod slide;
 mod stage;
 mod theme;
@@ -25,7 +29,10 @@ use gpui::{
 };
 use lucerna_core::Command;
 
-use crate::{live::Live, media::Media, operator::OperatorWindow, outputs::Outputs};
+use crate::{
+    document::Document, live::Live, media::Media, operator::OperatorWindow, outputs::Outputs,
+    settings::AppSettings,
+};
 
 actions!(
     lucerna,
@@ -42,6 +49,14 @@ actions!(
         GoLive,
         /// Show or hide the measurement overlay.
         ToggleMeasurements,
+        /// Start a new presentation.
+        NewFile,
+        /// Open a presentation file.
+        OpenFile,
+        /// Save the presentation.
+        SaveFile,
+        /// Save the presentation to a new file.
+        SaveFileAs,
     ]
 );
 
@@ -58,8 +73,11 @@ fn main() {
         }
         cx.set_quit_mode(QuitMode::Explicit);
 
-        let live = cx.new(|_| Live::new(demo::presentation()));
-        let media = cx.new(|cx| Media::new(live.clone(), cx));
+        let settings = cx.new(|_| AppSettings::load());
+        let presentation = demo::presentation();
+        let live = cx.new(|_| Live::new(presentation.clone()));
+        let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
+        let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
         let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), cx));
         bind_keys(cx, &live, &media);
 
@@ -78,16 +96,45 @@ fn main() {
         let operator_outputs = outputs.clone();
         let operator_media = media.clone();
         cx.open_window(options, move |window, cx| {
-            window.on_window_should_close(cx, |_, cx| {
-                cx.quit();
-                true
+            let closing = document.clone();
+            window.on_window_should_close(cx, move |window, cx| {
+                if closing.read(cx).dirty() {
+                    file_actions::confirm_then(closing.clone(), window, cx, |cx| cx.quit());
+                    false
+                } else {
+                    cx.quit();
+                    true
+                }
             });
-            cx.new(|cx| OperatorWindow::new(operator_live, operator_outputs, operator_media, cx))
+            let recovering = document.clone();
+            window.defer(cx, move |window, cx| {
+                file_actions::offer_recovery(recovering, window, cx)
+            });
+            let view = cx.new(|cx| {
+                OperatorWindow::new(
+                    operator_live,
+                    operator_outputs,
+                    operator_media,
+                    document,
+                    settings,
+                    cx,
+                )
+            });
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            view
         })
         .detach();
         cx.activate(true);
     });
 }
+
+/// The modifier for file shortcuts: Command on macOS, Ctrl elsewhere.
+/// New, Open, Save and Save as: Cmd on macOS, Ctrl elsewhere.
+#[cfg(target_os = "macos")]
+const FILE_KEYS: [&str; 4] = ["cmd-n", "cmd-o", "cmd-s", "cmd-shift-s"];
+#[cfg(not(target_os = "macos"))]
+const FILE_KEYS: [&str; 4] = ["ctrl-n", "ctrl-o", "ctrl-s", "ctrl-shift-s"];
 
 /// Keys work in every window, so a click on an output can't take the
 /// controls away from the operator.
@@ -104,6 +151,10 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media
         KeyBinding::new("b", ToggleBlank, None),
         KeyBinding::new("enter", GoLive, None),
         KeyBinding::new("f9", ToggleMeasurements, None),
+        KeyBinding::new(FILE_KEYS[0], NewFile, None),
+        KeyBinding::new(FILE_KEYS[1], OpenFile, None),
+        KeyBinding::new(FILE_KEYS[2], SaveFile, None),
+        KeyBinding::new(FILE_KEYS[3], SaveFileAs, None),
     ]);
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));

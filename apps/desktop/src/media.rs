@@ -17,10 +17,20 @@ use std::{
 use gpui::{Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
 use lucerna_core::{Cursor, MediaRef};
-use lucerna_media::{Backend, Player, PlayerState, PlayerStats};
+use lucerna_media::{AudioDevice, AudioOutput, Backend, Player, PlayerState, PlayerStats};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-use crate::live::Live;
+use crate::{live::Live, settings::AppSettings};
+
+/// The media layer's audio settings from the app settings.
+fn audio_output(settings: &AppSettings) -> AudioOutput {
+    let settings = settings.get();
+    AudioOutput {
+        device: settings.audio_device.clone(),
+        volume: settings.volume,
+        muted: settings.muted,
+    }
+}
 
 /// How far back the per-second numbers look.
 const WINDOW: Duration = Duration::from_secs(1);
@@ -39,9 +49,23 @@ pub struct Media {
     last_error: Option<String>,
     overlay: bool,
     measure: Measure,
+    /// Device, volume and mute from the app settings.
+    output: AudioOutput,
+    /// What players were last told: the chosen device while it is
+    /// connected, the system default while it isn't.
+    applied: AudioOutput,
+    /// The computer's audio outputs, once listed.
+    devices: Option<Vec<AudioDevice>>,
+    /// The device listing running now, if any.
+    listing: Option<Task<()>>,
+    _device_poll: Task<()>,
     _observe: Subscription,
+    _observe_settings: Subscription,
     _watch: Task<()>,
 }
+
+/// How often Media looks for audio devices coming and going.
+const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How often Media checks whether the player started or stopped moving.
 const WATCH_INTERVAL: Duration = Duration::from_millis(100);
@@ -55,8 +79,13 @@ struct Current {
 
 impl Media {
     /// Starts following the live slide's background.
-    pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
+    pub fn new(live: Entity<Live>, settings: Entity<AppSettings>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&live, |media, _, cx| media.sync(cx));
+        let observe_settings = cx.observe(&settings, |media, settings, cx| {
+            let output = audio_output(settings.read(cx));
+            media.set_output(output, cx);
+        });
+        let output = audio_output(settings.read(cx));
         // Outputs redraw every display frame only while video moves. Tell
         // them whenever that changes (a video starting, ending, pausing or
         // looping), or an output that stopped redrawing would freeze on its
@@ -77,23 +106,129 @@ impl Media {
                 }
             }
         });
+        // Notice devices being unplugged or plugged back in.
+        let device_poll = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(DEVICE_POLL_INTERVAL).await;
+                let alive = this.update(cx, |media, cx| media.poll_devices(cx));
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
         let mut media = Self {
             live,
             backend: Backend::available()
                 .first()
                 .copied()
-                .unwrap_or(Backend::Mpv),
+                .unwrap_or(Backend::Gstreamer),
             replacement: None,
             replaced_at: None,
             current: None,
             last_error: None,
             overlay: false,
             measure: Measure::new(),
+            applied: output.clone(),
+            output,
+            devices: None,
+            listing: None,
+            _device_poll: device_poll,
             _observe: observe,
+            _observe_settings: observe_settings,
             _watch: watch,
         };
         media.sync(cx);
+        media.refresh_devices(cx);
         media
+    }
+
+    /// Lists the computer's audio outputs again, in the background (it
+    /// can take a moment). Runs every second, so devices being unplugged or
+    /// plugged back in are noticed; "Refresh list" runs it at once.
+    pub fn refresh_devices(&mut self, cx: &mut Context<Self>) {
+        let listing = cx
+            .background_executor()
+            .spawn(async { lucerna_media::output_devices() });
+        self.listing = Some(cx.spawn(async move |this, cx| {
+            let listed = listing.await;
+            let _ = this.update(cx, |media, cx| {
+                media.listing = None;
+                let devices = match listed {
+                    Ok(devices) => devices,
+                    // Keep the last good list rather than declaring every
+                    // device gone because one listing failed.
+                    Err(_) if media.devices.is_some() => return,
+                    Err(error) => {
+                        media.last_error = Some(error.to_string());
+                        Vec::new()
+                    }
+                };
+                if media.devices.as_ref() != Some(&devices) {
+                    media.devices = Some(devices);
+                    media.apply_output(cx);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    fn poll_devices(&mut self, cx: &mut Context<Self>) {
+        if self.listing.is_none() {
+            self.refresh_devices(cx);
+        }
+    }
+
+    /// Whether the chosen device is known to be disconnected.
+    fn chosen_missing(&self) -> bool {
+        match (&self.output.device, &self.devices) {
+            (Some(id), Some(devices)) => !devices.iter().any(|d| &d.id == id),
+            _ => false,
+        }
+    }
+
+    /// The output players should use now: the chosen device, or the system
+    /// default while the chosen one is disconnected.
+    fn effective_output(&self) -> AudioOutput {
+        let mut output = self.output.clone();
+        if self.chosen_missing() {
+            output.device = None;
+        }
+        output
+    }
+
+    fn apply_output(&mut self, _cx: &mut Context<Self>) {
+        let output = self.effective_output();
+        if output == self.applied {
+            return;
+        }
+        self.applied = output;
+        if let Some(current) = &self.current {
+            current.player.set_audio(&self.applied);
+        }
+    }
+
+    /// The computer's audio outputs, or `None` while they are being listed.
+    pub fn devices(&self) -> Option<&[AudioDevice]> {
+        self.devices.as_deref()
+    }
+
+    /// Whether the playing media couldn't find the chosen device and plays
+    /// on the system default instead.
+    pub fn device_missing(&self) -> bool {
+        self.chosen_missing()
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|c| c.player.audio_device_missing())
+    }
+
+    fn set_output(&mut self, output: AudioOutput, cx: &mut Context<Self>) {
+        if output == self.output {
+            return;
+        }
+        self.output = output;
+        self.apply_output(cx);
+        cx.notify();
     }
 
     /// The video the live slide wants, whether or not the output is blanked:
@@ -130,7 +265,7 @@ impl Media {
         }
         self.measure.reset();
         if let Some(media) = wanted {
-            match lucerna_media::open(&media, self.backend) {
+            match lucerna_media::open(&media, self.backend, &self.applied) {
                 Ok(player) => {
                     self.last_error = None;
                     self.current = Some(Current {

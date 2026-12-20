@@ -23,7 +23,9 @@ use std::{
 use cef::{args::Args, *};
 use lucerna_core::MediaRef;
 
-use crate::{OpenError, Player, PlayerState, PlayerStats, VideoFrame};
+use crate::{
+    AudioOutput, OpenError, Player, PlayerState, PlayerStats, VideoFrame, audio::PacketPlayer,
+};
 
 /// The size pages are laid out and drawn at, in pixels.
 pub const PAGE_SIZE: (u32, u32) = (1920, 1080);
@@ -124,6 +126,13 @@ struct Shared {
     /// Set when the player is dropped, so a browser CEF creates after that
     /// closes at once.
     closed: AtomicBool,
+    /// Where the page's sound goes. Chromium hands the sound to us instead
+    /// of playing it itself, so it follows the operator's device choice.
+    output: Mutex<AudioOutput>,
+    /// The page's sound while a stream is running.
+    sound: Mutex<Option<PacketPlayer>>,
+    /// Why the page's sound couldn't play, for the operator.
+    sound_error: Mutex<Option<String>>,
 }
 
 /// CEF objects are reference counted with thread-safe counts, and the
@@ -140,9 +149,12 @@ pub struct WebPage {
 
 impl WebPage {
     /// Starts CEF if needed and opens the page.
-    pub fn open(media: &MediaRef) -> Result<Self, OpenError> {
+    pub fn open(media: &MediaRef, output: &AudioOutput) -> Result<Self, OpenError> {
         start()?;
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared {
+            output: Mutex::new(output.clone()),
+            ..Shared::default()
+        });
         let url = page_url(&media.path)?;
         let window_info = WindowInfo {
             windowless_rendering_enabled: 1,
@@ -184,7 +196,28 @@ impl Player for WebPage {
 
     fn pause(&self) {}
 
+    fn set_audio(&self, output: &AudioOutput) {
+        *self.shared.output.lock().unwrap_or_else(|e| e.into_inner()) = output.clone();
+        let sound = self.shared.sound.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(Err(error)) = sound.as_ref().map(|sound| sound.set_output(output)) {
+            *self
+                .shared
+                .sound_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
+        }
+    }
+
     fn state(&self) -> PlayerState {
+        if let Some(error) = self
+            .shared
+            .sound_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return PlayerState::Failed(format!("page sound: {error}"));
+        }
         if self.shared.frames.load(Ordering::Relaxed) == 0 {
             PlayerState::Loading
         } else {
@@ -228,6 +261,11 @@ impl Drop for WebPage {
         if let Some(host) = browser.and_then(|b| b.0.host()) {
             host.close_browser(1);
         }
+        self.shared
+            .sound
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
     }
 }
 
@@ -363,13 +401,108 @@ wrap_life_span_handler! {
     }
 }
 
+#[derive(Clone)]
+struct PageSound {
+    shared: Arc<Shared>,
+}
+
+wrap_audio_handler! {
+    struct AudioHandlerBuilder {
+        handler: PageSound,
+    }
+
+    impl AudioHandler {
+        // Returning 1 takes the page's sound instead of letting Chromium
+        // play it on the system default device. CEF fills in the format.
+        fn audio_parameters(
+            &self,
+            _browser: Option<&mut Browser>,
+            _params: Option<&mut AudioParameters>,
+        ) -> ::std::os::raw::c_int {
+            1
+        }
+
+        fn on_audio_stream_started(
+            &self,
+            _browser: Option<&mut Browser>,
+            params: Option<&AudioParameters>,
+            channels: ::std::os::raw::c_int,
+        ) {
+            let shared = &self.handler.shared;
+            let rate = params.map_or(0, |p| p.sample_rate.max(0) as u32);
+            let output = shared.output.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let started = PacketPlayer::start(rate, channels.max(0) as usize, &output);
+            let mut sound = shared.sound.lock().unwrap_or_else(|e| e.into_inner());
+            match started {
+                Ok(player) => *sound = Some(player),
+                Err(error) => {
+                    *sound = None;
+                    *shared.sound_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(error.to_string());
+                }
+            }
+        }
+
+        fn on_audio_stream_packet(
+            &self,
+            _browser: Option<&mut Browser>,
+            data: *mut *const f32,
+            frames: ::std::os::raw::c_int,
+            _pts: i64,
+        ) {
+            let shared = &self.handler.shared;
+            let sound = shared.sound.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(sound) = sound.as_ref() else {
+                return;
+            };
+            if data.is_null() || frames <= 0 {
+                return;
+            }
+            let channels = sound.channels();
+            // SAFETY: CEF passes one pointer per channel (the count given in
+            // on_audio_stream_started), each to `frames` samples, valid for
+            // the duration of this call.
+            let planes: Vec<&[f32]> = unsafe {
+                std::slice::from_raw_parts(data, channels)
+                    .iter()
+                    .filter(|plane| !plane.is_null())
+                    .map(|plane| std::slice::from_raw_parts(*plane, frames as usize))
+                    .collect()
+            };
+            sound.push(&planes);
+        }
+
+        fn on_audio_stream_stopped(&self, _browser: Option<&mut Browser>) {
+            self.handler
+                .shared
+                .sound
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+        }
+
+        fn on_audio_stream_error(&self, _browser: Option<&mut Browser>, message: Option<&CefString>) {
+            let shared = &self.handler.shared;
+            shared.sound.lock().unwrap_or_else(|e| e.into_inner()).take();
+            *shared.sound_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(
+                message.map_or_else(|| "Chromium reported a sound error".into(), |m| m.to_string()),
+            );
+        }
+    }
+}
+
 wrap_client! {
     struct ClientBuilder {
         render_handler: RenderHandler,
         life_span_handler: LifeSpanHandler,
+        audio_handler: AudioHandler,
     }
 
     impl Client {
+        fn audio_handler(&self) -> Option<cef::AudioHandler> {
+            Some(self.audio_handler.clone())
+        }
+
         fn render_handler(&self) -> Option<cef::RenderHandler> {
             Some(self.render_handler.clone())
         }
@@ -386,7 +519,10 @@ impl ClientBuilder {
             RenderHandlerBuilder::new(PageRenderer {
                 shared: shared.clone(),
             }),
-            LifeSpanHandlerBuilder::new(PageLifeSpan { shared }),
+            LifeSpanHandlerBuilder::new(PageLifeSpan {
+                shared: shared.clone(),
+            }),
+            AudioHandlerBuilder::new(PageSound { shared }),
         )
     }
 }

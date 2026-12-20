@@ -1,0 +1,175 @@
+//! Saving, opening and recovering real files in a temporary folder.
+
+use std::fs;
+
+use lucerna_core::{Item, MediaRef, Presentation, Slide};
+use lucerna_storage::{StorageError, missing_media, open, recovery, save};
+
+fn sample(dir: &std::path::Path) -> Presentation {
+    let beside = dir.join("media").join("intro.mp4");
+    Presentation::new(
+        7,
+        "Sunday Service",
+        vec![
+            Item::new(
+                1,
+                "Welcome",
+                vec![
+                    Slide::text(1, "Welcome\nto church").with_stage_notes("Smile"),
+                    Slide::text(2, "")
+                        .with_background(MediaRef::looping(beside.to_string_lossy().into_owned())),
+                ],
+            ),
+            Item::new(
+                2,
+                "Lyrics page",
+                vec![Slide::text(1, "").with_background(MediaRef {
+                    path: "https://example.com/lyrics".into(),
+                    looping: false,
+                })],
+            ),
+        ],
+    )
+}
+
+#[test]
+fn save_and_open_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Sunday Service.lucerna");
+    let presentation = sample(dir.path());
+    save(&path, &presentation).unwrap();
+    assert_eq!(open(&path).unwrap(), presentation);
+
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"schema_version\": 1"));
+    assert!(text.contains("\"path\": \"media/intro.mp4\""), "{text}");
+    assert!(!dir.path().join(".Sunday Service.lucerna.saving").exists());
+}
+
+#[test]
+fn moving_the_folder_keeps_media_beside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.lucerna");
+    save(&path, &sample(dir.path())).unwrap();
+
+    let moved = tempfile::tempdir().unwrap();
+    let new_path = moved.path().join("a.lucerna");
+    fs::copy(&path, &new_path).unwrap();
+    let opened = open(&new_path).unwrap();
+    let background = opened.items[0].slides[1].background.as_ref().unwrap();
+    assert_eq!(
+        background.path,
+        moved
+            .path()
+            .join("media")
+            .join("intro.mp4")
+            .to_string_lossy()
+    );
+}
+
+#[test]
+fn a_crash_during_save_leaves_the_old_file_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.lucerna");
+    let first = sample(dir.path());
+    save(&path, &first).unwrap();
+
+    // A crash after writing part of the temporary file and before the
+    // rename: the leftover is ignored and the saved file still opens.
+    fs::write(dir.path().join(".a.lucerna.saving"), b"{\"schema_ver").unwrap();
+    assert_eq!(open(&path).unwrap(), first);
+
+    // The next save replaces the leftover and the file.
+    let mut second = first.clone();
+    second.name = "Evening".into();
+    save(&path, &second).unwrap();
+    assert_eq!(open(&path).unwrap().name, "Evening");
+    assert!(!dir.path().join(".a.lucerna.saving").exists());
+}
+
+#[test]
+fn a_failed_save_keeps_the_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.lucerna");
+    save(&path, &sample(dir.path())).unwrap();
+    let before = fs::read(&path).unwrap();
+    // The temporary file can't be created where a folder of that name is.
+    fs::create_dir(dir.path().join(".a.lucerna.saving")).unwrap();
+    assert!(matches!(
+        save(&path, &Presentation::new(1, "x", vec![])),
+        Err(StorageError::Io { .. })
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn corrupt_and_future_files_are_refused_clearly() {
+    let dir = tempfile::tempdir().unwrap();
+    let corrupt = dir.path().join("bad.lucerna");
+    fs::write(&corrupt, b"this is not json").unwrap();
+    let error = open(&corrupt).unwrap_err();
+    assert!(matches!(error, StorageError::Corrupt(_)));
+    assert!(
+        error
+            .to_string()
+            .contains("not a readable Lucerna presentation")
+    );
+
+    let wrong_shape = dir.path().join("shape.lucerna");
+    fs::write(
+        &wrong_shape,
+        br#"{"schema_version": 1, "presentation": {"name": 5}}"#,
+    )
+    .unwrap();
+    assert!(matches!(open(&wrong_shape), Err(StorageError::Corrupt(_))));
+
+    let future = dir.path().join("future.lucerna");
+    fs::write(&future, br#"{"schema_version": 99, "presentation": {}}"#).unwrap();
+    let error = open(&future).unwrap_err();
+    assert!(matches!(error, StorageError::TooNew { found: 99, .. }));
+    assert!(error.to_string().contains("newer Lucerna Presenter"));
+}
+
+#[test]
+fn version_1_fixture_still_opens() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("v1.lucerna");
+    let opened = open(&fixture).unwrap();
+    assert_eq!(opened.name, "Fixture service");
+    assert_eq!(opened.items.len(), 1);
+    assert_eq!(opened.items[0].slides[0].stage_notes, "Stage only");
+}
+
+#[test]
+fn missing_media_is_listed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut presentation = sample(dir.path());
+    let again = presentation.items[0].slides[1].clone();
+    presentation.items[1].slides.push(again);
+    let missing = missing_media(&presentation);
+    assert_eq!(missing.len(), 1);
+    assert!(missing[0].ends_with("intro.mp4"));
+}
+
+#[test]
+fn recovery_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("recovery");
+    let presentation = sample(dir.path());
+    let original = dir.path().join("Sunday Service.lucerna");
+
+    let file = recovery::autosave(&folder, &presentation, Some(&original)).unwrap();
+    fs::write(folder.join("junk.recovery"), b"nope").unwrap();
+
+    let (found, broken) = recovery::list(&folder);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].presentation, presentation);
+    assert_eq!(found[0].original.as_deref(), Some(original.as_path()));
+    assert_eq!(broken.len(), 1);
+
+    recovery::discard(&file).unwrap();
+    recovery::discard(&file).unwrap();
+    assert!(recovery::list(&folder).0.is_empty());
+}
