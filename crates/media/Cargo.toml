@@ -12,6 +12,9 @@ default = ["mpv", "gstreamer"]
 mpv = ["dep:libmpv2-sys"]
 # GStreamer backend. Needs GStreamer 1.20+ at build and run time.
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+# Web pages through Chromium (CEF) offscreen rendering. Windows and Linux
+# only for now (see src/web.rs). Adds about 200-300 MB of runtime files.
+web = ["dep:cef"]
 
 [dependencies]
 lucerna-core = { path = "../core" }
@@ -19,6 +22,16 @@ libmpv2-sys = { version = "4.0.1", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cef = { version = "=158.1.1", optional = true }
+
+# Chromium runs helper processes by starting the test program again, so
+# this test has its own main instead of the standard test runner.
+[[test]]
+name = "web_page"
+harness = false
+required-features = ["web"]
 
 [lints]
 workspace = true

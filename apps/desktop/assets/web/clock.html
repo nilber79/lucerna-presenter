@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Lucerna web test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #071629; color: #fff;
+    font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #time { position: absolute; top: 150px; width: 100%; text-align: center;
+    font-size: 120px; font-weight: 600; letter-spacing: 4px; color: #8FA3BF; }
+  #ms { position: absolute; top: 300px; width: 100%; text-align: center;
+    font-size: 64px; color: #F5A623; font-variant-numeric: tabular-nums; }
+  #bar { position: absolute; bottom: 80px; left: 0; width: 120px; height: 40px;
+    background: #F5A623; border-radius: 8px; }
+  #label { position: absolute; top: 60px; width: 100%; text-align: center;
+    font-size: 40px; color: #8FA3BF; }
+</style>
+</head>
+<body>
+<div id="label">Web page test · the bar should glide without jumps</div>
+<div id="time"></div>
+<div id="ms"></div>
+<div id="bar"></div>
+<script>
+  const time = document.getElementById("time");
+  const ms = document.getElementById("ms");
+  const bar = document.getElementById("bar");
+  let frames = 0, last = performance.now(), fps = 0;
+  function tick(now) {
+    const d = new Date();
+    time.textContent = d.toLocaleTimeString([], { hour12: false });
+    frames++;
+    if (now - last >= 1000) { fps = Math.round(frames * 1000 / (now - last)); frames = 0; last = now; }
+    ms.textContent = String(d.getMilliseconds()).padStart(3, "0") + " ms · page draws " + fps + " fps";
+    const x = (now / 4) % (window.innerWidth + 120) - 120;
+    bar.style.transform = "translateX(" + x + "px)";
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

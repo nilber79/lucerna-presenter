@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
-use lucerna_core::MediaRef;
+use lucerna_core::{Cursor, MediaRef};
 use lucerna_media::{Backend, Player, PlayerState, PlayerStats};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
@@ -32,6 +32,9 @@ pub struct Media {
     /// A video the operator opened, used behind every slide instead of the
     /// slides' own backgrounds.
     replacement: Option<MediaRef>,
+    /// The live slide when the replacement was opened. Moving to another
+    /// slide that has its own background ends the replacement.
+    replaced_at: Option<Cursor>,
     current: Option<Current>,
     last_error: Option<String>,
     overlay: bool,
@@ -81,6 +84,7 @@ impl Media {
                 .copied()
                 .unwrap_or(Backend::Mpv),
             replacement: None,
+            replaced_at: None,
             current: None,
             last_error: None,
             overlay: false,
@@ -106,6 +110,17 @@ impl Media {
     /// Starts, keeps or stops the player to match the live slide. The same
     /// video on the next slide keeps playing without a restart.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        if self.replacement.is_some() {
+            let snapshot = self.live.read(cx).snapshot();
+            let moved = snapshot.cursor != self.replaced_at;
+            let own_background = snapshot
+                .current_slide()
+                .is_some_and(|slide| slide.background.is_some());
+            if moved && own_background {
+                self.replacement = None;
+                self.replaced_at = None;
+            }
+        }
         let wanted = self.wanted(cx);
         if self.current.as_ref().map(|c| &c.media) == wanted.as_ref() {
             return;
@@ -131,9 +146,11 @@ impl Media {
         cx.notify();
     }
 
-    /// Plays `path` behind every slide until [`Media::use_slide_backgrounds`].
+    /// Plays `path` behind every slide until [`Media::use_slide_backgrounds`]
+    /// or until another slide with its own background goes live.
     pub fn replace_with(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.replacement = Some(MediaRef::looping(path.to_string_lossy()));
+        self.replaced_at = self.live.read(cx).snapshot().cursor;
         self.sync(cx);
     }
 
@@ -155,9 +172,33 @@ impl Media {
         cx.notify();
     }
 
+    /// Shows a web address behind every slide, like an opened video. Text
+    /// that isn't a web address is reported, not opened.
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    pub fn show_web_address(&mut self, text: &str, cx: &mut Context<Self>) {
+        let address = if text.contains("://") {
+            text.to_string()
+        } else {
+            format!("https://{text}")
+        };
+        let media = MediaRef::looping(address);
+        if text.is_empty()
+            || text.contains(char::is_whitespace)
+            || !lucerna_media::web::is_web(&media)
+        {
+            self.last_error = Some("Copy a web address first, then click again".into());
+            cx.notify();
+            return;
+        }
+        self.replacement = Some(media);
+        self.replaced_at = self.live.read(cx).snapshot().cursor;
+        self.sync(cx);
+    }
+
     /// Goes back to each slide's own background.
     pub fn use_slide_backgrounds(&mut self, cx: &mut Context<Self>) {
         self.replacement = None;
+        self.replaced_at = None;
         self.sync(cx);
     }
 
@@ -245,7 +286,12 @@ impl Media {
         };
         let stats: PlayerStats = current.player.stats();
         let state = current.player.state();
-        lines.push(format!("Video: {}", file_name(&current.media.path)));
+        let name = if current.media.path.starts_with("data:") {
+            "built-in web page"
+        } else {
+            file_name(&current.media.path)
+        };
+        lines.push(format!("Video: {name}"));
         lines.push(format!(
             "Backend: {} · state {state:?} · video decoding {}",
             stats.backend,

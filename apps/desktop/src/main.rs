@@ -46,6 +46,12 @@ actions!(
 );
 
 fn main() {
+    // Chromium starts its helper processes by running this program again;
+    // they must do their work and exit before any of the app starts.
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    if let Some(code) = lucerna_media::web::run_helper_process() {
+        std::process::exit(code);
+    }
     gpui_platform::application().run(|cx: &mut App| {
         if let Err(error) = fonts::load(cx) {
             eprintln!("Could not load the bundled fonts, using the system font: {error}");

@@ -245,6 +245,24 @@ impl OperatorWindow {
                 move |cx| open_video(media.clone(), cx)
             },
         ));
+        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        {
+            buttons = buttons.child(action_button(
+                "web-from-clipboard",
+                "Show copied web address",
+                false,
+                {
+                    let media = media.clone();
+                    move |cx| {
+                        let text = cx
+                            .read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .unwrap_or_default();
+                        media.update(cx, |m, cx| m.show_web_address(text.trim(), cx));
+                    }
+                },
+            ));
+        }
         if replacement {
             buttons = buttons.child(action_button(
                 "slide-backgrounds",
@@ -274,8 +292,8 @@ impl OperatorWindow {
                 },
             ));
         let status = match (&playing, replacement) {
-            (Some(path), true) => format!("Your video behind every slide: {path}"),
-            (Some(path), false) => format!("Playing: {path}"),
+            (Some(path), true) => format!("Behind every slide: {}", short(path)),
+            (Some(path), false) => format!("Playing: {}", short(path)),
             (None, true) => "Your video plays once a slide is live".into(),
             (None, false) => "No video on the live slide".into(),
         };
@@ -539,6 +557,18 @@ impl Render for OperatorWindow {
                             .child(self.display_log(cx)),
                     ),
             )
+    }
+}
+
+/// A path or address short enough to read; built-in pages are `data:`
+/// addresses thousands of characters long.
+fn short(path: &str) -> String {
+    if path.starts_with("data:") {
+        "built-in web page".into()
+    } else if path.chars().count() > 120 {
+        format!("{}…", path.chars().take(120).collect::<String>())
+    } else {
+        path.to_string()
     }
 }
 

@@ -17,6 +17,8 @@ use lucerna_core::MediaRef;
 mod gst;
 #[cfg(feature = "mpv")]
 mod mpv;
+#[cfg(all(feature = "web", not(target_os = "macos")))]
+pub mod web;
 
 /// One decoded video frame: tightly packed BGRA, 4 bytes per pixel, alpha
 /// always 255.
@@ -138,8 +140,13 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// Opens `media` with `backend` and starts playing it.
+/// Opens `media` and starts playing it: web pages through Chromium,
+/// anything else with `backend`.
 pub fn open(media: &MediaRef, backend: Backend) -> Result<Box<dyn Player>, OpenError> {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    if web::is_web(media) {
+        return web::WebPage::open(media).map(|p| Box::new(p) as Box<dyn Player>);
+    }
     match backend {
         #[cfg(feature = "mpv")]
         Backend::Mpv => mpv::MpvPlayer::open(media).map(|p| Box::new(p) as Box<dyn Player>),

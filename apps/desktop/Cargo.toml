@@ -10,6 +10,11 @@ publish.workspace = true
 name = "lucerna"
 path = "src/main.rs"
 
+[features]
+default = ["web"]
+# Web pages on outputs through Chromium (CEF). Not built on macOS yet.
+web = ["lucerna-media/web"]
+
 [dependencies]
 lucerna-core = { path = "../../crates/core" }
 lucerna-media = { path = "../../crates/media" }

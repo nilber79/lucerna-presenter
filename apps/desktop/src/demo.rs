@@ -26,6 +26,48 @@ fn clip(name: &str, looping: bool) -> MediaRef {
     }
 }
 
+/// A clock page we wrote, built into the app as a `data:` address so it
+/// needs no file or network.
+fn clock_page() -> MediaRef {
+    let html = include_bytes!("../assets/web/clock.html");
+    MediaRef {
+        path: format!("data:text/html;base64,{}", base64(html)),
+        looping: true,
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn web_tests(id: u64) -> Item {
+    Item::new(
+        id,
+        "Web page test",
+        vec![
+            Slide::text(30, "")
+                .with_background(clock_page())
+                .with_stage_notes("A live web page drawn by Chromium behind the slide."),
+            Slide::text(31, "Text over a web page").with_background(clock_page()),
+        ],
+    )
+}
+
 fn video_tests(id: u64) -> Item {
     let once = clip("1080p30-h264.mp4", false);
     Item::new(
@@ -84,6 +126,7 @@ pub fn presentation() -> Presentation {
                 ],
             ),
             video_tests(6),
+            web_tests(7),
             Item::new(
                 4,
                 "Display test",
@@ -100,4 +143,18 @@ pub fn presentation() -> Presentation {
             Item::new(5, "Closing", vec![Slide::text(8, "Thank you for coming")]),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    #[test]
+    fn base64_matches_known_values() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
 }
