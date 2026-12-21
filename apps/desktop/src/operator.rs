@@ -69,6 +69,16 @@ pub struct OperatorWindow {
     pub(crate) remote: Entity<crate::remote::Remote>,
     /// The timers.
     pub(crate) timers: Entity<crate::timers::Timers>,
+    /// The sequences.
+    pub(crate) sequences: Entity<crate::sequences::Sequences>,
+    /// The sequence whose steps are being edited, if any.
+    pub(crate) editing_sequence: Option<u32>,
+    /// The sequence being renamed, if any.
+    pub(crate) renaming_sequence: Option<u32>,
+    /// The box for a sequence's name.
+    pub(crate) sequence_name_editor: Entity<TextEditor>,
+    /// Whether the "+ Step" list is open.
+    pub(crate) step_menu_open: bool,
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
@@ -130,7 +140,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 14],
+    _observers: [Subscription; 16],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -156,6 +166,8 @@ pub struct Parts {
     pub remote: Entity<crate::remote::Remote>,
     /// The timers.
     pub timers: Entity<crate::timers::Timers>,
+    /// The sequences.
+    pub sequences: Entity<crate::sequences::Sequences>,
 }
 
 impl OperatorWindow {
@@ -169,6 +181,7 @@ impl OperatorWindow {
             settings,
             remote,
             timers,
+            sequences,
         } = parts;
         let focus = cx.focus_handle();
         let name_editor =
@@ -188,6 +201,9 @@ impl OperatorWindow {
         let media_library = cx.new(|_| MediaLibrary::new());
         let output_name_editor = cx.new(|cx| {
             TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
+        });
+        let sequence_name_editor = cx.new(|cx| {
+            TextEditor::single_line("", "Sequence name", cx).return_focus_to(focus.clone())
         });
         let library_tags_editor = cx.new(|cx| {
             TextEditor::single_line("", "Tags, separated by commas", cx)
@@ -215,6 +231,10 @@ impl OperatorWindow {
             }),
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
+            cx.observe(&sequences, |_, _, cx| cx.notify()),
+            cx.subscribe(&sequence_name_editor, |this, _, event, cx| {
+                this.sequence_name_event(*event, cx)
+            }),
             cx.subscribe(&library_tags_editor, |this, _, event, cx| {
                 this.library_tags_event(*event, cx)
             }),
@@ -248,6 +268,11 @@ impl OperatorWindow {
             outputs,
             remote,
             timers,
+            sequences,
+            editing_sequence: None,
+            renaming_sequence: None,
+            sequence_name_editor,
+            step_menu_open: false,
             media,
             document,
             settings,

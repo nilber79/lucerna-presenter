@@ -60,6 +60,43 @@ pub struct Settings {
     pub remote_pin: String,
     /// The operator's timers, in order. Empty until first set up.
     pub timers: Vec<TimerSetting>,
+    /// The operator's sequences, in order.
+    pub sequences: Vec<SequenceSetting>,
+}
+
+/// One sequence: steps run with one click.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SequenceSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// Steps only run in turn, never on their own.
+    #[serde(default)]
+    pub in_order: bool,
+    /// The steps.
+    #[serde(default)]
+    pub steps: Vec<StepSetting>,
+}
+
+/// One step of a sequence. `kind` names it ("show_slide", "next",
+/// "clear_slide", "clear_background", "clear_all", "black", "start_loop",
+/// "stop_loop", "start_timer", "timer_on_screen", "wait", "wait_for_go");
+/// `a`, `b` and `text` hold what it needs (item and slide, seconds, timer
+/// id, on or off as 1 or 0, a folder).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepSetting {
+    /// What the step does.
+    pub kind: String,
+    /// First number, if any.
+    #[serde(default)]
+    pub a: u64,
+    /// Second number, if any.
+    #[serde(default)]
+    pub b: u64,
+    /// Text, if any.
+    #[serde(default)]
+    pub text: String,
 }
 
 /// One timer.
@@ -200,6 +237,7 @@ impl Default for Settings {
             remote_port: 7380,
             remote_pin: String::new(),
             timers: Vec::new(),
+            sequences: Vec::new(),
         }
     }
 }

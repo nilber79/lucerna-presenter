@@ -332,7 +332,7 @@ fn make_still(path: &Path) -> Option<StillPixels> {
 }
 
 /// The video and image files directly in `folder`, by name.
-fn list_videos(folder: &Path) -> Vec<PathBuf> {
+pub(crate) fn list_videos(folder: &Path) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(folder) else {
         return Vec::new();
     };

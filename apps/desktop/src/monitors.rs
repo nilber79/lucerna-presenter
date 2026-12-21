@@ -27,6 +27,8 @@ pub enum Source {
     Mixer,
     /// The timers.
     Timers,
+    /// The sequences.
+    Sequences,
 }
 
 impl Source {
@@ -36,6 +38,7 @@ impl Source {
             Source::Next => "next".into(),
             Source::Mixer => "mixer".into(),
             Source::Timers => "timers".into(),
+            Source::Sequences => "sequences".into(),
         }
     }
 
@@ -50,6 +53,9 @@ impl Source {
         }
         if key == "timers" {
             return Some(Source::Timers);
+        }
+        if key == "sequences" {
+            return Some(Source::Sequences);
         }
         if let Some(id) = key.strip_prefix("output:") {
             return id.parse().ok().map(Source::Output);
@@ -264,12 +270,13 @@ impl OperatorWindow {
         let cued = live.is_cued();
         let output = match source {
             Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
-            Source::Next | Source::Mixer | Source::Timers => None,
+            Source::Next | Source::Mixer | Source::Timers | Source::Sequences => None,
         };
         let label = match (&source, &output) {
             (Source::Next, _) => "Next slide".to_string(),
             (Source::Mixer, _) => "Mixer".to_string(),
             (Source::Timers, _) => "Timers".to_string(),
+            (Source::Sequences, _) => "Sequences".to_string(),
             (_, Some(output)) => output.name.clone(),
             (_, None) => "Removed output".to_string(),
         };
@@ -288,6 +295,7 @@ impl OperatorWindow {
             }
             Source::Mixer => (String::new(), self.mini_mixer(width, cx)),
             Source::Timers => (String::new(), self.timers_panel(width, cx)),
+            Source::Sequences => (String::new(), self.sequences_panel(width, cx)),
             Source::Next => {
                 let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
                 let detail = match preview {
@@ -563,6 +571,7 @@ fn source_menu(
             (Source::Next, "Next slide".to_string()),
             (Source::Mixer, "Mixer".to_string()),
             (Source::Timers, "Timers".to_string()),
+            (Source::Sequences, "Sequences".to_string()),
         ]);
     for (source, label) in sources {
         let pick = pick.clone();

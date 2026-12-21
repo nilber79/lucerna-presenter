@@ -26,6 +26,8 @@ mod platform_windows;
 mod prepare;
 mod present;
 mod remote;
+mod sequences;
+mod sequences_panel;
 mod settings;
 mod shell;
 mod slide;
@@ -102,6 +104,15 @@ fn main() {
                 cx,
             )
         });
+        let sequences = cx.new(|cx| {
+            sequences::Sequences::new(
+                live.clone(),
+                media.clone(),
+                timers.clone(),
+                settings.clone(),
+                cx,
+            )
+        });
         let remote = cx.new(|cx| {
             remote::Remote::new(
                 live.clone(),
@@ -152,6 +163,7 @@ fn main() {
                         settings,
                         remote,
                         timers,
+                        sequences,
                     },
                     cx,
                 )

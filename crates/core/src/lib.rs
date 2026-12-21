@@ -15,6 +15,7 @@ pub mod layout;
 pub mod model;
 pub mod playlist;
 pub mod projection;
+pub mod sequence;
 pub mod song;
 pub mod timer;
 
@@ -25,5 +26,6 @@ pub use model::{
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView};
+pub use sequence::{RunState, Sequence, SequenceRun, Step, may_run_alone};
 pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};

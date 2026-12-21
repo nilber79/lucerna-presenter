@@ -134,6 +134,24 @@ impl Timers {
         cx.notify();
     }
 
+    /// Starts a timer from the beginning.
+    pub fn restart(&mut self, id: u32, cx: &mut Context<Self>) {
+        let now = self.now_ms();
+        if let Some(t) = self.find(id) {
+            t.run.reset();
+            t.run.start(now);
+        }
+        cx.notify();
+    }
+
+    /// Shows a timer over the slides, or takes it off.
+    pub fn set_screen(&mut self, id: u32, on: bool, cx: &mut Context<Self>) {
+        if let Some(t) = self.find(id) {
+            t.on_screen = on;
+        }
+        cx.notify();
+    }
+
     /// Sets a timer back to its start.
     pub fn reset(&mut self, id: u32, cx: &mut Context<Self>) {
         if let Some(t) = self.find(id) {
