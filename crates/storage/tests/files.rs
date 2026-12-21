@@ -194,3 +194,42 @@ fn recovery_round_trip() {
     recovery::discard(&file).unwrap();
     assert!(recovery::list(&folder).0.is_empty());
 }
+
+#[test]
+fn library_presentations_save_list_rename_and_open() {
+    use lucerna_core::{Song, SongPart};
+    use lucerna_storage::library;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = lucerna_core::Item::song(
+        1,
+        "Amazing Grace",
+        Song::new(vec![SongPart::new("Verse 1", "Amazing grace\nhow sweet")]),
+    );
+    song.library_id = Some("abc".into());
+    song.tags = vec!["Hymn".into()];
+    let path = library::save(dir.path(), &song).unwrap();
+    assert!(path.ends_with("Amazing Grace.lucpres"));
+
+    // Another presentation with the same name gets a numbered file.
+    let mut other = lucerna_core::Item::new(2, "Amazing Grace", vec![]);
+    other.library_id = Some("def".into());
+    let other_path = library::save(dir.path(), &other).unwrap();
+    assert!(other_path.ends_with("Amazing Grace (2).lucpres"));
+
+    // Renaming moves the file; the link stays.
+    song.name = "Amazing Grace (Chris Tomlin)".into();
+    let renamed = library::save(dir.path(), &song).unwrap();
+    assert!(!path.exists() || path == other_path);
+    let entries = library::list(dir.path());
+    assert_eq!(entries.len(), 2);
+    let entry = entries.iter().find(|e| e.library_id == "abc").unwrap();
+    assert_eq!(entry.path, renamed);
+    assert_eq!(entry.kind, "Song");
+    assert_eq!(entry.first_line, "Amazing grace");
+    assert!(entry.matches("grace hymn"));
+    assert!(!entry.matches("christmas"));
+
+    let opened = library::find(dir.path(), "abc").unwrap();
+    assert_eq!(opened, song);
+}

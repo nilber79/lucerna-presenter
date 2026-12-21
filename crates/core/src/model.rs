@@ -166,6 +166,12 @@ pub struct Item {
     pub slides: Vec<Slide>,
     /// The song this item's slides are made from, if it is a song.
     pub song: Option<Song>,
+    /// The library presentation this item was made from or saved as, if
+    /// any. Its words and name are kept in step with the library.
+    pub library_id: Option<String>,
+    /// The operator's words for finding it again, such as "Christmas" or
+    /// "Announcement".
+    pub tags: Vec<String>,
 }
 
 impl Item {
@@ -176,6 +182,8 @@ impl Item {
             name: name.into(),
             slides,
             song: None,
+            library_id: None,
+            tags: Vec::new(),
         }
     }
 
@@ -186,6 +194,8 @@ impl Item {
             name: name.into(),
             slides: song.slides(),
             song: Some(song),
+            library_id: None,
+            tags: Vec::new(),
         }
     }
 
@@ -194,6 +204,16 @@ impl Item {
     pub fn rebuild(&mut self) {
         if let Some(song) = &self.song {
             self.slides = song.slides();
+        }
+    }
+
+    /// What kind of presentation this is, for the operator: "Song" or
+    /// "Presentation".
+    pub fn kind(&self) -> &'static str {
+        if self.song.is_some() {
+            "Song"
+        } else {
+            "Presentation"
         }
     }
 

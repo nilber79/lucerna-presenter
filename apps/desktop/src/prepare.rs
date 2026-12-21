@@ -67,6 +67,12 @@ impl OperatorWindow {
         }
         let name = item.name.clone();
         let words = editor_text(item);
+        let tags = item.tags.join(", ");
+        self.tags_editor.update(cx, |e, cx| {
+            if switched || !e.is_focused(window) {
+                e.set_text(&tags, cx);
+            }
+        });
         self.name_editor.update(cx, |e, cx| {
             if switched || !e.is_focused(window) {
                 e.set_text(&name, cx);
@@ -95,12 +101,35 @@ impl OperatorWindow {
         let Some(index) = self.editing_index(cx) else {
             return;
         };
-        if event == EditorEvent::Changed {
-            let name = self.name_editor.read(cx).text().to_string();
-            self.document
-                .update(cx, |d, cx| d.rename_item(index, &name, cx));
+        match event {
+            EditorEvent::Changed => {
+                let name = self.name_editor.read(cx).text().to_string();
+                self.document
+                    .update(cx, |d, cx| d.rename_item(index, &name, cx));
+            }
+            EditorEvent::Done | EditorEvent::Left => self.save_library_copy(index, cx),
         }
         cx.notify();
+    }
+
+    pub(crate) fn tags_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+        let Some(index) = self.editing_index(cx) else {
+            return;
+        };
+        if event != EditorEvent::Changed {
+            let tags = self.tags_editor.read(cx).text().to_string();
+            self.document.update(cx, |d, cx| d.set_tags(index, &tags, cx));
+            self.save_library_copy(index, cx);
+        }
+        cx.notify();
+    }
+
+    /// Saves item `index` back to the library, if it came from there.
+    pub(crate) fn save_library_copy(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.document.read(cx).in_library(index) {
+            self.document
+                .update(cx, |d, cx| d.save_to_library(index, cx));
+        }
     }
 
     pub(crate) fn words_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
@@ -120,6 +149,7 @@ impl OperatorWindow {
                 if self.words_pending {
                     self.apply_words(cx);
                 }
+                self.save_library_copy(index, cx);
             }
         }
         cx.notify();
@@ -149,7 +179,11 @@ impl OperatorWindow {
             .flex_1()
             .min_h_0()
             .flex()
-            .child(self.order_editor(cx))
+            .child(if self.show_library {
+                self.library_panel(cx)
+            } else {
+                self.order_editor(cx)
+            })
             .child(self.item_editor(cx))
     }
 
@@ -273,17 +307,12 @@ impl OperatorWindow {
             .border_r_1()
             .border_color(theme::line())
             .overflow_y_scroll()
+            .child(self.left_tabs(cx))
             .child(
                 div()
-                    .flex()
-                    .justify_between()
-                    .child(caption("Run of show"))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme::mist())
-                            .child("Drag to reorder"),
-                    ),
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child("Drag to reorder, or use the arrows."),
             )
             .child(list)
             .child(
@@ -303,6 +332,7 @@ impl OperatorWindow {
                             .update(cx, |d, cx| d.add_song(after, "New song".into(), song, cx))
                         {
                             this.selected_item = at;
+                            this.document.update(cx, |d, cx| d.save_to_library(at, cx));
                         }
                     }))
                     .child(text_button(
@@ -315,6 +345,7 @@ impl OperatorWindow {
                                 this.document.update(cx, |d, cx| d.add_slides(after, cx))
                             {
                                 this.selected_item = at;
+                                this.document.update(cx, |d, cx| d.save_to_library(at, cx));
                             }
                         },
                     )),
@@ -404,7 +435,15 @@ impl OperatorWindow {
                         .text_color(theme::mist())
                         .child(item_kind(item)),
                 )
-                .child(div().max_w(px(520.0)).child(self.name_editor.clone())),
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_3()
+                        .child(div().w(px(420.0)).child(self.name_editor.clone()))
+                        .child(div().w(px(300.0)).child(self.tags_editor.clone())),
+                )
+                .child(self.library_status(index, cx)),
         )
         .child(
             div()
@@ -415,6 +454,29 @@ impl OperatorWindow {
                 .child(words)
                 .child(side),
         )
+    }
+
+    /// Whether the item is in the library, or a button to put it there.
+    fn library_status(&self, index: usize, cx: &mut Context<Self>) -> Div {
+        let linked = self.document.read(cx).in_library(index);
+        let row = div().flex().items_center().gap_3().text_size(px(12.0));
+        if linked {
+            row.child(
+                div()
+                    .text_color(theme::mist())
+                    .child("In the library: changes to the name, tags, words and lines per slide are saved there too. The arrangement and background stay with this run of show."),
+            )
+        } else {
+            row.child(
+                div()
+                    .text_color(theme::mist())
+                    .child("Only in this run of show."),
+            )
+            .child(text_button("save-library", "Save to library", cx, move |this, cx| {
+                this.document
+                    .update(cx, |d, cx| d.save_to_library(index, cx));
+            }))
+        }
     }
 
     fn song_settings(&self, item: &Item, song: &Song, index: usize, cx: &mut Context<Self>) -> Div {
@@ -526,6 +588,7 @@ impl OperatorWindow {
                             this.lines_menu_open = false;
                             this.document
                                 .update(cx, |d, cx| d.song_set_lines(index, n, cx));
+                            this.save_library_copy(index, cx);
                             cx.notify();
                         }))
                         .child(label(n)),
@@ -539,6 +602,220 @@ impl OperatorWindow {
             .gap_3()
             .child(div().w(px(120.0)).child("Lines per slide"))
             .child(holder)
+    }
+}
+
+impl OperatorWindow {
+    /// "Run of show" and "Library" tabs at the top of Prepare's left column.
+    fn left_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.document.read(cx).presentation().items.len();
+        let library = self.document.read(cx).library().len();
+        let tab = |id: &'static str, label: String, on: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .flex_1()
+                .py_2()
+                .flex()
+                .justify_center()
+                .rounded_md()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme::line()).text_color(theme::soft_white()))
+                .when(!on, |d| {
+                    d.text_color(theme::mist())
+                        .hover(|s| s.text_color(theme::soft_white()))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.show_library = id == "tab-library";
+                    if this.show_library {
+                        this.document.update(cx, |d, cx| d.reload_library(cx));
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+        };
+        div()
+            .flex()
+            .gap_1()
+            .p_1()
+            .rounded_lg()
+            .bg(theme::deep_navy())
+            .child(tab(
+                "tab-order",
+                format!("Run of show \u{00b7} {count}"),
+                !self.show_library,
+                cx,
+            ))
+            .child(tab(
+                "tab-library",
+                format!("Library \u{00b7} {library}"),
+                self.show_library,
+                cx,
+            ))
+    }
+
+    /// The library: search, filter by kind, and add to the run of show.
+    fn library_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let query = self.search_editor.read(cx).text().to_string();
+        let kind = self.library_kind;
+        let entries: Vec<_> = self
+            .document
+            .read(cx)
+            .library()
+            .iter()
+            .filter(|e| kind.is_none_or(|k| e.kind == k))
+            .filter(|e| e.matches(&query))
+            .cloned()
+            .collect();
+        let mut filters = div().flex().gap_2();
+        for (label, value) in [
+            ("All", None),
+            ("Songs", Some("Song")),
+            ("Presentations", Some("Presentation")),
+        ] {
+            let on = kind == value;
+            filters = filters.child(
+                div()
+                    .id(ElementId::Name(format!("filter-{label}").into()))
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .text_size(px(12.0))
+                    .cursor_pointer()
+                    .when(on, |d| {
+                        d.bg(theme::soft_white())
+                            .text_color(theme::midnight_navy())
+                            .border_color(theme::soft_white())
+                    })
+                    .when(!on, |d| {
+                        d.border_color(theme::line_strong())
+                            .text_color(theme::mist())
+                            .hover(|s| s.border_color(theme::mist()))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.library_kind = value;
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+        let mut list = div().flex().flex_col().gap_1();
+        if entries.is_empty() {
+            list = list.child(
+                div()
+                    .py_3()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(if query.trim().is_empty() && kind.is_none() {
+                        "The library is empty. Songs and presentations you add to a run of \
+                         show are saved here, so you can use them again."
+                    } else {
+                        "Nothing matches."
+                    }),
+            );
+        }
+        for (n, entry) in entries.into_iter().enumerate() {
+            let path = entry.path.clone();
+            let mut detail = entry.kind.to_string();
+            if !entry.tags.is_empty() {
+                detail = format!("{detail} \u{00b7} {}", entry.tags.join(", "));
+            }
+            list = list.child(
+                div()
+                    .id(ElementId::Name(format!("lib-{n}").into()))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .p_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::line())
+                    .bg(theme::deep_navy())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .truncate()
+                                    .child(entry.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(theme::mist())
+                                    .truncate()
+                                    .child(detail),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(theme::slate())
+                                    .truncate()
+                                    .child(entry.first_line.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("lib-add-{n}").into()))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(theme::raised())
+                            .border_1()
+                            .border_color(theme::line_strong())
+                            .text_size(px(12.0))
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(theme::mist()))
+                            .tooltip(|_, cx| {
+                                crate::present::tooltip_view(
+                                    "Add a copy to the run of show, after the selected item"
+                                        .into(),
+                                    cx,
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let after = (!this.document.read(cx).presentation().items.is_empty())
+                                    .then_some(this.selected_item);
+                                if let Some(at) = this
+                                    .document
+                                    .update(cx, |d, cx| d.add_from_library(after, &path, cx))
+                                {
+                                    this.selected_item = at;
+                                }
+                                cx.notify();
+                            }))
+                            .child("Add"),
+                    ),
+            );
+        }
+        let message = self.document.read(cx).message().map(str::to_string);
+        div()
+            .id("prep-library")
+            .w(px(ORDER_WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .border_r_1()
+            .border_color(theme::line())
+            .overflow_y_scroll()
+            .child(self.left_tabs(cx))
+            .child(self.search_editor.clone())
+            .child(filters)
+            .child(list)
+            .children(message.map(|m| {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(m)
+            }))
     }
 }
 

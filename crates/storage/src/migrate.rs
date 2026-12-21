@@ -19,6 +19,9 @@ pub(crate) struct Migration {
 /// so there are none yet.
 pub(crate) const MIGRATIONS: &[Migration] = &[];
 
+/// Steps from older library file versions; none yet.
+pub(crate) const LIBRARY_MIGRATIONS: &[Migration] = &[];
+
 /// Brings `value` up to [`CURRENT_VERSION`] using `migrations`.
 pub(crate) fn to_current(value: Value, migrations: &[Migration]) -> Result<Value, StorageError> {
     to_version(value, migrations, CURRENT_VERSION)

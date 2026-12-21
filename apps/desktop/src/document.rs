@@ -10,7 +10,10 @@ use std::{
 
 use gpui::{Context, Entity, Task};
 use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song};
-use lucerna_storage::recovery::{self, Recovered};
+use lucerna_storage::{
+    library::{self, Entry},
+    recovery::{self, Recovered},
+};
 
 use crate::{folders, live::Live, settings::AppSettings};
 
@@ -31,6 +34,8 @@ pub struct Document {
     message: Option<String>,
     /// No presentation is open: the operator closed it.
     closed: bool,
+    /// The library's presentations, as last read from its folder.
+    library: Vec<Entry>,
     _autosave: Task<()>,
 }
 
@@ -61,6 +66,7 @@ impl Document {
             recovery_file: None,
             message: None,
             closed: false,
+            library: library::list(&folders::library()),
             _autosave: autosave,
         }
     }
@@ -160,6 +166,7 @@ impl Document {
             .map_err(|error| error.to_string())
             .and_then(|presentation| {
                 let missing = lucerna_storage::missing_media(&presentation);
+                let presentation = self.with_library_words(presentation);
                 self.switch_to(presentation, Some(path.to_path_buf()), cx)?;
                 Ok(missing)
             });
@@ -638,6 +645,164 @@ fn slide_mut(presentation: &mut Presentation, cursor: Cursor) -> Option<&mut Sli
 }
 
 /// A presentation id that won't repeat in practice.
+/// The library: presentations saved one per file to use again.
+///
+/// A run of show keeps its own copy of each presentation, so it opens on
+/// any computer. Items made from the library keep its id: edits to their
+/// name, tags, words and lines per slide are saved back to the library, and
+/// opening a run of show brings in library changes made since. The
+/// arrangement and backgrounds stay with the run of show.
+impl Document {
+    /// The library's presentations.
+    pub fn library(&self) -> &[Entry] {
+        &self.library
+    }
+
+    /// Reads the library folder again.
+    pub fn reload_library(&mut self, cx: &mut Context<Self>) {
+        self.library = library::list(&folders::library());
+        cx.notify();
+    }
+
+    /// Adds a copy of a library presentation after item `after` (or at the
+    /// end) and returns where it went.
+    pub fn add_from_library(
+        &mut self,
+        after: Option<usize>,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let mut item = match library::open(path) {
+            Ok(item) => item,
+            Err(error) => {
+                self.message = Some(format!("Could not open that presentation: {error}"));
+                cx.notify();
+                return None;
+            }
+        };
+        item.id = lucerna_core::ItemId(self.next_item_id());
+        let at = after.map_or(self.presentation.items.len(), |i| {
+            (i + 1).min(self.presentation.items.len())
+        });
+        let mut added = None;
+        let name = item.name.clone();
+        self.edit_items(cx, |p| {
+            p.items.insert(at, item);
+            added = Some(at);
+            Some(at)
+        });
+        if added.is_some() {
+            self.message = Some(format!("Added {name}"));
+        }
+        added
+    }
+
+    /// Whether item `index` is kept in step with a library presentation.
+    pub fn in_library(&self, index: usize) -> bool {
+        self.presentation
+            .items
+            .get(index)
+            .is_some_and(|item| item.library_id.is_some())
+    }
+
+    /// Saves item `index` to the library: a new library presentation if it
+    /// has none yet, otherwise its name, tags, words and lines per slide go
+    /// to the one it came from.
+    pub fn save_to_library(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.presentation.items.get(index) else {
+            return;
+        };
+        let folder = folders::library();
+        let mut item = item.clone();
+        let new = item.library_id.is_none();
+        if new {
+            let id = format!("{:016x}", new_id());
+            item.library_id = Some(id.clone());
+            let before = self.presentation.clone();
+            self.presentation.items[index].library_id = Some(id);
+            let cursor = self.live.read(cx).snapshot().cursor;
+            self.push_edit(before, cursor, cx);
+        }
+        let to_save = match item
+            .library_id
+            .as_deref()
+            .and_then(|id| library::find(&folder, id))
+        {
+            Some(mut stored) => {
+                stored.name = item.name.clone();
+                stored.tags = item.tags.clone();
+                copy_words(&item, &mut stored);
+                stored
+            }
+            None => item,
+        };
+        match library::save(&folder, &to_save) {
+            Ok(_) => {
+                if new {
+                    self.message = Some(format!("Saved {} to the library", to_save.name));
+                }
+            }
+            Err(error) => {
+                self.message = Some(format!("Could not save to the library: {error}"));
+            }
+        }
+        self.library = library::list(&folder);
+        cx.notify();
+    }
+
+    /// Sets item `index`'s tags from words separated by commas.
+    pub fn set_tags(&mut self, index: usize, text: &str, cx: &mut Context<Self>) {
+        let Some(item) = self.presentation.items.get(index) else {
+            return;
+        };
+        let tags: Vec<String> = text
+            .split(',')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tags == item.tags {
+            return;
+        }
+        let before = self.presentation.clone();
+        self.presentation.items[index].tags = tags;
+        let cursor = self.live.read(cx).snapshot().cursor;
+        self.push_edit(before, cursor, cx);
+    }
+
+    /// Brings library changes into an opened run of show.
+    fn with_library_words(&self, mut presentation: Presentation) -> Presentation {
+        let folder = folders::library();
+        for item in &mut presentation.items {
+            let Some(stored) = item
+                .library_id
+                .as_deref()
+                .and_then(|id| library::find(&folder, id))
+            else {
+                continue;
+            };
+            item.name = stored.name.clone();
+            item.tags = stored.tags.clone();
+            copy_words(&stored, item);
+        }
+        presentation
+    }
+}
+
+/// Copies the words (and for songs, lines per slide) from one presentation
+/// to another of the same kind, keeping the target's arrangement by part
+/// name and its backgrounds.
+fn copy_words(from: &Item, to: &mut Item) {
+    match (&from.song, &mut to.song) {
+        (Some(from_song), Some(to_song)) => {
+            to_song.set_text(&from_song.to_text());
+            to_song.set_lines_per_slide(from_song.lines_per_slide);
+            to.rebuild();
+        }
+        (None, None) => to.set_slides_text(&from.slides_text()),
+        _ => {}
+    }
+}
+
 fn new_id() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

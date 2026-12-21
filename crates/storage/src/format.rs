@@ -44,6 +44,12 @@ pub struct ItemData {
     /// The song the slides are made from, for song items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub song: Option<SongData>,
+    /// The library presentation this item is kept in step with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_id: Option<String>,
+    /// The operator's words for finding it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// A song as stored.
@@ -141,39 +147,7 @@ impl PresentationFile {
                 items: presentation
                     .items
                     .iter()
-                    .map(|item| ItemData {
-                        id: item.id.0,
-                        name: item.name.clone(),
-                        slides: item
-                            .slides
-                            .iter()
-                            .map(|slide| SlideData {
-                                id: slide.id.0,
-                                elements: slide.elements.iter().map(ElementData::from).collect(),
-                                stage_notes: slide.stage_notes.clone(),
-                                background: slide
-                                    .background
-                                    .as_ref()
-                                    .map(|media| media_data(media, &media_path)),
-                            })
-                            .collect(),
-                        song: item.song.as_ref().map(|song| SongData {
-                            parts: song
-                                .parts
-                                .iter()
-                                .map(|part| SongPartData {
-                                    name: part.name.clone(),
-                                    text: part.text.clone(),
-                                })
-                                .collect(),
-                            arrangement: song.arrangement.clone(),
-                            lines_per_slide: song.lines_per_slide,
-                            background: song
-                                .background
-                                .as_ref()
-                                .map(|media| media_data(media, &media_path)),
-                        }),
-                    })
+                    .map(|item| ItemData::from_core(item, &media_path))
                     .collect(),
             },
         }
@@ -189,38 +163,87 @@ impl PresentationFile {
             items: data
                 .items
                 .into_iter()
-                .map(|item| {
-                    let mut out = Item {
-                        id: ItemId(item.id),
-                        name: item.name,
-                        slides: item
-                            .slides
-                            .into_iter()
-                            .map(|slide| Slide {
-                                id: SlideId(slide.id),
-                                elements: slide.elements.into_iter().map(Element::from).collect(),
-                                stage_notes: slide.stage_notes,
-                                background: slide.background.map(|m| media_ref(m, &media_path)),
-                            })
-                            .collect(),
-                        song: item.song.map(|song| {
-                            let mut out = Song::new(
-                                song.parts
-                                    .into_iter()
-                                    .map(|part| SongPart::new(part.name, part.text))
-                                    .collect(),
-                            )
-                            .with_arrangement(song.arrangement);
-                            out.set_lines_per_slide(song.lines_per_slide);
-                            out.background = song.background.map(|m| media_ref(m, &media_path));
-                            out
-                        }),
-                    };
-                    out.rebuild();
-                    out
-                })
+                .map(|item| item.into_core(&media_path))
                 .collect(),
         }
+    }
+}
+
+impl ItemData {
+    /// Builds a stored item; `media_path` turns each media path into its
+    /// stored form.
+    pub fn from_core(item: &Item, media_path: &impl Fn(&str) -> String) -> Self {
+        ItemData {
+            id: item.id.0,
+            name: item.name.clone(),
+            slides: item
+                .slides
+                .iter()
+                .map(|slide| SlideData {
+                    id: slide.id.0,
+                    elements: slide.elements.iter().map(ElementData::from).collect(),
+                    stage_notes: slide.stage_notes.clone(),
+                    background: slide
+                        .background
+                        .as_ref()
+                        .map(|media| media_data(media, media_path)),
+                })
+                .collect(),
+            song: item.song.as_ref().map(|song| SongData {
+                parts: song
+                    .parts
+                    .iter()
+                    .map(|part| SongPartData {
+                        name: part.name.clone(),
+                        text: part.text.clone(),
+                    })
+                    .collect(),
+                arrangement: song.arrangement.clone(),
+                lines_per_slide: song.lines_per_slide,
+                background: song
+                    .background
+                    .as_ref()
+                    .map(|media| media_data(media, media_path)),
+            }),
+            library_id: item.library_id.clone(),
+            tags: item.tags.clone(),
+        }
+    }
+
+    /// Turns a stored item into one the app uses; `media_path` turns each
+    /// stored media path back into a usable one. Song slides are made again
+    /// from the song.
+    pub fn into_core(self, media_path: &impl Fn(&str) -> String) -> Item {
+        let mut out = Item {
+            id: ItemId(self.id),
+            name: self.name,
+            slides: self
+                .slides
+                .into_iter()
+                .map(|slide| Slide {
+                    id: SlideId(slide.id),
+                    elements: slide.elements.into_iter().map(Element::from).collect(),
+                    stage_notes: slide.stage_notes,
+                    background: slide.background.map(|m| media_ref(m, media_path)),
+                })
+                .collect(),
+            song: self.song.map(|song| {
+                let mut out = Song::new(
+                    song.parts
+                        .into_iter()
+                        .map(|part| SongPart::new(part.name, part.text))
+                        .collect(),
+                )
+                .with_arrangement(song.arrangement);
+                out.set_lines_per_slide(song.lines_per_slide);
+                out.background = song.background.map(|m| media_ref(m, media_path));
+                out
+            }),
+            library_id: self.library_id,
+            tags: self.tags,
+        };
+        out.rebuild();
+        out
     }
 }
 

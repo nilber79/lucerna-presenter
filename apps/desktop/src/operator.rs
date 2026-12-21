@@ -94,13 +94,23 @@ pub struct OperatorWindow {
     pub(crate) name_editor: Entity<TextEditor>,
     /// Prepare's box for the selected item's words.
     pub(crate) words_editor: Entity<TextEditor>,
-    /// The item the two boxes hold.
+    /// Prepare's box for the selected item's tags.
+    pub(crate) tags_editor: Entity<TextEditor>,
+    /// The library's search box.
+    pub(crate) search_editor: Entity<TextEditor>,
+    /// Whether Prepare's left column shows the library instead of the run
+    /// of show.
+    pub(crate) show_library: bool,
+    /// The library list shows only this kind ("Song", "Presentation"), or
+    /// everything.
+    pub(crate) library_kind: Option<&'static str>,
+    /// The item the boxes hold.
     pub(crate) editing_item: Option<ItemId>,
     /// Typed words not yet sent to the show: words for a live item wait
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 7],
+    _observers: [Subscription; 9],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -127,6 +137,14 @@ impl OperatorWindow {
             TextEditor::multiline("", "Type or paste the words here", cx)
                 .return_focus_to(focus.clone())
         });
+        let tags_editor = cx.new(|cx| {
+            TextEditor::single_line("", "Tags, separated by commas", cx)
+                .return_focus_to(focus.clone())
+        });
+        let search_editor = cx.new(|cx| {
+            TextEditor::single_line("", "Search names, words and tags", cx)
+                .return_focus_to(focus.clone())
+        });
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
@@ -139,6 +157,8 @@ impl OperatorWindow {
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
+            cx.subscribe(&tags_editor, |this, _, event, cx| this.tags_event(*event, cx)),
+            cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -179,6 +199,10 @@ impl OperatorWindow {
             lines_menu_open: false,
             name_editor,
             words_editor,
+            tags_editor,
+            search_editor,
+            show_library: false,
+            library_kind: None,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,

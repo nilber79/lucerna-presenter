@@ -32,3 +32,9 @@ pub fn presentations() -> PathBuf {
     let _ = std::fs::create_dir_all(&folder);
     folder
 }
+
+/// The library: presentations saved one per file to use again, in
+/// `Documents\Lucerna Presenter\Library`.
+pub fn library() -> PathBuf {
+    presentations().join("Library")
+}
