@@ -8,7 +8,7 @@ use lucerna_core::{Item, Song, SongPart};
 
 use crate::{
     operator::OperatorWindow,
-    present::{caption, item_kind, live_badge},
+    present::{caption, caption_info, info, item_kind, live_badge},
     slide,
     text_edit::EditorEvent,
     theme,
@@ -312,12 +312,6 @@ impl OperatorWindow {
             .border_color(theme::line())
             .overflow_y_scroll()
             .child(self.left_tabs(cx))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::mist())
-                    .child("Drag to reorder, or use the arrows."),
-            )
             .child(list)
             .child(
                 div()
@@ -400,13 +394,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_2()
-            .child(caption("Words"))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::mist())
-                    .child(help),
-            )
+            .child(caption_info("Words", "words-info", help))
             .children(is_live.then(|| {
                 div()
                     .text_size(px(12.0))
@@ -465,11 +453,11 @@ impl OperatorWindow {
         let linked = self.document.read(cx).in_library(index);
         let row = div().flex().items_center().gap_3().text_size(px(12.0));
         if linked {
-            row.child(
-                div()
-                    .text_color(theme::mist())
-                    .child("In the library: changes to the name, tags, words and lines per slide are saved there too. The arrangement and background stay with this run of show."),
-            )
+            row.child(div().text_color(theme::mist()).child("In the library"))
+                .child(info(
+                    "library-info",
+                    "Changes to the name, tags, words and lines per slide are saved to the library too. The arrangement and background stay with this run of show.",
+                ))
         } else {
             row.child(
                 div()
@@ -493,11 +481,7 @@ impl OperatorWindow {
             .background
             .as_ref()
             .map(|b| crate::operator::short(&b.path))
-            .unwrap_or_else(|| {
-                "None. Open a video in Media, then \u{201c}Keep on this slide\u{201d} while \
-                 the song is live."
-                    .into()
-            });
+            .unwrap_or_else(|| "None".into());
         div()
             .w(px(420.0))
             .flex()
@@ -517,7 +501,11 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(caption("Background"))
+                    .child(caption_info(
+                        "Background",
+                        "song-background-info",
+                        "Pick a video in Media and choose \u{201c}Background for\u{201d} this song.",
+                    ))
                     .child(
                         div()
                             .text_size(px(12.0))

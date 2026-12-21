@@ -12,48 +12,80 @@ type Then = Box<dyn FnOnce(&mut App)>;
 
 /// Starts an untitled presentation.
 pub fn new_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
-    if !switch_allowed(&document, cx) {
-        return;
-    }
-    let doc = document.clone();
-    confirm_then(document, window, cx, move |cx| {
-        doc.update(cx, |d, cx| d.start_new(cx));
-    });
+    switch_then(
+        document,
+        window,
+        cx,
+        "End show and start a new one",
+        |doc, cx| {
+            doc.update(cx, |d, cx| d.start_new(cx));
+        },
+    );
 }
 
 /// Asks for a presentation file and opens it.
 pub fn open_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
-    if !switch_allowed(&document, cx) {
-        return;
-    }
-    let doc = document.clone();
-    confirm_then(document, window, cx, move |cx| {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Open run of show".into()),
-        });
-        cx.spawn(async move |cx| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                doc.update(cx, |d, cx| d.open(&path, cx));
-            }
-        })
-        .detach();
+    // Ask for the file first, so nothing ends if the operator cancels.
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some("Open run of show".into()),
     });
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = paths.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            let _ = handle.update(cx, |_, window, cx| open_recent(document, path, window, cx));
+        }
+    })
+    .detach();
 }
 
 /// Opens a presentation from the recent list.
 pub fn open_recent(document: Entity<Document>, path: PathBuf, window: &mut Window, cx: &mut App) {
-    if !switch_allowed(&document, cx) {
-        return;
-    }
-    let doc = document.clone();
-    confirm_then(document, window, cx, move |cx| {
+    switch_then(document, window, cx, "End show and open", move |doc, cx| {
         doc.update(cx, |d, cx| d.open(&path, cx));
     });
+}
+
+/// Replaces the run of show with another one. While a slide is live it
+/// asks first, since the screens clear; then, as always, it asks about
+/// unsaved changes. The show ends only once both are answered.
+fn switch_then(
+    document: Entity<Document>,
+    window: &mut Window,
+    cx: &mut App,
+    end_label: &'static str,
+    then: impl FnOnce(&Entity<Document>, &mut App) + 'static,
+) {
+    let doc = document.clone();
+    let switch = move |window: &mut Window, cx: &mut App| {
+        let doc2 = doc.clone();
+        confirm_then(doc.clone(), window, cx, move |cx| {
+            doc2.update(cx, |d, cx| d.end_show(cx));
+            then(&doc2, cx);
+        });
+    };
+    if !document.read(cx).is_live(cx) {
+        switch(window, cx);
+        return;
+    }
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        "End the show and switch?",
+        Some("A slide is live. Switching clears the audience and stage screens."),
+        &[end_label, "Cancel"],
+        cx,
+    );
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if matches!(answer.await, Ok(0)) {
+            let _ = handle.update(cx, |_, window, cx| switch(window, cx));
+        }
+    })
+    .detach();
 }
 
 /// Closes the presentation, asking first if the show is live and, as
@@ -196,14 +228,4 @@ pub fn offer_recovery(document: Entity<Document>, window: &mut Window, cx: &mut 
         });
     })
     .detach();
-}
-
-fn switch_allowed(document: &Entity<Document>, cx: &mut App) -> bool {
-    match document.read(cx).can_switch(cx) {
-        Ok(()) => true,
-        Err(message) => {
-            document.update(cx, |d, cx| d.set_message(message, cx));
-            false
-        }
-    }
 }

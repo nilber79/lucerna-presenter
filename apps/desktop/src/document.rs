@@ -91,6 +91,14 @@ impl Document {
         self.closed
     }
 
+    /// Ends the show: the screens clear and nothing is live.
+    pub fn end_show(&mut self, cx: &mut Context<Self>) {
+        self.live.update(cx, |live, cx| {
+            live.apply(Command::Blank(false), cx);
+            live.apply(Command::End, cx);
+        });
+    }
+
     /// Closes the presentation, ending the show first if it is live. Asking
     /// about unsaved changes is the caller's job (see `file_actions`).
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -114,12 +122,6 @@ impl Document {
     /// The last thing to tell the operator about files.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
-    }
-
-    /// Shows `message` to the operator.
-    pub fn set_message(&mut self, message: String, cx: &mut Context<Self>) {
-        self.message = Some(message);
-        cx.notify();
     }
 
     /// Where Save as… starts, and the name it suggests.

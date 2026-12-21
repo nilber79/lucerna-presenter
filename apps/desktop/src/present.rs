@@ -274,18 +274,15 @@ impl OperatorWindow {
                 .border_t_1()
                 .border_color(theme::line())
                 .flex()
-                .flex_wrap()
-                .gap_4()
+                .items_center()
+                .gap_2()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
-                .child("Space or \u{2192} next slide")
-                .child("\u{2190} previous")
-                .child("Enter shows the next slide")
-                .child("C clears the text")
-                .child("B black screen")
-                .when(item.song.is_some(), |d| {
-                    d.child("Drag a part to rearrange it")
-                }),
+                .child("Keys")
+                .child(info(
+                    "present-keys",
+                    "Space or \u{2192}: next slide\n\u{2190}: previous slide\nEnter: show the next slide\nC: clear the text\nB: black screen",
+                )),
         )
     }
 
@@ -421,12 +418,11 @@ impl OperatorWindow {
             .flex_col()
             .gap_1()
             .when(shows, |d| {
-                d.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme::mist())
-                        .child("Arrangement \u{00b7} changes stay in this run of show"),
-                )
+                d.child(caption_info(
+                    "Arrangement",
+                    "present-arrangement-info",
+                    "Changes stay in this run of show. Drag a part to move it, \u{00d7} removes it, and + adds a part after the live one.",
+                ))
             })
             .child(chips);
         if self.add_part_open {
@@ -612,6 +608,41 @@ pub(crate) fn caption(text: &'static str) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::mist())
         .child(text.to_uppercase())
+}
+
+/// A small "i" that explains the thing beside it when the pointer rests on
+/// it, so instructions stay out of the way.
+pub(crate) fn info(id: &'static str, text: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(15.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(theme::slate())
+        .text_size(px(10.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::mist())
+        .cursor_pointer()
+        .hover(|s| {
+            s.border_color(theme::gold_light())
+                .text_color(theme::soft_white())
+        })
+        .tooltip(move |_, cx| tooltip_view(text.into(), cx))
+        .child("i")
+}
+
+/// A caption with an "i" that explains it.
+pub(crate) fn caption_info(text: &'static str, id: &'static str, tip: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(caption(text))
+        .child(info(id, tip))
 }
 
 pub(crate) fn live_badge() -> Div {
