@@ -116,10 +116,13 @@ impl OperatorWindow {
         let Some(index) = self.editing_index(cx) else {
             return;
         };
+        // Tags reach the run of show as they are typed, like the name: the
+        // box is refilled from the item once it loses the keyboard, which
+        // can happen before it reports leaving.
+        let tags = self.tags_editor.read(cx).text().to_string();
+        self.document
+            .update(cx, |d, cx| d.set_tags(index, &tags, cx));
         if event != EditorEvent::Changed {
-            let tags = self.tags_editor.read(cx).text().to_string();
-            self.document
-                .update(cx, |d, cx| d.set_tags(index, &tags, cx));
             self.save_library_copy(index, cx);
         }
         cx.notify();

@@ -4,8 +4,8 @@
 //! own trim and the sound timing.
 
 use gpui::{
-    App, Bounds, Context, DispatchPhase, Div, ElementId, FontWeight, HitboxBehavior, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Stateful, canvas, div, prelude::*, px,
+    App, Context, DispatchPhase, Div, ElementId, FontWeight, HitboxBehavior, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, canvas, div, prelude::*, px,
 };
 use lucerna_core::MediaRef;
 use lucerna_media::{AudioDevice, MIXES, Meter, SourceKind};
@@ -269,20 +269,37 @@ impl OperatorWindow {
         strip = strip
             .child(
                 div()
+                    .id(ElementId::Name(format!("fader-zone-{number}").into()))
+                    .relative()
+                    .w_full()
                     .flex()
+                    .flex_col()
+                    .items_center()
                     .gap_2()
-                    .child(meter(peak))
-                    .child(self.fader(channel, volume)),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(if muted {
-                        theme::slate()
-                    } else {
-                        theme::soft_white()
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                            "Drag up or down to set the level. Double-click for 0 dB.".into(),
+                            cx,
+                        )
                     })
-                    .child(level_label(volume)),
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(meter(peak))
+                            .child(self.fader(channel, volume)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(if muted {
+                                theme::slate()
+                            } else {
+                                theme::soft_white()
+                            })
+                            .child(level_label(volume)),
+                    )
+                    .child(self.grab_area(channel, volume)),
             )
             .child(desk_button(
                 ElementId::Name(format!("mute-{number}").into()),
@@ -372,9 +389,7 @@ impl OperatorWindow {
         let travel = FADER_HEIGHT - KNOB;
         let knob_top = (1.0 - volume.clamp(0.0, 1.0)) as f32 * travel;
         let fill = volume.clamp(0.0, 1.0) as f32 * travel;
-        let dragging = self.fader_drag.get() == Some(number);
-        let settings = self.settings.clone();
-        let drag = self.fader_drag.clone();
+        let dragging = self.fader_drag.get().is_some_and(|g| g.strip == number);
 
         div()
             .relative()
@@ -435,71 +450,86 @@ impl OperatorWindow {
                             .bg(theme::warm_gold()),
                     ),
             )
-            .child(
-                canvas(
-                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                    move |bounds, hitbox, window, _| {
-                        window.set_cursor_style(gpui::CursorStyle::ResizeUpDown, &hitbox);
-                        let set = move |value: f64, done: bool, cx: &mut App| {
-                            settings.update(cx, |s, cx| {
-                                if done {
-                                    s.save();
-                                    cx.notify();
-                                } else {
-                                    s.preview(|s| channel.set_volume(s, value), cx);
-                                }
-                            });
-                        };
-                        let set_down = set.clone();
-                        let drag_down = drag.clone();
-                        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                            if phase != DispatchPhase::Bubble
-                                || e.button != MouseButton::Left
-                                || !hitbox.is_hovered(window)
-                            {
-                                return;
-                            }
-                            drag_down.set(Some(number));
-                            let value = if e.click_count >= 2 {
-                                1.0
-                            } else {
-                                value_at(bounds, e.position.y)
-                            };
-                            set_down(value, false, cx);
-                            cx.stop_propagation();
-                        });
-                        let set_move = set.clone();
-                        let drag_move = drag.clone();
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                            if phase != DispatchPhase::Bubble || drag_move.get() != Some(number) {
-                                return;
-                            }
-                            if e.pressed_button == Some(MouseButton::Left) {
-                                set_move(value_at(bounds, e.position.y), false, cx);
-                            } else {
-                                // The button came up outside the window.
-                                drag_move.set(None);
-                                set_move(0.0, true, cx);
-                            }
-                        });
-                        let drag_up = drag.clone();
-                        window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                            if phase != DispatchPhase::Bubble
-                                || e.button != MouseButton::Left
-                                || drag_up.get() != Some(number)
-                            {
-                                return;
-                            }
-                            drag_up.set(None);
-                            set(0.0, true, cx);
-                        });
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+    }
+
+    /// Where a fader is grabbed: the whole fader area of a strip. Dragging
+    /// moves the fader by as much as the pointer moves, so a click alone
+    /// never makes it jump; a double-click puts it back to 0 dB.
+    fn grab_area(&self, channel: Channel, volume: f64) -> impl IntoElement {
+        let number = channel.number();
+        let settings = self.settings.clone();
+        let drag = self.fader_drag.clone();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.set_cursor_style(gpui::CursorStyle::ResizeUpDown, &hitbox);
+                let set = move |value: f64, done: bool, cx: &mut App| {
+                    settings.update(cx, |s, cx| {
+                        if done {
+                            s.save();
+                            cx.notify();
+                        } else {
+                            s.preview(|s| channel.set_volume(s, value), cx);
+                        }
+                    });
+                };
+                let set_down = set.clone();
+                let drag_down = drag.clone();
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || e.button != MouseButton::Left
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    if e.click_count >= 2 {
+                        drag_down.set(None);
+                        set_down(1.0, false, cx);
+                        set_down(1.0, true, cx);
+                        return;
+                    }
+                    drag_down.set(Some(Grab {
+                        strip: number,
+                        start_y: f32::from(e.position.y),
+                        start: volume,
+                    }));
+                    set_down(volume, false, cx);
+                });
+                let set_move = set.clone();
+                let drag_move = drag.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    let Some(grab) = drag_move.get().filter(|g| g.strip == number) else {
+                        return;
+                    };
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        set_move(grab.value_at(f32::from(e.position.y)), false, cx);
+                    } else {
+                        // The button came up outside the window.
+                        drag_move.set(None);
+                        set_move(0.0, true, cx);
+                    }
+                });
+                let drag_up = drag.clone();
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || e.button != MouseButton::Left
+                        || !drag_up.get().is_some_and(|g| g.strip == number)
+                    {
+                        return;
+                    }
+                    drag_up.set(None);
+                    set(0.0, true, cx);
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// A mix's device, as a button that opens the device list.
@@ -774,12 +804,21 @@ impl OperatorWindow {
     }
 }
 
-/// The fader position under the pointer.
-fn value_at(bounds: Bounds<Pixels>, y: Pixels) -> f64 {
-    let travel = FADER_HEIGHT - KNOB;
-    let from_bottom = f32::from(bounds.bottom() - y) - KNOB / 2.0;
-    let value = f64::from((from_bottom / travel).clamp(0.0, 1.0));
-    (value * 100.0).round() / 100.0
+/// A fader being dragged: which strip, where the pointer went down and
+/// the fader position then.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Grab {
+    strip: usize,
+    start_y: f32,
+    start: f64,
+}
+
+impl Grab {
+    /// The fader position with the pointer at `y`.
+    fn value_at(self, y: f32) -> f64 {
+        let moved = f64::from((self.start_y - y) / (FADER_HEIGHT - KNOB));
+        ((self.start + moved).clamp(0.0, 1.0) * 100.0).round() / 100.0
+    }
 }
 
 /// The level a fader position gives: the mixer's gain is the position
@@ -998,6 +1037,19 @@ mod tests {
         assert_eq!(level_label(1.0), "0 dB");
         assert_eq!(level_label(0.0), "−∞ dB");
         assert_eq!(level_label(0.5), "−18 dB");
+    }
+
+    #[test]
+    fn a_grab_moves_by_the_pointer_not_to_it() {
+        let grab = Grab {
+            strip: 0,
+            start_y: 300.0,
+            start: 0.5,
+        };
+        assert_eq!(grab.value_at(300.0), 0.5);
+        assert!(grab.value_at(300.0 - (FADER_HEIGHT - KNOB) / 4.0) > 0.74);
+        assert_eq!(grab.value_at(0.0), 1.0);
+        assert_eq!(grab.value_at(900.0), 0.0);
     }
 
     #[test]
