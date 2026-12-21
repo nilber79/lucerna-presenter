@@ -108,8 +108,8 @@ impl OperatorWindow {
             let has_display = output.target.is_some();
             let tip = match (&output.status, has_display) {
                 (_, false) => format!(
-                    "{name} ({} output): no display chosen yet. Click to choose one in Outputs.",
-                    output.role.label().to_lowercase()
+                    "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
+                    lucerna_core::layout(&output.layout).name.to_lowercase()
                 ),
                 (Status::Off, true) => {
                     format!("Click to turn {name} on. Right-click for output settings.")

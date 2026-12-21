@@ -56,11 +56,19 @@ pub struct OutputSetting {
     pub id: u32,
     /// The operator's name for it, such as "Main screen" or "LED strip".
     pub name: String,
-    /// What it shows: "audience" or "stage".
+    /// What older versions showed: "audience" or "stage". Read only when
+    /// `layout` is missing.
+    #[serde(default)]
     pub role: String,
     /// The display it opens on, by the app's display key.
     #[serde(default)]
     pub display: Option<String>,
+    /// The id of the layout it shows.
+    #[serde(default)]
+    pub layout: Option<String>,
+    /// The width and height it draws at; missing means the display's own.
+    #[serde(default)]
+    pub resolution: Option<[u32; 2]>,
 }
 
 /// One mixer strip's fader, mute and sends.

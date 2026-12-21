@@ -864,6 +864,135 @@ fn meter(peak: Option<f64>) -> Div {
         )
 }
 
+impl OperatorWindow {
+    /// A small mixer for the Present screen's right panel: one row per
+    /// strip with its meter, level, a step down and up, and mute. The full
+    /// desk is on the Sound screen.
+    pub(crate) fn mini_mixer(&self, width: f32, cx: &mut Context<Self>) -> Div {
+        let settings = self.settings.read(cx).get().clone();
+        let mixer = self.media.read(cx).mixer().cloned();
+        let mut channels: Vec<Channel> = SourceKind::ALL.into_iter().map(Channel::Source).collect();
+        channels.push(Channel::Mix(0));
+        for index in 1..MIXES {
+            if settings.mix(index - 1).enabled {
+                channels.push(Channel::Mix(index));
+            }
+        }
+        let mut rows = div()
+            .w(px(width))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .bg(theme::deep_navy());
+        for channel in channels {
+            let (volume, muted) = channel.level(&settings);
+            let peak = mixer.as_ref().and_then(|m| m.peak(channel.meter()));
+            let number = channel.number();
+            let step = move |delta: f64| {
+                move |s: &mut Settings| {
+                    let (volume, _) = channel.level(s);
+                    let next = ((volume + delta).clamp(0.0, 1.0) * 100.0).round() / 100.0;
+                    channel.set_volume(s, next);
+                }
+            };
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_none()
+                            .truncate()
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(channel.name()),
+                    )
+                    .child(div().flex_1().child(level_bar(peak, volume, muted)))
+                    .child(
+                        div()
+                            .w(px(52.0))
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .text_color(if muted { theme::slate() } else { theme::mist() })
+                            .child(level_label(volume)),
+                    )
+                    .child(div().w(px(26.0)).flex_none().child(desk_button(
+                        ElementId::Name(format!("mini-down-{number}").into()),
+                        "\u{2212}",
+                        false,
+                        &format!("Turn {} down a little", channel.name()),
+                        self.on_settings(step(-0.05)),
+                    )))
+                    .child(div().w(px(26.0)).flex_none().child(desk_button(
+                        ElementId::Name(format!("mini-up-{number}").into()),
+                        "+",
+                        false,
+                        &format!("Turn {} up a little", channel.name()),
+                        self.on_settings(step(0.05)),
+                    )))
+                    .child(div().w(px(28.0)).flex_none().child(desk_button(
+                        ElementId::Name(format!("mini-mute-{number}").into()),
+                        "M",
+                        muted,
+                        &if muted {
+                            format!("{} is muted. Click to hear it again", channel.name())
+                        } else {
+                            format!("Silence {} without moving its fader", channel.name())
+                        },
+                        self.on_settings(move |s| channel.toggle_mute(s)),
+                    ))),
+            );
+        }
+        rows
+    }
+}
+
+/// A flat meter with a tick where the fader sits.
+fn level_bar(peak: Option<f64>, volume: f64, muted: bool) -> Div {
+    let peak = peak.unwrap_or(f64::NEG_INFINITY);
+    let fill = ((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
+    let color = if peak > -6.0 {
+        gpui::hsla(0.0, 0.75, 0.55, 1.0)
+    } else if peak > -18.0 {
+        theme::warm_gold()
+    } else {
+        theme::meter_green()
+    };
+    div()
+        .relative()
+        .h(px(10.0))
+        .w_full()
+        .rounded_sm()
+        .bg(theme::midnight_navy())
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .w(gpui::relative(fill))
+                .rounded_sm()
+                .bg(color),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(-2.0))
+                .left(gpui::relative(volume as f32))
+                .w(px(2.0))
+                .h(px(14.0))
+                .bg(if muted {
+                    theme::slate()
+                } else {
+                    theme::soft_white()
+                }),
+        )
+}
+
 fn group(title: &'static str, strips: Div) -> Div {
     div()
         .flex()

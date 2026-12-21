@@ -6,17 +6,18 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod audience;
 mod demo;
 mod document;
 mod file_actions;
 mod folders;
 mod fonts;
+mod layout_view;
 mod live;
 mod media;
 mod media_library;
 mod monitors;
 mod operator;
+mod output_window;
 mod outputs;
 mod outputs_screen;
 #[cfg(windows)]
@@ -27,7 +28,6 @@ mod settings;
 mod shell;
 mod slide;
 mod sound_screen;
-mod stage;
 mod text_edit;
 mod theme;
 

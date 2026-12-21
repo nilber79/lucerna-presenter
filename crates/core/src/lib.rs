@@ -11,11 +11,13 @@
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
 pub mod engine;
+pub mod layout;
 pub mod model;
 pub mod projection;
 pub mod song;
 
 pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
+pub use layout::{BoxContent, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
     Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
 };

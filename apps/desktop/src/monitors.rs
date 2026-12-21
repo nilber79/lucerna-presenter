@@ -3,13 +3,14 @@
 //! slide that's up next. The boxes are kept in the app settings.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
-use lucerna_core::{AudienceView, Command, Element};
+use lucerna_core::Command;
 
 use crate::{
+    layout_view,
     operator::OperatorWindow,
-    outputs::{OutputId, OutputInfo, Role, Status},
+    outputs::{OutputId, OutputInfo, Status},
     present::{info, tooltip_view},
-    slide, stage, theme,
+    slide, theme,
 };
 
 /// Width of the right side.
@@ -22,6 +23,8 @@ pub enum Source {
     Output(OutputId),
     /// The slide Enter shows next.
     Next,
+    /// A small mixer.
+    Mixer,
 }
 
 impl Source {
@@ -29,6 +32,7 @@ impl Source {
         match self {
             Source::Output(id) => format!("output:{id}"),
             Source::Next => "next".into(),
+            Source::Mixer => "mixer".into(),
         }
     }
 
@@ -38,17 +42,20 @@ impl Source {
         if key == "next" {
             return Some(Source::Next);
         }
+        if key == "mixer" {
+            return Some(Source::Mixer);
+        }
         if let Some(id) = key.strip_prefix("output:") {
             return id.parse().ok().map(Source::Output);
         }
-        let role = match key {
-            "audience" => Role::Audience,
-            "stage" => Role::Stage,
+        let slides = match key {
+            "audience" => true,
+            "stage" => false,
             _ => return None,
         };
         outputs
             .iter()
-            .find(|o| o.role == role)
+            .find(|o| o.shows_slides() == slides)
             .map(|o| Source::Output(o.id))
     }
 }
@@ -249,16 +256,16 @@ impl OperatorWindow {
         let cued = live.is_cued();
         let output = match source {
             Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
-            Source::Next => None,
+            Source::Next | Source::Mixer => None,
         };
         let label = match (&source, &output) {
             (Source::Next, _) => "Next slide".to_string(),
+            (Source::Mixer, _) => "Mixer".to_string(),
             (_, Some(output)) => output.name.clone(),
             (_, None) => "Removed output".to_string(),
         };
         let (detail, canvas) = match source {
             Source::Output(_) => {
-                let role = output.as_ref().map_or(Role::Audience, |o| o.role);
                 let detail = match &output {
                     None => String::new(),
                     Some(o) => match o.status {
@@ -268,8 +275,9 @@ impl OperatorWindow {
                         Status::Lost => "Display lost".to_string(),
                     },
                 };
-                (detail, self.output_canvas(role, area, cx))
+                (detail, self.output_canvas(output.as_ref(), area, cx))
             }
+            Source::Mixer => (String::new(), self.mini_mixer(width, cx)),
             Source::Next => {
                 let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
                 let detail = match preview {
@@ -293,12 +301,12 @@ impl OperatorWindow {
         let live_now = snapshot.is_live();
         let frame_color = match (&source, &output) {
             (Source::Next, _) => theme::preview_blue(),
-            (_, Some(o)) if live_now && o.role == Role::Audience => theme::warm_gold(),
+            (_, Some(o)) if live_now && o.shows_slides() => theme::warm_gold(),
             _ => theme::line(),
         };
         let title_color = match (&source, &output) {
             (Source::Next, _) => theme::preview_blue(),
-            (_, Some(o)) if o.role == Role::Audience => theme::warm_gold(),
+            (_, Some(o)) if o.shows_slides() => theme::warm_gold(),
             _ => theme::mist(),
         };
         let mut title = div()
@@ -459,29 +467,39 @@ impl OperatorWindow {
     }
 
     /// What an output with `role` shows now, drawn `area` big.
+    /// A small copy of what `output` shows, drawn from its layout at the
+    /// shape of its resolution.
     pub(crate) fn output_canvas(
         &self,
-        role: Role,
+        output: Option<&OutputInfo>,
         area: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> Div {
         let snapshot = self.live.read(cx).snapshot();
-        match role {
-            Role::Audience => {
-                let view = AudienceView::from_snapshot(&snapshot);
-                let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
-                let frame = if view.blanked {
-                    None
-                } else {
-                    self.media.update(cx, |media, cx| media.backdrop(cx))
-                };
-                slide::canvas_with_video(elements, frame, area)
-            }
-            Role::Stage => {
-                let unit = (f32::from(area.height) / 60.0).max(3.5);
-                stage::stage_screen(&snapshot, area, unit)
-            }
-        }
+        let layout = lucerna_core::layout(
+            output.map_or(lucerna_core::DEFAULT_LAYOUT, |o| o.layout.as_str()),
+        );
+        let backdrop = if snapshot.blanked {
+            None
+        } else {
+            self.media.update(cx, |media, cx| media.backdrop(cx))
+        };
+        let screen = layout_view::screen_size(area, output.and_then(|o| o.resolution));
+        div()
+            .w(area.width)
+            .h(area.height)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::output_black())
+            .child(layout_view::draw(
+                &layout,
+                layout_view::Inputs {
+                    snapshot: &snapshot,
+                    backdrop,
+                },
+                screen,
+            ))
     }
 
     fn move_box(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
@@ -522,10 +540,17 @@ fn source_menu(
         .map(|o| {
             (
                 Source::Output(o.id),
-                format!("{} ({})", o.name, o.role.label().to_lowercase()),
+                format!(
+                    "{} ({})",
+                    o.name,
+                    lucerna_core::layout(&o.layout).name.to_lowercase()
+                ),
             )
         })
-        .chain([(Source::Next, "Next slide".to_string())]);
+        .chain([
+            (Source::Next, "Next slide".to_string()),
+            (Source::Mixer, "Mixer".to_string()),
+        ]);
     for (source, label) in sources {
         let pick = pick.clone();
         menu = menu.child(

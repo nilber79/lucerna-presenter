@@ -786,6 +786,52 @@ impl Document {
         self.push_edit(before, cursor, cx);
     }
 
+    /// Sets the tags of the library presentation in file `path`, from words
+    /// separated by commas, and of every item in the run of show made from
+    /// it.
+    pub fn set_library_tags(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
+        let tags: Vec<String> = text
+            .split(',')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let mut stored = match library::open(path) {
+            Ok(item) => item,
+            Err(error) => {
+                self.message = Some(format!("Could not open that presentation: {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        if stored.tags == tags {
+            return;
+        }
+        stored.tags = tags.clone();
+        let folder = folders::library();
+        if let Err(error) = library::save(&folder, &stored) {
+            self.message = Some(format!("Could not save to the library: {error}"));
+        }
+        self.library = library::list(&folder);
+        let id = stored.library_id.clone();
+        if id.is_some()
+            && self
+                .presentation
+                .items
+                .iter()
+                .any(|i| i.library_id == id && i.tags != tags)
+        {
+            let before = self.presentation.clone();
+            for item in &mut self.presentation.items {
+                if item.library_id == id {
+                    item.tags = tags.clone();
+                }
+            }
+            let cursor = self.live.read(cx).snapshot().cursor;
+            self.push_edit(before, cursor, cx);
+        }
+        cx.notify();
+    }
+
     /// Brings library changes into an opened run of show.
     fn with_library_words(&self, mut presentation: Presentation) -> Presentation {
         let folder = folders::library();

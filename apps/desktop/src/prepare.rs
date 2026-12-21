@@ -2,7 +2,8 @@
 //! its name and words, and for songs the arrangement and lines per slide.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px, size,
+    Context, Div, ElementId, Focusable, FontWeight, Render, Stateful, Window, div, prelude::*, px,
+    size,
 };
 use lucerna_core::{Cursor, Item, MediaRef, Song, SongPart};
 
@@ -349,12 +350,12 @@ impl OperatorWindow {
                                 this.document.update(cx, |d, cx| d.save_to_library(at, cx));
                             }
                         },
-                    )),
-            )
-            .child(
-                div().text_size(px(12.0)).text_color(theme::mist()).child(
-                    "Add a song or a presentation, then type or paste its words on the right.",
-                ),
+                    ))
+                    .child(div().flex().items_center().child(info(
+                        "add-info",
+                        "Add a song or a presentation, then type or paste its words on the \
+                         right. New ones go into the library too, so you can use them again.",
+                    ))),
             )
             .children(message.map(|m| {
                 div()
@@ -713,6 +714,19 @@ impl OperatorWindow {
     }
 
     /// The library: search, filter by kind, and add to the run of show.
+    pub(crate) fn library_tags_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+        let Some(path) = self.editing_library_tags.clone() else {
+            return;
+        };
+        let text = self.library_tags_editor.read(cx).text().to_string();
+        self.document
+            .update(cx, |d, cx| d.set_library_tags(&path, &text, cx));
+        if matches!(event, EditorEvent::Done | EditorEvent::Left) {
+            self.editing_library_tags = None;
+        }
+        cx.notify();
+    }
+
     fn library_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let query = self.search_editor.read(cx).text().to_string();
         let kind = self.library_kind;
@@ -775,8 +789,13 @@ impl OperatorWindow {
         }
         for (n, entry) in entries.into_iter().enumerate() {
             let path = entry.path.clone();
+            let tag_path = entry.path.clone();
+            let tags_text = entry.tags.join(", ");
+            let editing_tags = self.editing_library_tags.as_ref() == Some(&entry.path);
             let mut detail = entry.kind.to_string();
-            if !entry.tags.is_empty() {
+            if entry.tags.is_empty() {
+                detail = format!("{detail} \u{00b7} add tags");
+            } else {
                 detail = format!("{detail} \u{00b7} {}", entry.tags.join(", "));
             }
             list = list.child(
@@ -802,13 +821,38 @@ impl OperatorWindow {
                                     .truncate()
                                     .child(entry.name.clone()),
                             )
-                            .child(
+                            .child(if editing_tags {
                                 div()
+                                    .pt_1()
+                                    .child(self.library_tags_editor.clone())
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .id(ElementId::Name(format!("lib-tags-{n}").into()))
                                     .text_size(px(12.0))
                                     .text_color(theme::mist())
                                     .truncate()
-                                    .child(detail),
-                            )
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(theme::soft_white()))
+                                    .tooltip(|_, cx| {
+                                        crate::present::tooltip_view(
+                                            "Click to change its tags".into(),
+                                            cx,
+                                        )
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.editing_library_tags = Some(tag_path.clone());
+                                        let text = tags_text.clone();
+                                        this.library_tags_editor
+                                            .update(cx, |e, cx| e.set_text(&text, cx));
+                                        let handle =
+                                            this.library_tags_editor.read(cx).focus_handle(cx);
+                                        window.focus(&handle, cx);
+                                        cx.notify();
+                                    }))
+                                    .child(detail)
+                                    .into_any_element()
+                            })
                             .child(
                                 div()
                                     .text_size(px(12.0))

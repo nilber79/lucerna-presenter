@@ -1,13 +1,13 @@
-//! The Outputs screen: the operator's outputs as cards (name, what it
-//! shows, which display, on or off, and a small picture of it), and the
-//! displays this computer has.
+//! The Outputs screen: the operator's outputs as cards (name, layout,
+//! resolution, which display, on or off, and a small picture of it), and
+//! the displays this computer has.
 
 use gpui::{Context, Div, ElementId, Focusable, FontWeight, Stateful, div, prelude::*, px, size};
 
 use crate::{
     operator::OperatorWindow,
-    outputs::{OutputInfo, Role, Status},
-    present::{caption, tooltip_view},
+    outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
+    present::{caption_info, tooltip_view},
     slide,
     text_edit::EditorEvent,
     theme,
@@ -42,31 +42,18 @@ impl OperatorWindow {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(caption("Outputs"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .child(add_button(
-                                        "add-audience",
-                                        "+ Audience output",
-                                        Role::Audience,
-                                        cx,
-                                    ))
-                                    .child(add_button(
-                                        "add-stage",
-                                        "+ Stage output",
-                                        Role::Stage,
-                                        cx,
-                                    )),
-                            ),
+                            .child(caption_info(
+                                "Outputs",
+                                "outputs-info",
+                                "An output is a screen you send to, such as \"FOH TVs\" or \
+                                 \"Stage monitor\". Give it a name, pick its layout (what \
+                                 it shows) and its display. It stays off until you turn it on \
+                                 here or with its button at the top.\n\nResolution sets the \
+                                 shape it draws at: 1080p on a 4K display fills the display \
+                                 at 16:9.",
+                            ))
+                            .child(add_button(cx)),
                     )
-                    .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
-                        "Each output is a full-screen window on a display. Audience \
-                                 outputs show the slides and background; stage outputs show \
-                                 the current and next slide, notes and a clock. You can have \
-                                 as many of each as you have displays.",
-                    ))
                     .child(cards),
             )
             .child(
@@ -126,17 +113,35 @@ impl OperatorWindow {
                 .into_any_element()
         };
 
-        let mut roles = div().flex().gap_1();
-        for role in Role::ALL {
-            let on = output.role == role;
-            roles = roles.child(
+        let mut layouts = div().flex().flex_wrap().gap_1();
+        for layout in lucerna_core::builtin_layouts() {
+            let on = output.layout == layout.id;
+            let purpose = layout.purpose.to_string();
+            layouts = layouts.child(
                 choice(
-                    ElementId::Name(format!("output-role-{id}-{}", role.label()).into()),
-                    role.label().to_string(),
+                    ElementId::Name(format!("output-layout-{id}-{}", layout.id).into()),
+                    layout.name.to_string(),
+                    on,
+                )
+                .tooltip(move |_, cx| tooltip_view(purpose.clone(), cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.outputs
+                        .update(cx, |o, cx| o.set_layout(id, layout.id, cx));
+                })),
+            );
+        }
+        let mut sizes = div().flex().flex_wrap().gap_1();
+        for (index, resolution) in RESOLUTIONS.into_iter().enumerate() {
+            let on = output.resolution == resolution;
+            sizes = sizes.child(
+                choice(
+                    ElementId::Name(format!("output-size-{id}-{index}").into()),
+                    resolution_label(resolution),
                     on,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.outputs.update(cx, |o, cx| o.set_role(id, role, cx));
+                    this.outputs
+                        .update(cx, |o, cx| o.set_resolution(id, resolution, cx));
                 })),
             );
         }
@@ -234,10 +239,11 @@ impl OperatorWindow {
                     .p(px(2.0))
                     .rounded_md()
                     .bg(theme::line())
-                    .child(self.output_canvas(output.role, area, cx)),
+                    .child(self.output_canvas(Some(output), area, cx)),
             )
-            .child(row("Shows", roles))
+            .child(row("Layout", layouts))
             .child(row("Display", screens))
+            .child(row("Size", sizes))
     }
 
     pub(crate) fn output_name_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
@@ -293,14 +299,9 @@ fn choice(id: ElementId, label: String, on: bool) -> Stateful<Div> {
         .child(label)
 }
 
-fn add_button(
-    id: &'static str,
-    label: &'static str,
-    role: Role,
-    cx: &mut Context<OperatorWindow>,
-) -> Stateful<Div> {
+fn add_button(cx: &mut Context<OperatorWindow>) -> Stateful<Div> {
     div()
-        .id(id)
+        .id("add-output")
         .px_3()
         .py(px(6.0))
         .rounded_md()
@@ -310,10 +311,16 @@ fn add_button(
         .text_size(px(12.0))
         .cursor_pointer()
         .hover(|s| s.border_color(theme::mist()))
-        .on_click(cx.listener(move |this, _, _, cx| {
+        .tooltip(|_, cx| {
+            tooltip_view(
+                "Add an output. It starts off, with no display, until you choose one.".into(),
+                cx,
+            )
+        })
+        .on_click(cx.listener(|this, _, _, cx| {
             this.outputs.update(cx, |o, cx| {
-                o.add(role, cx);
+                o.add(cx);
             });
         }))
-        .child(label)
+        .child("+ Output")
 }

@@ -17,50 +17,11 @@ use gpui::{
 
 use lucerna_storage::settings::OutputSetting;
 
-use crate::{
-    audience::AudienceWindow, live::Live, media::Media, settings::AppSettings, stage::StageWindow,
-};
+use crate::{live::Live, media::Media, output_window::OutputWindow, settings::AppSettings};
 
 /// Identifies an output; kept in the settings, so monitor boxes can name
 /// it.
 pub type OutputId = u32;
-
-/// What an output shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    /// The slides, for the room or the stream.
-    Audience,
-    /// Current, next, notes and clock, for the people on stage.
-    Stage,
-}
-
-impl Role {
-    /// Both roles, in display order.
-    pub const ALL: [Role; 2] = [Role::Audience, Role::Stage];
-
-    /// A name for the operator.
-    pub fn label(self) -> &'static str {
-        match self {
-            Role::Audience => "Audience",
-            Role::Stage => "Stage",
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Role::Audience => "audience",
-            Role::Stage => "stage",
-        }
-    }
-
-    fn from_key(key: &str) -> Role {
-        if key == "stage" {
-            Role::Stage
-        } else {
-            Role::Audience
-        }
-    }
-}
 
 /// Where an output is in its lifecycle.
 #[derive(Clone, Debug)]
@@ -93,9 +54,29 @@ pub struct DisplayInfo {
 struct Output {
     id: OutputId,
     name: String,
-    role: Role,
+    layout: String,
+    resolution: Option<(u32, u32)>,
     target: Option<String>,
     status: Status,
+}
+
+/// Screen shapes and sizes an output can use; `None` is the display's own.
+pub const RESOLUTIONS: [Option<(u32, u32)>; 4] = [
+    None,
+    Some((1920, 1080)),
+    Some((1280, 720)),
+    Some((3840, 2160)),
+];
+
+/// A name for a resolution choice.
+pub fn resolution_label(resolution: Option<(u32, u32)>) -> String {
+    match resolution {
+        None => "Display's own".into(),
+        Some((1920, 1080)) => "1080p".into(),
+        Some((1280, 720)) => "720p".into(),
+        Some((3840, 2160)) => "4K".into(),
+        Some((w, h)) => format!("{w}\u{00d7}{h}"),
+    }
 }
 
 /// An output as the operator window lists it.
@@ -105,12 +86,24 @@ pub struct OutputInfo {
     pub id: OutputId,
     /// The operator's name for it.
     pub name: String,
-    /// What it shows.
-    pub role: Role,
+    /// The id of the layout it shows.
+    pub layout: String,
+    /// The size it draws at, or `None` for the display's own.
+    pub resolution: Option<(u32, u32)>,
     /// The display it opens on.
     pub target: Option<String>,
     /// Where it is in its lifecycle.
     pub status: Status,
+}
+
+impl OutputInfo {
+    /// Whether its layout shows the slides with their backgrounds.
+    pub fn shows_slides(&self) -> bool {
+        lucerna_core::layout(&self.layout)
+            .boxes
+            .iter()
+            .any(|b| b.content == lucerna_core::BoxContent::Slide)
+    }
 }
 
 /// All outputs, the display list and a log of display events.
@@ -128,8 +121,9 @@ const LOG_LINES: usize = 12;
 
 impl Outputs {
     /// Reads the displays and the outputs from the settings. The first time,
-    /// makes an audience output on the first display that isn't the main
-    /// one and a stage output on the next.
+    /// makes an output showing slides on the first display that isn't the
+    /// main one and one showing words for the stage on the next. Both start
+    /// off: having a display doesn't mean using it yet.
     pub fn new(
         live: Entity<Live>,
         media: Entity<Media>,
@@ -152,14 +146,16 @@ impl Outputs {
                 Output {
                     id: 1,
                     name: "Audience".into(),
-                    role: Role::Audience,
+                    layout: "slides".into(),
+                    resolution: None,
                     target: others.next(),
                     status: Status::Off,
                 },
                 Output {
                     id: 2,
                     name: "Stage".into(),
-                    role: Role::Stage,
+                    layout: "stage-words".into(),
+                    resolution: None,
                     target: others.next(),
                     status: Status::Off,
                 },
@@ -170,7 +166,15 @@ impl Outputs {
                 .map(|o| Output {
                     id: o.id,
                     name: o.name,
-                    role: Role::from_key(&o.role),
+                    // Older settings named a role instead of a layout.
+                    layout: o.layout.unwrap_or_else(|| {
+                        if o.role == "stage" {
+                            "stage-slides".into()
+                        } else {
+                            "slides".into()
+                        }
+                    }),
+                    resolution: o.resolution.map(|[w, h]| (w, h)),
                     target: o.display,
                     status: Status::Off,
                 })
@@ -230,7 +234,8 @@ impl Outputs {
             .map(|o| OutputInfo {
                 id: o.id,
                 name: o.name.clone(),
-                role: o.role,
+                layout: o.layout.clone(),
+                resolution: o.resolution,
                 target: o.target.clone(),
                 status: o.status.clone(),
             })
@@ -263,19 +268,23 @@ impl Outputs {
         cx.notify();
     }
 
-    /// Adds an output with `role`, not yet on a display. Returns its id.
-    pub fn add(&mut self, role: Role, cx: &mut Context<Self>) -> OutputId {
+    /// Adds an output showing slides, off and not yet on a display.
+    /// Returns its id.
+    pub fn add(&mut self, cx: &mut Context<Self>) -> OutputId {
         let id = self.outputs.iter().map(|o| o.id).max().unwrap_or(0) + 1;
-        let same = self.outputs.iter().filter(|o| o.role == role).count();
-        let name = if same == 0 {
-            role.label().to_string()
-        } else {
-            format!("{} {}", role.label(), same + 1)
-        };
+        let mut number = self.outputs.len() + 1;
+        while self
+            .outputs
+            .iter()
+            .any(|o| o.name == format!("Output {number}"))
+        {
+            number += 1;
+        }
         self.outputs.push(Output {
             id,
-            name,
-            role,
+            name: format!("Output {number}"),
+            layout: lucerna_core::DEFAULT_LAYOUT.into(),
+            resolution: None,
             target: None,
             status: Status::Off,
         });
@@ -305,20 +314,26 @@ impl Outputs {
         cx.notify();
     }
 
-    /// Changes what an output shows; an open output reopens with it.
-    pub fn set_role(&mut self, id: OutputId, role: Role, cx: &mut Context<Self>) {
-        let Some(output) = self.find_mut(id) else {
-            return;
-        };
-        if output.role == role {
-            return;
+    /// Changes an output's layout; an open output redraws with it at once.
+    pub fn set_layout(&mut self, id: OutputId, layout: &str, cx: &mut Context<Self>) {
+        if let Some(output) = self.find_mut(id) {
+            output.layout = layout.to_string();
         }
-        output.role = role;
         self.save(cx);
-        if matches!(self.find(id).map(|o| &o.status), Some(Status::Live(_))) {
-            self.close(id, cx);
-            self.open(id, cx);
+        cx.notify();
+    }
+
+    /// Changes the size an output draws at; `None` is the display's own.
+    pub fn set_resolution(
+        &mut self,
+        id: OutputId,
+        resolution: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(output) = self.find_mut(id) {
+            output.resolution = resolution;
         }
+        self.save(cx);
         cx.notify();
     }
 
@@ -329,8 +344,14 @@ impl Outputs {
             .map(|o| OutputSetting {
                 id: o.id,
                 name: o.name.clone(),
-                role: o.role.key().into(),
+                role: if o.layout == lucerna_core::DEFAULT_LAYOUT {
+                    "audience".into()
+                } else {
+                    "stage".into()
+                },
                 display: o.target.clone(),
+                layout: Some(o.layout.clone()),
+                resolution: o.resolution.map(|(w, h)| [w, h]),
             })
             .collect();
         self.settings
@@ -359,7 +380,7 @@ impl Outputs {
         let Some(output) = self.find(id) else {
             return;
         };
-        let (name, role) = (output.name.clone(), output.role);
+        let name = output.name.clone();
         let Some(key) = output.target.clone() else {
             self.note(format!("{name}: choose a display first"));
             cx.notify();
@@ -382,28 +403,15 @@ impl Outputs {
         let live = self.live.clone();
         let media = self.media.clone();
         let outputs = cx.weak_entity();
-        let task = match role {
-            Role::Audience => {
-                let task = cx.open_window(options, move |window, cx| {
-                    prepare_output_window(window, outputs.clone(), id, cx);
-                    cx.new(|cx| AudienceWindow::new(live, media, cx))
-                });
-                cx.spawn(async move |this, cx| {
-                    let result = task.await.map(AnyWindowHandle::from);
-                    this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
-                })
-            }
-            Role::Stage => {
-                let task = cx.open_window(options, move |window, cx| {
-                    prepare_output_window(window, outputs.clone(), id, cx);
-                    cx.new(|cx| StageWindow::new(live, window, cx))
-                });
-                cx.spawn(async move |this, cx| {
-                    let result = task.await.map(AnyWindowHandle::from);
-                    this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
-                })
-            }
-        };
+        let this = cx.entity();
+        let task = cx.open_window(options, move |window, cx| {
+            prepare_output_window(window, outputs.clone(), id, cx);
+            cx.new(|cx| OutputWindow::new(id, live, media, this, window, cx))
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let result = task.await.map(AnyWindowHandle::from);
+            this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
+        });
         task.detach();
         cx.notify();
     }

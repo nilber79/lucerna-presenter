@@ -112,6 +112,10 @@ pub struct OperatorWindow {
     pub(crate) output_name_editor: Entity<TextEditor>,
     /// The output being renamed, if any.
     pub(crate) renaming_output: Option<crate::outputs::OutputId>,
+    /// The Library list's box for a library presentation's tags.
+    pub(crate) library_tags_editor: Entity<TextEditor>,
+    /// The library file whose tags are being edited, if any.
+    pub(crate) editing_library_tags: Option<std::path::PathBuf>,
     /// The Media screen's folders, choice and stills.
     pub(crate) media_library: Entity<MediaLibrary>,
     /// The item the boxes hold.
@@ -120,7 +124,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 11],
+    _observers: [Subscription; 12],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -159,6 +163,10 @@ impl OperatorWindow {
         let output_name_editor = cx.new(|cx| {
             TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
         });
+        let library_tags_editor = cx.new(|cx| {
+            TextEditor::single_line("", "Tags, separated by commas", cx)
+                .return_focus_to(focus.clone())
+        });
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
@@ -178,6 +186,9 @@ impl OperatorWindow {
             cx.observe(&media_library, |_, _, cx| cx.notify()),
             cx.subscribe(&output_name_editor, |this, _, event, cx| {
                 this.output_name_event(*event, cx)
+            }),
+            cx.subscribe(&library_tags_editor, |this, _, event, cx| {
+                this.library_tags_event(*event, cx)
             }),
         ];
         let ticker = cx.spawn(async move |this, cx| {
@@ -229,6 +240,8 @@ impl OperatorWindow {
             media_library,
             output_name_editor,
             renaming_output: None,
+            library_tags_editor,
+            editing_library_tags: None,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,
