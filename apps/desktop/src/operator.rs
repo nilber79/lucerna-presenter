@@ -67,6 +67,8 @@ pub struct OperatorWindow {
     pub(crate) outputs: Entity<Outputs>,
     /// Browser access: phone remote, stage screen in a browser, API.
     pub(crate) remote: Entity<crate::remote::Remote>,
+    /// The timers.
+    pub(crate) timers: Entity<crate::timers::Timers>,
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
@@ -128,7 +130,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 13],
+    _observers: [Subscription; 14],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -138,17 +140,36 @@ pub struct OperatorWindow {
 /// the display's full rate.
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 
+/// The app's shared parts the operator window works with.
+pub struct Parts {
+    /// The live show.
+    pub live: Entity<Live>,
+    /// The output windows.
+    pub outputs: Entity<Outputs>,
+    /// Background media.
+    pub media: Entity<Media>,
+    /// The open run of show.
+    pub document: Entity<Document>,
+    /// The app settings.
+    pub settings: Entity<AppSettings>,
+    /// Browser access.
+    pub remote: Entity<crate::remote::Remote>,
+    /// The timers.
+    pub timers: Entity<crate::timers::Timers>,
+}
+
 impl OperatorWindow {
     /// Creates the view, redrawing when live state or outputs change.
-    pub fn new(
-        live: Entity<Live>,
-        outputs: Entity<Outputs>,
-        media: Entity<Media>,
-        document: Entity<Document>,
-        settings: Entity<AppSettings>,
-        remote: Entity<crate::remote::Remote>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+        let Parts {
+            live,
+            outputs,
+            media,
+            document,
+            settings,
+            remote,
+            timers,
+        } = parts;
         let focus = cx.focus_handle();
         let name_editor =
             cx.new(|cx| TextEditor::single_line("", "Name", cx).return_focus_to(focus.clone()));
@@ -193,6 +214,7 @@ impl OperatorWindow {
                 this.output_name_event(*event, cx)
             }),
             cx.observe(&remote, |_, _, cx| cx.notify()),
+            cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.subscribe(&library_tags_editor, |this, _, event, cx| {
                 this.library_tags_event(*event, cx)
             }),
@@ -225,6 +247,7 @@ impl OperatorWindow {
             live,
             outputs,
             remote,
+            timers,
             media,
             document,
             settings,

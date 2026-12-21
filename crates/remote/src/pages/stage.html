@@ -9,6 +9,9 @@
   #top { position:absolute; left:3vw; right:3vw; top:2vh; height:7vh; display:flex; justify-content:space-between; align-items:center; font-size:4vh; }
   #item { color:#9fb0c8; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   #clock { font-weight:700; }
+  #timers { display:flex; gap:3vw; font-size:3.4vh; }
+  #timers b { margin-left:0.6vw; }
+  #timers .over { color:#e85a5a; }
   .box { position:absolute; left:3vw; right:3vw; display:flex; align-items:center; justify-content:center; text-align:center; white-space:pre-line; line-height:1.2; overflow:hidden; }
   #current { top:11vh; height:53vh; font-weight:700; }
   #next { top:67vh; height:30vh; color:#9fb0c8; font-weight:600; }
@@ -17,7 +20,7 @@
 </style>
 </head>
 <body>
-<div id="top"><div id="item"></div><div id="clock"></div></div>
+<div id="top"><div id="item"></div><div id="timers"></div><div id="clock"></div></div>
 <div class="box" id="current"></div>
 <div class="box" id="next"></div>
 <div id="black"></div>
@@ -41,6 +44,17 @@ function fit(el, cap) {
 function show(s) {
   const item = s.cursor && s.items[s.cursor.item];
   $("item").textContent = item ? item.name + " \u00b7 " + (s.cursor.slide + 1) + " of " + item.slides.length : "";
+  const timers = $("timers");
+  timers.replaceChildren();
+  (s.timers || []).forEach((t) => {
+    const span = document.createElement("span");
+    span.textContent = t.name;
+    const time = document.createElement("b");
+    time.textContent = t.time;
+    if (t.overtime) time.className = "over";
+    span.appendChild(time);
+    timers.appendChild(span);
+  });
   $("current").textContent = s.current_text || "";
   $("next").textContent = s.next_text || "";
   $("black").textContent = s.black ? "Audience: black" : (!s.live || s.slide_cleared ? "Audience: nothing showing" : "");

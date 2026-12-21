@@ -8,7 +8,7 @@ use gpui::{Context, Entity, Subscription, Task};
 use lucerna_core::{Command, Cursor};
 use lucerna_remote::{Action, Extra, Server};
 
-use crate::{live::Live, media::Media, settings::AppSettings};
+use crate::{live::Live, media::Media, settings::AppSettings, timers::Timers};
 
 /// How often actions from browsers are picked up.
 const POLL: Duration = Duration::from_millis(50);
@@ -18,6 +18,7 @@ pub struct Remote {
     live: Entity<Live>,
     media: Entity<Media>,
     settings: Entity<AppSettings>,
+    timers: Entity<Timers>,
     server: Option<Server>,
     /// Why the server isn't running although it should, for the operator.
     error: Option<String>,
@@ -26,7 +27,7 @@ pub struct Remote {
     /// The last state published, without its version, and its version.
     last: String,
     version: u64,
-    _observers: [Subscription; 3],
+    _observers: [Subscription; 4],
     _poll: Task<()>,
 }
 
@@ -36,12 +37,14 @@ impl Remote {
         live: Entity<Live>,
         media: Entity<Media>,
         settings: Entity<AppSettings>,
+        timers: Entity<Timers>,
         cx: &mut Context<Self>,
     ) -> Self {
         let observers = [
             cx.observe(&settings, |this, _, cx| this.follow_settings(cx)),
             cx.observe(&live, |this, _, cx| this.publish(cx)),
             cx.observe(&media, |this, _, cx| this.publish(cx)),
+            cx.observe(&timers, |this, _, cx| this.publish(cx)),
         ];
         let poll = cx.spawn(async move |this, cx| {
             loop {
@@ -55,6 +58,7 @@ impl Remote {
             live,
             media,
             settings,
+            timers,
             server: None,
             error: None,
             running_with: None,
@@ -120,6 +124,14 @@ impl Remote {
                     .file_name()
                     .map_or_else(|| b.path.clone(), |n| n.to_string_lossy().into_owned())
             }),
+            timers: self
+                .timers
+                .read(cx)
+                .list()
+                .into_iter()
+                .filter(|t| t.running)
+                .map(|t| (t.name, t.text, t.overtime))
+                .collect(),
             media_loop: media.loop_status().map(|s| {
                 format!(
                     "Looping {} \u{00b7} {} of {} \u{00b7} {}",
@@ -146,6 +158,9 @@ impl Remote {
             }
         }
         for action in actions {
+            if matches!(action, Action::ClearAll | Action::ClearTimers) {
+                self.timers.update(cx, |t, cx| t.clear_screen(cx));
+            }
             self.live.update(cx, |live, cx| match action {
                 Action::Next if live.snapshot().is_live() => live.apply(Command::Next, cx),
                 Action::Next => live.take(cx),
@@ -154,6 +169,7 @@ impl Remote {
                 Action::ClearSlide => live.apply(Command::ClearSlide, cx),
                 Action::ClearBackground => live.apply(Command::SetBackground(None), cx),
                 Action::ClearAll => live.apply(Command::ClearAll, cx),
+                Action::ClearTimers => {}
                 Action::Black(on) => live.apply(Command::Blank(on), cx),
             });
         }

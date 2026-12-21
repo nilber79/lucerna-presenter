@@ -39,6 +39,11 @@ pub enum BoxContent {
     ItemName,
     /// Whether the audience sees the slide, nothing, or black.
     AudienceStatus,
+    /// Every running timer, with its name.
+    Timers,
+    /// The timers the operator put on screen for the audience; empty
+    /// unless there are any.
+    ScreenTimers,
 }
 
 /// One box of a layout.
@@ -90,7 +95,10 @@ pub fn builtin_layouts() -> Vec<Layout> {
             id: "slides",
             name: "Slides",
             purpose: "The slides and their backgrounds, for the room or the stream.",
-            boxes: vec![at(0.0, 0.0, 1.0, 1.0, Slide)],
+            boxes: vec![
+                at(0.0, 0.0, 1.0, 1.0, Slide),
+                at(0.3, 0.83, 0.4, 0.13, ScreenTimers),
+            ],
         },
         Layout {
             id: "stage-words",
@@ -98,8 +106,9 @@ pub fn builtin_layouts() -> Vec<Layout> {
             purpose: "Large words of the live slide, the next slide's words below, \
                       and a clock. For singers and the band.",
             boxes: vec![
-                at(0.03, 0.03, 0.6, 0.07, ItemName),
-                at(0.67, 0.03, 0.3, 0.07, Clock),
+                at(0.03, 0.03, 0.4, 0.07, ItemName),
+                at(0.45, 0.03, 0.27, 0.07, Timers),
+                at(0.74, 0.03, 0.23, 0.07, Clock),
                 at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: None }),
                 at(0.03, 0.67, 0.94, 0.3, NextText { text_box: None }),
             ],
@@ -110,11 +119,22 @@ pub fn builtin_layouts() -> Vec<Layout> {
             purpose: "The live slide and the next one as pictures, with notes and a \
                       clock. For a speaker.",
             boxes: vec![
-                at(0.03, 0.03, 0.6, 0.06, AudienceStatus),
-                at(0.67, 0.03, 0.3, 0.06, Clock),
+                at(0.03, 0.03, 0.4, 0.06, AudienceStatus),
+                at(0.45, 0.03, 0.27, 0.06, Timers),
+                at(0.74, 0.03, 0.23, 0.06, Clock),
                 at(0.03, 0.12, 0.6, 0.55, CurrentSlide),
                 at(0.66, 0.12, 0.31, 0.3, NextSlide),
                 at(0.03, 0.71, 0.94, 0.26, Notes),
+            ],
+        },
+        Layout {
+            id: "timers",
+            name: "Timers",
+            purpose: "Running timers, large, with the clock. For a countdown on a \
+                      lobby screen or a confidence monitor.",
+            boxes: vec![
+                at(0.74, 0.03, 0.23, 0.08, Clock),
+                at(0.05, 0.15, 0.9, 0.75, Timers),
             ],
         },
         Layout {
@@ -195,7 +215,9 @@ impl BoxContent {
             BoxContent::Slide
             | BoxContent::CurrentSlide
             | BoxContent::NextSlide
-            | BoxContent::Clock => None,
+            | BoxContent::Clock
+            | BoxContent::Timers
+            | BoxContent::ScreenTimers => None,
         }
     }
 }

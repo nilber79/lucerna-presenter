@@ -49,6 +49,8 @@ pub enum Action {
     ClearBackground,
     /// Clear every layer.
     ClearAll,
+    /// Take timers off the audience's screens.
+    ClearTimers,
     /// Turn black on or off.
     Black(bool),
 }
@@ -80,6 +82,7 @@ impl Action {
             "clear_slide" => Action::ClearSlide,
             "clear_background" => Action::ClearBackground,
             "clear_all" => Action::ClearAll,
+            "clear_timers" => Action::ClearTimers,
             "black" => Action::Black(
                 value
                     .get("on")
@@ -99,6 +102,8 @@ pub struct Extra {
     /// The media loop, as the operator sees it ("Looping clips · 2 of 4"),
     /// if one runs.
     pub media_loop: Option<String>,
+    /// Running timers: name, time ("4:59") and whether past their end.
+    pub timers: Vec<(String, String, bool)>,
 }
 
 /// The show's state as JSON, for `/api/state` and the pages.
@@ -144,6 +149,11 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         "notes": slide_at(snapshot.cursor).map(|s| s.stage_notes.clone()).unwrap_or_default(),
         "background": extra.background,
         "media_loop": extra.media_loop,
+        "timers": extra
+            .timers
+            .iter()
+            .map(|(name, time, overtime)| json!({"name": name, "time": time, "overtime": overtime}))
+            .collect::<Vec<_>>(),
         "run_of_show": presentation.map(|p| p.name.clone()),
         "items": items,
     })

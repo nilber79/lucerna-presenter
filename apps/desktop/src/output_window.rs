@@ -12,6 +12,7 @@ use crate::{
     media::Media,
     outputs::{OutputId, Outputs},
     theme,
+    timers::Timers,
 };
 
 /// Root view of an output window.
@@ -20,7 +21,8 @@ pub struct OutputWindow {
     live: Entity<Live>,
     media: Entity<Media>,
     outputs: Entity<Outputs>,
-    _observers: [Subscription; 3],
+    timers: Entity<Timers>,
+    _observers: [Subscription; 4],
     _clock: Task<()>,
 }
 
@@ -32,6 +34,7 @@ impl OutputWindow {
         live: Entity<Live>,
         media: Entity<Media>,
         outputs: Entity<Outputs>,
+        timers: Entity<Timers>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -39,6 +42,7 @@ impl OutputWindow {
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
+            cx.observe(&timers, |_, _, cx| cx.notify()),
         ];
         let clock = cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -53,6 +57,7 @@ impl OutputWindow {
             live,
             media,
             outputs,
+            timers,
             _observers: observers,
             _clock: clock,
         }
@@ -93,6 +98,7 @@ impl Render for OutputWindow {
         }
         let area = window.viewport_size();
         let screen = layout_view::screen_size(area, output.resolution);
+        let timers = self.timers.read(cx).list();
         let mut root = div()
             .relative()
             .size_full()
@@ -105,6 +111,7 @@ impl Render for OutputWindow {
                 Inputs {
                     snapshot: &snapshot,
                     backdrop,
+                    timers: &timers,
                 },
                 size(screen.width, screen.height),
             ));

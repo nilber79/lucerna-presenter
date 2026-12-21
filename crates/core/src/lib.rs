@@ -16,6 +16,7 @@ pub mod model;
 pub mod playlist;
 pub mod projection;
 pub mod song;
+pub mod timer;
 
 pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
 pub use layout::{BoxContent, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
@@ -25,3 +26,4 @@ pub use model::{
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView};
 pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};
+pub use timer::{TimerKind, TimerRun, format_seconds};

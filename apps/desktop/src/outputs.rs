@@ -17,7 +17,9 @@ use gpui::{
 
 use lucerna_storage::settings::OutputSetting;
 
-use crate::{live::Live, media::Media, output_window::OutputWindow, settings::AppSettings};
+use crate::{
+    live::Live, media::Media, output_window::OutputWindow, settings::AppSettings, timers::Timers,
+};
 
 /// Identifies an output; kept in the settings, so monitor boxes can name
 /// it.
@@ -111,6 +113,7 @@ pub struct Outputs {
     live: Entity<Live>,
     media: Entity<Media>,
     settings: Entity<AppSettings>,
+    timers: Entity<Timers>,
     displays: Vec<DisplayInfo>,
     outputs: Vec<Output>,
     log: VecDeque<String>,
@@ -128,6 +131,7 @@ impl Outputs {
         live: Entity<Live>,
         media: Entity<Media>,
         settings: Entity<AppSettings>,
+        timers: Entity<Timers>,
         cx: &mut Context<Self>,
     ) -> Self {
         let weak = cx.weak_entity();
@@ -184,6 +188,7 @@ impl Outputs {
             live,
             media,
             settings,
+            timers,
             outputs,
             displays,
             log: VecDeque::new(),
@@ -404,9 +409,10 @@ impl Outputs {
         let media = self.media.clone();
         let outputs = cx.weak_entity();
         let this = cx.entity();
+        let timers = self.timers.clone();
         let task = cx.open_window(options, move |window, cx| {
             prepare_output_window(window, outputs.clone(), id, cx);
-            cx.new(|cx| OutputWindow::new(id, live, media, this, window, cx))
+            cx.new(|cx| OutputWindow::new(id, live, media, this, timers, window, cx))
         });
         let task = cx.spawn(async move |this, cx| {
             let result = task.await.map(AnyWindowHandle::from);

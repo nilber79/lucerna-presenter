@@ -58,6 +58,23 @@ pub struct Settings {
     pub remote_port: u16,
     /// The PIN browsers need to change the show.
     pub remote_pin: String,
+    /// The operator's timers, in order. Empty until first set up.
+    pub timers: Vec<TimerSetting>,
+}
+
+/// One timer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimerSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it ("Service starts").
+    pub name: String,
+    /// "countdown", "countup" or "until".
+    pub kind: String,
+    /// Countdown: its length. Until: the time of day, in seconds after
+    /// midnight. Count up: unused.
+    #[serde(default)]
+    pub seconds: u32,
 }
 
 /// One output: a window on a display showing the audience or stage view.
@@ -182,6 +199,7 @@ impl Default for Settings {
             remote_enabled: false,
             remote_port: 7380,
             remote_pin: String::new(),
+            timers: Vec::new(),
         }
     }
 }

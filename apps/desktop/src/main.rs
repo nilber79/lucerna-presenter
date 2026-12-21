@@ -32,6 +32,8 @@ mod slide;
 mod sound_screen;
 mod text_edit;
 mod theme;
+mod timers;
+mod timers_panel;
 
 use gpui::{
     App, Bounds, KeyBinding, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions,
@@ -90,9 +92,25 @@ fn main() {
         let live = cx.new(|_| Live::new(presentation.clone()));
         let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
         let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
-        let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), settings.clone(), cx));
-        let remote =
-            cx.new(|cx| remote::Remote::new(live.clone(), media.clone(), settings.clone(), cx));
+        let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
+        let outputs = cx.new(|cx| {
+            Outputs::new(
+                live.clone(),
+                media.clone(),
+                settings.clone(),
+                timers.clone(),
+                cx,
+            )
+        });
+        let remote = cx.new(|cx| {
+            remote::Remote::new(
+                live.clone(),
+                media.clone(),
+                settings.clone(),
+                timers.clone(),
+                cx,
+            )
+        });
         bind_keys(cx, &live, &media);
 
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
@@ -126,12 +144,15 @@ fn main() {
             });
             let view = cx.new(|cx| {
                 OperatorWindow::new(
-                    operator_live,
-                    operator_outputs,
-                    operator_media,
-                    document,
-                    settings,
-                    remote,
+                    operator::Parts {
+                        live: operator_live,
+                        outputs: operator_outputs,
+                        media: operator_media,
+                        document,
+                        settings,
+                        remote,
+                        timers,
+                    },
                     cx,
                 )
             });

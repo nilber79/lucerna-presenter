@@ -5,7 +5,7 @@
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
 use lucerna_core::{AudienceView, BoxContent, Layout, LiveSnapshot, StageView};
 
-use crate::{slide, slide::Backdrop, theme};
+use crate::{slide, slide::Backdrop, theme, timers::TimerView};
 
 /// What a layout needs beyond the snapshot: the background picture for
 /// slide boxes, already worked out by the media layer.
@@ -14,6 +14,8 @@ pub struct Inputs<'a> {
     pub snapshot: &'a LiveSnapshot,
     /// The background layer's picture, if any.
     pub backdrop: Option<Backdrop>,
+    /// The timers.
+    pub timers: &'a [TimerView],
 }
 
 /// The size, within `area`, of a screen with the shape of `resolution`
@@ -112,6 +114,21 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                 words(&text, area, screen, Style::Notes)
             }
         }
+        BoxContent::Timers => {
+            let running: Vec<&TimerView> = inputs.timers.iter().filter(|t| t.running).collect();
+            timer_rows(&running, area, screen)
+        }
+        BoxContent::ScreenTimers => {
+            let shown: Vec<&TimerView> = inputs.timers.iter().filter(|t| t.on_screen).collect();
+            if shown.is_empty() {
+                return div();
+            }
+            div()
+                .size_full()
+                .rounded(px(f32::from(area.height) * 0.15))
+                .bg(theme::midnight_navy().opacity(0.8))
+                .child(timer_rows(&shown, area, screen))
+        }
         BoxContent::ItemName | BoxContent::AudienceStatus => words(
             &content.text(snapshot).unwrap_or_default(),
             area,
@@ -119,6 +136,48 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             Style::Label,
         ),
     }
+}
+
+/// Timers as rows of name and time, sized to fill the box. Times past
+/// their end show in red.
+fn timer_rows(timers: &[&TimerView], area: Size<Pixels>, screen: f32) -> Div {
+    let width = f32::from(area.width);
+    let height = f32::from(area.height);
+    let count = timers.len().max(1) as f32;
+    let longest = timers
+        .iter()
+        .map(|t| t.name.chars().count() + t.text.chars().count() + 2)
+        .max()
+        .unwrap_or(1) as f32;
+    let text_size = (width * 0.95 / (longest * 0.55))
+        .min(height * 0.9 / (count * 1.2))
+        .min(screen * 0.3)
+        .max(6.0);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .items_center()
+        .overflow_hidden()
+        .text_size(px(text_size))
+        .line_height(relative(1.2))
+        .children(timers.iter().map(|t| {
+            div()
+                .flex()
+                .gap(px(text_size * 0.5))
+                .child(div().text_color(theme::mist()).child(t.name.clone()))
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if t.overtime {
+                            gpui::hsla(0.0, 0.75, 0.6, 1.0)
+                        } else {
+                            theme::soft_white()
+                        })
+                        .child(t.text.clone()),
+                )
+        }))
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -2,7 +2,8 @@ Lucerna Presenter API
 
 GET  /api/state    The show's state as JSON: live, black, slide_cleared,
                    cursor {item, slide}, next, current_text, next_text,
-                   notes, background, media_loop, run_of_show, items
+                   notes, background, media_loop, timers [{name, time,
+                   overtime}], run_of_show, items
                    [{name, kind, slides [text]}], and a version number
                    that changes with every change.
 
@@ -14,6 +15,7 @@ POST /api/action   Changes the show. Send the PIN in an "X-Pin" header
                      {"action": "clear_slide"}
                      {"action": "clear_background"}
                      {"action": "clear_all"}
+                     {"action": "clear_timers"}
                      {"action": "black", "on": true}
                    Items and slides count from 0.
 

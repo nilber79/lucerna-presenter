@@ -25,6 +25,8 @@ pub enum Source {
     Next,
     /// A small mixer.
     Mixer,
+    /// The timers.
+    Timers,
 }
 
 impl Source {
@@ -33,6 +35,7 @@ impl Source {
             Source::Output(id) => format!("output:{id}"),
             Source::Next => "next".into(),
             Source::Mixer => "mixer".into(),
+            Source::Timers => "timers".into(),
         }
     }
 
@@ -44,6 +47,9 @@ impl Source {
         }
         if key == "mixer" {
             return Some(Source::Mixer);
+        }
+        if key == "timers" {
+            return Some(Source::Timers);
         }
         if let Some(id) = key.strip_prefix("output:") {
             return id.parse().ok().map(Source::Output);
@@ -112,7 +118,8 @@ impl OperatorWindow {
         let snapshot = self.live.read(cx).snapshot();
         let background = snapshot.background.is_some();
         let slide = snapshot.is_live() && !snapshot.slide_cleared;
-        let any = background || slide || snapshot.blanked;
+        let timers = self.timers.read(cx).any_on_screen();
+        let any = background || slide || timers || snapshot.blanked;
         div()
             .flex_none()
             .flex()
@@ -191,12 +198,12 @@ impl OperatorWindow {
                         "clear-timers",
                         "Timers",
                         "",
-                        false,
-                        false,
-                        "Clear timers: takes timers off the outputs. Nothing to clear: timers \
-                         aren't built yet.",
+                        timers,
+                        timers,
+                        "Clear timers: takes timers off the audience's screens. They keep \
+                         counting on stage screens and in the Timers box.",
                         cx,
-                        |_, _| {},
+                        |this, cx| this.timers.update(cx, |t, cx| t.clear_screen(cx)),
                     )),
             )
             .child(
@@ -215,6 +222,7 @@ impl OperatorWindow {
                              show it again.",
                             cx,
                             |this, cx| {
+                                this.timers.update(cx, |t, cx| t.clear_screen(cx));
                                 this.live
                                     .update(cx, |l, cx| l.apply(Command::ClearAll, cx))
                             },
@@ -256,11 +264,12 @@ impl OperatorWindow {
         let cued = live.is_cued();
         let output = match source {
             Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
-            Source::Next | Source::Mixer => None,
+            Source::Next | Source::Mixer | Source::Timers => None,
         };
         let label = match (&source, &output) {
             (Source::Next, _) => "Next slide".to_string(),
             (Source::Mixer, _) => "Mixer".to_string(),
+            (Source::Timers, _) => "Timers".to_string(),
             (_, Some(output)) => output.name.clone(),
             (_, None) => "Removed output".to_string(),
         };
@@ -278,6 +287,7 @@ impl OperatorWindow {
                 (detail, self.output_canvas(output.as_ref(), area, cx))
             }
             Source::Mixer => (String::new(), self.mini_mixer(width, cx)),
+            Source::Timers => (String::new(), self.timers_panel(width, cx)),
             Source::Next => {
                 let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
                 let detail = match preview {
@@ -485,6 +495,7 @@ impl OperatorWindow {
             self.media.update(cx, |media, cx| media.backdrop(cx))
         };
         let screen = layout_view::screen_size(area, output.and_then(|o| o.resolution));
+        let timers = self.timers.read(cx).list();
         div()
             .w(area.width)
             .h(area.height)
@@ -497,6 +508,7 @@ impl OperatorWindow {
                 layout_view::Inputs {
                     snapshot: &snapshot,
                     backdrop,
+                    timers: &timers,
                 },
                 screen,
             ))
@@ -550,6 +562,7 @@ fn source_menu(
         .chain([
             (Source::Next, "Next slide".to_string()),
             (Source::Mixer, "Mixer".to_string()),
+            (Source::Timers, "Timers".to_string()),
         ]);
     for (source, label) in sources {
         let pick = pick.clone();
