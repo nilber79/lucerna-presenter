@@ -69,6 +69,11 @@ pub enum Command {
     /// Stop showing the presentation. It stays loaded, and every layer
     /// clears.
     End,
+    /// Set a variable's value. Slides show it wherever their words say
+    /// `{name}`.
+    SetVariable(String, String),
+    /// Remove a variable; `{name}` then shows as typed.
+    RemoveVariable(String),
     /// Put a video, image or page on the background layer, or clear it
     /// with `None`. It stays until a slide asks for another background or
     /// the layer is cleared. Works whether or not a slide is live.
@@ -106,6 +111,8 @@ pub enum Event {
     Ended,
     /// The background layer changed.
     BackgroundChanged,
+    /// A variable changed.
+    VariableChanged,
 }
 
 /// Why [`Engine::apply`] refused a command. A refused command changes nothing.
@@ -167,6 +174,8 @@ pub struct LiveSnapshot {
     /// asked for, so a cleared background stays cleared through the rest
     /// of a song that carries it on every slide.
     pub requested_background: Option<MediaRef>,
+    /// Named values slides can show: `{name}` in their words.
+    pub variables: std::collections::BTreeMap<String, String>,
 }
 
 impl LiveSnapshot {
@@ -340,6 +349,23 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             state.background = media;
             Ok(vec![Event::BackgroundChanged])
         }
+        Command::SetVariable(name, value) => {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return Ok(Vec::new());
+            }
+            let changed = state.variables.insert(name, value.clone()).as_ref() != Some(&value);
+            Ok(if changed {
+                vec![Event::VariableChanged]
+            } else {
+                Vec::new()
+            })
+        }
+        Command::RemoveVariable(name) => Ok(if state.variables.remove(name.trim()).is_some() {
+            vec![Event::VariableChanged]
+        } else {
+            Vec::new()
+        }),
         Command::ClearAll => {
             let mut events = Vec::new();
             if state.background.take().is_some() {

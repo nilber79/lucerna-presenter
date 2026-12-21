@@ -7,7 +7,7 @@
 //! Core describes the boxes and works out the words they show; drawing is
 //! the app's job.
 
-use crate::{engine::LiveSnapshot, model::Element, model::Rect, model::Slide};
+use crate::{engine::LiveSnapshot, model::Element, model::Rect, model::Slide, projection::fill};
 
 /// What one box of a layout shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,21 +175,24 @@ impl BoxContent {
             presentation.slide(cursor.item, cursor.slide)
         };
         match self {
-            BoxContent::CurrentText { text_box } => Some(
-                slide_at(snapshot.cursor)
+            BoxContent::CurrentText { text_box } => Some(fill(
+                &slide_at(snapshot.cursor)
                     .map(|s| slide_text(s, *text_box))
                     .unwrap_or_default(),
-            ),
-            BoxContent::NextText { text_box } => Some(
-                slide_at(snapshot.next_cursor())
+                &snapshot.variables,
+            )),
+            BoxContent::NextText { text_box } => Some(fill(
+                &slide_at(snapshot.next_cursor())
                     .map(|s| slide_text(s, *text_box))
                     .unwrap_or_default(),
-            ),
-            BoxContent::Notes => Some(
-                slide_at(snapshot.cursor)
+                &snapshot.variables,
+            )),
+            BoxContent::Notes => Some(fill(
+                &slide_at(snapshot.cursor)
                     .map(|s| s.stage_notes.clone())
                     .unwrap_or_default(),
-            ),
+                &snapshot.variables,
+            )),
             BoxContent::ItemName => Some(match (presentation, snapshot.cursor) {
                 (Some(p), Some(c)) => {
                     let item = &p.items[c.item];

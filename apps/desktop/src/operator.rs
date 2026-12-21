@@ -79,6 +79,10 @@ pub struct OperatorWindow {
     pub(crate) sequence_name_editor: Entity<TextEditor>,
     /// Whether the "+ Step" list is open.
     pub(crate) step_menu_open: bool,
+    /// The box for a variable's name or value.
+    pub(crate) variable_editor: Entity<TextEditor>,
+    /// Which variable's name or value is being typed, if any.
+    pub(crate) editing_variable: Option<crate::variables_panel::VariableEdit>,
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
@@ -140,7 +144,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 16],
+    _observers: [Subscription; 17],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -202,6 +206,8 @@ impl OperatorWindow {
         let output_name_editor = cx.new(|cx| {
             TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
         });
+        let variable_editor =
+            cx.new(|cx| TextEditor::single_line("", "Value", cx).return_focus_to(focus.clone()));
         let sequence_name_editor = cx.new(|cx| {
             TextEditor::single_line("", "Sequence name", cx).return_focus_to(focus.clone())
         });
@@ -232,6 +238,9 @@ impl OperatorWindow {
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
+            cx.subscribe(&variable_editor, |this, _, event, cx| {
+                this.variable_event(*event, cx)
+            }),
             cx.subscribe(&sequence_name_editor, |this, _, event, cx| {
                 this.sequence_name_event(*event, cx)
             }),
@@ -273,6 +282,8 @@ impl OperatorWindow {
             renaming_sequence: None,
             sequence_name_editor,
             step_menu_open: false,
+            variable_editor,
+            editing_variable: None,
             media,
             document,
             settings,

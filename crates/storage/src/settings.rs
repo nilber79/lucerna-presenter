@@ -62,6 +62,8 @@ pub struct Settings {
     pub timers: Vec<TimerSetting>,
     /// The operator's sequences, in order.
     pub sequences: Vec<SequenceSetting>,
+    /// Variables, by name.
+    pub variables: Vec<VariableSetting>,
 }
 
 /// One sequence: steps run with one click.
@@ -81,7 +83,8 @@ pub struct SequenceSetting {
 
 /// One step of a sequence. `kind` names it ("show_slide", "next",
 /// "clear_slide", "clear_background", "clear_all", "black", "start_loop",
-/// "stop_loop", "start_timer", "timer_on_screen", "wait", "wait_for_go");
+/// "stop_loop", "start_timer", "timer_on_screen", "set_variable", "wait",
+/// "wait_for_go");
 /// `a`, `b` and `text` hold what it needs (item and slide, seconds, timer
 /// id, on or off as 1 or 0, a folder).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +100,18 @@ pub struct StepSetting {
     /// Text, if any.
     #[serde(default)]
     pub text: String,
+    /// A second text, if any (a variable's value).
+    #[serde(default)]
+    pub value: String,
+}
+
+/// A named value slides can show as `{name}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VariableSetting {
+    /// Its name.
+    pub name: String,
+    /// Its value.
+    pub value: String,
 }
 
 /// One timer.
@@ -238,6 +253,7 @@ impl Default for Settings {
             remote_pin: String::new(),
             timers: Vec::new(),
             sequences: Vec::new(),
+            variables: Vec::new(),
         }
     }
 }

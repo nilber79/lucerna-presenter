@@ -38,6 +38,8 @@ pub enum Step {
     StartTimer(u32),
     /// Show a timer to the audience, or take it off.
     TimerOnScreen(u32, bool),
+    /// Set a variable (name, value).
+    SetVariable(String, String),
     /// Hold the next steps for this many seconds.
     Wait(u32),
     /// Hold the next steps until the operator clicks Go.

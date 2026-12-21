@@ -185,6 +185,9 @@ impl Sequences {
             Step::StopLoop => self.media.update(cx, |m, cx| m.stop_loop(cx)),
             Step::StartTimer(id) => self.timers.update(cx, |t, cx| t.restart(id, cx)),
             Step::TimerOnScreen(id, on) => self.timers.update(cx, |t, cx| t.set_screen(id, on, cx)),
+            Step::SetVariable(name, value) => {
+                crate::variables::set(&self.live, &self.settings, &name, &value, cx)
+            }
             Step::Wait(_) | Step::WaitForGo => {}
         }
     }
@@ -233,6 +236,7 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
         a,
         b,
         text: text.into(),
+        value: String::new(),
     };
     SequenceSetting {
         id: sequence.id,
@@ -256,6 +260,10 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
                 Step::TimerOnScreen(id, on) => {
                     step("timer_on_screen", u64::from(*id), u64::from(*on), "")
                 }
+                Step::SetVariable(name, value) => StepSetting {
+                    value: value.clone(),
+                    ..step("set_variable", 0, 0, name)
+                },
                 Step::Wait(seconds) => step("wait", u64::from(*seconds), 0, ""),
                 Step::WaitForGo => step("wait_for_go", 0, 0, ""),
             })
@@ -286,6 +294,7 @@ fn from_setting(setting: &SequenceSetting) -> Sequence {
                     "stop_loop" => Step::StopLoop,
                     "start_timer" => Step::StartTimer(s.a as u32),
                     "timer_on_screen" => Step::TimerOnScreen(s.a as u32, s.b != 0),
+                    "set_variable" => Step::SetVariable(s.text.clone(), s.value.clone()),
                     "wait" => Step::Wait(s.a as u32),
                     "wait_for_go" => Step::WaitForGo,
                     _ => return None,
@@ -312,6 +321,7 @@ mod tests {
                 Step::ShowSlide { item: 2, slide: 1 },
                 Step::Black(true),
                 Step::TimerOnScreen(7, true),
+                Step::SetVariable("Speaker".into(), "Pastor Ann".into()),
                 Step::StartTimer(7),
                 Step::WaitForGo,
                 Step::Next,

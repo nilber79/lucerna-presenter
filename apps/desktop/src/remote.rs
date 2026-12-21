@@ -158,6 +158,10 @@ impl Remote {
             }
         }
         for action in actions {
+            if let Action::SetVariable(name, value) = &action {
+                crate::variables::set(&self.live, &self.settings, name, value, cx);
+                continue;
+            }
             if matches!(action, Action::ClearAll | Action::ClearTimers) {
                 self.timers.update(cx, |t, cx| t.clear_screen(cx));
             }
@@ -169,7 +173,7 @@ impl Remote {
                 Action::ClearSlide => live.apply(Command::ClearSlide, cx),
                 Action::ClearBackground => live.apply(Command::SetBackground(None), cx),
                 Action::ClearAll => live.apply(Command::ClearAll, cx),
-                Action::ClearTimers => {}
+                Action::ClearTimers | Action::SetVariable(..) => {}
                 Action::Black(on) => live.apply(Command::Blank(on), cx),
             });
         }

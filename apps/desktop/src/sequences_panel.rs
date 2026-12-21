@@ -8,7 +8,7 @@ use lucerna_core::{RunState, Sequence, Step};
 use crate::{operator::OperatorWindow, present::tooltip_view, text_edit::EditorEvent, theme};
 
 /// The steps "+ Step" offers, by label.
-const STEP_CHOICES: [&str; 13] = [
+const STEP_CHOICES: [&str; 14] = [
     "Show the live slide",
     "Next slide",
     "Clear slide",
@@ -20,6 +20,7 @@ const STEP_CHOICES: [&str; 13] = [
     "Stop loop",
     "Start timer",
     "Timer on screen",
+    "Set variable",
     "Wait 5 s",
     "Wait for Go",
 ];
@@ -296,7 +297,11 @@ impl OperatorWindow {
             }
             if matches!(
                 step,
-                Step::StartLoop(_) | Step::StartTimer(_) | Step::TimerOnScreen(..) | Step::Black(_)
+                Step::StartLoop(_)
+                    | Step::StartTimer(_)
+                    | Step::TimerOnScreen(..)
+                    | Step::Black(_)
+                    | Step::SetVariable(..)
             ) {
                 row = row.child(small(id, index, "cycle", "\u{21c4}").on_click(
                     cx.listener(move |this, _, _, cx| this.change_step(id, index, 1, cx)),
@@ -341,6 +346,7 @@ impl OperatorWindow {
     fn change_step(&mut self, id: u32, index: usize, delta: i64, cx: &mut Context<Self>) {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let timers: Vec<u32> = self.timers.read(cx).list().iter().map(|t| t.id).collect();
+        let variables = self.live.read(cx).snapshot().variables.clone();
         let next_of = |list: &[u32], now: u32| {
             let at = list.iter().position(|&t| t == now).map_or(0, |i| i + 1);
             list.get(at % list.len().max(1)).copied().unwrap_or(now)
@@ -355,6 +361,15 @@ impl OperatorWindow {
                     *step = match step.clone() {
                         Step::Wait(s) => Step::Wait((i64::from(s) + delta).clamp(1, 600) as u32),
                         Step::Black(on) => Step::Black(!on),
+                        // The next variable, with the value it has now.
+                        Step::SetVariable(name, value) => variables
+                            .iter()
+                            .skip_while(|(n, _)| **n != name)
+                            .nth(1)
+                            .or_else(|| variables.iter().next())
+                            .map_or(Step::SetVariable(name, value), |(n, v)| {
+                                Step::SetVariable(n.clone(), v.clone())
+                            }),
                         Step::StartTimer(t) => Step::StartTimer(next_of(&timers, t)),
                         Step::TimerOnScreen(t, on) => {
                             // On, off, then the next timer.
@@ -446,7 +461,14 @@ impl OperatorWindow {
             8 => Step::StopLoop,
             9 => Step::StartTimer(first_timer),
             10 => Step::TimerOnScreen(first_timer, true),
-            11 => Step::Wait(5),
+            11 => {
+                // The first variable, set to the value it has now.
+                let vars = &self.live.read(cx).snapshot().variables;
+                vars.iter().next().map_or(Step::Wait(5), |(n, v)| {
+                    Step::SetVariable(n.clone(), v.clone())
+                })
+            }
+            12 => Step::Wait(5),
             _ => Step::WaitForGo,
         }
     }
@@ -486,6 +508,7 @@ impl OperatorWindow {
             Step::StartTimer(id) => format!("Start {}", timer_name(*id, cx)),
             Step::TimerOnScreen(id, true) => format!("{} on screen", timer_name(*id, cx)),
             Step::TimerOnScreen(id, false) => format!("{} off screen", timer_name(*id, cx)),
+            Step::SetVariable(name, value) => format!("Set {{{name}}} to \"{value}\""),
             Step::Wait(seconds) => format!("Wait {seconds} s"),
             Step::WaitForGo => "Wait for Go".into(),
         }

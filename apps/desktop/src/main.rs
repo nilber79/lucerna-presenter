@@ -36,6 +36,8 @@ mod text_edit;
 mod theme;
 mod timers;
 mod timers_panel;
+mod variables;
+mod variables_panel;
 
 use gpui::{
     App, Bounds, KeyBinding, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions,
@@ -94,6 +96,7 @@ fn main() {
         let live = cx.new(|_| Live::new(presentation.clone()));
         let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
         let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
+        variables::load(&live, &settings, cx);
         let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
         let outputs = cx.new(|cx| {
             Outputs::new(

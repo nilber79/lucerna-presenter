@@ -29,6 +29,8 @@ pub enum Source {
     Timers,
     /// The sequences.
     Sequences,
+    /// The variables.
+    Variables,
 }
 
 impl Source {
@@ -39,6 +41,7 @@ impl Source {
             Source::Mixer => "mixer".into(),
             Source::Timers => "timers".into(),
             Source::Sequences => "sequences".into(),
+            Source::Variables => "variables".into(),
         }
     }
 
@@ -56,6 +59,9 @@ impl Source {
         }
         if key == "sequences" {
             return Some(Source::Sequences);
+        }
+        if key == "variables" {
+            return Some(Source::Variables);
         }
         if let Some(id) = key.strip_prefix("output:") {
             return id.parse().ok().map(Source::Output);
@@ -270,13 +276,18 @@ impl OperatorWindow {
         let cued = live.is_cued();
         let output = match source {
             Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
-            Source::Next | Source::Mixer | Source::Timers | Source::Sequences => None,
+            Source::Next
+            | Source::Mixer
+            | Source::Timers
+            | Source::Sequences
+            | Source::Variables => None,
         };
         let label = match (&source, &output) {
             (Source::Next, _) => "Next slide".to_string(),
             (Source::Mixer, _) => "Mixer".to_string(),
             (Source::Timers, _) => "Timers".to_string(),
             (Source::Sequences, _) => "Sequences".to_string(),
+            (Source::Variables, _) => "Variables".to_string(),
             (_, Some(output)) => output.name.clone(),
             (_, None) => "Removed output".to_string(),
         };
@@ -296,6 +307,7 @@ impl OperatorWindow {
             Source::Mixer => (String::new(), self.mini_mixer(width, cx)),
             Source::Timers => (String::new(), self.timers_panel(width, cx)),
             Source::Sequences => (String::new(), self.sequences_panel(width, cx)),
+            Source::Variables => (String::new(), self.variables_panel(width, cx)),
             Source::Next => {
                 let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
                 let detail = match preview {
@@ -572,6 +584,7 @@ fn source_menu(
             (Source::Mixer, "Mixer".to_string()),
             (Source::Timers, "Timers".to_string()),
             (Source::Sequences, "Sequences".to_string()),
+            (Source::Variables, "Variables".to_string()),
         ]);
     for (source, label) in sources {
         let pick = pick.clone();

@@ -23,7 +23,7 @@ use std::{
     thread::JoinHandle,
 };
 
-use lucerna_core::{Cursor, LiveSnapshot, layout::slide_text};
+use lucerna_core::{Cursor, LiveSnapshot, fill, layout::slide_text};
 use serde_json::{Value, json};
 
 /// The port Lucerna listens on unless the operator picks another.
@@ -53,6 +53,8 @@ pub enum Action {
     ClearTimers,
     /// Turn black on or off.
     Black(bool),
+    /// Set a variable (name, value).
+    SetVariable(String, String),
 }
 
 impl Action {
@@ -89,6 +91,16 @@ impl Action {
                     .and_then(Value::as_bool)
                     .ok_or("\"black\" needs \"on\": true or false")?,
             ),
+            "set_variable" => {
+                let text = |key: &str| {
+                    value
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .ok_or(format!("\"set_variable\" needs a text \"{key}\""))
+                };
+                Action::SetVariable(text("name")?, text("value")?)
+            }
             other => return Err(format!("unknown action \"{other}\"")),
         })
     }
@@ -144,11 +156,12 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         "slide_cleared": snapshot.slide_cleared,
         "cursor": cursor,
         "next": next,
-        "current_text": slide_at(snapshot.cursor).map(|s| slide_text(s, None)).unwrap_or_default(),
-        "next_text": slide_at(snapshot.next_cursor()).map(|s| slide_text(s, None)).unwrap_or_default(),
+        "current_text": fill(&slide_at(snapshot.cursor).map(|s| slide_text(s, None)).unwrap_or_default(), &snapshot.variables),
+        "next_text": fill(&slide_at(snapshot.next_cursor()).map(|s| slide_text(s, None)).unwrap_or_default(), &snapshot.variables),
         "notes": slide_at(snapshot.cursor).map(|s| s.stage_notes.clone()).unwrap_or_default(),
         "background": extra.background,
         "media_loop": extra.media_loop,
+        "variables": snapshot.variables,
         "timers": extra
             .timers
             .iter()

@@ -5,8 +5,49 @@
 //! meant only for the stage, so stage-only content can't reach the audience
 //! by mistake: the type has nowhere to put it.
 
+use std::collections::BTreeMap;
+
 use crate::engine::{Cursor, LiveSnapshot};
 use crate::model::{Element, MediaRef, Presentation, Slide};
+
+/// `text` with every `{name}` of a known variable replaced by its value.
+/// Braces around anything else stay as typed.
+pub fn fill(text: &str, variables: &BTreeMap<String, String>) -> String {
+    if variables.is_empty() || !text.contains('{') {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}') {
+            Some(close) if variables.contains_key(after[..close].trim()) => {
+                out.push_str(&variables[after[..close].trim()]);
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Slide elements with their variables filled in.
+pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>) -> Vec<Element> {
+    elements
+        .iter()
+        .map(|element| match element {
+            Element::Text { text, bounds } => Element::Text {
+                text: fill(text, variables),
+                bounds: *bounds,
+            },
+        })
+        .collect()
+}
 
 /// What the audience output shows.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -25,7 +66,9 @@ impl AudienceView {
     /// Builds the audience view of a snapshot.
     pub fn from_snapshot(snapshot: &LiveSnapshot) -> Self {
         let elements = match snapshot.current_slide() {
-            Some(slide) if !snapshot.slide_cleared && !snapshot.blanked => slide.elements.clone(),
+            Some(slide) if !snapshot.slide_cleared && !snapshot.blanked => {
+                fill_elements(&slide.elements, &snapshot.variables)
+            }
             _ => Vec::new(),
         };
         let background = match snapshot.current_slide() {
@@ -54,12 +97,17 @@ pub struct StageSlide {
 }
 
 impl StageSlide {
-    fn new(presentation: &Presentation, position: Cursor, slide: &Slide) -> Self {
+    fn new(
+        presentation: &Presentation,
+        position: Cursor,
+        slide: &Slide,
+        variables: &BTreeMap<String, String>,
+    ) -> Self {
         StageSlide {
             position,
             item_name: presentation.items[position.item].name.clone(),
-            elements: slide.elements.clone(),
-            notes: slide.stage_notes.clone(),
+            elements: fill_elements(&slide.elements, variables),
+            notes: fill(&slide.stage_notes, variables),
         }
     }
 }
@@ -87,7 +135,7 @@ impl StageView {
         let at = |c: Cursor| {
             presentation
                 .slide(c.item, c.slide)
-                .map(|slide| StageSlide::new(presentation, c, slide))
+                .map(|slide| StageSlide::new(presentation, c, slide, &snapshot.variables))
         };
         StageView {
             current: at(cursor),
@@ -221,5 +269,71 @@ mod tests {
         let s = e.snapshot();
         assert_eq!(AudienceView::from_snapshot(&s), AudienceView::default());
         assert_eq!(StageView::from_snapshot(&s), StageView::default());
+    }
+}
+
+#[cfg(test)]
+mod fill_tests {
+    use super::*;
+
+    #[test]
+    fn known_variables_fill_and_other_braces_stay() {
+        let mut vars = BTreeMap::new();
+        vars.insert("Speaker".to_string(), "Pastor Ann".to_string());
+        assert_eq!(fill("Today: {Speaker}", &vars), "Today: Pastor Ann");
+        assert_eq!(
+            fill("{ Speaker } and {other}", &vars),
+            "Pastor Ann and {other}"
+        );
+        assert_eq!(fill("open { only", &vars), "open { only");
+        assert_eq!(fill("{Speaker}", &BTreeMap::new()), "{Speaker}");
+    }
+
+    #[test]
+    fn the_audience_sees_variables_filled_in() {
+        use crate::{Command, Engine, Item, PresentationId, Rect, SlideId};
+        let slide = Slide {
+            id: SlideId(1),
+            elements: vec![Element::Text {
+                text: "Speaker: {Speaker}".into(),
+                bounds: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+            }],
+            stage_notes: String::new(),
+            background: None,
+        };
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::Load(Presentation {
+                id: PresentationId(1),
+                name: "Sunday".into(),
+                items: vec![Item::new(1, "Welcome", vec![slide])],
+            }))
+            .unwrap();
+        engine.apply(Command::GoLive(None)).unwrap();
+        let events = engine
+            .apply(Command::SetVariable("Speaker".into(), "Pastor Ann".into()))
+            .unwrap();
+        assert_eq!(events.len(), 1);
+        // Setting the same value again changes nothing.
+        assert!(
+            engine
+                .apply(Command::SetVariable("Speaker".into(), "Pastor Ann".into()))
+                .unwrap()
+                .is_empty()
+        );
+        let text =
+            |engine: &Engine| match &AudienceView::from_snapshot(&engine.snapshot()).elements[0] {
+                Element::Text { text, .. } => text.clone(),
+            };
+        assert_eq!(text(&engine), "Speaker: Pastor Ann");
+        engine
+            .apply(Command::RemoveVariable("Speaker".into()))
+            .unwrap();
+        assert_eq!(text(&engine), "Speaker: {Speaker}");
     }
 }

@@ -25,7 +25,7 @@ pub use model::{
     Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
 };
 pub use playlist::Playlist;
-pub use projection::{AudienceView, StageSlide, StageView};
+pub use projection::{AudienceView, StageSlide, StageView, fill};
 pub use sequence::{RunState, Sequence, SequenceRun, Step, may_run_alone};
 pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};
