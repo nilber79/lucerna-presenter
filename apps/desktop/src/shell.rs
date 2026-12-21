@@ -10,7 +10,7 @@ use gpui::{
 use crate::{
     CloseFile, NewFile, OpenFile, SaveFile, SaveFileAs, file_actions,
     operator::{OperatorWindow, Screen},
-    outputs::{Role, Status},
+    outputs::Status,
     theme,
 };
 
@@ -100,33 +100,31 @@ impl OperatorWindow {
             );
         }
 
-        let outputs = self.outputs.read(cx);
+        let outputs = self.outputs.read(cx).list();
         let mut pills = div().flex().items_center().gap_2();
-        for role in Role::ALL {
-            let has_display = outputs.target(role).is_some();
-            let tip = match (outputs.status(role), has_display) {
+        for output in outputs {
+            let id = output.id;
+            let name = output.name.clone();
+            let has_display = output.target.is_some();
+            let tip = match (&output.status, has_display) {
                 (_, false) => format!(
-                    "{0} output: no display chosen yet. Click to choose one in Outputs.",
-                    role.label()
+                    "{name} ({} output): no display chosen yet. Click to choose one in Outputs.",
+                    output.role.label().to_lowercase()
                 ),
-                (Status::Off, true) => format!(
-                    "Click to turn the {0} output on. Right-click for output settings.",
-                    role.label()
-                ),
-                _ => format!(
-                    "Click to turn the {0} output off. Right-click for output settings.",
-                    role.label()
-                ),
+                (Status::Off, true) => {
+                    format!("Click to turn {name} on. Right-click for output settings.")
+                }
+                _ => format!("Click to turn {name} off. Right-click for output settings."),
             };
-            let (on, text) = match outputs.status(role) {
-                Status::Off => (false, format!("{} off", role.label())),
-                Status::Opening => (false, format!("{} opening", role.label())),
-                Status::Live(_) => (true, role.label().to_string()),
-                Status::Lost => (false, format!("{} lost", role.label())),
+            let (on, text) = match output.status {
+                Status::Off => (false, format!("{name} off")),
+                Status::Opening => (false, format!("{name} opening")),
+                Status::Live(_) => (true, name.clone()),
+                Status::Lost => (false, format!("{name} lost")),
             };
             pills = pills.child(
                 div()
-                    .id(ElementId::Name(format!("pill-{}", role.label()).into()))
+                    .id(ElementId::Name(format!("pill-{id}").into()))
                     .flex()
                     .items_center()
                     .gap_2()
@@ -145,7 +143,7 @@ impl OperatorWindow {
                     .tooltip(move |_, cx| crate::present::tooltip_view(tip.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if has_display {
-                            this.outputs.update(cx, |o, cx| o.toggle(role, cx));
+                            this.outputs.update(cx, |o, cx| o.toggle(id, cx));
                         } else {
                             this.screen = Screen::Outputs;
                         }

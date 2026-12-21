@@ -42,8 +42,25 @@ pub struct Settings {
     /// Folders the media library shows, in the operator's order.
     pub media_folders: Vec<PathBuf>,
     /// The boxes down the right of the Present screen, top to bottom, by
-    /// what each shows: "audience", "stage" or "next".
+    /// what each shows: "output:<id>" or "next".
     pub monitor_boxes: Vec<String>,
+    /// The outputs, in the operator's order. Empty until first set up:
+    /// then the app makes an audience and a stage output.
+    pub outputs: Vec<OutputSetting>,
+}
+
+/// One output: a window on a display showing the audience or stage view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputSetting {
+    /// Stable id, for monitor boxes.
+    pub id: u32,
+    /// The operator's name for it, such as "Main screen" or "LED strip".
+    pub name: String,
+    /// What it shows: "audience" or "stage".
+    pub role: String,
+    /// The display it opens on, by the app's display key.
+    #[serde(default)]
+    pub display: Option<String>,
 }
 
 /// One mixer strip's fader, mute and sends.
@@ -139,7 +156,8 @@ impl Default for Settings {
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
-            monitor_boxes: vec!["audience".into(), "stage".into()],
+            monitor_boxes: vec!["output:1".into(), "output:2".into()],
+            outputs: Vec::new(),
         }
     }
 }

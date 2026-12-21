@@ -18,6 +18,7 @@ mod media_library;
 mod monitors;
 mod operator;
 mod outputs;
+mod outputs_screen;
 #[cfg(windows)]
 mod platform_windows;
 mod prepare;
@@ -86,7 +87,7 @@ fn main() {
         let live = cx.new(|_| Live::new(presentation.clone()));
         let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
         let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
-        let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), cx));
+        let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), settings.clone(), cx));
         bind_keys(cx, &live, &media);
 
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);

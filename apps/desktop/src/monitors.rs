@@ -2,10 +2,15 @@
 //! operator's own stack of monitor boxes, each showing an output or the
 //! slide that's up next. The boxes are kept in the app settings.
 
-use gpui::{Context, Div, ElementId, FontWeight, Hsla, Stateful, div, prelude::*, px, size};
+use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{AudienceView, Command, Element};
 
-use crate::{operator::OperatorWindow, present::tooltip_view, slide, stage, theme};
+use crate::{
+    operator::OperatorWindow,
+    outputs::{OutputId, OutputInfo, Role, Status},
+    present::tooltip_view,
+    slide, stage, theme,
+};
 
 /// Width of the right side.
 pub const SIDE_WIDTH: f32 = 400.0;
@@ -13,43 +18,38 @@ pub const SIDE_WIDTH: f32 = 400.0;
 /// What a monitor box can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// What the audience outputs show now, video included.
-    Audience,
-    /// The stage display.
-    Stage,
+    /// What an output shows now, video included.
+    Output(OutputId),
     /// The slide Enter shows next.
     Next,
 }
 
 impl Source {
-    const ALL: [Source; 3] = [Source::Audience, Source::Stage, Source::Next];
-
-    fn key(self) -> &'static str {
+    fn key(self) -> String {
         match self {
-            Source::Audience => "audience",
-            Source::Stage => "stage",
-            Source::Next => "next",
+            Source::Output(id) => format!("output:{id}"),
+            Source::Next => "next".into(),
         }
     }
 
-    fn from_key(key: &str) -> Option<Source> {
-        Source::ALL.into_iter().find(|s| s.key() == key)
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Source::Audience => "Audience output",
-            Source::Stage => "Stage output",
-            Source::Next => "Next slide",
+    /// Reads a saved box. Older settings named roles ("audience", "stage"):
+    /// those become the first output with that role.
+    fn from_key(key: &str, outputs: &[OutputInfo]) -> Option<Source> {
+        if key == "next" {
+            return Some(Source::Next);
         }
-    }
-
-    fn color(self) -> Hsla {
-        match self {
-            Source::Audience => theme::warm_gold(),
-            Source::Stage => theme::mist(),
-            Source::Next => theme::preview_blue(),
+        if let Some(id) = key.strip_prefix("output:") {
+            return id.parse().ok().map(Source::Output);
         }
+        let role = match key {
+            "audience" => Role::Audience,
+            "stage" => Role::Stage,
+            _ => return None,
+        };
+        outputs
+            .iter()
+            .find(|o| o.role == role)
+            .map(|o| Source::Output(o.id))
     }
 }
 
@@ -58,13 +58,14 @@ pub const ADD: usize = usize::MAX;
 
 impl OperatorWindow {
     pub(crate) fn live_side(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let outputs = self.outputs.read(cx).list();
         let boxes: Vec<Source> = self
             .settings
             .read(cx)
             .get()
             .monitor_boxes
             .iter()
-            .filter_map(|k| Source::from_key(k))
+            .filter_map(|k| Source::from_key(k, &outputs))
             .collect();
         let error = self.live.read(cx).last_error().map(str::to_string);
         let mut side = div()
@@ -83,7 +84,7 @@ impl OperatorWindow {
             .child(self.clear_bar(cx));
         let count = boxes.len();
         for (index, source) in boxes.into_iter().enumerate() {
-            side = side.child(self.monitor_box(index, count, source, cx));
+            side = side.child(self.monitor_box(index, count, source, &outputs, cx));
         }
         side = side.child(self.add_box(cx));
         if let Some(error) = error {
@@ -214,6 +215,7 @@ impl OperatorWindow {
         index: usize,
         count: usize,
         source: Source,
+        outputs: &[OutputInfo],
         cx: &mut Context<Self>,
     ) -> Div {
         let width = SIDE_WIDTH - 36.0;
@@ -223,24 +225,28 @@ impl OperatorWindow {
         let snapshot = live.snapshot();
         let preview = live.preview();
         let cued = live.is_cued();
+        let output = match source {
+            Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
+            Source::Next => None,
+        };
+        let label = match (&source, &output) {
+            (Source::Next, _) => "Next slide".to_string(),
+            (_, Some(output)) => output.name.clone(),
+            (_, None) => "Removed output".to_string(),
+        };
         let (detail, canvas) = match source {
-            Source::Audience => {
-                let view = AudienceView::from_snapshot(&snapshot);
-                let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
-                let frame = if view.blanked {
-                    None
-                } else {
-                    self.media.update(cx, |media, cx| media.frame(cx))
+            Source::Output(_) => {
+                let role = output.as_ref().map_or(Role::Audience, |o| o.role);
+                let detail = match &output {
+                    None => String::new(),
+                    Some(o) => match o.status {
+                        Status::Live(_) => "On".to_string(),
+                        Status::Off => "Off".to_string(),
+                        Status::Opening => "Opening".to_string(),
+                        Status::Lost => "Display lost".to_string(),
+                    },
                 };
-                let detail = match snapshot.cursor {
-                    Some(c) => crate::present::describe_slide(&presentation, c),
-                    None => "Not live".into(),
-                };
-                (detail, slide::canvas_with_video(elements, frame, area))
-            }
-            Source::Stage => {
-                let unit = (f32::from(area.height) / 60.0).max(3.5);
-                (String::new(), stage::stage_screen(&snapshot, area, unit))
+                (detail, self.output_canvas(role, area, cx))
             }
             Source::Next => {
                 let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
@@ -263,10 +269,15 @@ impl OperatorWindow {
         };
         let menu_open = self.box_menu == Some(index);
         let live_now = snapshot.is_live();
-        let frame_color = match source {
-            Source::Audience if live_now => theme::warm_gold(),
-            Source::Next => theme::preview_blue(),
+        let frame_color = match (&source, &output) {
+            (Source::Next, _) => theme::preview_blue(),
+            (_, Some(o)) if live_now && o.role == Role::Audience => theme::warm_gold(),
             _ => theme::line(),
+        };
+        let title_color = match (&source, &output) {
+            (Source::Next, _) => theme::preview_blue(),
+            (_, Some(o)) if o.role == Role::Audience => theme::warm_gold(),
+            _ => theme::mist(),
         };
         let mut title = div()
             .relative()
@@ -280,7 +291,7 @@ impl OperatorWindow {
                     .items_center()
                     .gap_1()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(source.color())
+                    .text_color(title_color)
                     .cursor_pointer()
                     .tooltip(|_, cx| tooltip_view("Choose what this box shows".into(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -291,7 +302,7 @@ impl OperatorWindow {
                         };
                         cx.notify();
                     }))
-                    .child(source.label())
+                    .child(label)
                     .child(div().text_size(px(10.0)).child("\u{25be}")),
             )
             .child(
@@ -340,12 +351,12 @@ impl OperatorWindow {
             ));
         if menu_open {
             title = title.child(
-                gpui::deferred(source_menu(cx, move |this, picked, cx| {
+                gpui::deferred(source_menu(outputs, cx, move |this, picked, cx| {
                     this.settings.update(cx, |s, cx| {
                         s.update(
                             |s| {
                                 if let Some(slot) = s.monitor_boxes.get_mut(index) {
-                                    *slot = picked.key().into();
+                                    *slot = picked.key();
                                 }
                             },
                             cx,
@@ -410,15 +421,45 @@ impl OperatorWindow {
         );
         if open {
             holder = holder.child(
-                gpui::deferred(source_menu(cx, |this, picked, cx| {
-                    this.settings.update(cx, |s, cx| {
-                        s.update(|s| s.monitor_boxes.push(picked.key().into()), cx)
-                    });
-                }))
+                gpui::deferred(source_menu(
+                    &self.outputs.read(cx).list(),
+                    cx,
+                    |this, picked, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.monitor_boxes.push(picked.key()), cx)
+                        });
+                    },
+                ))
                 .with_priority(1),
             );
         }
         holder
+    }
+
+    /// What an output with `role` shows now, drawn `area` big.
+    pub(crate) fn output_canvas(
+        &self,
+        role: Role,
+        area: gpui::Size<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let snapshot = self.live.read(cx).snapshot();
+        match role {
+            Role::Audience => {
+                let view = AudienceView::from_snapshot(&snapshot);
+                let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
+                let frame = if view.blanked {
+                    None
+                } else {
+                    self.media.update(cx, |media, cx| media.frame(cx))
+                };
+                slide::canvas_with_video(elements, frame, area)
+            }
+            Role::Stage => {
+                let unit = (f32::from(area.height) / 60.0).max(3.5);
+                stage::stage_screen(&snapshot, area, unit)
+            }
+        }
     }
 
     fn move_box(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
@@ -437,6 +478,7 @@ impl OperatorWindow {
 
 /// The list of sources, as a menu below its button.
 fn source_menu(
+    outputs: &[OutputInfo],
     cx: &mut Context<OperatorWindow>,
     pick: impl Fn(&mut OperatorWindow, Source, &mut Context<OperatorWindow>) + Clone + 'static,
 ) -> Stateful<Div> {
@@ -453,7 +495,16 @@ fn source_menu(
         .border_color(theme::line_strong())
         .shadow_lg()
         .occlude();
-    for source in Source::ALL {
+    let sources = outputs
+        .iter()
+        .map(|o| {
+            (
+                Source::Output(o.id),
+                format!("{} ({})", o.name, o.role.label().to_lowercase()),
+            )
+        })
+        .chain([(Source::Next, "Next slide".to_string())]);
+    for (source, label) in sources {
         let pick = pick.clone();
         menu = menu.child(
             div()
@@ -467,7 +518,7 @@ fn source_menu(
                     pick(this, source, cx);
                     cx.notify();
                 }))
-                .child(source.label()),
+                .child(label),
         );
     }
     menu

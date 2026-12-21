@@ -1,5 +1,6 @@
-//! Output windows: which display each role uses, opening and closing the
-//! windows, and what happens when a display is unplugged or comes back.
+//! Output windows: the operator's list of outputs (each with a name, a role
+//! and a display), opening and closing their windows, and what happens when
+//! a display is unplugged or comes back. The list is kept in the settings.
 //!
 //! Lifecycle (TECHNICAL_PROPOSAL 3.4): Off → Opening → Live; a lost display
 //! moves a live output to Lost and closes its window, so audience content can
@@ -14,7 +15,15 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use crate::{audience::AudienceWindow, live::Live, media::Media, stage::StageWindow};
+use lucerna_storage::settings::OutputSetting;
+
+use crate::{
+    audience::AudienceWindow, live::Live, media::Media, settings::AppSettings, stage::StageWindow,
+};
+
+/// Identifies an output; kept in the settings, so monitor boxes can name
+/// it.
+pub type OutputId = u32;
 
 /// What an output shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +43,21 @@ impl Role {
         match self {
             Role::Audience => "Audience",
             Role::Stage => "Stage",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Role::Audience => "audience",
+            Role::Stage => "stage",
+        }
+    }
+
+    fn from_key(key: &str) -> Role {
+        if key == "stage" {
+            Role::Stage
+        } else {
+            Role::Audience
         }
     }
 }
@@ -67,17 +91,35 @@ pub struct DisplayInfo {
 }
 
 struct Output {
+    id: OutputId,
+    name: String,
+    role: Role,
     target: Option<String>,
     status: Status,
+}
+
+/// An output as the operator window lists it.
+#[derive(Clone, Debug)]
+pub struct OutputInfo {
+    /// Its id.
+    pub id: OutputId,
+    /// The operator's name for it.
+    pub name: String,
+    /// What it shows.
+    pub role: Role,
+    /// The display it opens on.
+    pub target: Option<String>,
+    /// Where it is in its lifecycle.
+    pub status: Status,
 }
 
 /// All outputs, the display list and a log of display events.
 pub struct Outputs {
     live: Entity<Live>,
     media: Entity<Media>,
+    settings: Entity<AppSettings>,
     displays: Vec<DisplayInfo>,
-    audience: Output,
-    stage: Output,
+    outputs: Vec<Output>,
     log: VecDeque<String>,
     _displays_observer: Subscription,
 }
@@ -85,32 +127,60 @@ pub struct Outputs {
 const LOG_LINES: usize = 12;
 
 impl Outputs {
-    /// Reads the displays and picks defaults: audience on the first display
-    /// that isn't the primary one, stage on the next.
-    pub fn new(live: Entity<Live>, media: Entity<Media>, cx: &mut Context<Self>) -> Self {
+    /// Reads the displays and the outputs from the settings. The first time,
+    /// makes an audience output on the first display that isn't the main
+    /// one and a stage output on the next.
+    pub fn new(
+        live: Entity<Live>,
+        media: Entity<Media>,
+        settings: Entity<AppSettings>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let weak = cx.weak_entity();
         let observer = cx.observe_displays(move |event, cx| {
             weak.update(cx, |this, cx| this.display_event(event, cx))
                 .ok();
         });
         let displays = read_displays(cx);
-        let mut others = displays
-            .iter()
-            .filter(|d| !d.primary)
-            .map(|d| d.key.clone());
-        let audience_target = others.next();
-        let stage_target = others.next();
+        let saved = settings.read(cx).get().outputs.clone();
+        let outputs: Vec<Output> = if saved.is_empty() {
+            let mut others = displays
+                .iter()
+                .filter(|d| !d.primary)
+                .map(|d| d.key.clone());
+            vec![
+                Output {
+                    id: 1,
+                    name: "Audience".into(),
+                    role: Role::Audience,
+                    target: others.next(),
+                    status: Status::Off,
+                },
+                Output {
+                    id: 2,
+                    name: "Stage".into(),
+                    role: Role::Stage,
+                    target: others.next(),
+                    status: Status::Off,
+                },
+            ]
+        } else {
+            saved
+                .into_iter()
+                .map(|o| Output {
+                    id: o.id,
+                    name: o.name,
+                    role: Role::from_key(&o.role),
+                    target: o.display,
+                    status: Status::Off,
+                })
+                .collect()
+        };
         let mut this = Self {
             live,
             media,
-            audience: Output {
-                target: audience_target,
-                status: Status::Off,
-            },
-            stage: Output {
-                target: stage_target,
-                status: Status::Off,
-            },
+            settings,
+            outputs,
             displays,
             log: VecDeque::new(),
             _displays_observer: observer,
@@ -153,88 +223,184 @@ impl Outputs {
         self.log.iter()
     }
 
-    /// The display chosen for a role.
-    pub fn target(&self, role: Role) -> Option<&str> {
-        self.output(role).target.as_deref()
+    /// The outputs, in the operator's order.
+    pub fn list(&self) -> Vec<OutputInfo> {
+        self.outputs
+            .iter()
+            .map(|o| OutputInfo {
+                id: o.id,
+                name: o.name.clone(),
+                role: o.role,
+                target: o.target.clone(),
+                status: o.status.clone(),
+            })
+            .collect()
     }
 
-    /// The lifecycle state of a role's output.
-    pub fn status(&self, role: Role) -> &Status {
-        &self.output(role).status
-    }
-
-    /// Chooses the display for a role. A live output moves to it.
-    pub fn set_target(&mut self, role: Role, key: String, cx: &mut Context<Self>) {
-        if self.output(role).target.as_deref() == Some(key.as_str()) {
+    /// Chooses the display for an output. A live output moves to it.
+    pub fn set_target(&mut self, id: OutputId, key: String, cx: &mut Context<Self>) {
+        let Some(output) = self.find(id) else {
+            return;
+        };
+        if output.target.as_deref() == Some(key.as_str()) {
             return;
         }
+        let name = output.name.clone();
         if self.displays.iter().any(|d| d.key == key && d.primary) {
             self.note(format!(
-                "{}: the main display usually has this window; the output will cover it \
-                 (Alt+Tab back, or Alt+F4 on the output to close it)",
-                role.label()
+                "{name}: the main display usually has this window; the output will cover it \
+                 (Alt+Tab back, or Alt+F4 on the output to close it)"
             ));
         }
-        self.output_mut(role).target = Some(key);
-        if matches!(self.output(role).status, Status::Live(_)) {
-            self.close(role, cx);
-            self.open(role, cx);
+        if let Some(output) = self.find_mut(id) {
+            output.target = Some(key);
+        }
+        self.save(cx);
+        if matches!(self.find(id).map(|o| &o.status), Some(Status::Live(_))) {
+            self.close(id, cx);
+            self.open(id, cx);
         }
         cx.notify();
     }
 
-    /// Opens a role's output if it is off, closes it otherwise.
-    pub fn toggle(&mut self, role: Role, cx: &mut Context<Self>) {
-        match self.output(role).status {
-            Status::Off => self.open(role, cx),
-            _ => self.close(role, cx),
+    /// Adds an output with `role`, not yet on a display. Returns its id.
+    pub fn add(&mut self, role: Role, cx: &mut Context<Self>) -> OutputId {
+        let id = self.outputs.iter().map(|o| o.id).max().unwrap_or(0) + 1;
+        let same = self.outputs.iter().filter(|o| o.role == role).count();
+        let name = if same == 0 {
+            role.label().to_string()
+        } else {
+            format!("{} {}", role.label(), same + 1)
+        };
+        self.outputs.push(Output {
+            id,
+            name,
+            role,
+            target: None,
+            status: Status::Off,
+        });
+        self.save(cx);
+        cx.notify();
+        id
+    }
+
+    /// Closes and removes an output.
+    pub fn remove(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        self.close(id, cx);
+        self.outputs.retain(|o| o.id != id);
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Renames an output. Empty names are refused.
+    pub fn rename(&mut self, id: OutputId, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        if let Some(output) = self.find_mut(id) {
+            output.name = name.to_string();
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Changes what an output shows; an open output reopens with it.
+    pub fn set_role(&mut self, id: OutputId, role: Role, cx: &mut Context<Self>) {
+        let Some(output) = self.find_mut(id) else {
+            return;
+        };
+        if output.role == role {
+            return;
+        }
+        output.role = role;
+        self.save(cx);
+        if matches!(self.find(id).map(|o| &o.status), Some(Status::Live(_))) {
+            self.close(id, cx);
+            self.open(id, cx);
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let list: Vec<OutputSetting> = self
+            .outputs
+            .iter()
+            .map(|o| OutputSetting {
+                id: o.id,
+                name: o.name.clone(),
+                role: o.role.key().into(),
+                display: o.target.clone(),
+            })
+            .collect();
+        self.settings
+            .update(cx, |s, cx| s.update(|s| s.outputs = list, cx));
+    }
+
+    fn find(&self, id: OutputId) -> Option<&Output> {
+        self.outputs.iter().find(|o| o.id == id)
+    }
+
+    fn find_mut(&mut self, id: OutputId) -> Option<&mut Output> {
+        self.outputs.iter_mut().find(|o| o.id == id)
+    }
+
+    /// Opens an output if it is off, closes it otherwise.
+    pub fn toggle(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        match self.find(id).map(|o| &o.status) {
+            Some(Status::Off) => self.open(id, cx),
+            Some(_) => self.close(id, cx),
+            None => {}
         }
     }
 
-    /// Opens a role's window full screen on its display.
-    pub fn open(&mut self, role: Role, cx: &mut Context<Self>) {
-        let Some(key) = self.output(role).target.clone() else {
-            self.note(format!("{}: choose a display first", role.label()));
+    /// Opens an output's window full screen on its display.
+    pub fn open(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        let Some(output) = self.find(id) else {
+            return;
+        };
+        let (name, role) = (output.name.clone(), output.role);
+        let Some(key) = output.target.clone() else {
+            self.note(format!("{name}: choose a display first"));
             cx.notify();
             return;
         };
         let Some(display) = self.displays.iter().find(|d| d.key == key).cloned() else {
-            self.output_mut(role).status = Status::Lost;
-            self.note(format!(
-                "{}: display not connected; waiting for it",
-                role.label()
-            ));
+            if let Some(o) = self.find_mut(id) {
+                o.status = Status::Lost;
+            }
+            self.note(format!("{name}: display not connected; waiting for it"));
             cx.notify();
             return;
         };
 
-        self.output_mut(role).status = Status::Opening;
-        self.note(format!("{}: opening on {}", role.label(), display.name));
-        let options = output_window_options(role, &display);
+        if let Some(o) = self.find_mut(id) {
+            o.status = Status::Opening;
+        }
+        self.note(format!("{name}: opening on {}", display.name));
+        let options = output_window_options(&name, &display);
         let live = self.live.clone();
         let media = self.media.clone();
         let outputs = cx.weak_entity();
         let task = match role {
             Role::Audience => {
                 let task = cx.open_window(options, move |window, cx| {
-                    prepare_output_window(window, outputs.clone(), role, cx);
+                    prepare_output_window(window, outputs.clone(), id, cx);
                     cx.new(|cx| AudienceWindow::new(live, media, cx))
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await.map(AnyWindowHandle::from);
-                    this.update(cx, |this, cx| this.opened(role, result, cx))
-                        .ok();
+                    this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
                 })
             }
             Role::Stage => {
                 let task = cx.open_window(options, move |window, cx| {
-                    prepare_output_window(window, outputs.clone(), role, cx);
+                    prepare_output_window(window, outputs.clone(), id, cx);
                     cx.new(|cx| StageWindow::new(live, window, cx))
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await.map(AnyWindowHandle::from);
-                    this.update(cx, |this, cx| this.opened(role, result, cx))
-                        .ok();
+                    this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
                 })
             }
         };
@@ -242,44 +408,58 @@ impl Outputs {
         cx.notify();
     }
 
-    /// Closes a role's window, if any, and turns the output off.
-    pub fn close(&mut self, role: Role, cx: &mut Context<Self>) {
-        let status = std::mem::replace(&mut self.output_mut(role).status, Status::Off);
+    /// Closes an output's window, if any, and turns it off.
+    pub fn close(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        let Some(output) = self.find_mut(id) else {
+            return;
+        };
+        let status = std::mem::replace(&mut output.status, Status::Off);
+        let name = output.name.clone();
         if let Status::Live(handle) = status {
             remove_window(handle, cx);
         }
-        self.note(format!("{}: off", role.label()));
+        self.note(format!("{name}: off"));
         cx.notify();
     }
 
     fn opened(
         &mut self,
-        role: Role,
+        id: OutputId,
         result: anyhow::Result<AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
+        let Some(output) = self.find_mut(id) else {
+            if let Ok(handle) = result {
+                remove_window(handle, cx);
+            }
+            return;
+        };
+        let name = output.name.clone();
         match result {
             Ok(handle) => {
-                if matches!(self.output(role).status, Status::Opening) {
-                    self.output_mut(role).status = Status::Live(handle);
-                    self.note(format!("{}: live", role.label()));
+                if matches!(output.status, Status::Opening) {
+                    output.status = Status::Live(handle);
+                    self.note(format!("{name}: live"));
                 } else {
                     // Closed or lost while opening: don't leave a stray window.
                     remove_window(handle, cx);
                 }
             }
             Err(error) => {
-                self.output_mut(role).status = Status::Off;
-                self.note(format!("{}: could not open: {error:#}", role.label()));
+                output.status = Status::Off;
+                self.note(format!("{name}: could not open: {error:#}"));
             }
         }
         cx.notify();
     }
 
-    fn window_closed_by_user(&mut self, role: Role, cx: &mut Context<Self>) {
-        if matches!(self.output(role).status, Status::Live(_)) {
-            self.output_mut(role).status = Status::Off;
-            self.note(format!("{}: window closed", role.label()));
+    fn window_closed_by_user(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        if let Some(output) = self.find_mut(id)
+            && matches!(output.status, Status::Live(_))
+        {
+            output.status = Status::Off;
+            let name = output.name.clone();
+            self.note(format!("{name}: window closed"));
             cx.notify();
         }
     }
@@ -309,27 +489,33 @@ impl Outputs {
             _ => self.note(format!("Display event: {event:?}")),
         }
 
-        for role in Role::ALL {
-            let connected = self
-                .output(role)
+        let ids: Vec<OutputId> = self.outputs.iter().map(|o| o.id).collect();
+        for id in ids {
+            let Some(output) = self.find(id) else {
+                continue;
+            };
+            let name = output.name.clone();
+            let connected = output
                 .target
                 .as_ref()
                 .is_some_and(|key| self.displays.iter().any(|d| &d.key == key));
-            match (&self.output(role).status, connected) {
+            match (&output.status, connected) {
                 (Status::Live(_), false) | (Status::Opening, false) => {
-                    let status = std::mem::replace(&mut self.output_mut(role).status, Status::Lost);
+                    let output = self.find_mut(id).expect("found above");
+                    let status = std::mem::replace(&mut output.status, Status::Lost);
                     if let Status::Live(handle) = status {
                         remove_window(handle, cx);
                     }
                     self.note(format!(
-                        "{}: display lost; window closed, live show continues",
-                        role.label()
+                        "{name}: display lost; window closed, live show continues"
                     ));
                 }
                 (Status::Lost, true) => {
-                    self.note(format!("{}: display is back; reopening", role.label()));
-                    self.output_mut(role).status = Status::Off;
-                    self.open(role, cx);
+                    self.note(format!("{name}: display is back; reopening"));
+                    if let Some(output) = self.find_mut(id) {
+                        output.status = Status::Off;
+                    }
+                    self.open(id, cx);
                 }
                 _ => {}
             }
@@ -342,20 +528,6 @@ impl Outputs {
         self.log.push_back(format!("{time}  {line}"));
         while self.log.len() > LOG_LINES {
             self.log.pop_front();
-        }
-    }
-
-    fn output(&self, role: Role) -> &Output {
-        match role {
-            Role::Audience => &self.audience,
-            Role::Stage => &self.stage,
-        }
-    }
-
-    fn output_mut(&mut self, role: Role) -> &mut Output {
-        match role {
-            Role::Audience => &mut self.audience,
-            Role::Stage => &mut self.stage,
         }
     }
 }
@@ -468,12 +640,12 @@ fn info(
 /// never take focus when opened, and never throttled when not focused (the
 /// operator window always has focus, so the default 30 fps limit for
 /// inactive windows would apply to every output).
-fn output_window_options(role: Role, display: &DisplayInfo) -> WindowOptions {
+fn output_window_options(name: &str, display: &DisplayInfo) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Fullscreen(display.bounds)),
         display_id: Some(display.id),
         titlebar: Some(TitlebarOptions {
-            title: Some(format!("Lucerna Presenter: {} output", role.label()).into()),
+            title: Some(format!("Lucerna Presenter: {name} output").into()),
             appears_transparent: true,
             traffic_light_position: None,
         }),
@@ -494,7 +666,7 @@ fn output_window_options(role: Role, display: &DisplayInfo) -> WindowOptions {
 fn prepare_output_window(
     window: &mut gpui::Window,
     outputs: WeakEntity<Outputs>,
-    role: Role,
+    id: OutputId,
     cx: &mut App,
 ) {
     #[cfg(windows)]
@@ -503,7 +675,7 @@ fn prepare_output_window(
     crate::platform_windows::keep_on_top(window);
     window.on_window_should_close(cx, move |_, cx| {
         outputs
-            .update(cx, |this, cx| this.window_closed_by_user(role, cx))
+            .update(cx, |this, cx| this.window_closed_by_user(id, cx))
             .ok();
         true
     });

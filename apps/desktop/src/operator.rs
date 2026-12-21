@@ -21,7 +21,7 @@ use crate::{
     live::Live,
     media::Media,
     media_library::MediaLibrary,
-    outputs::{Outputs, Role, Status, describe},
+    outputs::{Outputs, describe},
     settings::AppSettings,
     text_edit::TextEditor,
     theme,
@@ -108,6 +108,10 @@ pub struct OperatorWindow {
     /// The library list shows only this kind ("Song", "Presentation"), or
     /// everything.
     pub(crate) library_kind: Option<&'static str>,
+    /// The Outputs screen's box for renaming an output.
+    pub(crate) output_name_editor: Entity<TextEditor>,
+    /// The output being renamed, if any.
+    pub(crate) renaming_output: Option<crate::outputs::OutputId>,
     /// The Media screen's folders, choice and stills.
     pub(crate) media_library: Entity<MediaLibrary>,
     /// The item the boxes hold.
@@ -116,7 +120,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 10],
+    _observers: [Subscription; 11],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -152,6 +156,9 @@ impl OperatorWindow {
                 .return_focus_to(focus.clone())
         });
         let media_library = cx.new(|_| MediaLibrary::new());
+        let output_name_editor = cx.new(|cx| {
+            TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
+        });
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
@@ -169,6 +176,9 @@ impl OperatorWindow {
             }),
             cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
             cx.observe(&media_library, |_, _, cx| cx.notify()),
+            cx.subscribe(&output_name_editor, |this, _, event, cx| {
+                this.output_name_event(*event, cx)
+            }),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -215,6 +225,8 @@ impl OperatorWindow {
             show_library: false,
             library_kind: None,
             media_library,
+            output_name_editor,
+            renaming_output: None,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,
@@ -738,71 +750,6 @@ impl OperatorWindow {
         col
     }
 
-    pub(crate) fn output_setup(&self, cx: &Context<Self>) -> Div {
-        let outputs = self.outputs.read(cx);
-        let mut col = section("Outputs");
-        for role in Role::ALL {
-            let target = outputs.target(role).map(str::to_string);
-            let status = outputs.status(role).clone();
-            let (status_text, status_color) = match status {
-                Status::Off => ("Off", theme::slate()),
-                Status::Opening => ("Opening…", theme::mist()),
-                Status::Live(_) => ("Showing", theme::warm_gold()),
-                Status::Lost => ("Display lost", theme::gold_light()),
-            };
-            let mut choices = div().flex().flex_wrap().gap_1();
-            for display in outputs.displays() {
-                let selected = target.as_deref() == Some(display.key.as_str());
-                let key = display.key.clone();
-                let handle = self.outputs.clone();
-                choices = choices.child(choice_button(
-                    ElementId::Name(format!("{}-{}", role.label(), display.key).into()),
-                    display.name.clone(),
-                    selected,
-                    move |cx| handle.update(cx, |o, cx| o.set_target(role, key.clone(), cx)),
-                ));
-            }
-            let handle = self.outputs.clone();
-            let is_on = !matches!(outputs.status(role), Status::Off);
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme::midnight_navy())
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .items_center()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(role.label()))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(status_color)
-                                            .child(status_text),
-                                    )
-                                    .child(action_button(
-                                        SharedString::from(format!("toggle-{}", role.label())),
-                                        if is_on { "Turn off" } else { "Turn on" },
-                                        false,
-                                        move |cx| handle.update(cx, |o, cx| o.toggle(role, cx)),
-                                    )),
-                            ),
-                    )
-                    .child(choices),
-            );
-        }
-        col
-    }
-
     pub(crate) fn display_log(&self, cx: &Context<Self>) -> Div {
         let outputs = self.outputs.read(cx);
         let handle = self.outputs.clone();
@@ -868,10 +815,7 @@ impl Render for OperatorWindow {
                 Screen::Sound => panel_page("sound-page")
                     .child(self.sound(cx))
                     .into_any_element(),
-                Screen::Outputs => panel_page("outputs-page")
-                    .child(self.output_setup(cx))
-                    .child(self.display_log(cx))
-                    .into_any_element(),
+                Screen::Outputs => self.outputs_screen(cx).into_any_element(),
             }
         };
         if self.screen == Screen::Prepare {
