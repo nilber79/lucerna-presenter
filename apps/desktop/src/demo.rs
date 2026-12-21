@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use lucerna_core::{Item, MediaRef, Presentation, Slide};
+use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart};
 
 /// Where the test clips are: `clips` next to the app, or in the current
 /// folder when running with `cargo run`.
@@ -92,12 +92,68 @@ fn video_tests(id: u64) -> Item {
     )
 }
 
+/// Two public-domain hymns: one sung straight through over a looping
+/// video, one with a chorus after every verse.
+fn songs(first_id: u64) -> [Item; 2] {
+    let fount = Song::new(vec![
+        SongPart::new(
+            "Verse 1",
+            "Come, thou Fount of every blessing,\nTune my heart to sing thy grace;\n\
+             Streams of mercy, never ceasing,\nCall for songs of loudest praise.\n\
+             Teach me some melodious sonnet,\nSung by flaming tongues above;\n\
+             Praise the mount! I\u{2019}m fixed upon it,\nMount of thy redeeming love.",
+        ),
+        SongPart::new(
+            "Verse 2",
+            "Here I raise my Ebenezer;\nHither by thy help I\u{2019}m come;\n\
+             And I hope, by thy good pleasure,\nSafely to arrive at home.\n\
+             Jesus sought me when a stranger,\nWandering from the fold of God;\n\
+             He, to rescue me from danger,\nInterposed his precious blood.",
+        ),
+        SongPart::new(
+            "Verse 3",
+            "O to grace how great a debtor\nDaily I\u{2019}m constrained to be!\n\
+             Let thy goodness, like a fetter,\nBind my wandering heart to thee:\n\
+             Prone to wander, Lord, I feel it,\nProne to leave the God I love;\n\
+             Here\u{2019}s my heart, O take and seal it;\nSeal it for thy courts above.",
+        ),
+    ])
+    .with_background(clip("1080p30-h264.mp4", true));
+    let assurance = Song::new(vec![
+        SongPart::new(
+            "Verse 1",
+            "Blessed assurance, Jesus is mine!\nO what a foretaste of glory divine!\n\
+             Heir of salvation, purchase of God,\nBorn of His Spirit, washed in His blood.",
+        ),
+        SongPart::new(
+            "Chorus",
+            "This is my story, this is my song,\nPraising my Savior all the day long;\n\
+             This is my story, this is my song,\nPraising my Savior all the day long.",
+        ),
+        SongPart::new(
+            "Verse 2",
+            "Perfect submission, perfect delight,\nVisions of rapture now burst on my sight;\n\
+             Angels descending bring from above\nEchoes of mercy, whispers of love.",
+        ),
+        SongPart::new(
+            "Verse 3",
+            "Perfect submission, all is at rest,\nI in my Savior am happy and blest,\n\
+             Watching and waiting, looking above,\nFilled with His goodness, lost in His love.",
+        ),
+    ])
+    .with_arrangement(vec![0, 1, 2, 1, 3, 1]);
+    [
+        Item::song(first_id, "Come, Thou Fount", fount),
+        Item::song(first_id + 1, "Blessed Assurance", assurance),
+    ]
+}
+
 /// The presentation the app opens with.
 pub fn presentation() -> Presentation {
     Presentation::new(
         1,
         "Demo service",
-        vec![
+        [
             Item::new(
                 1,
                 "Welcome",
@@ -116,6 +172,10 @@ pub fn presentation() -> Presentation {
                     Slide::text(4, "Volunteers wanted\nTalk to us at the welcome desk"),
                 ],
             ),
+        ]
+        .into_iter()
+        .chain(songs(8))
+        .chain([
             Item::new(
                 3,
                 "Scripture",
@@ -143,7 +203,8 @@ pub fn presentation() -> Presentation {
                 ],
             ),
             Item::new(5, "Closing", vec![Slide::text(8, "Thank you for coming")]),
-        ],
+        ])
+        .collect(),
     )
 }
 

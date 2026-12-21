@@ -2,7 +2,8 @@
 //! changing one needs a migration (see `migrate.rs`).
 
 use lucerna_core::{
-    Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
+    Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId, Song,
+    SongPart,
 };
 use serde::{Deserialize, Serialize};
 
@@ -36,9 +37,36 @@ pub struct ItemData {
     pub id: u64,
     /// Name in the running order.
     pub name: String,
-    /// Slides in order.
+    /// Slides in order. For a song these are made again from `song` on
+    /// opening; they are stored too so the file shows what was on screen.
     #[serde(default)]
     pub slides: Vec<SlideData>,
+    /// The song the slides are made from, for song items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub song: Option<SongData>,
+}
+
+/// A song as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SongData {
+    /// The parts, each written once.
+    pub parts: Vec<SongPartData>,
+    /// Order the parts are sung in, as indexes into `parts`.
+    pub arrangement: Vec<usize>,
+    /// Lines on each slide, 1 to 4.
+    pub lines_per_slide: u8,
+    /// Video or web page behind every slide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<MediaData>,
+}
+
+/// A song part as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SongPartData {
+    /// Name, such as "Verse 1".
+    pub name: String,
+    /// The words, a line per sung line.
+    pub text: String,
 }
 
 /// A slide as stored.
@@ -123,13 +151,28 @@ impl PresentationFile {
                                 id: slide.id.0,
                                 elements: slide.elements.iter().map(ElementData::from).collect(),
                                 stage_notes: slide.stage_notes.clone(),
-                                background: slide.background.as_ref().map(|media| MediaData {
-                                    path: media_path(&media.path),
-                                    looping: media.looping,
-                                    trim_db: media.trim_db,
-                                }),
+                                background: slide
+                                    .background
+                                    .as_ref()
+                                    .map(|media| media_data(media, &media_path)),
                             })
                             .collect(),
+                        song: item.song.as_ref().map(|song| SongData {
+                            parts: song
+                                .parts
+                                .iter()
+                                .map(|part| SongPartData {
+                                    name: part.name.clone(),
+                                    text: part.text.clone(),
+                                })
+                                .collect(),
+                            arrangement: song.arrangement.clone(),
+                            lines_per_slide: song.lines_per_slide,
+                            background: song
+                                .background
+                                .as_ref()
+                                .map(|media| media_data(media, &media_path)),
+                        }),
                     })
                     .collect(),
             },
@@ -146,30 +189,56 @@ impl PresentationFile {
             items: data
                 .items
                 .into_iter()
-                .map(|item| Item {
-                    id: ItemId(item.id),
-                    name: item.name,
-                    slides: item
-                        .slides
-                        .into_iter()
-                        .map(|slide| Slide {
-                            id: SlideId(slide.id),
-                            elements: slide.elements.into_iter().map(Element::from).collect(),
-                            stage_notes: slide.stage_notes,
-                            background: slide.background.map(|media| {
-                                MediaRef {
-                                    path: media_path(&media.path),
-                                    looping: media.looping,
-                                    trim_db: 0,
-                                }
-                                .with_trim(media.trim_db)
-                            }),
-                        })
-                        .collect(),
+                .map(|item| {
+                    let mut out = Item {
+                        id: ItemId(item.id),
+                        name: item.name,
+                        slides: item
+                            .slides
+                            .into_iter()
+                            .map(|slide| Slide {
+                                id: SlideId(slide.id),
+                                elements: slide.elements.into_iter().map(Element::from).collect(),
+                                stage_notes: slide.stage_notes,
+                                background: slide.background.map(|m| media_ref(m, &media_path)),
+                            })
+                            .collect(),
+                        song: item.song.map(|song| {
+                            let mut out = Song::new(
+                                song.parts
+                                    .into_iter()
+                                    .map(|part| SongPart::new(part.name, part.text))
+                                    .collect(),
+                            )
+                            .with_arrangement(song.arrangement);
+                            out.set_lines_per_slide(song.lines_per_slide);
+                            out.background = song.background.map(|m| media_ref(m, &media_path));
+                            out
+                        }),
+                    };
+                    out.rebuild();
+                    out
                 })
                 .collect(),
         }
     }
+}
+
+fn media_data(media: &MediaRef, media_path: &impl Fn(&str) -> String) -> MediaData {
+    MediaData {
+        path: media_path(&media.path),
+        looping: media.looping,
+        trim_db: media.trim_db,
+    }
+}
+
+fn media_ref(media: MediaData, media_path: &impl Fn(&str) -> String) -> MediaRef {
+    MediaRef {
+        path: media_path(&media.path),
+        looping: media.looping,
+        trim_db: 0,
+    }
+    .with_trim(media.trim_db)
 }
 
 impl From<&Element> for ElementData {

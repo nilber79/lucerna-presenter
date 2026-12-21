@@ -7,14 +7,17 @@
 //!
 //! - [`model`]: presentations, items and slides.
 //! - [`engine`]: the single owner of live state. Commands go in, events come out.
+//! - [`song`]: songs, which make slides from words and an arrangement.
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
 pub mod engine;
 pub mod model;
 pub mod projection;
+pub mod song;
 
 pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
 pub use model::{
     Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
 };
 pub use projection::{AudienceView, StageSlide, StageView};
+pub use song::{ParsedSong, Song, SongPart, SongSlide};

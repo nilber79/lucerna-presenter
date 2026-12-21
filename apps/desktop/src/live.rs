@@ -11,6 +11,9 @@ pub struct Live {
     engine: Engine,
     snapshot: Arc<LiveSnapshot>,
     last_error: Option<String>,
+    /// The slide the operator lined up in Preview, if any. Without one,
+    /// Preview shows the slide `Next` would go to.
+    cued: Option<Cursor>,
 }
 
 impl Live {
@@ -25,6 +28,47 @@ impl Live {
             snapshot: engine.snapshot(),
             engine,
             last_error,
+            cued: None,
+        }
+    }
+
+    /// The slide lined up in Preview: the cued one if it still exists,
+    /// otherwise the one `Next` would show, otherwise (not live) the first.
+    pub fn preview(&self) -> Option<Cursor> {
+        let presentation = self.snapshot.presentation.as_ref()?;
+        if let Some(cued) = self.cued
+            && presentation.slide(cued.item, cued.slide).is_some()
+        {
+            return Some(cued);
+        }
+        match self.snapshot.cursor {
+            Some(_) => self.snapshot.next_cursor(),
+            None => presentation
+                .items
+                .iter()
+                .position(|item| !item.slides.is_empty())
+                .map(|item| Cursor::new(item, 0)),
+        }
+    }
+
+    /// Whether the preview was chosen by the operator rather than being
+    /// the next slide.
+    pub fn is_cued(&self) -> bool {
+        self.cued.is_some() && self.preview() == self.cued
+    }
+
+    /// Lines up a slide in Preview without showing it.
+    pub fn cue(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
+        self.cued = Some(cursor);
+        cx.notify();
+    }
+
+    /// Shows the slide in Preview, going live if needed.
+    pub fn take(&mut self, cx: &mut Context<Self>) {
+        match self.preview() {
+            Some(cursor) => self.show(cursor, cx),
+            None if !self.snapshot.is_live() => self.apply(Command::GoLive(None), cx),
+            None => {}
         }
     }
 
@@ -40,6 +84,7 @@ impl Live {
 
     /// Applies a command and tells observers when something changed.
     pub fn apply(&mut self, command: Command, cx: &mut Context<Self>) {
+        self.forget_cue(&command);
         match self.engine.apply(command) {
             Ok(events) => {
                 let had_error = self.last_error.take().is_some();
@@ -60,6 +105,7 @@ impl Live {
     /// Applies a command and returns the engine's refusal instead of only
     /// showing it, for callers that must react to it.
     pub fn try_apply(&mut self, command: Command, cx: &mut Context<Self>) -> Result<(), String> {
+        self.forget_cue(&command);
         match self.engine.apply(command) {
             Ok(events) => {
                 self.last_error = None;
@@ -89,13 +135,20 @@ impl Live {
         self.apply(Command::Blank(blank), cx);
     }
 
-    /// Goes live from the start, or ends the show if it is live.
-    pub fn toggle_live(&mut self, cx: &mut Context<Self>) {
-        let command = if self.snapshot.is_live() {
-            Command::End
-        } else {
-            Command::GoLive(None)
-        };
-        self.apply(command, cx);
+    /// A cue is used up by any move of the live slide, and means nothing in
+    /// another presentation.
+    fn forget_cue(&mut self, command: &Command) {
+        if matches!(
+            command,
+            Command::Load(_)
+                | Command::Unload
+                | Command::GoLive(_)
+                | Command::GoTo(_)
+                | Command::Next
+                | Command::Previous
+                | Command::End
+        ) {
+            self.cued = None;
+        }
     }
 }

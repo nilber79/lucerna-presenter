@@ -1,44 +1,95 @@
-//! The operator window: the presentation's slides, the live preview,
-//! transport controls, output setup and the display event log.
+//! The operator window: a top bar with the presentation menu and the
+//! screens (Present, Prepare, Media, Sound, Outputs). Present and Prepare
+//! live in their own modules; the panels for media, sound and outputs are
+//! here, carried over from the test panel until they get their own design.
 
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla, Image,
-    ImageFormat, PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div, img,
-    prelude::*, px, size,
+    ImageFormat, PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div,
+    prelude::*, px,
 };
-use lucerna_core::{AudienceView, Cursor, Element, MediaRef};
+use lucerna_core::MediaRef;
 use lucerna_media::{AudioDevice, MIXES, Meter, SourceKind};
 use lucerna_storage::settings::StripSetting;
 
 use crate::{
-    NewFile, OpenFile, SaveFile, SaveFileAs,
+    CloseFile, NewFile, OpenFile, SaveFile, SaveFileAs,
     document::Document,
     file_actions,
     live::Live,
     media::Media,
     outputs::{Outputs, Role, Status, describe},
     settings::AppSettings,
-    slide, theme,
+    theme,
 };
 
-const THUMB_WIDTH: f32 = 208.0;
-const SIDE_WIDTH: f32 = 380.0;
+/// The operator's screens, one per tab in the top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// Running the service.
+    Present,
+    /// Building the service order and songs.
+    Prepare,
+    /// Videos and web pages.
+    Media,
+    /// The mixer.
+    Sound,
+    /// Displays and outputs.
+    Outputs,
+}
+
+impl Screen {
+    /// Every screen, in tab order.
+    pub const ALL: [Screen; 5] = [
+        Screen::Present,
+        Screen::Prepare,
+        Screen::Media,
+        Screen::Sound,
+        Screen::Outputs,
+    ];
+
+    /// The tab's name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Screen::Present => "Present",
+            Screen::Prepare => "Prepare",
+            Screen::Media => "Media",
+            Screen::Sound => "Sound",
+            Screen::Outputs => "Outputs",
+        }
+    }
+}
 
 /// Root view of the operator window.
 pub struct OperatorWindow {
-    live: Entity<Live>,
-    outputs: Entity<Outputs>,
-    media: Entity<Media>,
-    document: Entity<Document>,
-    settings: Entity<AppSettings>,
-    logo: Arc<Image>,
+    pub(crate) live: Entity<Live>,
+    pub(crate) outputs: Entity<Outputs>,
+    pub(crate) media: Entity<Media>,
+    pub(crate) document: Entity<Document>,
+    pub(crate) settings: Entity<AppSettings>,
+    pub(crate) logo: Arc<Image>,
     /// Focus for the window's root, so the file shortcuts (Ctrl+S and so
     /// on) reach this view. Main focuses it when the window opens.
     pub focus: FocusHandle,
+    /// The screen on show.
+    pub(crate) screen: Screen,
+    /// Whether the presentation menu is open.
+    pub(crate) menu_open: bool,
+    /// The item whose slides Present shows and Prepare edits.
+    pub(crate) selected_item: usize,
+    /// The live item when last drawn, so the selection can follow the
+    /// show into the next item.
+    pub(crate) last_live_item: Option<usize>,
+    /// Whether a click on a slide lines it up in Preview instead of
+    /// showing it at once.
+    pub(crate) click_cues: bool,
+    /// Whether the "add a part" list under the arrangement is open.
+    pub(crate) add_part_open: bool,
     _observers: [Subscription; 5],
     _ticker: Task<()>,
+    _clock: Task<()>,
 }
 
 /// How often the operator window redraws while video plays: enough for a
@@ -77,13 +128,30 @@ impl OperatorWindow {
                 }
             }
         });
+        // The clock in the top bar shows minutes; redraw often enough that it
+        // never lags by more than a few seconds.
+        let clock = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
         Self {
             live,
             outputs,
             media,
             document,
             settings,
+            screen: Screen::Present,
+            menu_open: false,
+            selected_item: 0,
+            last_live_item: None,
+            click_cues: false,
+            add_part_open: false,
             _ticker: ticker,
+            _clock: clock,
             logo: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
                 include_bytes!("../assets/lucerna-symbol.svg").to_vec(),
@@ -93,62 +161,8 @@ impl OperatorWindow {
         }
     }
 
-    fn header(&self, cx: &Context<Self>) -> Div {
-        let snapshot = self.live.read(cx).snapshot();
-        let (state, color) = if !snapshot.is_live() {
-            ("Not live", theme::slate())
-        } else if snapshot.blanked {
-            ("Live · Blank", theme::gold_light())
-        } else if snapshot.slide_cleared {
-            ("Live · Cleared", theme::gold_light())
-        } else {
-            ("Live", theme::warm_gold())
-        };
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px_4()
-            .py_2()
-            .bg(theme::deep_navy())
-            .border_b_1()
-            .border_color(theme::midnight_navy())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(img(self.logo.clone()).size(px(28.0)))
-                    .child(
-                        div()
-                            .text_size(px(20.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Lucerna"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::mist())
-                            .child("PRESENTER"),
-                    )
-                    .child(div().ml_4().text_color(theme::mist()).child(self.title(cx))),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(color)
-                    .text_color(color)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(state),
-            )
-    }
-
     /// The presentation's name, marked when it has unsaved changes.
-    fn title(&self, cx: &Context<Self>) -> String {
+    pub(crate) fn title(&self, cx: &Context<Self>) -> String {
         let document = self.document.read(cx);
         let name = document.display_name();
         if document.dirty() {
@@ -158,183 +172,7 @@ impl OperatorWindow {
         }
     }
 
-    fn file(&self, cx: &Context<Self>) -> Div {
-        let document = self.document.read(cx);
-        let status = match (document.path(), document.dirty()) {
-            (Some(path), false) => format!("Saved: {}", path.display()),
-            (Some(path), true) => format!("Unsaved changes \u{00b7} {}", path.display()),
-            (None, _) => "Not saved yet".into(),
-        };
-        let message = document.message().map(str::to_string);
-        let doc = &self.document;
-        let buttons = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .child(window_button("file-new", "New", {
-                let doc = doc.clone();
-                move |window, cx| file_actions::new_presentation(doc.clone(), window, cx)
-            }))
-            .child(window_button("file-open", "Open\u{2026}", {
-                let doc = doc.clone();
-                move |window, cx| file_actions::open_presentation(doc.clone(), window, cx)
-            }))
-            .child(action_button("file-save", "Save", false, {
-                let doc = doc.clone();
-                move |cx| file_actions::save(doc.clone(), cx)
-            }))
-            .child(action_button("file-save-as", "Save as\u{2026}", false, {
-                let doc = doc.clone();
-                move |cx| file_actions::save_as(doc.clone(), cx, None)
-            }));
-        let mut col = section("Presentation file").child(buttons).child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child(status),
-        );
-        if let Some(message) = message {
-            col = col.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::gold_light())
-                    .child(message),
-            );
-        }
-        let recent: Vec<_> = self
-            .settings
-            .read(cx)
-            .get()
-            .recent
-            .iter()
-            .take(5)
-            .cloned()
-            .collect();
-        if !recent.is_empty() {
-            col = col.child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(theme::slate())
-                    .child("Recent"),
-            );
-            let mut list = div().flex().flex_wrap().gap_1();
-            for (index, path) in recent.into_iter().enumerate() {
-                let label = path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.display().to_string());
-                let doc = doc.clone();
-                list = list.child(window_button(
-                    SharedString::from(format!("recent-{index}")),
-                    label,
-                    move |window, cx| {
-                        file_actions::open_recent(doc.clone(), path.clone(), window, cx)
-                    },
-                ));
-            }
-            col = col.child(list);
-        }
-        col
-    }
-
-    fn slides(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let snapshot = self.live.read(cx).snapshot();
-        let mut list = div()
-            .id("slides")
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_4()
-            .overflow_y_scroll();
-        let Some(presentation) = snapshot.presentation.clone() else {
-            return list.child("No presentation loaded");
-        };
-        list = list.child(
-            div()
-                .text_size(px(18.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(self.document.read(cx).display_name()),
-        );
-        let thumb = size(px(THUMB_WIDTH), px(THUMB_WIDTH / slide::ASPECT));
-        for (item_index, item) in presentation.items.iter().enumerate() {
-            let mut row = div().flex().flex_wrap().gap_3();
-            for (slide_index, s) in item.slides.iter().enumerate() {
-                let cursor = Cursor::new(item_index, slide_index);
-                let is_live = snapshot.is_live() && snapshot.cursor == Some(cursor);
-                let live = self.live.clone();
-                row = row.child(
-                    div()
-                        .id(ElementId::Name(
-                            format!("slide-{item_index}-{slide_index}").into(),
-                        ))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_1()
-                        .rounded_md()
-                        .border_2()
-                        .border_color(if is_live {
-                            theme::warm_gold()
-                        } else {
-                            theme::deep_navy()
-                        })
-                        .hover(|style| style.border_color(theme::slate()))
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| {
-                            live.update(cx, |live, cx| live.show(cursor, cx));
-                        })
-                        .child(
-                            slide::canvas(&s.elements, thumb)
-                                .children(s.background.as_ref().map(|_| video_tag())),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(if is_live {
-                                    theme::warm_gold()
-                                } else {
-                                    theme::mist()
-                                })
-                                .child(format!("{}", slide_index + 1)),
-                        ),
-                );
-            }
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::mist())
-                            .child(item.name.clone()),
-                    )
-                    .child(row),
-            );
-        }
-        list
-    }
-
-    fn preview(&self, cx: &mut Context<Self>) -> Div {
-        let snapshot = self.live.read(cx).snapshot();
-        let view = AudienceView::from_snapshot(&snapshot);
-        let canvas = size(
-            px(SIDE_WIDTH - 32.0),
-            px((SIDE_WIDTH - 32.0) / slide::ASPECT),
-        );
-        let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
-        let frame = if view.blanked {
-            None
-        } else {
-            self.media.update(cx, |media, cx| media.frame(cx))
-        };
-        section("Audience sees").child(slide::canvas_with_video(elements, frame, canvas))
-    }
-
-    fn video(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn video(&self, cx: &mut Context<Self>) -> Div {
         let media = self.media.clone();
         let (playing, replacement, error, overlay) = {
             let m = media.read(cx);
@@ -489,7 +327,7 @@ impl OperatorWindow {
     }
 
     /// Applies `change` to the app settings when clicked.
-    fn on_settings(
+    pub(crate) fn on_settings(
         &self,
         change: impl Fn(&mut lucerna_storage::settings::Settings) + 'static,
     ) -> impl Fn(&mut App) + 'static {
@@ -498,7 +336,7 @@ impl OperatorWindow {
     }
 
     /// The mixer: strips, mixes and sound timing. Saved as app settings.
-    fn sound(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn sound(&self, cx: &Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
         let media = self.media.read(cx);
         let mixer = media.mixer().cloned();
@@ -833,61 +671,7 @@ impl OperatorWindow {
         col
     }
 
-    fn controls(&self, cx: &Context<Self>) -> Div {
-        let snapshot = self.live.read(cx).snapshot();
-        let error = self.live.read(cx).last_error().map(str::to_string);
-        let live = &self.live;
-        let go_label = if snapshot.is_live() {
-            "End show"
-        } else {
-            "Go live"
-        };
-        let mut col = section("Controls").child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(action_button("go", go_label, !snapshot.is_live(), {
-                    let live = live.clone();
-                    move |cx| live.update(cx, |l, cx| l.toggle_live(cx))
-                }))
-                .child(action_button("prev", "◀ Previous", false, {
-                    let live = live.clone();
-                    move |cx| live.update(cx, |l, cx| l.apply(lucerna_core::Command::Previous, cx))
-                }))
-                .child(action_button("next", "Next ▶", false, {
-                    let live = live.clone();
-                    move |cx| live.update(cx, |l, cx| l.apply(lucerna_core::Command::Next, cx))
-                }))
-                .child(action_button("clear", "Clear", snapshot.slide_cleared, {
-                    let live = live.clone();
-                    move |cx| {
-                        live.update(cx, |l, cx| l.apply(lucerna_core::Command::ClearSlide, cx))
-                    }
-                }))
-                .child(action_button("blank", "Blank", snapshot.blanked, {
-                    let live = live.clone();
-                    move |cx| live.update(cx, |l, cx| l.toggle_blank(cx))
-                })),
-        );
-        col = col.child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::slate())
-                .child("Keys: Enter go live · → / Space next · ← previous · C clear · B blank"),
-        );
-        if let Some(error) = error {
-            col = col.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::gold_light())
-                    .child(error),
-            );
-        }
-        col
-    }
-
-    fn output_setup(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn output_setup(&self, cx: &Context<Self>) -> Div {
         let outputs = self.outputs.read(cx);
         let mut col = section("Outputs");
         for role in Role::ALL {
@@ -952,7 +736,7 @@ impl OperatorWindow {
         col
     }
 
-    fn display_log(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn display_log(&self, cx: &Context<Self>) -> Div {
         let outputs = self.outputs.read(cx);
         let handle = self.outputs.clone();
         let mut col = section("Displays").child(
@@ -1006,60 +790,96 @@ impl OperatorWindow {
 impl Render for OperatorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&format!("{} \u{2014} Lucerna Presenter", self.title(cx)));
+        self.follow_live(cx);
+        let body = if self.document.read(cx).is_closed() {
+            self.start_screen(cx).into_any_element()
+        } else {
+            match self.screen {
+                Screen::Present => self.present(cx).into_any_element(),
+                Screen::Prepare => self.prepare(cx).into_any_element(),
+                Screen::Media => panel_page("media-page")
+                    .child(self.video(cx))
+                    .into_any_element(),
+                Screen::Sound => panel_page("sound-page")
+                    .child(self.sound(cx))
+                    .into_any_element(),
+                Screen::Outputs => panel_page("outputs-page")
+                    .child(self.output_setup(cx))
+                    .child(self.display_log(cx))
+                    .into_any_element(),
+            }
+        };
         div()
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
+                this.menu_open = false;
                 file_actions::new_presentation(this.document.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenFile, window, cx| {
+                this.menu_open = false;
                 file_actions::open_presentation(this.document.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &SaveFile, _, cx| {
+                this.menu_open = false;
                 file_actions::save(this.document.clone(), cx)
             }))
             .on_action(cx.listener(|this, _: &SaveFileAs, _, cx| {
+                this.menu_open = false;
                 file_actions::save_as(this.document.clone(), cx, None)
+            }))
+            .on_action(cx.listener(|this, _: &CloseFile, window, cx| {
+                this.menu_open = false;
+                file_actions::close_presentation(this.document.clone(), window, cx)
             }))
             .bg(theme::midnight_navy())
             .font_family(theme::FONT)
             .text_size(px(14.0))
             .text_color(theme::soft_white())
-            .child(self.header(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .min_h_0()
-                    .child(self.slides(cx))
-                    .child(
-                        div()
-                            .id("side")
-                            .w(px(SIDE_WIDTH))
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .p_4()
-                            .bg(theme::deep_navy())
-                            .overflow_y_scroll()
-                            .child(self.preview(cx))
-                            .child(self.controls(cx))
-                            .child(self.file(cx))
-                            .child(self.video(cx))
-                            .child(self.sound(cx))
-                            .child(self.output_setup(cx))
-                            .child(self.display_log(cx)),
-                    ),
-            )
+            .child(self.top_bar(cx))
+            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .children(self.menu_open.then(|| self.presentation_menu(cx)))
     }
+}
+
+impl OperatorWindow {
+    /// Selects the live item when the show moves into another item, so
+    /// Present follows the service.
+    fn follow_live(&mut self, cx: &Context<Self>) {
+        let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+        if live_item != self.last_live_item {
+            if let Some(item) = live_item {
+                self.selected_item = item;
+                self.add_part_open = false;
+            }
+            self.last_live_item = live_item;
+        }
+        let count = self.document.read(cx).presentation().items.len();
+        if self.selected_item >= count {
+            self.selected_item = count.saturating_sub(1);
+        }
+    }
+}
+
+/// A scrolling page for the panels carried over from the test panel.
+fn panel_page(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .overflow_y_scroll()
+        .p_6()
+        .flex()
+        .flex_col()
+        .gap_6()
+        .max_w(px(760.0))
 }
 
 /// A path or address short enough to read; built-in pages are `data:`
 /// addresses thousands of characters long.
-fn short(path: &str) -> String {
+pub(crate) fn short(path: &str) -> String {
     if path.starts_with("data:") {
         "built-in web page".into()
     } else if path.chars().count() > 120 {
@@ -1125,7 +945,7 @@ fn level_row(
 
 /// A level meter: how loud the newest sound was, from −60 dB (empty) to
 /// 0 dB (full). Gold from −18 dB, red from −6 dB.
-fn meter(peak: Option<f64>) -> Div {
+pub(crate) fn meter(peak: Option<f64>) -> Div {
     const WIDTH: f32 = 56.0;
     let peak = peak.unwrap_or(f64::NEG_INFINITY);
     let fill = ((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
@@ -1134,7 +954,7 @@ fn meter(peak: Option<f64>) -> Div {
     } else if peak > -18.0 {
         theme::warm_gold()
     } else {
-        gpui::hsla(0.36, 0.55, 0.45, 1.0)
+        theme::meter_green()
     };
     div()
         .w(px(WIDTH))
@@ -1190,14 +1010,14 @@ fn sub_heading(text: &'static str) -> Div {
         .child(text)
 }
 
-fn small_label(text: &'static str) -> Div {
+pub(crate) fn small_label(text: &'static str) -> Div {
     div()
         .text_size(px(12.0))
         .text_color(theme::mist())
         .child(text)
 }
 
-fn note(text: &str) -> Div {
+pub(crate) fn note(text: &str) -> Div {
     div()
         .text_size(px(12.0))
         .text_color(theme::gold_light())
@@ -1210,7 +1030,7 @@ fn step_volume(volume: f64, direction: i32) -> f64 {
 }
 
 /// Marks a thumbnail whose slide has a background video.
-fn video_tag() -> Div {
+pub(crate) fn video_tag() -> Div {
     div()
         .absolute()
         .bottom(px(4.0))
@@ -1224,7 +1044,7 @@ fn video_tag() -> Div {
         .child("VIDEO")
 }
 
-fn section(title: &'static str) -> Div {
+pub(crate) fn section(title: &'static str) -> Div {
     div().flex().flex_col().gap_2().child(
         div()
             .text_size(px(11.0))
@@ -1234,7 +1054,7 @@ fn section(title: &'static str) -> Div {
     )
 }
 
-fn action_button(
+pub(crate) fn action_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     highlighted: bool,
@@ -1248,16 +1068,7 @@ fn action_button(
     )
 }
 
-/// A button whose action needs the window, for example to ask a question.
-fn window_button(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
-    button(ElementId::Name(id.into()), label.into(), false, on_click)
-}
-
-fn choice_button(
+pub(crate) fn choice_button(
     id: ElementId,
     label: String,
     selected: bool,
@@ -1266,7 +1077,7 @@ fn choice_button(
     button(id, label.into(), selected, move |_, cx| on_click(cx))
 }
 
-fn button(
+pub(crate) fn button(
     id: ElementId,
     label: SharedString,
     highlighted: bool,

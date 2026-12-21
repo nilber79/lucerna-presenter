@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use lucerna_core::{Item, MediaRef, Presentation, Slide};
+use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart};
 use lucerna_storage::{StorageError, missing_media, open, recovery, save};
 
 fn sample(dir: &std::path::Path) -> Presentation {
@@ -46,6 +46,25 @@ fn save_and_open_round_trip() {
     assert!(text.contains("\"path\": \"media/intro.mp4\""), "{text}");
     assert!(text.contains("\"trim_db\": -6"), "{text}");
     assert!(!dir.path().join(".Sunday Service.lucerna.saving").exists());
+}
+
+#[test]
+fn songs_round_trip_with_their_arrangement() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Songs.lucerna");
+    let mut song = Song::new(vec![
+        SongPart::new("Verse 1", "one\ntwo\nthree"),
+        SongPart::new("Chorus", "sing\nloud"),
+    ])
+    .with_arrangement(vec![0, 1, 1])
+    .with_background(MediaRef::looping("https://example.com/loop").with_trim(-3));
+    song.set_lines_per_slide(3);
+    let presentation = Presentation::new(1, "Songs", vec![Item::song(1, "A song", song)]);
+    save(&path, &presentation).unwrap();
+    let opened = open(&path).unwrap();
+    assert_eq!(opened, presentation);
+    assert_eq!(opened.items[0].slides.len(), 3);
+    assert_eq!(opened.items[0].slide_label(2), "Chorus");
 }
 
 #[test]

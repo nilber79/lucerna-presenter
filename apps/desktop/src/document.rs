@@ -9,7 +9,7 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide};
+use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song, SongPart};
 use lucerna_storage::recovery::{self, Recovered};
 
 use crate::{folders, live::Live, settings::AppSettings};
@@ -29,6 +29,8 @@ pub struct Document {
     autosaved: u64,
     recovery_file: Option<PathBuf>,
     message: Option<String>,
+    /// No presentation is open: the operator closed it.
+    closed: bool,
     _autosave: Task<()>,
 }
 
@@ -58,6 +60,7 @@ impl Document {
             autosaved: 0,
             recovery_file: None,
             message: None,
+            closed: false,
             _autosave: autosave,
         }
     }
@@ -75,6 +78,31 @@ impl Document {
     /// Whether there are changes since the last save.
     pub fn dirty(&self) -> bool {
         self.dirty
+    }
+
+    /// Whether the operator closed the presentation and none is open.
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Closes the presentation, ending the show first if it is live. Asking
+    /// about unsaved changes is the caller's job (see `file_actions`).
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        let name = self.display_name();
+        self.live.update(cx, |live, cx| {
+            live.apply(Command::Blank(false), cx);
+            live.apply(Command::End, cx);
+            live.apply(Command::Unload, cx);
+        });
+        self.drop_recovery();
+        self.presentation = Presentation::new(new_id(), "Untitled", Vec::new());
+        self.path = None;
+        self.dirty = false;
+        self.edits = 0;
+        self.autosaved = 0;
+        self.closed = true;
+        self.message = Some(format!("Closed {name}"));
+        cx.notify();
     }
 
     /// The last thing to tell the operator about files.
@@ -97,6 +125,11 @@ impl Document {
             .unwrap_or_else(folders::presentations);
         let name = format!("{}.{}", self.presentation.name, lucerna_storage::EXTENSION);
         (folder, name)
+    }
+
+    /// Whether a slide is live.
+    pub fn is_live(&self, cx: &gpui::App) -> bool {
+        self.live.read(cx).snapshot().is_live()
     }
 
     /// Whether another presentation may replace this one now.
@@ -213,32 +246,271 @@ impl Document {
         cx.notify();
     }
 
-    /// Puts `media` behind the slide at `cursor`.
+    /// Puts `media` behind the slide at `cursor`; for a song, behind every
+    /// slide of the song.
     pub fn set_background(&mut self, cursor: Cursor, media: MediaRef, cx: &mut Context<Self>) {
         self.edit(cx, |p| {
-            if let Some(slide) = slide_mut(p, cursor) {
+            if let Some(song) = song_mut(p, cursor.item) {
+                song.background = Some(media);
+                p.items[cursor.item].rebuild();
+            } else if let Some(slide) = slide_mut(p, cursor) {
                 slide.background = Some(media);
             }
         });
     }
 
     /// Sets the trim (own sound level, in dB) of the background of the
-    /// slide at `cursor`.
+    /// slide at `cursor` (for a song, of the song's background).
     pub fn set_trim(&mut self, cursor: Cursor, trim_db: i32, cx: &mut Context<Self>) {
         self.edit(cx, |p| {
-            if let Some(media) = slide_mut(p, cursor).and_then(|s| s.background.as_mut()) {
+            if let Some(song) = song_mut(p, cursor.item) {
+                if let Some(media) = song.background.as_mut() {
+                    *media = media.clone().with_trim(trim_db);
+                }
+                p.items[cursor.item].rebuild();
+            } else if let Some(media) = slide_mut(p, cursor).and_then(|s| s.background.as_mut()) {
                 *media = media.clone().with_trim(trim_db);
             }
         });
     }
 
-    /// Removes the background of the slide at `cursor`.
+    /// Removes the background of the slide at `cursor` (for a song, of the
+    /// whole song).
     pub fn remove_background(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
         self.edit(cx, |p| {
-            if let Some(slide) = slide_mut(p, cursor) {
+            if let Some(song) = song_mut(p, cursor.item) {
+                song.background = None;
+                p.items[cursor.item].rebuild();
+            } else if let Some(slide) = slide_mut(p, cursor) {
                 slide.background = None;
             }
         });
+    }
+
+    /// Adds `part` to song `item`'s arrangement at position `at`.
+    pub fn song_insert(&mut self, item: usize, at: usize, part: usize, cx: &mut Context<Self>) {
+        self.edit_song(
+            item,
+            cx,
+            |song| song.insert_entry(at, part).is_some(),
+            move |entry| Some(if entry >= at { entry + 1 } else { entry }),
+        );
+    }
+
+    /// Takes entry `at` out of song `item`'s arrangement.
+    pub fn song_remove(&mut self, item: usize, at: usize, cx: &mut Context<Self>) {
+        self.edit_song(
+            item,
+            cx,
+            |song| song.remove_entry(at),
+            move |entry| match entry.cmp(&at) {
+                std::cmp::Ordering::Less => Some(entry),
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(entry - 1),
+            },
+        );
+    }
+
+    /// Moves entry `from` of song `item`'s arrangement to `to`.
+    pub fn song_move(&mut self, item: usize, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.edit_song(
+            item,
+            cx,
+            |song| song.move_entry(from, to),
+            move |entry| Some(lucerna_core::song::moved_index(entry, from, to)),
+        );
+    }
+
+    /// Sets how many lines go on each of song `item`'s slides.
+    pub fn song_set_lines(&mut self, item: usize, lines: u8, cx: &mut Context<Self>) {
+        self.edit_song(
+            item,
+            cx,
+            |song| {
+                let before = song.lines_per_slide;
+                song.set_lines_per_slide(lines);
+                song.lines_per_slide != before
+            },
+            Some,
+        );
+    }
+
+    /// Replaces song `item`'s words, sung in the written order.
+    pub fn song_set_words(&mut self, item: usize, parts: Vec<SongPart>, cx: &mut Context<Self>) {
+        if parts.is_empty() {
+            return;
+        }
+        self.edit_song(
+            item,
+            cx,
+            |song| {
+                let count = parts.len();
+                song.parts = parts;
+                song.arrangement = (0..count).collect();
+                true
+            },
+            |_| Some(0),
+        );
+    }
+
+    /// Adds a song after item `after` (or at the end) and returns its index.
+    pub fn add_song(
+        &mut self,
+        after: Option<usize>,
+        name: String,
+        song: Song,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let at = after.map_or(self.presentation.items.len(), |i| {
+            (i + 1).min(self.presentation.items.len())
+        });
+        let id = self.next_item_id();
+        let mut added = None;
+        self.edit_items(cx, |p| {
+            p.items.insert(at, Item::song(id, name, song));
+            added = Some(at);
+            Some(at)
+        });
+        added
+    }
+
+    /// Adds an item of plain text slides after item `after`.
+    pub fn add_slides(&mut self, after: Option<usize>, cx: &mut Context<Self>) -> Option<usize> {
+        let at = after.map_or(self.presentation.items.len(), |i| {
+            (i + 1).min(self.presentation.items.len())
+        });
+        let id = self.next_item_id();
+        let mut added = None;
+        self.edit_items(cx, |p| {
+            p.items
+                .insert(at, Item::new(id, "Slides", vec![Slide::text(1, "")]));
+            added = Some(at);
+            Some(at)
+        });
+        added
+    }
+
+    /// Moves item `from` to position `to` in the service order. Refused for
+    /// the live item's neighbours only in that the live slide moves with it.
+    pub fn move_item(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let len = self.presentation.items.len();
+        if from >= len || to >= len || from == to {
+            return;
+        }
+        self.edit_items(cx, |p| {
+            let item = p.items.remove(from);
+            p.items.insert(to, item);
+            None
+        });
+    }
+
+    /// Removes item `index`. The live item can't be removed.
+    pub fn remove_item(&mut self, index: usize, cx: &mut Context<Self>) {
+        let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+        if live_item == Some(index) {
+            self.message = Some("The live item can't be removed. Move off it first.".into());
+            cx.notify();
+            return;
+        }
+        if index >= self.presentation.items.len() {
+            return;
+        }
+        self.edit_items(cx, |p| {
+            p.items.remove(index);
+            None
+        });
+    }
+
+    fn next_item_id(&self) -> u64 {
+        self.presentation
+            .items
+            .iter()
+            .map(|i| i.id.0)
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
+    /// An edit to the service order. The live slide stays live: its item is
+    /// found again by id after the change.
+    fn edit_items(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Presentation) -> Option<usize>,
+    ) {
+        let snapshot = self.live.read(cx).snapshot();
+        let live = snapshot
+            .cursor
+            .and_then(|c| Some((self.presentation.items.get(c.item)?.id, c.slide)));
+        let before = self.presentation.clone();
+        change(&mut self.presentation);
+        let cursor = live.and_then(|(id, slide)| {
+            let item = self.presentation.items.iter().position(|i| i.id == id)?;
+            Some(Cursor::new(item, slide))
+        });
+        self.push_edit(before, cursor, cx);
+    }
+
+    /// An edit to a song's arrangement or words. `change` returns whether
+    /// anything changed; `map` says where each old arrangement entry went
+    /// (`None`: removed), so the live slide stays on the same part.
+    fn edit_song(
+        &mut self,
+        item: usize,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Song) -> bool,
+        map: impl Fn(usize) -> Option<usize>,
+    ) {
+        let snapshot = self.live.read(cx).snapshot();
+        let Some(song) = song_mut(&mut self.presentation, item) else {
+            return;
+        };
+        let live_here = snapshot.cursor.filter(|c| c.item == item);
+        let old = live_here.and_then(|c| song.layout().get(c.slide).copied());
+        let old_lines = usize::from(song.lines_per_slide);
+        let before = self.presentation.clone();
+        let song = song_mut(&mut self.presentation, item).expect("checked above");
+        if !change(song) {
+            return;
+        }
+        let cursor = old.map(|at| {
+            let entries = song.arrangement.len();
+            let entry = map(at.entry)
+                .unwrap_or(at.entry)
+                .min(entries.saturating_sub(1));
+            let new_lines = usize::from(song.lines_per_slide).max(1);
+            let part = song.arrangement[entry];
+            let count = song.part_slides(part).len();
+            let within = (at.within * old_lines / new_lines).min(count.saturating_sub(1));
+            Cursor::new(item, song.entry_start(entry) + within)
+        });
+        self.presentation.items[item].rebuild();
+        let cursor = cursor.or(snapshot.cursor.filter(|c| c.item != item));
+        self.push_edit(before, cursor, cx);
+    }
+
+    /// Sends an edit to the engine, moving the live slide to `cursor`, or
+    /// takes it back if the engine refuses.
+    fn push_edit(&mut self, before: Presentation, cursor: Option<Cursor>, cx: &mut Context<Self>) {
+        if self.presentation == before {
+            return;
+        }
+        let presentation = self.presentation.clone();
+        let command = match cursor {
+            Some(cursor) => Command::UpdateAt(presentation, cursor),
+            None => Command::Update(presentation),
+        };
+        match self.live.update(cx, |live, cx| live.try_apply(command, cx)) {
+            Ok(()) => {
+                self.dirty = true;
+                self.edits += 1;
+            }
+            Err(error) => {
+                self.presentation = before;
+                self.message = Some(format!("Could not make that change: {error}"));
+            }
+        }
+        cx.notify();
     }
 
     /// Throws away the recovery copy; used when the operator chooses not to
@@ -287,6 +559,7 @@ impl Document {
         self.drop_recovery();
         self.presentation = presentation;
         self.path = path;
+        self.closed = false;
         self.dirty = false;
         self.edits = 0;
         self.autosaved = 0;
@@ -294,7 +567,7 @@ impl Document {
     }
 
     fn autosave(&mut self) {
-        if !self.dirty || self.edits == self.autosaved {
+        if self.closed || !self.dirty || self.edits == self.autosaved {
             return;
         }
         match recovery::autosave(
@@ -322,6 +595,10 @@ impl Document {
             settings.update(|s| s.add_recent(&path), cx)
         });
     }
+}
+
+fn song_mut(presentation: &mut Presentation, item: usize) -> Option<&mut Song> {
+    presentation.items.get_mut(item)?.song.as_mut()
 }
 
 fn slide_mut(presentation: &mut Presentation, cursor: Cursor) -> Option<&mut Slide> {

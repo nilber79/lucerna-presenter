@@ -51,3 +51,30 @@ pub fn ink() -> Hsla {
 pub fn output_black() -> Hsla {
     rgb(0x000000).into()
 }
+
+/// Borders and dividers between panels; the selected tab.
+pub fn line() -> Hsla {
+    rgb(0x1E3557).into()
+}
+
+/// Borders of buttons and menus.
+pub fn line_strong() -> Hsla {
+    rgb(0x2A4268).into()
+}
+
+/// Buttons, menus and other raised surfaces.
+pub fn raised() -> Hsla {
+    rgb(0x12294A).into()
+}
+
+/// The slide lined up in Preview, and selections that aren't live. Blue
+/// against live gold, and lighter, so the two are told apart without
+/// colour vision.
+pub fn preview_blue() -> Hsla {
+    rgb(0x6FA8FF).into()
+}
+
+/// Meters below −18 dB.
+pub fn meter_green() -> Hsla {
+    rgb(0x4FBF8A).into()
+}

@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+use crate::song::Song;
+
 macro_rules! id_type {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
@@ -159,8 +161,11 @@ pub struct Item {
     pub id: ItemId,
     /// Name shown in the operator's running order.
     pub name: String,
-    /// The slides this item shows, in order. May be empty.
+    /// The slides this item shows, in order. May be empty. For a song they
+    /// are made from the song; change the song, then call [`Item::rebuild`].
     pub slides: Vec<Slide>,
+    /// The song this item's slides are made from, if it is a song.
+    pub song: Option<Song>,
 }
 
 impl Item {
@@ -170,7 +175,38 @@ impl Item {
             id: ItemId(id),
             name: name.into(),
             slides,
+            song: None,
         }
+    }
+
+    /// Creates a song item, its slides made from `song`.
+    pub fn song(id: u64, name: impl Into<String>, song: Song) -> Self {
+        Item {
+            id: ItemId(id),
+            name: name.into(),
+            slides: song.slides(),
+            song: Some(song),
+        }
+    }
+
+    /// Makes a song item's slides again from its song. Does nothing for
+    /// other items.
+    pub fn rebuild(&mut self) {
+        if let Some(song) = &self.song {
+            self.slides = song.slides();
+        }
+    }
+
+    /// A short label for slide `index`: the song part's name, or the slide
+    /// number for other items.
+    pub fn slide_label(&self, index: usize) -> String {
+        if let Some(song) = &self.song
+            && let Some(at) = song.layout().get(index)
+            && let Some(part) = song.parts.get(at.part)
+        {
+            return part.name.clone();
+        }
+        format!("Slide {}", index + 1)
     }
 }
 

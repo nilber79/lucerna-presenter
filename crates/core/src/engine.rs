@@ -41,6 +41,11 @@ pub enum Command {
     /// live, so an edit can reach the screen at once, as long as the live
     /// slide still exists in the edited copy.
     Update(Presentation),
+    /// Replace the prepared presentation with an edited copy and, while
+    /// live, move the live position to the cursor in the same step. Used
+    /// when an edit moves the live slide, for example a change to the live
+    /// song's arrangement. Refused if the cursor isn't a slide of the copy.
+    UpdateAt(Presentation, Cursor),
     /// Remove the prepared presentation. Refused while live.
     Unload,
     /// Start showing the presentation, at the given slide or, if `None`, at
@@ -214,6 +219,23 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             }
             state.presentation = Some(Arc::new(presentation));
             Ok(vec![Event::Updated])
+        }
+        Command::UpdateAt(presentation, cursor) => {
+            if state.presentation.is_none() {
+                return Err(EngineError::NoPresentation);
+            }
+            let Some(from) = state.cursor else {
+                state.presentation = Some(Arc::new(presentation));
+                return Ok(vec![Event::Updated]);
+            };
+            check(&presentation, cursor)?;
+            state.presentation = Some(Arc::new(presentation));
+            let mut events = vec![Event::Updated];
+            if from != cursor {
+                state.cursor = Some(cursor);
+                events.push(Event::Moved { from, to: cursor });
+            }
+            Ok(events)
         }
         Command::Unload => {
             if state.is_live() {
@@ -413,6 +435,50 @@ mod tests {
             Err(EngineError::OutOfRange(Cursor::new(0, 1)))
         );
         assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn update_at_moves_the_live_slide_with_the_edit() {
+        let mut engine = live_engine();
+        engine.apply(Command::Next).unwrap();
+        let mut edited = sample();
+        edited.items[0].slides.remove(0);
+        let to = Cursor::new(0, 0);
+        let events = engine.apply(Command::UpdateAt(edited, to)).unwrap();
+        assert_eq!(
+            events,
+            vec![
+                Event::Updated,
+                Event::Moved {
+                    from: Cursor::new(0, 1),
+                    to
+                }
+            ]
+        );
+        assert_eq!(cursor(&engine), to);
+    }
+
+    #[test]
+    fn update_at_refuses_a_cursor_outside_the_edit() {
+        let mut engine = live_engine();
+        let before = engine.snapshot();
+        let bad = Cursor::new(0, 5);
+        assert_eq!(
+            engine.apply(Command::UpdateAt(sample(), bad)),
+            Err(EngineError::OutOfRange(bad))
+        );
+        assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn update_at_when_not_live_only_updates() {
+        let mut engine = Engine::new();
+        engine.apply(Command::Load(sample())).unwrap();
+        let events = engine
+            .apply(Command::UpdateAt(sample(), Cursor::new(9, 9)))
+            .unwrap();
+        assert_eq!(events, vec![Event::Updated]);
+        assert!(!engine.snapshot().is_live());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Lucerna Presenter desktop app (milestone M4).
+//! Lucerna Presenter desktop app.
 //!
 //! Opens the operator window, lets the operator put an audience output and a
 //! stage output on chosen displays, and drives them from the core engine.
@@ -18,7 +18,10 @@ mod operator;
 mod outputs;
 #[cfg(windows)]
 mod platform_windows;
+mod prepare;
+mod present;
 mod settings;
+mod shell;
 mod slide;
 mod stage;
 mod theme;
@@ -45,7 +48,7 @@ actions!(
         ClearSlide,
         /// Turn the audience output black, or back on.
         ToggleBlank,
-        /// Go live from the first slide.
+        /// Show the slide in Preview (going live if needed).
         GoLive,
         /// Show or hide the measurement overlay.
         ToggleMeasurements,
@@ -57,6 +60,8 @@ actions!(
         SaveFile,
         /// Save the presentation to a new file.
         SaveFileAs,
+        /// Close the presentation.
+        CloseFile,
     ]
 );
 
@@ -130,11 +135,11 @@ fn main() {
 }
 
 /// The modifier for file shortcuts: Command on macOS, Ctrl elsewhere.
-/// New, Open, Save and Save as: Cmd on macOS, Ctrl elsewhere.
+/// New, Open, Save, Save as and Close: Cmd on macOS, Ctrl elsewhere.
 #[cfg(target_os = "macos")]
-const FILE_KEYS: [&str; 4] = ["cmd-n", "cmd-o", "cmd-s", "cmd-shift-s"];
+const FILE_KEYS: [&str; 5] = ["cmd-n", "cmd-o", "cmd-s", "cmd-shift-s", "cmd-w"];
 #[cfg(not(target_os = "macos"))]
-const FILE_KEYS: [&str; 4] = ["ctrl-n", "ctrl-o", "ctrl-s", "ctrl-shift-s"];
+const FILE_KEYS: [&str; 5] = ["ctrl-n", "ctrl-o", "ctrl-s", "ctrl-shift-s", "ctrl-w"];
 
 /// Keys work in every window, so a click on an output can't take the
 /// controls away from the operator.
@@ -155,6 +160,7 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media
         KeyBinding::new(FILE_KEYS[1], OpenFile, None),
         KeyBinding::new(FILE_KEYS[2], SaveFile, None),
         KeyBinding::new(FILE_KEYS[3], SaveFileAs, None),
+        KeyBinding::new(FILE_KEYS[4], CloseFile, None),
     ]);
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
@@ -167,11 +173,5 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media
     let l = live.clone();
     cx.on_action(move |_: &ToggleBlank, cx| l.update(cx, |l, cx| l.toggle_blank(cx)));
     let l = live.clone();
-    cx.on_action(move |_: &GoLive, cx| {
-        l.update(cx, |l, cx| {
-            if !l.snapshot().is_live() {
-                l.apply(Command::GoLive(None), cx);
-            }
-        })
-    });
+    cx.on_action(move |_: &GoLive, cx| l.update(cx, |l, cx| l.take(cx)));
 }

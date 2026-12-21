@@ -56,6 +56,40 @@ pub fn open_recent(document: Entity<Document>, path: PathBuf, window: &mut Windo
     });
 }
 
+/// Closes the presentation, asking first if the show is live and, as
+/// always, about unsaved changes.
+pub fn close_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
+    if document.read(cx).is_closed() {
+        return;
+    }
+    let live = document.read(cx).is_live(cx);
+    let doc = document.clone();
+    let close = move |window: &mut Window, cx: &mut App| {
+        let doc2 = doc.clone();
+        confirm_then(doc.clone(), window, cx, move |cx| {
+            doc2.update(cx, |d, cx| d.close(cx));
+        });
+    };
+    if !live {
+        close(window, cx);
+        return;
+    }
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        "End the show and close?",
+        Some("A slide is live. Closing clears the audience and stage screens."),
+        &["End show and close", "Cancel"],
+        cx,
+    );
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if matches!(answer.await, Ok(0)) {
+            let _ = handle.update(cx, |_, window, cx| close(window, cx));
+        }
+    })
+    .detach();
+}
+
 /// Saves to the current file, or asks where if there is none.
 pub fn save(document: Entity<Document>, cx: &mut App) {
     if document.read(cx).path().is_some() {
