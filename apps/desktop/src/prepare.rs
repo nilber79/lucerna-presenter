@@ -4,10 +4,11 @@
 use gpui::{
     Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px, size,
 };
-use lucerna_core::{Item, Song, SongPart};
+use lucerna_core::{Cursor, Item, MediaRef, Song, SongPart};
 
 use crate::{
-    operator::OperatorWindow,
+    media_library::MediaDrag,
+    operator::{OperatorWindow, video_tag},
     present::{caption, caption_info, info, item_kind, live_badge},
     slide,
     text_edit::EditorEvent,
@@ -185,6 +186,8 @@ impl OperatorWindow {
             .flex()
             .child(if self.show_library {
                 self.library_panel(cx)
+            } else if self.show_media {
+                self.media_panel(cx)
             } else {
                 self.order_editor(cx)
             })
@@ -414,7 +417,7 @@ impl OperatorWindow {
                 .flex_col()
                 .gap_2()
                 .child(caption("Slides this makes"))
-                .child(slide_strip(item)),
+                .child(self.slide_strip(item, index, cx)),
         };
         col.child(
             div()
@@ -519,7 +522,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_2()
                     .child(caption("Slides this makes"))
-                    .child(slide_strip(item)),
+                    .child(self.slide_strip(item, index, cx)),
             )
     }
 
@@ -625,6 +628,7 @@ impl OperatorWindow {
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.show_library = id == "tab-library";
+                    this.show_media = id == "tab-media";
                     if this.show_library {
                         this.document.update(cx, |d, cx| d.reload_library(cx));
                     }
@@ -641,7 +645,7 @@ impl OperatorWindow {
             .child(tab(
                 "tab-order",
                 format!("Run of show \u{00b7} {count}"),
-                !self.show_library,
+                !self.show_library && !self.show_media,
                 cx,
             ))
             .child(tab(
@@ -650,6 +654,62 @@ impl OperatorWindow {
                 self.show_library,
                 cx,
             ))
+            .child(tab("tab-media", "Media".into(), self.show_media, cx))
+    }
+
+    /// The media picker, to drag videos and images onto slides.
+    fn media_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("prep-media")
+            .w(px(ORDER_WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .border_r_1()
+            .border_color(theme::line())
+            .overflow_y_scroll()
+            .child(self.left_tabs(cx))
+            .child(self.media_picker(cx))
+    }
+
+    /// The item's slides, each showing a still of its background, and each a
+    /// place to drop a video or image from the media picker.
+    fn slide_strip(&self, item: &Item, index: usize, cx: &mut Context<Self>) -> Div {
+        let thumb = size(px(SMALL_THUMB), px(SMALL_THUMB / slide::ASPECT));
+        let mut strip = div().flex().flex_wrap().gap_2();
+        for (slide_index, s) in item.slides.iter().enumerate() {
+            let backdrop = self.slide_backdrop(s, cx);
+            let cursor = Cursor::new(index, slide_index);
+            strip = strip.child(
+                div()
+                    .id(ElementId::Name(
+                        format!("strip-{index}-{slide_index}").into(),
+                    ))
+                    .p(px(2.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::midnight_navy())
+                    .drag_over::<MediaDrag>(|style, _, _, _| {
+                        style
+                            .border_color(theme::preview_blue())
+                            .bg(theme::preview_blue())
+                    })
+                    .on_drop(cx.listener(move |this, drag: &MediaDrag, _, cx| {
+                        let media = MediaRef::looping(drag.path.to_string_lossy());
+                        this.document
+                            .update(cx, |d, cx| d.set_background(cursor, media, cx));
+                        cx.notify();
+                    }))
+                    .child(
+                        slide::canvas_with_video(&s.elements, backdrop, thumb)
+                            .rounded_sm()
+                            .children(s.background.as_ref().map(|b| video_tag(&b.path))),
+                    ),
+            );
+        }
+        strip
     }
 
     /// The library: search, filter by kind, and add to the run of show.
@@ -817,15 +877,6 @@ impl OperatorWindow {
 }
 
 /// The item's slides as small thumbnails.
-fn slide_strip(item: &Item) -> Div {
-    let thumb = size(px(SMALL_THUMB), px(SMALL_THUMB / slide::ASPECT));
-    div().flex().flex_wrap().gap_2().children(
-        item.slides
-            .iter()
-            .map(|s| slide::canvas(&s.elements, thumb).rounded_sm()),
-    )
-}
-
 fn small_button(
     id: ElementId,
     label: &'static str,

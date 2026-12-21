@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
-use lucerna_core::{Cursor, MediaRef};
+use lucerna_core::MediaRef;
 use lucerna_media::{
     AudioDevice, AudioOutput, AudioRoute, Backend, MIXES, Meter, MixOutput, Mixer, Player,
     PlayerState, PlayerStats, SourceKind, StripLevel,
@@ -43,16 +43,6 @@ const WINDOW: Duration = Duration::from_secs(1);
 pub struct Media {
     live: Entity<Live>,
     backend: Backend,
-    /// A video the operator opened, used behind every slide instead of the
-    /// slides' own backgrounds.
-    replacement: Option<MediaRef>,
-    /// The live slide when the replacement was opened. Moving to another
-    /// slide that has its own background ends the replacement.
-    replaced_at: Option<Cursor>,
-    /// Set when the operator cleared the background: the live slide then
-    /// (None if nothing was live). Cleared until a slide with its own
-    /// background goes live after that.
-    cleared_at: Option<Option<Cursor>>,
     current: Option<Current>,
     last_error: Option<String>,
     overlay: bool,
@@ -139,9 +129,6 @@ impl Media {
                 .first()
                 .copied()
                 .unwrap_or(Backend::Gstreamer),
-            replacement: None,
-            replaced_at: None,
-            cleared_at: None,
             current: None,
             last_error: None,
             overlay: false,
@@ -358,43 +345,21 @@ impl Media {
         cx.notify();
     }
 
-    /// The video the live slide wants, whether or not the output is blanked:
-    /// blank hides the video but keeps it playing, so it comes back in step.
+    /// What the background layer plays, whether or not the output is
+    /// blanked: blank hides the video but keeps it playing, so it comes back
+    /// in step. Images need no player: outputs draw them themselves.
     fn wanted(&self, cx: &Context<Self>) -> Option<MediaRef> {
-        if self.cleared_at.is_some() {
-            return None;
-        }
-        let snapshot = self.live.read(cx).snapshot();
-        let background = snapshot.current_slide()?.background.clone();
-        match &self.replacement {
-            Some(replacement) => Some(replacement.clone()),
-            None => background,
-        }
+        self.live
+            .read(cx)
+            .snapshot()
+            .background
+            .clone()
+            .filter(|media| !is_image(&media.path))
     }
 
-    /// Starts, keeps or stops the player to match the live slide. The same
-    /// video on the next slide keeps playing without a restart.
+    /// Starts, keeps or stops the player to match the background layer. The
+    /// same video on the next slide keeps playing without a restart.
     fn sync(&mut self, cx: &mut Context<Self>) {
-        if let Some(cleared_at) = self.cleared_at {
-            let snapshot = self.live.read(cx).snapshot();
-            let own_background = snapshot
-                .current_slide()
-                .is_some_and(|slide| slide.background.is_some());
-            if snapshot.cursor != cleared_at && own_background {
-                self.cleared_at = None;
-            }
-        }
-        if self.replacement.is_some() {
-            let snapshot = self.live.read(cx).snapshot();
-            let moved = snapshot.cursor != self.replaced_at;
-            let own_background = snapshot
-                .current_slide()
-                .is_some_and(|slide| slide.background.is_some());
-            if moved && own_background {
-                self.replacement = None;
-                self.replaced_at = None;
-            }
-        }
         let wanted = self.wanted(cx);
         if let (Some(current), Some(wanted)) = (self.current.as_mut(), wanted.as_ref())
             && current.media.same_source(wanted)
@@ -431,11 +396,17 @@ impl Media {
         cx.notify();
     }
 
-    /// Plays `path` behind every slide until [`Media::use_slide_backgrounds`]
-    /// or until another slide with its own background goes live.
+    /// Puts `path` on the background layer, behind every slide, until a
+    /// slide asks for another background or the layer is cleared.
     pub fn replace_with(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.replacement = Some(MediaRef::looping(path.to_string_lossy()));
-        self.replaced_at = self.live.read(cx).snapshot().cursor;
+        self.set_background(Some(MediaRef::looping(path.to_string_lossy())), cx);
+    }
+
+    /// Puts `media` on the background layer, or clears it with `None`.
+    pub fn set_background(&mut self, media: Option<MediaRef>, cx: &mut Context<Self>) {
+        self.live.update(cx, |live, cx| {
+            live.apply(lucerna_core::Command::SetBackground(media), cx);
+        });
         self.sync(cx);
     }
 
@@ -475,36 +446,23 @@ impl Media {
             cx.notify();
             return;
         }
-        self.replacement = Some(media);
-        self.replaced_at = self.live.read(cx).snapshot().cursor;
-        self.sync(cx);
+        self.set_background(Some(media), cx);
     }
 
-    /// Stops the video or page behind the slides until another slide with
-    /// its own background goes live.
+    /// Clears the background layer.
     pub fn clear_background(&mut self, cx: &mut Context<Self>) {
-        self.replacement = None;
-        self.replaced_at = None;
-        self.cleared_at = Some(self.live.read(cx).snapshot().cursor);
-        self.sync(cx);
+        self.set_background(None, cx);
     }
 
-    /// Whether the background was cleared by the operator.
-    pub fn background_cleared(&self) -> bool {
-        self.cleared_at.is_some()
-    }
-
-    /// Goes back to each slide's own background.
-    pub fn use_slide_backgrounds(&mut self, cx: &mut Context<Self>) {
-        self.cleared_at = None;
-        self.replacement = None;
-        self.replaced_at = None;
-        self.sync(cx);
-    }
-
-    /// The video the operator opened, if any.
-    pub fn replacement(&self) -> Option<&MediaRef> {
-        self.replacement.as_ref()
+    /// What the background layer holds when it isn't the live slide's own
+    /// background: something the operator put there with Play now.
+    pub fn replacement(&self, cx: &gpui::App) -> Option<MediaRef> {
+        let snapshot = self.live.read(cx).snapshot();
+        let background = snapshot.background.clone()?;
+        let own = snapshot
+            .current_slide()
+            .and_then(|slide| slide.background.as_ref());
+        (own != Some(&background)).then_some(background)
     }
 
     /// The video playing now, if any.
@@ -524,6 +482,16 @@ impl Media {
 
     /// The newest frame as an image. Converts each frame once, however many
     /// windows ask, and frees the image it replaces.
+    /// What the background layer shows now: a still image, or the
+    /// player's newest frame.
+    pub fn backdrop(&mut self, cx: &mut Context<Self>) -> Option<crate::slide::Backdrop> {
+        let background = self.live.read(cx).snapshot().background.clone()?;
+        if is_image(&background.path) {
+            return Some(crate::slide::Backdrop::Image(background.path.into()));
+        }
+        self.frame(cx).map(crate::slide::Backdrop::Frame)
+    }
+
     pub fn frame(&mut self, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let current = self.current.as_mut()?;
         let Some(frame) = current.player.latest_frame() else {
@@ -763,4 +731,14 @@ impl Measure {
             None => "measuring…".into(),
         }
     }
+}
+
+/// Whether `path` names a still image, which outputs draw without a player.
+pub fn is_image(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }

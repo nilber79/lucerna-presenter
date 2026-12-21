@@ -29,6 +29,15 @@ pub fn fit(area: Size<Pixels>) -> Size<Pixels> {
     }
 }
 
+/// What fills a slide behind its elements.
+#[derive(Clone)]
+pub enum Backdrop {
+    /// The newest frame of a video or web page.
+    Frame(Arc<RenderImage>),
+    /// A still image file.
+    Image(std::path::PathBuf),
+}
+
 /// A slide of the given size, black behind its elements.
 pub fn canvas(elements: &[Element], canvas: Size<Pixels>) -> Div {
     canvas_with_video(elements, None, canvas)
@@ -38,7 +47,7 @@ pub fn canvas(elements: &[Element], canvas: Size<Pixels>) -> Div {
 /// its elements.
 pub fn canvas_with_video(
     elements: &[Element],
-    video: Option<Arc<RenderImage>>,
+    backdrop: Option<Backdrop>,
     canvas: Size<Pixels>,
 ) -> Div {
     let width = f32::from(canvas.width);
@@ -50,8 +59,12 @@ pub fn canvas_with_video(
         .h(px(height))
         .overflow_hidden()
         .bg(theme::output_black())
-        .children(video.map(|frame| {
-            img(ImageSource::Render(frame))
+        .children(backdrop.map(|backdrop| {
+            let source = match backdrop {
+                Backdrop::Frame(frame) => ImageSource::Render(frame),
+                Backdrop::Image(path) => ImageSource::from(path),
+            };
+            img(source)
                 .absolute()
                 .top_0()
                 .left_0()

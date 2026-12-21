@@ -167,16 +167,6 @@ impl OperatorWindow {
             );
         }
 
-        let snapshot = self.live.read(cx).snapshot();
-        let (state, color) = if !snapshot.is_live() {
-            ("Not live", theme::mist())
-        } else if snapshot.blanked {
-            ("Live \u{00b7} black", theme::gold_light())
-        } else if snapshot.slide_cleared {
-            ("Live \u{00b7} text cleared", theme::gold_light())
-        } else {
-            ("Live", theme::warm_gold())
-        };
         let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();
 
         div()
@@ -206,18 +196,6 @@ impl OperatorWindow {
             .children((!closed).then_some(tabs))
             .child(div().flex_1())
             .child(pills)
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(color)
-                    .text_color(color)
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(state),
-            )
             .child(
                 div()
                     .text_size(px(16.0))

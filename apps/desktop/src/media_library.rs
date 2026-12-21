@@ -18,9 +18,10 @@ use lucerna_core::MediaRef;
 
 use crate::{operator::OperatorWindow, present::caption, theme};
 
-/// File types the library lists.
-const VIDEO_EXTENSIONS: [&str; 10] = [
-    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts",
+/// File types the library lists: videos, then still images.
+const MEDIA_EXTENSIONS: [&str; 18] = [
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts", "jpg", "jpeg", "png",
+    "gif", "bmp", "webp", "tif", "tiff",
 ];
 
 const STILL_WIDTH: u32 = 320;
@@ -33,6 +34,49 @@ enum Still {
     Ready(Arc<RenderImage>, Option<Duration>),
     Failed,
 }
+
+/// A media file being dragged onto a slide.
+#[derive(Clone)]
+pub struct MediaDrag {
+    pub path: PathBuf,
+    image: Option<Arc<RenderImage>>,
+}
+
+/// What follows the pointer while a media file is dragged: its still.
+struct MediaGhost(Option<Arc<RenderImage>>, String);
+
+impl gpui::Render for MediaGhost {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut card = div()
+            .w(px(PICK_WIDTH))
+            .h(px(PICK_WIDTH * 9.0 / 16.0))
+            .rounded_sm()
+            .overflow_hidden()
+            .border_2()
+            .border_color(theme::preview_blue())
+            .bg(theme::output_black())
+            .opacity(0.9)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(11.0))
+            .text_color(theme::soft_white())
+            .font_family(theme::FONT);
+        card = match &self.0 {
+            Some(image) => card.child(
+                img(image.clone())
+                    .w(px(PICK_WIDTH))
+                    .h(px(PICK_WIDTH * 9.0 / 16.0))
+                    .object_fit(ObjectFit::Cover),
+            ),
+            None => card.child(self.1.clone()),
+        };
+        card
+    }
+}
+
+/// Width of a card in Prepare's media picker.
+const PICK_WIDTH: f32 = 160.0;
 
 /// The media library's state: which folder and file are chosen, and the
 /// stills made so far.
@@ -83,6 +127,18 @@ impl MediaLibrary {
         self.stills.get(path)
     }
 
+    /// The still for `path` once it is made, starting to make it if needed.
+    pub(crate) fn still_image(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        match self.still(path, cx) {
+            Some(Still::Ready(image, _)) => Some(image.clone()),
+            _ => None,
+        }
+    }
+
     /// Makes stills one at a time, off the UI thread.
     fn work(&mut self, cx: &mut Context<Self>) {
         if self.working {
@@ -94,20 +150,22 @@ impl MediaLibrary {
         self.working = true;
         let task = cx.background_spawn({
             let path = path.clone();
-            async move { lucerna_media::thumbnail(&path.to_string_lossy(), STILL_WIDTH) }
+            async move { make_still(&path) }
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 let still = match result {
-                    Ok(t) => match RgbaImage::from_raw(t.width, t.height, t.bgra) {
-                        Some(buffer) => Still::Ready(
-                            Arc::new(RenderImage::new([Frame::new(buffer)])),
-                            t.duration,
-                        ),
-                        None => Still::Failed,
-                    },
-                    Err(_) => Still::Failed,
+                    Some((width, height, bgra, duration)) => {
+                        match RgbaImage::from_raw(width, height, bgra) {
+                            Some(buffer) => Still::Ready(
+                                Arc::new(RenderImage::new([Frame::new(buffer)])),
+                                duration,
+                            ),
+                            None => Still::Failed,
+                        }
+                    }
+                    None => Still::Failed,
                 };
                 this.stills.insert(path, still);
                 this.working = false;
@@ -119,7 +177,156 @@ impl MediaLibrary {
     }
 }
 
-/// The video files directly in `folder`, by name.
+impl OperatorWindow {
+    /// Prepare's media picker: the library's folders and files, to drag
+    /// onto a slide.
+    pub(crate) fn media_picker(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let folders = self.settings.read(cx).get().media_folders.clone();
+        let library = self.media_library.clone();
+        let folder_index = library.read(cx).folder.min(folders.len().saturating_sub(1));
+        let folder = folders.get(folder_index).cloned();
+        let files = folder
+            .as_ref()
+            .map(|f| library.update(cx, |l, _| l.files(f)))
+            .unwrap_or_default();
+        let mut chips = div().flex().flex_wrap().gap_1();
+        for (index, path) in folders.iter().enumerate() {
+            let on = index == folder_index;
+            chips = chips.child(
+                div()
+                    .id(ElementId::Name(format!("pick-folder-{index}").into()))
+                    .px_2()
+                    .py(px(3.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if on {
+                        theme::preview_blue()
+                    } else {
+                        theme::line_strong()
+                    })
+                    .text_size(px(12.0))
+                    .text_color(if on {
+                        theme::soft_white()
+                    } else {
+                        theme::mist()
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.media_library.update(cx, |l, cx| {
+                            l.folder = index;
+                            cx.notify();
+                        });
+                    }))
+                    .child(folder_name(path)),
+            );
+        }
+        let mut grid = div().flex().flex_wrap().gap_2();
+        for (index, path) in files.iter().enumerate() {
+            let image = library.update(cx, |l, cx| l.still_image(path, cx));
+            let name = file_name(path);
+            let drag = MediaDrag {
+                path: path.clone(),
+                image: image.clone(),
+            };
+            let thumb = div()
+                .w(px(PICK_WIDTH))
+                .h(px(PICK_WIDTH * 9.0 / 16.0))
+                .rounded_sm()
+                .overflow_hidden()
+                .bg(theme::output_black())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .text_color(theme::slate())
+                .map(|d| match image {
+                    Some(image) => d.child(
+                        img(image)
+                            .w(px(PICK_WIDTH))
+                            .h(px(PICK_WIDTH * 9.0 / 16.0))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                    None => d.child("\u{2026}"),
+                });
+            grid = grid.child(
+                div()
+                    .id(ElementId::Name(format!("pick-file-{index}").into()))
+                    .w(px(PICK_WIDTH))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .cursor_grab()
+                    .on_drag(drag, |drag, _, _, cx| {
+                        let name = file_name(&drag.path);
+                        let image = drag.image.clone();
+                        cx.new(|_| MediaGhost(image, name))
+                    })
+                    .child(thumb)
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(theme::mist())
+                            .truncate()
+                            .child(name),
+                    ),
+            );
+        }
+        let body = if folders.is_empty() {
+            div()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child("No media folders yet. Add one on the Media screen.")
+        } else if files.is_empty() {
+            div()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child("No videos or images in this folder.")
+        } else {
+            grid
+        };
+        div()
+            .id("media-picker")
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(caption("Media"))
+                    .child(crate::present::info(
+                        "picker-info",
+                        "Drag a video or image onto a slide. It starts there and keeps playing \
+                         behind the slides after it until another background replaces it or the \
+                         Background layer is cleared. On a song it becomes the song's background.",
+                    )),
+            )
+            .child(chips)
+            .child(body)
+    }
+}
+
+/// A small picture of a video or image file, as BGRA pixels for GPUI, with
+/// the video's length.
+type StillPixels = (u32, u32, Vec<u8>, Option<Duration>);
+
+fn make_still(path: &Path) -> Option<StillPixels> {
+    if crate::media::is_image(&path.to_string_lossy()) {
+        let picture = image::open(path).ok()?;
+        let small = picture.thumbnail(STILL_WIDTH, STILL_WIDTH).to_rgba8();
+        let (width, height) = small.dimensions();
+        let mut bgra = small.into_raw();
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+        return Some((width, height, bgra, None));
+    }
+    let t = lucerna_media::thumbnail(&path.to_string_lossy(), STILL_WIDTH).ok()?;
+    Some((t.width, t.height, t.bgra, t.duration))
+}
+
+/// The video and image files directly in `folder`, by name.
 fn list_videos(folder: &Path) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -130,7 +337,7 @@ fn list_videos(folder: &Path) -> Vec<PathBuf> {
         .filter(|p| {
             p.extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+                .is_some_and(|e| MEDIA_EXTENSIONS.contains(&e.to_lowercase().as_str()))
         })
         .collect();
     files.sort_by_key(|p| file_name(p).to_lowercase());
@@ -386,7 +593,7 @@ impl OperatorWindow {
         }
         let header = match folder {
             Some(folder) => format!(
-                "{} \u{00b7} {} video{}",
+                "{} \u{00b7} {} file{}",
                 folder_name(folder),
                 files.len(),
                 if files.len() == 1 { "" } else { "s" }
@@ -411,7 +618,7 @@ impl OperatorWindow {
             .children((folder.is_some() && files.is_empty()).then(|| {
                 div()
                     .text_color(theme::mist())
-                    .child("No video files in this folder.")
+                    .child("No videos or images in this folder.")
             }))
             .child(grid)
             .child(

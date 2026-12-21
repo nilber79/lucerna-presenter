@@ -13,7 +13,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::model::{Presentation, Slide};
+use crate::model::{MediaRef, Presentation, Slide};
 
 /// A position in a presentation: an item index and a slide index within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,8 +66,16 @@ pub enum Command {
     /// stage output keeps showing the current slide. Navigation still works
     /// while blanked, so the operator can line up the next slide.
     Blank(bool),
-    /// Stop showing the presentation. It stays loaded.
+    /// Stop showing the presentation. It stays loaded, and every layer
+    /// clears.
     End,
+    /// Put a video, image or page on the background layer, or clear it
+    /// with `None`. It stays until a slide asks for another background or
+    /// the layer is cleared. Works whether or not a slide is live.
+    SetBackground(Option<MediaRef>),
+    /// Clear every layer: the background and the slide go off the outputs
+    /// and black ends. The position is kept, so the next slide shows again.
+    ClearAll,
 }
 
 /// A change that [`Engine::apply`] made.
@@ -96,6 +104,8 @@ pub enum Event {
     BlankChanged(bool),
     /// The presentation stopped being live.
     Ended,
+    /// The background layer changed.
+    BackgroundChanged,
 }
 
 /// Why [`Engine::apply`] refused a command. A refused command changes nothing.
@@ -150,6 +160,13 @@ pub struct LiveSnapshot {
     pub slide_cleared: bool,
     /// Whether the audience output is black.
     pub blanked: bool,
+    /// The background layer: what plays behind the slides, if anything.
+    pub background: Option<MediaRef>,
+    /// The background the live slide asked for. A slide's background goes
+    /// on the layer only when it differs from the one the slide before
+    /// asked for, so a cleared background stays cleared through the rest
+    /// of a song that carries it on every slide.
+    pub requested_background: Option<MediaRef>,
 }
 
 impl LiveSnapshot {
@@ -192,7 +209,10 @@ impl Engine {
     /// changed.
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, EngineError> {
         let mut next = (*self.state).clone();
-        let events = step(&mut next, command)?;
+        let mut events = step(&mut next, command)?;
+        if follow_background(&mut next) {
+            events.push(Event::BackgroundChanged);
+        }
         if !events.is_empty() {
             next.version = self.state.version + 1;
             self.state = Arc::new(next);
@@ -297,13 +317,64 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             Ok(vec![Event::BlankChanged(on)])
         }
         Command::End => {
-            if !state.is_live() {
+            let mut events = Vec::new();
+            if state.blanked {
+                state.blanked = false;
+                events.push(Event::BlankChanged(false));
+            }
+            if state.background.take().is_some() {
+                events.push(Event::BackgroundChanged);
+            }
+            state.requested_background = None;
+            if state.is_live() {
+                state.cursor = None;
+                state.slide_cleared = false;
+                events.push(Event::Ended);
+            }
+            Ok(events)
+        }
+        Command::SetBackground(media) => {
+            if state.background == media {
                 return Ok(vec![]);
             }
-            state.cursor = None;
-            state.slide_cleared = false;
-            Ok(vec![Event::Ended])
+            state.background = media;
+            Ok(vec![Event::BackgroundChanged])
         }
+        Command::ClearAll => {
+            let mut events = Vec::new();
+            if state.background.take().is_some() {
+                events.push(Event::BackgroundChanged);
+            }
+            if state.is_live() && !state.slide_cleared {
+                state.slide_cleared = true;
+                events.push(Event::SlideCleared);
+            }
+            if state.blanked {
+                state.blanked = false;
+                events.push(Event::BlankChanged(false));
+            }
+            Ok(events)
+        }
+    }
+}
+
+/// Puts the live slide's background on the layer when it asks for a
+/// different one than the slide before. Returns whether the layer changed.
+fn follow_background(state: &mut LiveSnapshot) -> bool {
+    let Some(slide) = state.current_slide() else {
+        return false;
+    };
+    let wanted = slide.background.clone();
+    if wanted == state.requested_background {
+        return false;
+    }
+    state.requested_background = wanted.clone();
+    match wanted {
+        Some(media) if state.background.as_ref() != Some(&media) => {
+            state.background = Some(media);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -672,5 +743,100 @@ mod tests {
         assert!(!s.is_live());
         assert!(s.presentation.is_some());
         assert_eq!(engine.apply(Command::End).unwrap(), vec![]);
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use crate::model::{Item, MediaRef, Slide};
+
+    fn with_background(slides: &[&str], media: Option<&str>) -> Vec<Slide> {
+        slides
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let mut slide = Slide::text(i as u64 + 1, *text);
+                slide.background = media.map(MediaRef::looping);
+                slide
+            })
+            .collect()
+    }
+
+    /// Song (video on every slide), Notice (no background), Hymn (same
+    /// video), Closing (another video).
+    fn engine() -> Engine {
+        let presentation = Presentation::new(
+            1,
+            "Sunday",
+            vec![
+                Item::new(1, "Song", with_background(&["s1", "s2"], Some("a.mp4"))),
+                Item::new(2, "Notice", with_background(&["n1"], None)),
+                Item::new(3, "Hymn", with_background(&["h1"], Some("a.mp4"))),
+                Item::new(4, "Closing", with_background(&["c1"], Some("b.mp4"))),
+            ],
+        );
+        let mut engine = Engine::new();
+        engine.apply(Command::Load(presentation)).unwrap();
+        engine
+    }
+
+    fn background(engine: &Engine) -> Option<String> {
+        engine
+            .snapshot()
+            .background
+            .as_ref()
+            .map(|m| m.path.clone())
+    }
+
+    #[test]
+    fn a_slide_background_stays_until_another_replaces_it() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+        engine.apply(Command::GoTo(Cursor::new(1, 0))).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+        engine.apply(Command::GoTo(Cursor::new(3, 0))).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("b.mp4"));
+    }
+
+    #[test]
+    fn a_cleared_background_stays_cleared_through_the_song() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        engine.apply(Command::SetBackground(None)).unwrap();
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(background(&engine), None);
+        // A later item that asks for it again brings it back.
+        engine.apply(Command::Next).unwrap();
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+    }
+
+    #[test]
+    fn clear_all_clears_every_layer_and_keeps_the_position() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        engine.apply(Command::Blank(true)).unwrap();
+        engine.apply(Command::ClearAll).unwrap();
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.background, None);
+        assert!(snapshot.slide_cleared);
+        assert!(!snapshot.blanked);
+        assert_eq!(snapshot.cursor, Some(Cursor::new(0, 0)));
+        engine.apply(Command::Next).unwrap();
+        assert!(!engine.snapshot().slide_cleared);
+        assert_eq!(background(&engine), None);
+    }
+
+    #[test]
+    fn a_background_can_play_with_nothing_live() {
+        let mut engine = engine();
+        engine
+            .apply(Command::SetBackground(Some(MediaRef::looping("loop.mp4"))))
+            .unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("loop.mp4"));
+        engine.apply(Command::End).unwrap();
+        assert_eq!(background(&engine), None);
     }
 }

@@ -8,7 +8,7 @@ use lucerna_core::{AudienceView, Command, Element};
 use crate::{
     operator::OperatorWindow,
     outputs::{OutputId, OutputInfo, Role, Status},
-    present::tooltip_view,
+    present::{info, tooltip_view},
     slide, stage, theme,
 };
 
@@ -98,12 +98,14 @@ impl OperatorWindow {
         side
     }
 
-    /// One button per thing that can be cleared, each saying exactly what
-    /// it does.
+    /// One button per layer. A button is lit while its layer shows
+    /// something, and a click clears that layer. Each tooltip says exactly
+    /// what it clears.
     fn clear_bar(&self, cx: &mut Context<Self>) -> Div {
         let snapshot = self.live.read(cx).snapshot();
-        let cleared_bg = self.media.read(cx).background_cleared();
-        let live = snapshot.is_live();
+        let background = snapshot.background.is_some();
+        let slide = snapshot.is_live() && !snapshot.slide_cleared;
+        let any = background || slide || snapshot.blanked;
         div()
             .flex_none()
             .flex()
@@ -112,7 +114,8 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex()
-                    .justify_between()
+                    .items_center()
+                    .gap_2()
                     .child(
                         div()
                             .text_size(px(12.0))
@@ -120,29 +123,35 @@ impl OperatorWindow {
                             .text_color(theme::mist())
                             .child("CLEAR"),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(if live {
-                                theme::warm_gold()
-                            } else {
-                                theme::mist()
-                            })
-                            .child(if live { "Live" } else { "Not live" }),
-                    ),
+                    .child(info(
+                        "clear-info",
+                        "Each button is lit while its layer shows something on the outputs. Click a lit button to clear that layer.",
+                    )),
             )
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(clear_button(
+                        "clear-background",
+                        "Background",
+                        "",
+                        background,
+                        background,
+                        "Clear background: stops the video, image or web page behind the slides. \
+                         The words stay. It stays cleared until a slide with another background \
+                         goes live.",
+                        cx,
+                        |this, cx| this.media.update(cx, |m, cx| m.clear_background(cx)),
+                    ))
+                    .child(clear_button(
                         "clear-text",
-                        "Text",
+                        "Slide",
                         "C",
-                        snapshot.slide_cleared,
-                        live,
-                        "Clear text (C): hides the words on the audience outputs. The background \
-                         keeps playing. Press again to bring the words back.",
+                        slide,
+                        slide,
+                        "Clear slide (C): takes the words off the outputs. The background keeps \
+                         playing. Click a slide or step to show words again.",
                         cx,
                         |this, cx| {
                             this.live
@@ -150,63 +159,76 @@ impl OperatorWindow {
                         },
                     ))
                     .child(clear_button(
-                        "clear-media",
-                        "Media",
-                        "",
-                        cleared_bg,
-                        live,
-                        "Clear media: stops the video or web page behind the slides, so only \
-                         the words show. It comes back when a slide with its own background \
-                         goes live.",
-                        cx,
-                        |this, cx| {
-                            if this.media.read(cx).background_cleared() {
-                                this.media.update(cx, |m, cx| m.use_slide_backgrounds(cx));
-                            } else {
-                                this.media.update(cx, |m, cx| m.clear_background(cx));
-                            }
-                        },
-                    ))
-                    .child(clear_button(
-                        "clear-black",
-                        "Black",
-                        "B",
-                        snapshot.blanked,
-                        live,
-                        "Black screen (B): turns the audience outputs black, words and \
-                         background. Video keeps running underneath so it comes back in step. \
-                         Press again to show them.",
-                        cx,
-                        |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
-                    ))
-                    .child(clear_button(
-                        "clear-all",
-                        "All",
+                        "clear-overlay",
+                        "Overlay",
                         "",
                         false,
-                        live,
-                        "Clear all: hides the words and stops the background. The show stays \
-                         live: click or step to a slide to show it again.",
+                        false,
+                        "Clear overlays: takes logos and lower thirds off the outputs. Nothing to \
+                         clear: overlays aren't built yet.",
                         cx,
-                        |this, cx| {
-                            if !this.live.read(cx).snapshot().slide_cleared {
-                                this.live
-                                    .update(cx, |l, cx| l.apply(Command::ClearSlide, cx));
-                            }
-                            this.media.update(cx, |m, cx| m.clear_background(cx));
-                        },
+                        |_, _| {},
                     ))
                     .child(clear_button(
-                        "end-show",
-                        "End",
+                        "clear-audio",
+                        "Audio",
                         "",
                         false,
-                        live,
-                        "End show: nothing is live any more and the outputs go black. Click a \
-                         slide or press Enter to start again.",
+                        false,
+                        "Clear audio: stops music and sounds played on their own. Nothing to \
+                         clear: audio files come later. A video's sound clears with Background.",
                         cx,
-                        |this, cx| this.live.update(cx, |l, cx| l.apply(Command::End, cx)),
+                        |_, _| {},
+                    ))
+                    .child(clear_button(
+                        "clear-timers",
+                        "Timers",
+                        "",
+                        false,
+                        false,
+                        "Clear timers: takes timers off the outputs. Nothing to clear: timers \
+                         aren't built yet.",
+                        cx,
+                        |_, _| {},
                     )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        clear_button(
+                            "clear-all",
+                            "Clear all",
+                            "",
+                            any,
+                            any,
+                            "Clear all: clears every layer (background, slide, overlays, audio and \
+                             timers) and ends black, so the outputs show nothing. Click a slide to \
+                             show it again.",
+                            cx,
+                            |this, cx| {
+                                this.live
+                                    .update(cx, |l, cx| l.apply(Command::ClearAll, cx))
+                            },
+                        ),
+                    )
+                    .child(
+                        clear_button(
+                            "clear-black",
+                            "Black",
+                            "B",
+                            snapshot.blanked,
+                            true,
+                            "Black (B): turns the audience outputs black without clearing anything. \
+                             Video keeps running underneath so it comes back in step. Press again \
+                             to show the outputs.",
+                            cx,
+                            |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
+                        )
+                        .w(px(110.0))
+                        .flex_none(),
+                    ),
             )
     }
 
@@ -451,7 +473,7 @@ impl OperatorWindow {
                 let frame = if view.blanked {
                     None
                 } else {
-                    self.media.update(cx, |media, cx| media.frame(cx))
+                    self.media.update(cx, |media, cx| media.backdrop(cx))
                 };
                 slide::canvas_with_video(elements, frame, area)
             }
@@ -538,14 +560,14 @@ fn clear_button(
     div()
         .id(id)
         .flex_1()
-        .h(px(46.0))
+        .h(px(42.0))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
         .rounded_md()
         .border_1()
-        .text_size(px(13.0))
+        .text_size(px(11.5))
         .font_weight(FontWeight::SEMIBOLD)
         .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
         .when(on, |d| {

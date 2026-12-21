@@ -713,7 +713,7 @@ impl OperatorWindow {
         let background = snapshot
             .current_slide()
             .and_then(|slide| slide.background.clone());
-        let replaced = self.media.read(cx).replacement().is_some();
+        let replaced = self.media.read(cx).replacement(cx).is_some();
         let mut card = card("This slide's sound");
         match (snapshot.cursor, background, replaced) {
             (Some(cursor), Some(background), false) => {

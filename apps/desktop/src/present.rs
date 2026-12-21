@@ -32,6 +32,22 @@ impl Render for EntryGhost {
 }
 
 impl OperatorWindow {
+    /// A still of the slide's background, once the media library has made
+    /// it, so the operator sees what the slide will show.
+    pub(crate) fn slide_backdrop(
+        &self,
+        slide: &lucerna_core::Slide,
+        cx: &mut Context<Self>,
+    ) -> Option<slide::Backdrop> {
+        let path = std::path::PathBuf::from(&slide.background.as_ref()?.path);
+        if path.to_string_lossy().contains("://") || path.to_string_lossy().starts_with("data:") {
+            return None;
+        }
+        self.media_library
+            .update(cx, |l, cx| l.still_image(&path, cx))
+            .map(slide::Backdrop::Frame)
+    }
+
     pub(crate) fn present(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex_1()
@@ -187,7 +203,6 @@ impl OperatorWindow {
         if item.song.is_some() {
             header = header.child(self.arrangement_strip(item, index, true, cx));
         }
-        header = header.child(div().flex_1()).child(self.click_toggle(cx));
         area = area.child(header);
 
         let thumb = size(px(THUMB_WIDTH), px(THUMB_WIDTH / slide::ASPECT));
@@ -196,14 +211,14 @@ impl OperatorWindow {
             let cursor = Cursor::new(index, slide_index);
             let is_live = snapshot.cursor == Some(cursor);
             let is_preview = preview == Some(cursor) && !is_live;
+            let backdrop = self.slide_backdrop(s, cx);
             let (ring, tag, tag_color): (Hsla, &str, Hsla) = if is_live {
                 (theme::warm_gold(), "LIVE", theme::warm_gold())
             } else if is_preview {
-                (theme::preview_blue(), "PREVIEW", theme::preview_blue())
+                (theme::preview_blue(), "NEXT", theme::preview_blue())
             } else {
                 (theme::line(), "", theme::mist())
             };
-            let click_cues = self.click_cues;
             grid = grid.child(
                 div()
                     .id(ElementId::Name(
@@ -214,14 +229,17 @@ impl OperatorWindow {
                     .gap_1()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.live.update(cx, |live, cx| {
-                            if click_cues {
-                                live.cue(cursor, cx);
-                            } else {
-                                live.show(cursor, cx);
-                            }
-                        });
+                        this.live.update(cx, |live, cx| live.show(cursor, cx));
                     }))
+                    .on_drop(cx.listener(
+                        move |this, drag: &crate::media_library::MediaDrag, _, cx| {
+                            let media =
+                                lucerna_core::MediaRef::looping(drag.path.to_string_lossy());
+                            this.document
+                                .update(cx, |d, cx| d.set_background(cursor, media, cx));
+                            cx.notify();
+                        },
+                    ))
                     .child(
                         div()
                             .w(px(THUMB_WIDTH + 6.0))
@@ -253,9 +271,9 @@ impl OperatorWindow {
                                 })
                             })
                             .child(
-                                slide::canvas(&s.elements, thumb)
+                                slide::canvas_with_video(&s.elements, backdrop, thumb)
                                     .rounded_sm()
-                                    .children(s.background.as_ref().map(|_| video_tag())),
+                                    .children(s.background.as_ref().map(|b| video_tag(&b.path))),
                             ),
                     ),
             );
@@ -317,7 +335,6 @@ impl OperatorWindow {
                 (theme::line(), theme::soft_white())
             };
             let start = song.entry_start(entry);
-            let click_cues = self.click_cues;
             let drag = EntryDrag {
                 item: index,
                 from: entry,
@@ -346,13 +363,7 @@ impl OperatorWindow {
                             return;
                         }
                         let cursor = Cursor::new(index, start);
-                        this.live.update(cx, |live, cx| {
-                            if click_cues {
-                                live.cue(cursor, cx);
-                            } else {
-                                live.show(cursor, cx);
-                            }
-                        });
+                        this.live.update(cx, |live, cx| live.show(cursor, cx));
                     }))
                     .on_drag(drag, move |_, _, _, cx| {
                         let label = ghost_label.clone();
@@ -474,42 +485,15 @@ impl OperatorWindow {
         strip
     }
 
-    fn click_toggle(&self, cx: &mut Context<Self>) -> Div {
-        let option = |id: &'static str, label: &'static str, on: bool, cues: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme::line_strong())
-                .text_size(px(12.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .cursor_pointer()
-                .when(on, |d| {
-                    d.bg(theme::soft_white()).text_color(theme::midnight_navy())
-                })
-                .when(!on, |d| d.bg(theme::raised()).text_color(theme::mist()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.click_cues = cues;
-                    cx.notify();
-                }))
-                .child(label)
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_size(px(12.0))
-            .text_color(theme::mist())
-            .child("A click sends a slide to")
-            .child(option("click-live", "Live", !self.click_cues, false))
-            .child(option("click-preview", "Preview", self.click_cues, true))
-    }
-
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let media = self.media.read(cx);
-        let playing = media.playing().map(|p| short(&p.path));
+        let playing = self
+            .live
+            .read(cx)
+            .snapshot()
+            .background
+            .as_ref()
+            .map(|p| short(&file_name(&p.path)));
         let mixer = media.mixer().cloned();
         let peak = |m: Meter| mixer.as_ref().and_then(|x| x.peak(m));
         let meters = [
@@ -683,6 +667,7 @@ impl Render for Tooltip {
             .bg(theme::raised())
             .border_1()
             .border_color(theme::line_strong())
+            .max_w(px(340.0))
             .text_size(px(12.0))
             .font_family(theme::FONT)
             .text_color(theme::soft_white())
@@ -692,4 +677,14 @@ impl Render for Tooltip {
 
 pub(crate) fn tooltip_view(text: String, cx: &mut gpui::App) -> gpui::AnyView {
     cx.new(|_| Tooltip(text)).into()
+}
+
+/// The last part of a path or address, for the operator to read.
+fn file_name(path: &str) -> String {
+    if path.starts_with("data:") || path.contains("://") {
+        return path.to_string();
+    }
+    std::path::Path::new(path)
+        .file_name()
+        .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
 }

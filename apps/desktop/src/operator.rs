@@ -81,9 +81,6 @@ pub struct OperatorWindow {
     /// The live item when last drawn, so the selection can follow the
     /// show into the next item.
     pub(crate) last_live_item: Option<usize>,
-    /// Whether a click on a slide lines it up in Preview instead of
-    /// showing it at once.
-    pub(crate) click_cues: bool,
     /// Whether the "add a part" list under the arrangement is open.
     pub(crate) add_part_open: bool,
     /// Which monitor box's source list is open (`monitors::ADD` for the
@@ -106,6 +103,8 @@ pub struct OperatorWindow {
     /// Whether Prepare's left column shows the library instead of the run
     /// of show.
     pub(crate) show_library: bool,
+    /// Whether Prepare's left column shows the media picker.
+    pub(crate) show_media: bool,
     /// The library list shows only this kind ("Song", "Presentation"), or
     /// everything.
     pub(crate) library_kind: Option<&'static str>,
@@ -215,7 +214,6 @@ impl OperatorWindow {
             menu_open: false,
             selected_item: 0,
             last_live_item: None,
-            click_cues: false,
             add_part_open: false,
             lines_menu_open: false,
             box_menu: None,
@@ -226,6 +224,7 @@ impl OperatorWindow {
             tags_editor,
             search_editor,
             show_library: false,
+            show_media: false,
             library_kind: None,
             media_library,
             output_name_editor,
@@ -260,7 +259,7 @@ impl OperatorWindow {
             let m = media.read(cx);
             (
                 m.playing().map(|p| p.path.clone()),
-                m.replacement().is_some(),
+                m.replacement(cx).is_some(),
                 m.last_error(),
                 m.overlay(),
             )
@@ -297,16 +296,14 @@ impl OperatorWindow {
         let live_background = snapshot
             .current_slide()
             .and_then(|slide| slide.background.clone());
-        if let (Some(cursor), Some(opened)) = (live_cursor, media.read(cx).replacement().cloned()) {
+        if let (Some(cursor), Some(opened)) = (live_cursor, media.read(cx).replacement(cx)) {
             let document = self.document.clone();
-            let media = media.clone();
             buttons = buttons.child(action_button(
                 "set-background",
                 "Keep on this slide",
                 false,
                 move |cx| {
                     document.update(cx, |d, cx| d.set_background(cursor, opened.clone(), cx));
-                    media.update(cx, |m, cx| m.use_slide_backgrounds(cx));
                 },
             ));
         }
@@ -317,17 +314,6 @@ impl OperatorWindow {
                 "Remove from this slide",
                 false,
                 move |cx| document.update(cx, |d, cx| d.remove_background(cursor, cx)),
-            ));
-        }
-        if replacement {
-            buttons = buttons.child(action_button(
-                "slide-backgrounds",
-                "Use slide backgrounds",
-                false,
-                {
-                    let media = media.clone();
-                    move |cx| media.update(cx, |m, cx| m.use_slide_backgrounds(cx))
-                },
             ));
         }
         buttons = buttons
@@ -350,7 +336,7 @@ impl OperatorWindow {
         let status = match (&playing, replacement) {
             (Some(path), true) => format!("Behind every slide: {}", short(path)),
             (Some(path), false) => format!("Playing: {}", short(path)),
-            (None, true) => "Your video plays once a slide is live".into(),
+            (None, true) => "Loading…".into(),
             (None, false) => "No video on the live slide".into(),
         };
         let current_backend = media.read(cx).backend();
@@ -616,8 +602,15 @@ pub(crate) fn note(text: &str) -> Div {
         .child(text.to_string())
 }
 
-/// Marks a thumbnail whose slide has a background video.
-pub(crate) fn video_tag() -> Div {
+/// Marks a thumbnail whose slide has a background: VIDEO, IMAGE or WEB.
+pub(crate) fn video_tag(path: &str) -> Div {
+    let label = if crate::media::is_image(path) {
+        "IMAGE"
+    } else if path.contains("://") || path.starts_with("data:") {
+        "WEB"
+    } else {
+        "VIDEO"
+    };
     div()
         .absolute()
         .bottom(px(4.0))
@@ -628,7 +621,7 @@ pub(crate) fn video_tag() -> Div {
         .text_color(theme::ink())
         .text_size(px(10.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .child("VIDEO")
+        .child(label)
 }
 
 pub(crate) fn section(title: &'static str) -> Div {

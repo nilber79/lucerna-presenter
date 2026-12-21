@@ -37,7 +37,11 @@ impl Render for AudienceWindow {
             media.audience_drew();
             // Media already follows the live slide (or the operator's own
             // video), so draw whatever it has unless the output is blank.
-            let frame = if view.blanked { None } else { media.frame(cx) };
+            let frame = if view.blanked {
+                None
+            } else {
+                media.backdrop(cx)
+            };
             let overlay = media.overlay().then(|| media.measurements());
             (frame, media.animating(), overlay)
         });
