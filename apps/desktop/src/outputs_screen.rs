@@ -65,6 +65,10 @@ impl OperatorWindow {
                     .border_l_1()
                     .border_color(theme::line())
                     .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .child(self.browser_access(cx))
                     .child(self.display_log(cx)),
             )
     }
@@ -246,6 +250,99 @@ impl OperatorWindow {
             .child(row("Size", sizes))
     }
 
+    /// Browser access: on or off, the addresses to open, and the PIN.
+    fn browser_access(&self, cx: &mut Context<Self>) -> Div {
+        let settings = self.settings.read(cx).get().clone();
+        let remote = self.remote.read(cx);
+        let on = settings.remote_enabled;
+        let mut col = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(caption_info(
+                    "Browser access",
+                    "browser-info",
+                    "Run the show from a phone or tablet, show a stage screen in any \
+                     browser, or control Lucerna from other programs (the API). Devices \
+                     must be on the same network. Changing the show needs the PIN; \
+                     looking doesn't.",
+                ))
+                .child(
+                    choice(
+                        "remote-toggle".into(),
+                        if on { "On" } else { "Off" }.into(),
+                        on,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(
+                                |s| {
+                                    s.remote_enabled = !s.remote_enabled;
+                                    if s.remote_pin.is_empty() {
+                                        s.remote_pin = crate::remote::new_pin();
+                                    }
+                                },
+                                cx,
+                            )
+                        });
+                    })),
+                ),
+        );
+        if let Some(error) = remote.error() {
+            col = col.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(error.to_string()),
+            );
+        }
+        if let Some(addresses) = remote.addresses() {
+            let main = addresses[0].clone();
+            col = col
+                .child(link_row("Remote", main.clone()))
+                .child(link_row("Stage", format!("{main}/stage")))
+                .child(link_row("API", format!("{main}/api")))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(56.0))
+                                .text_size(px(12.0))
+                                .text_color(theme::mist())
+                                .child("PIN"),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(18.0))
+                                .text_color(theme::warm_gold())
+                                .child(settings.remote_pin.clone()),
+                        )
+                        .child(
+                            choice("remote-new-pin".into(), "New PIN".into(), false)
+                                .tooltip(|_, cx| {
+                                    tooltip_view(
+                                        "Make a new PIN. Phones that knew the old one will \
+                                         ask for the new one."
+                                            .into(),
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.settings.update(cx, |s, cx| {
+                                        s.update(|s| s.remote_pin = crate::remote::new_pin(), cx)
+                                    });
+                                })),
+                        ),
+                );
+        }
+        col
+    }
+
     pub(crate) fn output_name_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
         let Some(id) = self.renaming_output else {
             return;
@@ -323,4 +420,28 @@ fn add_button(cx: &mut Context<OperatorWindow>) -> Stateful<Div> {
             });
         }))
         .child("+ Output")
+}
+
+/// A labelled address the operator can read out or type on a phone.
+fn link_row(label: &'static str, address: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .w(px(56.0))
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child(label),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.0))
+                .text_color(theme::soft_white())
+                .child(address),
+        )
 }

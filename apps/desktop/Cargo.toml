@@ -18,6 +18,7 @@ web = ["lucerna-media/web"]
 [dependencies]
 lucerna-core = { path = "../../crates/core" }
 lucerna-media = { path = "../../crates/media" }
+lucerna-remote = { path = "../../crates/remote" }
 lucerna-storage = { path = "../../crates/storage" }
 # Standard folders (Documents, app data) on each system.
 dirs = "6"

@@ -65,6 +65,8 @@ impl Screen {
 pub struct OperatorWindow {
     pub(crate) live: Entity<Live>,
     pub(crate) outputs: Entity<Outputs>,
+    /// Browser access: phone remote, stage screen in a browser, API.
+    pub(crate) remote: Entity<crate::remote::Remote>,
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
@@ -126,7 +128,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 12],
+    _observers: [Subscription; 13],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -144,6 +146,7 @@ impl OperatorWindow {
         media: Entity<Media>,
         document: Entity<Document>,
         settings: Entity<AppSettings>,
+        remote: Entity<crate::remote::Remote>,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
@@ -189,6 +192,7 @@ impl OperatorWindow {
             cx.subscribe(&output_name_editor, |this, _, event, cx| {
                 this.output_name_event(*event, cx)
             }),
+            cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.subscribe(&library_tags_editor, |this, _, event, cx| {
                 this.library_tags_event(*event, cx)
             }),
@@ -220,6 +224,7 @@ impl OperatorWindow {
         Self {
             live,
             outputs,
+            remote,
             media,
             document,
             settings,

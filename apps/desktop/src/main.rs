@@ -25,6 +25,7 @@ mod outputs_screen;
 mod platform_windows;
 mod prepare;
 mod present;
+mod remote;
 mod settings;
 mod shell;
 mod slide;
@@ -90,6 +91,8 @@ fn main() {
         let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
         let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
         let outputs = cx.new(|cx| Outputs::new(live.clone(), media.clone(), settings.clone(), cx));
+        let remote =
+            cx.new(|cx| remote::Remote::new(live.clone(), media.clone(), settings.clone(), cx));
         bind_keys(cx, &live, &media);
 
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
@@ -128,6 +131,7 @@ fn main() {
                     operator_media,
                     document,
                     settings,
+                    remote,
                     cx,
                 )
             });

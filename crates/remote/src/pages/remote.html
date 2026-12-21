@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lucerna remote</title>
+<style>
+  :root { --navy:#071629; --deep:#0D2038; --raised:#14294a; --line:#1f3658; --gold:#F5A623; --white:#F4F6FA; --mist:#9fb0c8; --blue:#5b9cf5; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--navy); color:var(--white); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--deep); border-bottom:1px solid var(--line); padding:10px 14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip { font-size:12px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mist); }
+  .chip.on { background:var(--gold); border-color:var(--gold); color:#14110a; font-weight:600; }
+  .big { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-top:10px; }
+  button { font:inherit; color:var(--white); background:var(--raised); border:1px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; }
+  button:active { border-color:var(--mist); }
+  button.go { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:700; font-size:18px; }
+  button.lit { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:600; }
+  .clears { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
+  .clears button { padding:8px 4px; font-size:13px; }
+  .now { margin-top:10px; padding:10px; border-radius:10px; background:var(--navy); border:1px solid var(--line); min-height:52px; white-space:pre-line; text-align:center; font-weight:600; }
+  main { padding:10px 14px 40px; }
+  .item { margin:14px 0 6px; font-size:13px; color:var(--mist); font-weight:600; }
+  .slides { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:6px; }
+  .slide { text-align:left; font-size:12px; line-height:1.3; white-space:pre-line; min-height:56px; padding:8px; border-radius:8px; overflow:hidden; }
+  .slide.live { border:2px solid var(--gold); }
+  .slide.next { border:2px solid var(--blue); }
+  #pinbar { display:none; margin-top:8px; }
+  #pinbar input { font:inherit; width:120px; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--navy); color:var(--white); }
+  #msg { color:var(--gold); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1 id="title">Lucerna</h1>
+    <span class="chip" id="live">Not live</span>
+    <span class="chip" id="black">Black</span>
+  </div>
+  <div class="row" style="margin-top:6px"><span class="chip" id="loop" hidden></span><span id="msg"></span></div>
+  <div class="row" id="pinbar">
+    <span>PIN</span><input id="pin" inputmode="numeric" autocomplete="off" placeholder="from Lucerna">
+    <button id="savepin">Use</button>
+  </div>
+  <div class="big">
+    <button id="prev">&#9664; Back</button>
+    <button id="next" class="go">Next &#9654;</button>
+  </div>
+  <div class="clears">
+    <button id="c-bg">Background</button>
+    <button id="c-slide">Slide</button>
+    <button id="c-all">Clear all</button>
+    <button id="b-black">Black</button>
+  </div>
+  <div class="now" id="now"></div>
+</header>
+<main id="list"></main>
+<script>
+"use strict";
+let state = null, version = -1;
+const $ = (id) => document.getElementById(id);
+const pin = () => localStorage.getItem("lucerna-pin") || "";
+
+async function act(body) {
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "X-Pin": pin(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.status === 403) { $("pinbar").style.display = "flex"; $("msg").textContent = "Enter the PIN shown in Lucerna (Outputs screen)."; return; }
+    $("msg").textContent = r.ok ? "" : await r.text();
+    poll();
+  } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
+}
+
+function render() {
+  const s = state;
+  $("title").textContent = s.run_of_show || "Lucerna";
+  $("live").textContent = s.live ? "Live" : "Not live";
+  $("live").className = "chip" + (s.live ? " on" : "");
+  $("black").className = "chip" + (s.black ? " on" : "");
+  $("b-black").className = s.black ? "lit" : "";
+  $("c-bg").className = s.background ? "lit" : "";
+  $("c-slide").className = (s.live && !s.slide_cleared) ? "lit" : "";
+  $("loop").hidden = !s.media_loop;
+  $("loop").textContent = s.media_loop || "";
+  $("loop").className = "chip on";
+  $("now").textContent = s.current_text || "";
+  const list = $("list");
+  list.replaceChildren();
+  (s.items || []).forEach((item, i) => {
+    const head = document.createElement("div");
+    head.className = "item";
+    head.textContent = (i + 1) + ". " + item.name;
+    list.appendChild(head);
+    const grid = document.createElement("div");
+    grid.className = "slides";
+    item.slides.forEach((text, j) => {
+      const b = document.createElement("button");
+      b.className = "slide";
+      if (s.cursor && s.cursor.item === i && s.cursor.slide === j) b.className += " live";
+      else if (s.next && s.next.item === i && s.next.slide === j) b.className += " next";
+      b.textContent = text || "(blank)";
+      b.addEventListener("click", () => act({ action: "goto", item: i, slide: j }));
+      grid.appendChild(b);
+    });
+    list.appendChild(grid);
+  });
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    const s = await r.json();
+    if (s.version !== version) { state = s; version = s.version; render(); }
+    if ($("msg").textContent === "Lost connection to Lucerna") $("msg").textContent = "";
+  } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
+}
+
+$("next").addEventListener("click", () => act({ action: "next" }));
+$("prev").addEventListener("click", () => act({ action: "previous" }));
+$("c-bg").addEventListener("click", () => act({ action: "clear_background" }));
+$("c-slide").addEventListener("click", () => act({ action: "clear_slide" }));
+$("c-all").addEventListener("click", () => act({ action: "clear_all" }));
+$("b-black").addEventListener("click", () => act({ action: "black", on: !(state && state.black) }));
+$("savepin").addEventListener("click", () => { localStorage.setItem("lucerna-pin", $("pin").value.trim()); $("pinbar").style.display = "none"; $("msg").textContent = ""; });
+poll();
+setInterval(poll, 400);
+</script>
+</body>
+</html>

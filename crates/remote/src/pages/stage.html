@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucerna stage</title>
+<style>
+  html, body { margin:0; height:100%; background:#071629; color:#F4F6FA; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
+  #top { position:absolute; left:3vw; right:3vw; top:2vh; height:7vh; display:flex; justify-content:space-between; align-items:center; font-size:4vh; }
+  #item { color:#9fb0c8; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #clock { font-weight:700; }
+  .box { position:absolute; left:3vw; right:3vw; display:flex; align-items:center; justify-content:center; text-align:center; white-space:pre-line; line-height:1.2; overflow:hidden; }
+  #current { top:11vh; height:53vh; font-weight:700; }
+  #next { top:67vh; height:30vh; color:#9fb0c8; font-weight:600; }
+  #black { position:absolute; right:3vw; bottom:1vh; font-size:2.5vh; color:#F5A623; }
+  #lost { position:absolute; left:3vw; bottom:1vh; font-size:2.5vh; color:#F5A623; }
+</style>
+</head>
+<body>
+<div id="top"><div id="item"></div><div id="clock"></div></div>
+<div class="box" id="current"></div>
+<div class="box" id="next"></div>
+<div id="black"></div>
+<div id="lost"></div>
+<script>
+"use strict";
+let version = -1;
+const $ = (id) => document.getElementById(id);
+
+// Largest text that fits its box, never larger than `cap` (in vh).
+function fit(el, cap) {
+  let lo = 1, hi = cap * window.innerHeight / 100;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    el.style.fontSize = mid + "px";
+    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) lo = mid; else hi = mid;
+  }
+  el.style.fontSize = lo + "px";
+}
+
+function show(s) {
+  const item = s.cursor && s.items[s.cursor.item];
+  $("item").textContent = item ? item.name + " \u00b7 " + (s.cursor.slide + 1) + " of " + item.slides.length : "";
+  $("current").textContent = s.current_text || "";
+  $("next").textContent = s.next_text || "";
+  $("black").textContent = s.black ? "Audience: black" : (!s.live || s.slide_cleared ? "Audience: nothing showing" : "");
+  fit($("current"), 12);
+  fit($("next"), 7);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    const s = await r.json();
+    if (s.version !== version) { version = s.version; show(s); }
+    $("lost").textContent = "";
+  } catch (e) { $("lost").textContent = "Lost connection to Lucerna"; }
+}
+function tick() { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+window.addEventListener("resize", () => { version = -1; poll(); });
+tick(); setInterval(tick, 1000);
+poll(); setInterval(poll, 300);
+</script>
+</body>
+</html>

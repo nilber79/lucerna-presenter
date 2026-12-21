@@ -51,6 +51,13 @@ pub struct Settings {
     pub loop_shuffle: bool,
     /// How long each image stays up in a media loop, in seconds.
     pub loop_image_seconds: u32,
+    /// Whether browsers on the network can reach the show (phone remote,
+    /// stage screen, API).
+    pub remote_enabled: bool,
+    /// The port browsers connect to.
+    pub remote_port: u16,
+    /// The PIN browsers need to change the show.
+    pub remote_pin: String,
 }
 
 /// One output: a window on a display showing the audience or stage view.
@@ -172,6 +179,9 @@ impl Default for Settings {
             outputs: Vec::new(),
             loop_shuffle: false,
             loop_image_seconds: 8,
+            remote_enabled: false,
+            remote_port: 7380,
+            remote_pin: String::new(),
         }
     }
 }
