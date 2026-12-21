@@ -9,7 +9,7 @@ use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart};
 
 /// Where the test clips are: `clips` next to the app, or in the current
 /// folder when running with `cargo run`.
-fn clips_dir() -> PathBuf {
+pub fn clips_dir() -> PathBuf {
     let beside_app = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("clips")));

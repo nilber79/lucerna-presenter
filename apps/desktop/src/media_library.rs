@@ -1,0 +1,613 @@
+//! The Media screen: a library of video files in folders the operator
+//! picks, with stills, to put behind a presentation before the show (the
+//! usual way) or to play at once.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use gpui::{
+    Context, Div, ElementId, FontWeight, ObjectFit, PathPromptOptions, RenderImage, Stateful,
+    div, img, prelude::*, px,
+};
+use image::{Frame, RgbaImage};
+use lucerna_core::MediaRef;
+
+use crate::{operator::OperatorWindow, present::caption, theme};
+
+/// File types the library lists.
+const VIDEO_EXTENSIONS: [&str; 10] = [
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts",
+];
+
+const STILL_WIDTH: u32 = 320;
+const CARD_WIDTH: f32 = 200.0;
+const FOLDER_WIDTH: f32 = 260.0;
+
+/// A file's still, as far as it has got.
+enum Still {
+    Making,
+    Ready(Arc<RenderImage>, Option<Duration>),
+    Failed,
+}
+
+/// The media library's state: which folder and file are chosen, and the
+/// stills made so far.
+pub struct MediaLibrary {
+    folder: usize,
+    selected: Option<PathBuf>,
+    looping: bool,
+    files: HashMap<PathBuf, Vec<PathBuf>>,
+    stills: HashMap<PathBuf, Still>,
+    queue: VecDeque<PathBuf>,
+    working: bool,
+}
+
+impl MediaLibrary {
+    pub fn new() -> Self {
+        MediaLibrary {
+            folder: 0,
+            selected: None,
+            looping: true,
+            files: HashMap::new(),
+            stills: HashMap::new(),
+            queue: VecDeque::new(),
+            working: false,
+        }
+    }
+
+    /// The videos in `folder`, read once and then kept until
+    /// [`MediaLibrary::rescan`].
+    fn files(&mut self, folder: &Path) -> Vec<PathBuf> {
+        self.files
+            .entry(folder.to_path_buf())
+            .or_insert_with(|| list_videos(folder))
+            .clone()
+    }
+
+    fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.files.clear();
+        cx.notify();
+    }
+
+    /// The still for `path`, starting to make it if needed.
+    fn still(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<&Still> {
+        if !self.stills.contains_key(path) {
+            self.stills.insert(path.to_path_buf(), Still::Making);
+            self.queue.push_back(path.to_path_buf());
+            self.work(cx);
+        }
+        self.stills.get(path)
+    }
+
+    /// Makes stills one at a time, off the UI thread.
+    fn work(&mut self, cx: &mut Context<Self>) {
+        if self.working {
+            return;
+        }
+        let Some(path) = self.queue.pop_front() else {
+            return;
+        };
+        self.working = true;
+        let task = cx.background_spawn({
+            let path = path.clone();
+            async move { lucerna_media::thumbnail(&path.to_string_lossy(), STILL_WIDTH) }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let still = match result {
+                    Ok(t) => match RgbaImage::from_raw(t.width, t.height, t.bgra) {
+                        Some(buffer) => Still::Ready(
+                            Arc::new(RenderImage::new([Frame::new(buffer)])),
+                            t.duration,
+                        ),
+                        None => Still::Failed,
+                    },
+                    Err(_) => Still::Failed,
+                };
+                this.stills.insert(path, still);
+                this.working = false;
+                this.work(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+/// The video files directly in `folder`, by name.
+fn list_videos(folder: &Path) -> Vec<PathBuf> {
+    let Ok(dir) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        })
+        .collect();
+    files.sort_by_key(|p| file_name(p).to_lowercase());
+    files
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn length(duration: Duration) -> String {
+    let secs = duration.as_secs();
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+impl OperatorWindow {
+    /// The Media screen.
+    pub(crate) fn media_screen(&mut self, cx: &mut Context<Self>) -> Div {
+        let folders = self.settings.read(cx).get().media_folders.clone();
+        let library = self.media_library.clone();
+        let folder_index = library.read(cx).folder.min(folders.len().saturating_sub(1));
+        let folder = folders.get(folder_index).cloned();
+        let files = folder
+            .as_ref()
+            .map(|f| library.update(cx, |l, _| l.files(f)))
+            .unwrap_or_default();
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(self.media_folders(&folders, folder_index, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(self.media_grid(folder.as_deref(), &files, cx))
+                    .child(self.media_actions(cx)),
+            )
+    }
+
+    fn media_folders(
+        &self,
+        folders: &[PathBuf],
+        selected: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut list = div().flex().flex_col().gap_1();
+        for (index, folder) in folders.iter().enumerate() {
+            let on = index == selected;
+            list = list.child(
+                div()
+                    .id(ElementId::Name(format!("media-folder-{index}").into()))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::line()))
+                    .hover(|s| s.bg(theme::raised()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.media_library.update(cx, |l, cx| {
+                            l.folder = index;
+                            l.selected = None;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(if on {
+                                theme::soft_white()
+                            } else {
+                                theme::mist()
+                            })
+                            .child(folder_name(folder)),
+                    )
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("media-folder-remove-{index}").into()))
+                            .px_1()
+                            .text_size(px(12.0))
+                            .text_color(theme::slate())
+                            .hover(|s| s.text_color(theme::soft_white()))
+                            .tooltip(|_, cx| {
+                                crate::present::tooltip_view(
+                                    "Take this folder out of the library. The files stay where \
+                                     they are."
+                                        .into(),
+                                    cx,
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.settings.update(cx, |s, cx| {
+                                    s.update(
+                                        |s| {
+                                            if index < s.media_folders.len() {
+                                                s.media_folders.remove(index);
+                                            }
+                                        },
+                                        cx,
+                                    )
+                                });
+                                this.media_library.update(cx, |l, _| l.folder = 0);
+                            }))
+                            .child("\u{00d7}"),
+                    ),
+            );
+        }
+        let clips = crate::demo::clips_dir();
+        let offer_clips = clips.is_dir()
+            && !folders
+                .iter()
+                .any(|f| f.canonicalize().ok() == clips.canonicalize().ok());
+        div()
+            .id("media-folders")
+            .w(px(FOLDER_WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .border_r_1()
+            .border_color(theme::line())
+            .overflow_y_scroll()
+            .child(caption("Folders"))
+            .child(list)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(small_action("media-add-folder", "+ Add folder", cx, |this, cx| {
+                        add_folder(this, cx)
+                    }))
+                    .children(offer_clips.then(|| {
+                        small_action("media-add-clips", "+ Test clips", cx, move |this, cx| {
+                            let clips = crate::demo::clips_dir();
+                            let clips = clips.canonicalize().unwrap_or(clips);
+                            this.settings.update(cx, |s, cx| {
+                                s.update(|s| s.media_folders.push(clips), cx)
+                            });
+                        })
+                    }))
+                    .child(small_action("media-rescan", "Look again", cx, |this, cx| {
+                        this.media_library.update(cx, |l, cx| l.rescan(cx));
+                    })),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(
+                        "Add the folders where you keep backgrounds and videos. Lucerna \
+                         doesn't copy or move the files.",
+                    ),
+            )
+    }
+
+    fn media_grid(
+        &self,
+        folder: Option<&Path>,
+        files: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let library = self.media_library.clone();
+        let selected = library.read(cx).selected.clone();
+        let mut grid = div().flex().flex_wrap().gap_3();
+        for (index, path) in files.iter().enumerate() {
+            let (image, duration, failed) = library.update(cx, |l, cx| match l.still(path, cx) {
+                Some(Still::Ready(image, duration)) => (Some(image.clone()), *duration, false),
+                Some(Still::Failed) => (None, None, true),
+                _ => (None, None, false),
+            });
+            let on = selected.as_deref() == Some(path.as_path());
+            let picked = path.clone();
+            let thumb = div()
+                .w(px(CARD_WIDTH))
+                .h(px(CARD_WIDTH * 9.0 / 16.0))
+                .rounded_sm()
+                .overflow_hidden()
+                .bg(theme::output_black())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.0))
+                .text_color(theme::slate())
+                .map(|d| match image {
+                    Some(image) => d.child(
+                        img(image)
+                            .w(px(CARD_WIDTH))
+                            .h(px(CARD_WIDTH * 9.0 / 16.0))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                    None if failed => d.child("No picture"),
+                    None => d.child("\u{2026}"),
+                });
+            grid = grid.child(
+                div()
+                    .id(ElementId::Name(format!("media-file-{index}").into()))
+                    .w(px(CARD_WIDTH + 12.0))
+                    .p(px(5.0))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if on {
+                        theme::preview_blue()
+                    } else {
+                        theme::line()
+                    })
+                    .bg(theme::deep_navy())
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let picked = picked.clone();
+                        this.media_library.update(cx, |l, cx| {
+                            l.selected = Some(picked);
+                            cx.notify();
+                        });
+                    }))
+                    .child(thumb)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .text_size(px(12.0))
+                            .child(div().flex_1().min_w_0().truncate().child(file_name(path)))
+                            .children(duration.map(|d| {
+                                div().text_color(theme::mist()).child(length(d))
+                            })),
+                    ),
+            );
+        }
+        let header = match folder {
+            Some(folder) => format!(
+                "{} \u{00b7} {} video{}",
+                folder_name(folder),
+                files.len(),
+                if files.len() == 1 { "" } else { "s" }
+            ),
+            None => "No folders yet".into(),
+        };
+        div()
+            .id("media-grid")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_5()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(header),
+            )
+            .children(
+                (folder.is_some() && files.is_empty()).then(|| {
+                    div()
+                        .text_color(theme::mist())
+                        .child("No video files in this folder.")
+                }),
+            )
+            .child(grid)
+            .child(
+                div()
+                    .mt_6()
+                    .pt_4()
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(caption("Playback tests"))
+                    .child(self.video(cx)),
+            )
+    }
+
+    /// What to do with the chosen file: put it behind the selected
+    /// presentation (the usual way, before the show), or play it now.
+    fn media_actions(&self, cx: &mut Context<Self>) -> Div {
+        let (selected, looping) = {
+            let l = self.media_library.read(cx);
+            (l.selected.clone(), l.looping)
+        };
+        let target = self
+            .document
+            .read(cx)
+            .presentation()
+            .items
+            .get(self.selected_item)
+            .map(|item| item.name.clone());
+        let bar = div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .px_5()
+            .py_3()
+            .border_t_1()
+            .border_color(theme::line())
+            .bg(theme::deep_navy());
+        let Some(path) = selected else {
+            return bar.child(
+                div()
+                    .text_color(theme::mist())
+                    .child("Choose a video to use it."),
+            );
+        };
+        let media = MediaRef {
+            path: path.to_string_lossy().into_owned(),
+            looping,
+            trim_db: 0,
+        };
+        let name = file_name(&path);
+        let mut bar = bar.child(
+            div()
+                .flex_1()
+                .min_w(px(160.0))
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        );
+        bar = bar.child(
+            div()
+                .id("media-loop")
+                .flex()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.media_library.update(cx, |l, cx| {
+                        l.looping = !l.looping;
+                        cx.notify();
+                    });
+                }))
+                .child(
+                    div()
+                        .size(px(16.0))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(theme::mist())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.0))
+                        .when(looping, |d| d.bg(theme::soft_white()).text_color(theme::ink()))
+                        .child(if looping { "\u{2713}" } else { "" }),
+                )
+                .child("Loop"),
+        );
+        if let Some(target) = target {
+            let index = self.selected_item;
+            let for_target = media.clone();
+            bar = bar.child(
+                div()
+                    .id("media-use-background")
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .bg(theme::preview_blue())
+                    .text_color(theme::midnight_navy())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .tooltip({
+                        let target = target.clone();
+                        move |_, cx| {
+                            crate::present::tooltip_view(
+                                format!(
+                                    "Put this video behind every slide of \u{201c}{target}\u{201d}. \
+                                     Choose the presentation in Prepare or Present."
+                                ),
+                                cx,
+                            )
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let media = for_target.clone();
+                        this.document
+                            .update(cx, |d, cx| d.set_item_background(index, media, cx));
+                        cx.notify();
+                    }))
+                    .child(format!("Background for {target}")),
+            );
+        }
+        bar.child(
+            div()
+                .id("media-play-now")
+                .px_4()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme::warm_gold())
+                .text_color(theme::warm_gold())
+                .cursor_pointer()
+                .tooltip(|_, cx| {
+                    crate::present::tooltip_view(
+                        "Play this video behind the live slides now, until a slide with its own \
+                         background goes live."
+                            .into(),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let path = path.clone();
+                    this.media.update(cx, |m, cx| m.replace_with(path, cx));
+                }))
+                .child("Play now"),
+        )
+    }
+}
+
+fn add_folder(this: &mut OperatorWindow, cx: &mut Context<OperatorWindow>) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Add to the media library".into()),
+    });
+    let settings = this.settings.clone();
+    cx.spawn(async move |_, cx| {
+        if let Ok(Ok(Some(paths))) = paths.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            settings.update(cx, |s, cx| {
+                s.update(
+                    |s| {
+                        if !s.media_folders.contains(&path) {
+                            s.media_folders.push(path);
+                        }
+                    },
+                    cx,
+                )
+            });
+        }
+    })
+    .detach();
+}
+
+fn small_action(
+    id: &'static str,
+    label: &'static str,
+    cx: &mut Context<OperatorWindow>,
+    run: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py(px(6.0))
+        .rounded_md()
+        .bg(theme::raised())
+        .border_1()
+        .border_color(theme::line_strong())
+        .text_size(px(12.0))
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme::mist()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            run(this, cx);
+            cx.notify();
+        }))
+        .child(label)
+}

@@ -266,6 +266,21 @@ impl Document {
         });
     }
 
+    /// Puts `media` behind every slide of item `index` (for a song, as the
+    /// song's background). Used before the show, from the media library.
+    pub fn set_item_background(&mut self, index: usize, media: MediaRef, cx: &mut Context<Self>) {
+        self.edit(cx, |p| {
+            if let Some(song) = song_mut(p, index) {
+                song.background = Some(media);
+                p.items[index].rebuild();
+            } else if let Some(item) = p.items.get_mut(index) {
+                for slide in &mut item.slides {
+                    slide.background = Some(media.clone());
+                }
+            }
+        });
+    }
+
     /// Sets the trim (own sound level, in dB) of the background of the
     /// slide at `cursor` (for a song, of the song's background).
     pub fn set_trim(&mut self, cursor: Cursor, trim_db: i32, cx: &mut Context<Self>) {

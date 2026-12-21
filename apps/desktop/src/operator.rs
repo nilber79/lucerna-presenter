@@ -20,6 +20,7 @@ use crate::{
     file_actions,
     live::Live,
     media::Media,
+    media_library::MediaLibrary,
     outputs::{Outputs, Role, Status, describe},
     settings::AppSettings,
     text_edit::TextEditor,
@@ -104,13 +105,15 @@ pub struct OperatorWindow {
     /// The library list shows only this kind ("Song", "Presentation"), or
     /// everything.
     pub(crate) library_kind: Option<&'static str>,
+    /// The Media screen's folders, choice and stills.
+    pub(crate) media_library: Entity<MediaLibrary>,
     /// The item the boxes hold.
     pub(crate) editing_item: Option<ItemId>,
     /// Typed words not yet sent to the show: words for a live item wait
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 9],
+    _observers: [Subscription; 10],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -145,6 +148,7 @@ impl OperatorWindow {
             TextEditor::single_line("", "Search names, words and tags", cx)
                 .return_focus_to(focus.clone())
         });
+        let media_library = cx.new(|_| MediaLibrary::new());
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
@@ -159,6 +163,7 @@ impl OperatorWindow {
             }),
             cx.subscribe(&tags_editor, |this, _, event, cx| this.tags_event(*event, cx)),
             cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
+            cx.observe(&media_library, |_, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -203,6 +208,7 @@ impl OperatorWindow {
             search_editor,
             show_library: false,
             library_kind: None,
+            media_library,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,
@@ -852,9 +858,7 @@ impl Render for OperatorWindow {
             match self.screen {
                 Screen::Present => self.present(cx).into_any_element(),
                 Screen::Prepare => self.prepare(cx).into_any_element(),
-                Screen::Media => panel_page("media-page")
-                    .child(self.video(cx))
-                    .into_any_element(),
+                Screen::Media => self.media_screen(cx).into_any_element(),
                 Screen::Sound => panel_page("sound-page")
                     .child(self.sound(cx))
                     .into_any_element(),

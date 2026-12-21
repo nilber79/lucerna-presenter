@@ -14,6 +14,7 @@ mod folders;
 mod fonts;
 mod live;
 mod media;
+mod media_library;
 mod operator;
 mod outputs;
 #[cfg(windows)]

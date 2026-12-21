@@ -39,6 +39,8 @@ pub struct Settings {
     /// (negative: earlier), to line it up with the picture on this
     /// computer's screens.
     pub sound_delay_ms: i32,
+    /// Folders the media library shows, in the operator's order.
+    pub media_folders: Vec<PathBuf>,
 }
 
 /// One mixer strip's fader, mute and sends.
@@ -133,6 +135,7 @@ impl Default for Settings {
             strips: StripSettings::default(),
             mixes: Vec::new(),
             sound_delay_ms: 0,
+            media_folders: Vec::new(),
         }
     }
 }

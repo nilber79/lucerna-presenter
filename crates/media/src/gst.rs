@@ -105,7 +105,7 @@ fn set_env(name: &str, value: &Path) {
     };
 }
 
-fn uri_for(path: &str) -> Result<String, OpenError> {
+pub(crate) fn uri_for(path: &str) -> Result<String, OpenError> {
     if path.contains("://") {
         return Ok(path.to_string());
     }

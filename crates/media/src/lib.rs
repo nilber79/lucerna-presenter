@@ -25,6 +25,10 @@ pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};
 
 #[cfg(feature = "gstreamer")]
 pub use audio::output_devices;
+#[cfg(feature = "gstreamer")]
+mod thumbnail;
+#[cfg(feature = "gstreamer")]
+pub use thumbnail::{Thumbnail, thumbnail};
 #[cfg(feature = "mpv")]
 mod mpv;
 #[cfg(all(feature = "web", not(target_os = "macos")))]
