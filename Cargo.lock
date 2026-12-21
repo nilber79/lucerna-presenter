@@ -3366,6 +3366,7 @@ dependencies = [
  "lucerna-storage",
  "raw-window-handle",
  "sysinfo 0.40.5",
+ "unicode-segmentation",
  "windows 0.62.2",
  "winresource",
 ]

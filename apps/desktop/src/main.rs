@@ -24,6 +24,7 @@ mod settings;
 mod shell;
 mod slide;
 mod stage;
+mod text_edit;
 mod theme;
 
 use gpui::{
@@ -162,6 +163,10 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media
         KeyBinding::new(FILE_KEYS[3], SaveFileAs, None),
         KeyBinding::new(FILE_KEYS[4], CloseFile, None),
     ]);
+    // After the show keys: a binding without a context counts as deep as
+    // the focused element, so on a tie the later binding wins, and inside a
+    // text box the box's keys must.
+    text_edit::bind_keys(cx);
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
     let l = live.clone();

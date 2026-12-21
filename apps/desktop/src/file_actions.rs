@@ -32,7 +32,7 @@ pub fn open_presentation(document: Entity<Document>, window: &mut Window, cx: &m
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open presentation".into()),
+            prompt: Some("Open run of show".into()),
         });
         cx.spawn(async move |cx| {
             if let Ok(Ok(Some(paths))) = paths.await

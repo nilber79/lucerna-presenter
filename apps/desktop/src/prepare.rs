@@ -1,18 +1,17 @@
-//! The Prepare screen: build the service order and set up each song's
-//! words, arrangement and lines per slide.
-//!
-//! Typing words in Lucerna needs a text editor, which comes in the next
-//! step; until then a song's words come from text copied to the clipboard.
+//! The Prepare screen: build the run of show and edit each presentation:
+//! its name and words, and for songs the arrangement and lines per slide.
 
 use gpui::{
     Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px, size,
 };
-use lucerna_core::{Item, Song};
+use lucerna_core::{Item, Song, SongPart};
 
 use crate::{
     operator::OperatorWindow,
     present::{caption, item_kind, live_badge},
-    slide, theme,
+    slide,
+    text_edit::EditorEvent,
+    theme,
 };
 
 const ORDER_WIDTH: f32 = 400.0;
@@ -40,7 +39,111 @@ impl Render for ItemGhost {
     }
 }
 
+/// The words of an item as the words editor shows them.
+fn editor_text(item: &Item) -> String {
+    match &item.song {
+        Some(song) => song.to_text(),
+        None => item.slides_text(),
+    }
+}
+
 impl OperatorWindow {
+    /// Puts the selected item into the name and words boxes when the
+    /// selection changes, and refreshes them from the item when the
+    /// operator isn't typing in them.
+    pub(crate) fn sync_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let presentation = self.document.read(cx).presentation().clone();
+        let Some(item) = presentation.items.get(self.selected_item) else {
+            self.editing_item = None;
+            return;
+        };
+        let switched = self.editing_item != Some(item.id);
+        if switched {
+            if self.words_pending {
+                self.apply_words(cx);
+            }
+            self.editing_item = Some(item.id);
+            self.lines_menu_open = false;
+        }
+        let name = item.name.clone();
+        let words = editor_text(item);
+        self.name_editor.update(cx, |e, cx| {
+            if switched || !e.is_focused(window) {
+                e.set_text(&name, cx);
+            }
+        });
+        let pending = self.words_pending;
+        self.words_editor.update(cx, |e, cx| {
+            if switched || (!e.is_focused(window) && !pending) {
+                e.set_text(&words, cx);
+            }
+        });
+    }
+
+    /// Where the item the boxes hold is now, if it still exists.
+    fn editing_index(&self, cx: &Context<Self>) -> Option<usize> {
+        let id = self.editing_item?;
+        self.document
+            .read(cx)
+            .presentation()
+            .items
+            .iter()
+            .position(|item| item.id == id)
+    }
+
+    pub(crate) fn name_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+        let Some(index) = self.editing_index(cx) else {
+            return;
+        };
+        if event == EditorEvent::Changed {
+            let name = self.name_editor.read(cx).text().to_string();
+            self.document
+                .update(cx, |d, cx| d.rename_item(index, &name, cx));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn words_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+        let Some(index) = self.editing_index(cx) else {
+            return;
+        };
+        match event {
+            EditorEvent::Changed => {
+                let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+                if live_item == Some(index) {
+                    self.words_pending = true;
+                } else {
+                    self.apply_words(cx);
+                }
+            }
+            EditorEvent::Done | EditorEvent::Left => {
+                if self.words_pending {
+                    self.apply_words(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Sends the words box to the item.
+    fn apply_words(&mut self, cx: &mut Context<Self>) {
+        self.words_pending = false;
+        let Some(index) = self.editing_index(cx) else {
+            return;
+        };
+        let text = self.words_editor.read(cx).text().to_string();
+        let is_song = self.document.read(cx).presentation().items[index]
+            .song
+            .is_some();
+        self.document.update(cx, |d, cx| {
+            if is_song {
+                d.song_set_text(index, &text, cx);
+            } else {
+                d.item_set_text(index, &text, cx);
+            }
+        });
+    }
+
     pub(crate) fn prepare(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex_1()
@@ -174,7 +277,7 @@ impl OperatorWindow {
                 div()
                     .flex()
                     .justify_between()
-                    .child(caption("Service order"))
+                    .child(caption("Run of show"))
                     .child(
                         div()
                             .text_size(px(12.0))
@@ -191,26 +294,36 @@ impl OperatorWindow {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(text_button(
-                        "add-song",
-                        "+ Song from copied words",
-                        cx,
-                        |this, cx| this.add_song_from_clipboard(cx),
-                    ))
-                    .child(text_button("add-slides", "+ Slides", cx, |this, cx| {
-                        let after = Some(this.selected_item);
-                        if let Some(at) = this.document.update(cx, |d, cx| d.add_slides(after, cx))
+                    .child(text_button("add-song", "+ Song", cx, |this, cx| {
+                        let after = (!this.document.read(cx).presentation().items.is_empty())
+                            .then_some(this.selected_item);
+                        let song = Song::new(vec![SongPart::new("Verse 1", "")]);
+                        if let Some(at) = this
+                            .document
+                            .update(cx, |d, cx| d.add_song(after, "New song".into(), song, cx))
                         {
                             this.selected_item = at;
                         }
-                    })),
+                    }))
+                    .child(text_button(
+                        "add-slides",
+                        "+ Presentation",
+                        cx,
+                        |this, cx| {
+                            let after = Some(this.selected_item);
+                            if let Some(at) =
+                                this.document.update(cx, |d, cx| d.add_slides(after, cx))
+                            {
+                                this.selected_item = at;
+                            }
+                        },
+                    )),
             )
-            .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
-                "To add a song, copy its words (from a web page, a document or an email) \
-                         and press \u{201c}+ Song from copied words\u{201d}. Lines such as \
-                         \u{201c}Verse 2\u{201d} or \u{201c}Chorus\u{201d} name the parts; a blank \
-                         line starts a new part.",
-            ))
+            .child(
+                div().text_size(px(12.0)).text_color(theme::mist()).child(
+                    "Add a song or a presentation, then type or paste its words on the right.",
+                ),
+            )
             .children(message.map(|m| {
                 div()
                     .text_size(px(12.0))
@@ -222,7 +335,7 @@ impl OperatorWindow {
     fn item_editor(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let presentation = self.document.read(cx).presentation().clone();
         let index = self.selected_item;
-        let mut col = div()
+        let col = div()
             .id("item-editor")
             .flex_1()
             .min_w_0()
@@ -235,10 +348,52 @@ impl OperatorWindow {
             return col.child(
                 div()
                     .text_color(theme::mist())
-                    .child("Add a song or slides to start the service order."),
+                    .child("Add a song or a presentation to start the run of show."),
             );
         };
-        col = col.child(
+        let is_live = self.live.read(cx).snapshot().cursor.map(|c| c.item) == Some(index);
+        let help = if item.song.is_some() {
+            "Put each part\u{2019}s name in square brackets on its own line, such as \
+             [Chorus]. Each line here is a line on the slide. A blank line inside a part \
+             starts a new slide there."
+        } else {
+            "Each line here is a line on the slide. A blank line starts the next slide."
+        };
+        let words = div()
+            .flex_1()
+            .min_w(px(320.0))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(caption("Words"))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(help),
+            )
+            .children(is_live.then(|| {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::gold_light())
+                    .child(if self.words_pending {
+                        "Live: your changes go to the screens when you leave the box (Esc)."
+                    } else {
+                        "Live: changes go to the screens when you leave the box (Esc)."
+                    })
+            }))
+            .child(self.words_editor.clone());
+        let side = match &item.song {
+            Some(song) => self.song_settings(item, song, index, cx),
+            None => div()
+                .w(px(420.0))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(caption("Slides this makes"))
+                .child(slide_strip(item)),
+        };
+        col.child(
             div()
                 .flex()
                 .flex_col()
@@ -249,202 +404,142 @@ impl OperatorWindow {
                         .text_color(theme::mist())
                         .child(item_kind(item)),
                 )
-                .child(
-                    div()
-                        .text_size(px(22.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(item.name.clone()),
-                ),
-        );
-        match &item.song {
-            Some(song) => col.child(self.song_editor(item, song, index, cx)),
-            None => col
-                .child(
-                    div()
-                        .text_color(theme::mist())
-                        .child("Editing these slides comes with the slide builder."),
-                )
-                .child(slide_strip(item)),
-        }
+                .child(div().max_w(px(520.0)).child(self.name_editor.clone())),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_start()
+                .gap_8()
+                .child(words)
+                .child(side),
+        )
     }
 
-    fn song_editor(&self, item: &Item, song: &Song, index: usize, cx: &mut Context<Self>) -> Div {
-        let mut words = div().flex().flex_col().gap_3();
-        for part in &song.parts {
-            words = words.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::mist())
-                            .child(part.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .p_3()
-                            .rounded_md()
-                            .bg(theme::deep_navy())
-                            .border_1()
-                            .border_color(theme::line())
-                            .line_height(px(22.0))
-                            .children(part.lines().into_iter().map(|l| div().child(l.to_string()))),
-                    ),
-            );
-        }
-        let mut lines = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().w(px(140.0)).child("Lines per slide"));
-        for n in Song::MIN_LINES..=Song::MAX_LINES {
-            let on = song.lines_per_slide == n;
-            lines = lines.child(
-                div()
-                    .id(ElementId::Name(format!("lines-{n}").into()))
-                    .size(px(34.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme::line_strong())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .when(on, |d| {
-                        d.bg(theme::soft_white()).text_color(theme::midnight_navy())
-                    })
-                    .when(!on, |d| {
-                        d.bg(theme::raised())
-                            .hover(|s| s.border_color(theme::mist()))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.document
-                            .update(cx, |d, cx| d.song_set_lines(index, n, cx));
-                    }))
-                    .child(format!("{n}")),
-            );
-        }
+    fn song_settings(&self, item: &Item, song: &Song, index: usize, cx: &mut Context<Self>) -> Div {
         let background = song
             .background
             .as_ref()
             .map(|b| crate::operator::short(&b.path))
-            .unwrap_or_else(|| "None. Open a video in Media, then \u{201c}Keep on this slide\u{201d} while the song is live.".into());
+            .unwrap_or_else(|| {
+                "None. Open a video in Media, then \u{201c}Keep on this slide\u{201d} while \
+                 the song is live."
+                    .into()
+            });
         div()
+            .w(px(420.0))
             .flex()
-            .flex_wrap()
-            .gap_8()
+            .flex_col()
+            .gap_5()
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(320.0))
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .items_center()
-                            .child(caption("Words"))
-                            .child(text_button(
-                                "replace-words",
-                                "Replace with copied words",
-                                cx,
-                                move |this, cx| this.replace_words_from_clipboard(index, cx),
-                            )),
-                    )
-                    .child(words),
+                    .gap_2()
+                    .child(caption("Arrangement"))
+                    .child(self.arrangement_strip(item, index, false, cx)),
             )
+            .child(self.lines_dropdown(song, index, cx))
             .child(
                 div()
-                    .w(px(420.0))
                     .flex()
                     .flex_col()
-                    .gap_5()
+                    .gap_1()
+                    .child(caption("Background"))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(caption("Arrangement"))
-                            .child(self.arrangement_strip(item, index, false, cx)),
-                    )
-                    .child(lines)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(caption("Background"))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(theme::mist())
-                                    .child(background),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(caption("Slides this makes"))
-                            .child(slide_strip(item)),
+                            .text_size(px(12.0))
+                            .text_color(theme::mist())
+                            .child(background),
                     ),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(caption("Slides this makes"))
+                    .child(slide_strip(item)),
+            )
     }
 
-    fn add_song_from_clipboard(&mut self, cx: &mut Context<Self>) {
-        let text = clipboard_text(cx);
-        let Some(parsed) = Song::from_text(&text) else {
-            self.document.update(cx, |d, cx| {
-                d.set_message(
-                    "Copy a song's words first: the clipboard has no text.".into(),
-                    cx,
-                )
-            });
-            return;
+    /// "Lines per slide" with a list of 1 to 4.
+    fn lines_dropdown(&self, song: &Song, index: usize, cx: &mut Context<Self>) -> Div {
+        let current = song.lines_per_slide;
+        let label = |n: u8| {
+            if n == 1 {
+                "1 line".to_string()
+            } else {
+                format!("{n} lines")
+            }
         };
-        let name = parsed
-            .title
-            .or_else(|| {
-                parsed
-                    .song
-                    .parts
-                    .first()
-                    .and_then(|p| p.lines().first().map(|l| l.to_string()))
+        let button = div()
+            .id("lines-button")
+            .w(px(130.0))
+            .px_3()
+            .py(px(7.0))
+            .flex()
+            .justify_between()
+            .rounded_md()
+            .bg(theme::raised())
+            .border_1()
+            .border_color(if self.lines_menu_open {
+                theme::preview_blue()
+            } else {
+                theme::line_strong()
             })
-            .unwrap_or_else(|| "New song".into());
-        let after =
-            (!self.document.read(cx).presentation().items.is_empty()).then_some(self.selected_item);
-        if let Some(at) = self
-            .document
-            .update(cx, |d, cx| d.add_song(after, name, parsed.song, cx))
-        {
-            self.selected_item = at;
+            .cursor_pointer()
+            .hover(|s| s.border_color(theme::mist()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.lines_menu_open = !this.lines_menu_open;
+                cx.notify();
+            }))
+            .child(label(current))
+            .child(div().text_color(theme::mist()).child("\u{25be}"));
+        let mut holder = div().relative().child(button);
+        if self.lines_menu_open {
+            let mut menu = div()
+                .id("lines-menu")
+                .absolute()
+                .top(px(38.0))
+                .left_0()
+                .w(px(130.0))
+                .py_1()
+                .rounded_md()
+                .bg(theme::raised())
+                .border_1()
+                .border_color(theme::line_strong())
+                .shadow_lg()
+                .occlude();
+            for n in Song::MIN_LINES..=Song::MAX_LINES {
+                let on = n == current;
+                menu = menu.child(
+                    div()
+                        .id(ElementId::Name(format!("lines-{n}").into()))
+                        .px_3()
+                        .py_1()
+                        .cursor_pointer()
+                        .when(on, |d| d.text_color(theme::preview_blue()))
+                        .hover(|s| s.bg(theme::line()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.lines_menu_open = false;
+                            this.document
+                                .update(cx, |d, cx| d.song_set_lines(index, n, cx));
+                            cx.notify();
+                        }))
+                        .child(label(n)),
+                );
+            }
+            holder = holder.child(gpui::deferred(menu).with_priority(1));
         }
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().w(px(120.0)).child("Lines per slide"))
+            .child(holder)
     }
-
-    fn replace_words_from_clipboard(&mut self, index: usize, cx: &mut Context<Self>) {
-        let text = clipboard_text(cx);
-        match Song::from_text(&text) {
-            Some(parsed) => self
-                .document
-                .update(cx, |d, cx| d.song_set_words(index, parsed.song.parts, cx)),
-            None => self.document.update(cx, |d, cx| {
-                d.set_message("The clipboard has no words to use.".into(), cx)
-            }),
-        }
-    }
-}
-
-fn clipboard_text(cx: &mut Context<OperatorWindow>) -> String {
-    cx.read_from_clipboard()
-        .and_then(|item| item.text())
-        .unwrap_or_default()
 }
 
 /// The item's slides as small thumbnails.

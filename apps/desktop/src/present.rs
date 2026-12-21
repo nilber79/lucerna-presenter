@@ -127,7 +127,7 @@ impl OperatorWindow {
                     .px_4()
                     .flex()
                     .justify_between()
-                    .child(caption("Service order"))
+                    .child(caption("Run of show"))
                     .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
                         match presentation.items.len() {
                             1 => "1 item".to_string(),
@@ -158,7 +158,7 @@ impl OperatorWindow {
             return area.child(
                 div()
                     .text_color(theme::mist())
-                    .child("This presentation is empty. Add songs or slides in Prepare."),
+                    .child("This run of show is empty. Add songs or presentations in Prepare."),
             );
         };
 
@@ -426,7 +426,7 @@ impl OperatorWindow {
                     div()
                         .text_size(px(12.0))
                         .text_color(theme::mist())
-                        .child("Arrangement \u{00b7} changes go to this service only"),
+                        .child("Arrangement \u{00b7} changes stay in this run of show"),
                 )
             })
             .child(chips);
@@ -754,7 +754,7 @@ pub(crate) fn item_kind(item: &Item) -> String {
     if item.song.is_some() {
         format!("Song \u{00b7} {count} {slides}")
     } else {
-        format!("Slides \u{00b7} {count} {slides}")
+        format!("Presentation \u{00b7} {count} {slides}")
     }
 }
 
@@ -897,6 +897,6 @@ impl Render for Tooltip {
     }
 }
 
-fn tooltip_view(text: String, cx: &mut gpui::App) -> gpui::AnyView {
+pub(crate) fn tooltip_view(text: String, cx: &mut gpui::App) -> gpui::AnyView {
     cx.new(|_| Tooltip(text)).into()
 }

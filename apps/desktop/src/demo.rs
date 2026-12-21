@@ -152,7 +152,7 @@ fn songs(first_id: u64) -> [Item; 2] {
 pub fn presentation() -> Presentation {
     Presentation::new(
         1,
-        "Demo service",
+        "Demo run of show",
         [
             Item::new(
                 1,

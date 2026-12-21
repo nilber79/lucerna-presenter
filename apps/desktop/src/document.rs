@@ -9,7 +9,7 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song, SongPart};
+use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song};
 use lucerna_storage::recovery::{self, Recovered};
 
 use crate::{folders, live::Live, settings::AppSettings};
@@ -135,7 +135,7 @@ impl Document {
     /// Whether another presentation may replace this one now.
     pub fn can_switch(&self, cx: &gpui::App) -> Result<(), String> {
         if self.live.read(cx).snapshot().is_live() {
-            Err("End the show before opening another presentation".into())
+            Err("End the show before opening another run of show".into())
         } else {
             Ok(())
         }
@@ -146,10 +146,10 @@ impl Document {
         let presentation = Presentation::new(
             new_id(),
             "Untitled",
-            vec![Item::new(1, "Slides", vec![Slide::text(1, "")])],
+            vec![Item::new(1, "New presentation", vec![Slide::text(1, "")])],
         );
         if self.switch_to(presentation, None, cx).is_ok() {
-            self.message = Some("New presentation".into());
+            self.message = Some("New run of show".into());
         }
         cx.notify();
     }
@@ -335,22 +335,48 @@ impl Document {
         );
     }
 
-    /// Replaces song `item`'s words, sung in the written order.
-    pub fn song_set_words(&mut self, item: usize, parts: Vec<SongPart>, cx: &mut Context<Self>) {
-        if parts.is_empty() {
+    /// Replaces a song's words with text from the words editor. The
+    /// arrangement keeps its order by part name. Text with no words changes
+    /// nothing.
+    pub fn song_set_text(&mut self, item: usize, text: &str, cx: &mut Context<Self>) {
+        self.edit_song(item, cx, |song| song.set_text(text), Some);
+    }
+
+    /// Replaces a text item's slides with text from the words editor: a
+    /// blank line starts the next slide. A live slide stays live, or the
+    /// last slide goes live if it was past the end.
+    pub fn item_set_text(&mut self, item: usize, text: &str, cx: &mut Context<Self>) {
+        let Some(target) = self.presentation.items.get(item) else {
+            return;
+        };
+        if target.song.is_some() {
             return;
         }
-        self.edit_song(
-            item,
-            cx,
-            |song| {
-                let count = parts.len();
-                song.parts = parts;
-                song.arrangement = (0..count).collect();
-                true
-            },
-            |_| Some(0),
-        );
+        let snapshot = self.live.read(cx).snapshot();
+        let before = self.presentation.clone();
+        let target = &mut self.presentation.items[item];
+        target.set_slides_text(text);
+        let count = target.slides.len();
+        let cursor = snapshot.cursor.map(|c| {
+            if c.item == item {
+                Cursor::new(item, c.slide.min(count.saturating_sub(1)))
+            } else {
+                c
+            }
+        });
+        self.push_edit(before, cursor, cx);
+    }
+
+    /// Renames an item. An empty name is refused.
+    pub fn rename_item(&mut self, item: usize, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim();
+        if name.is_empty() || item >= self.presentation.items.len() {
+            return;
+        }
+        let snapshot = self.live.read(cx).snapshot();
+        let before = self.presentation.clone();
+        self.presentation.items[item].name = name.to_string();
+        self.push_edit(before, snapshot.cursor, cx);
     }
 
     /// Adds a song after item `after` (or at the end) and returns its index.
@@ -382,8 +408,10 @@ impl Document {
         let id = self.next_item_id();
         let mut added = None;
         self.edit_items(cx, |p| {
-            p.items
-                .insert(at, Item::new(id, "Slides", vec![Slide::text(1, "")]));
+            p.items.insert(
+                at,
+                Item::new(id, "New presentation", vec![Slide::text(1, "")]),
+            );
             added = Some(at);
             Some(at)
         });

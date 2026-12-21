@@ -10,7 +10,7 @@ use gpui::{
     ImageFormat, PathPromptOptions, SharedString, Stateful, Subscription, Task, Window, div,
     prelude::*, px,
 };
-use lucerna_core::MediaRef;
+use lucerna_core::{ItemId, MediaRef};
 use lucerna_media::{AudioDevice, MIXES, Meter, SourceKind};
 use lucerna_storage::settings::StripSetting;
 
@@ -22,6 +22,7 @@ use crate::{
     media::Media,
     outputs::{Outputs, Role, Status, describe},
     settings::AppSettings,
+    text_edit::TextEditor,
     theme,
 };
 
@@ -87,7 +88,19 @@ pub struct OperatorWindow {
     pub(crate) click_cues: bool,
     /// Whether the "add a part" list under the arrangement is open.
     pub(crate) add_part_open: bool,
-    _observers: [Subscription; 5],
+    /// Whether the lines-per-slide list in Prepare is open.
+    pub(crate) lines_menu_open: bool,
+    /// Prepare's box for the selected item's name.
+    pub(crate) name_editor: Entity<TextEditor>,
+    /// Prepare's box for the selected item's words.
+    pub(crate) words_editor: Entity<TextEditor>,
+    /// The item the two boxes hold.
+    pub(crate) editing_item: Option<ItemId>,
+    /// Typed words not yet sent to the show: words for a live item wait
+    /// until the operator leaves the box, so half-typed lines never reach
+    /// the audience.
+    pub(crate) words_pending: bool,
+    _observers: [Subscription; 7],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -107,12 +120,25 @@ impl OperatorWindow {
         settings: Entity<AppSettings>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let focus = cx.focus_handle();
+        let name_editor =
+            cx.new(|cx| TextEditor::single_line("", "Name", cx).return_focus_to(focus.clone()));
+        let words_editor = cx.new(|cx| {
+            TextEditor::multiline("", "Type or paste the words here", cx)
+                .return_focus_to(focus.clone())
+        });
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&document, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.subscribe(&name_editor, |this, _, event, cx| {
+                this.name_event(*event, cx)
+            }),
+            cx.subscribe(&words_editor, |this, _, event, cx| {
+                this.words_event(*event, cx)
+            }),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -150,13 +176,18 @@ impl OperatorWindow {
             last_live_item: None,
             click_cues: false,
             add_part_open: false,
+            lines_menu_open: false,
+            name_editor,
+            words_editor,
+            editing_item: None,
+            words_pending: false,
             _ticker: ticker,
             _clock: clock,
             logo: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
                 include_bytes!("../assets/lucerna-symbol.svg").to_vec(),
             )),
-            focus: cx.focus_handle(),
+            focus,
             _observers: observers,
         }
     }
@@ -445,7 +476,7 @@ impl OperatorWindow {
                         .child(action_button("trim-reset", "0 dB", trim == 0, set(0))),
                 );
                 col = col.child(note(
-                    "Only this slide's video or page. Saved with the presentation.",
+                    "Only this slide's video or page. Saved with the run of show.",
                 ));
             }
             (_, _, true) => {
@@ -809,8 +840,21 @@ impl Render for OperatorWindow {
                     .into_any_element(),
             }
         };
+        if self.screen == Screen::Prepare {
+            self.sync_editors(window, cx);
+        }
         div()
             .track_focus(&self.focus)
+            // A click anywhere but a text box gives the keyboard back to the
+            // show keys. Text boxes stop the click before it gets here.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.focus.is_focused(window) {
+                        window.focus(&this.focus, cx);
+                    }
+                }),
+            )
             .relative()
             .size_full()
             .flex()

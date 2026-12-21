@@ -20,4 +20,4 @@ pub use model::{
     Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
 };
 pub use projection::{AudienceView, StageSlide, StageView};
-pub use song::{ParsedSong, Song, SongPart, SongSlide};
+pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};

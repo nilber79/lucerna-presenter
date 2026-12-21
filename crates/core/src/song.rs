@@ -13,7 +13,8 @@ use crate::model::{MediaRef, Slide};
 pub struct SongPart {
     /// Name shown to the operator.
     pub name: String,
-    /// The words, one sung line per text line. Blank lines are ignored.
+    /// The words, one sung line per text line. A blank line between lines
+    /// starts a new slide there, whatever the lines per slide.
     pub text: String,
 }
 
@@ -126,12 +127,72 @@ impl Song {
             return Vec::new();
         };
         let per = usize::from(self.lines_per_slide.clamp(Self::MIN_LINES, Self::MAX_LINES));
-        let lines = part.lines();
-        if lines.is_empty() {
-            // An empty part still gets a slide, so it can be shown blank.
-            return vec![String::new()];
+        let mut slides = Vec::new();
+        for group in part.text.split("\n\n") {
+            let lines: Vec<&str> = group
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            slides.extend(lines.chunks(per).map(|chunk| chunk.join("\n")));
         }
-        lines.chunks(per).map(|chunk| chunk.join("\n")).collect()
+        if slides.is_empty() {
+            // An empty part still gets a slide, so it can be shown blank.
+            slides.push(String::new());
+        }
+        slides
+    }
+
+    /// The words as the words editor shows them: each part under its name
+    /// in brackets, such as "[Chorus]", with a blank line between parts.
+    pub fn to_text(&self) -> String {
+        self.parts
+            .iter()
+            .map(|part| format!("[{}]\n{}", part.name, tidy_words(&part.text)))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    /// Replaces the parts with ones read from the words editor (see
+    /// [`parts_from_text`]). The arrangement keeps its order by part name;
+    /// entries for parts that are gone are dropped, and new parts are added
+    /// at the end so they show up. Returns `false`, changing nothing, if the
+    /// text has no parts.
+    pub fn set_text(&mut self, text: &str) -> bool {
+        let parts = parts_from_text(text);
+        if parts.is_empty() {
+            return false;
+        }
+        // Same parts in the same places, at most one renamed: an edit of
+        // words or a name, so the arrangement stays as it is.
+        let renamed = parts
+            .iter()
+            .zip(&self.parts)
+            .filter(|(new, old)| new.name != old.name)
+            .count();
+        if parts.len() == self.parts.len() && renamed <= 1 {
+            self.parts = parts;
+            return true;
+        }
+        let old_names: Vec<String> = self
+            .arrangement
+            .iter()
+            .filter_map(|&i| self.parts.get(i).map(|p| p.name.clone()))
+            .collect();
+        let mut arrangement: Vec<usize> = old_names
+            .iter()
+            .filter_map(|name| parts.iter().position(|p| &p.name == name))
+            .collect();
+        for (index, part) in parts.iter().enumerate() {
+            let known = self.parts.iter().any(|p| p.name == part.name);
+            if !known && !arrangement.contains(&index) {
+                arrangement.push(index);
+            }
+        }
+        self.parts = parts;
+        self.arrangement = arrangement;
+        self.tidy();
+        true
     }
 
     /// Where each slide comes from, in slide order.
@@ -294,6 +355,84 @@ impl Song {
     }
 }
 
+/// Reads parts from the words editor. A line in square brackets, such as
+/// "[Verse 1]" or "[Ending]", or a plain label such as "Chorus:", starts a
+/// part with that name. Inside a part, one blank line starts a new slide;
+/// blank lines before the next name are dropped. Words above the first name
+/// become "Verse 1". Text with no names at all is read as copied words (see
+/// [`Song::from_text`]), where blank lines separate verses.
+pub fn parts_from_text(text: &str) -> Vec<SongPart> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let has_names = text.lines().any(|line| name_line(line).is_some());
+    if !has_names {
+        return Song::from_text(&text)
+            .map(|parsed| {
+                let mut parts = parsed.song.parts;
+                // A lone first line is a title for copied words, but here
+                // it's words.
+                if let Some(title) = parsed.title {
+                    match parts.first_mut() {
+                        Some(first) => first.text = format!("{title}\n\n{}", first.text),
+                        None => parts.push(SongPart::new("Verse 1", title)),
+                    }
+                }
+                parts
+            })
+            .unwrap_or_default();
+    }
+    let mut parts: Vec<SongPart> = Vec::new();
+    let mut name: Option<String> = None;
+    let mut lines: Vec<&str> = Vec::new();
+    let flush = |name: &mut Option<String>, lines: &mut Vec<&str>, parts: &mut Vec<SongPart>| {
+        let words = tidy_words(&lines.join("\n"));
+        match name.take() {
+            Some(name) => parts.push(SongPart::new(name, words)),
+            None if !words.is_empty() => parts.push(SongPart::new("Verse 1", words)),
+            None => {}
+        }
+        lines.clear();
+    };
+    for line in text.lines() {
+        if let Some(next) = name_line(line) {
+            flush(&mut name, &mut lines, &mut parts);
+            name = Some(next);
+        } else {
+            lines.push(line.trim());
+        }
+    }
+    flush(&mut name, &mut lines, &mut parts);
+    parts
+}
+
+/// Trims words: no blank lines at the start or end, and runs of blank
+/// lines inside become one (one slide break).
+fn tidy_words(text: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() && out.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
+/// The part name a line in the words editor gives: anything in square
+/// brackets, or a plain label (see [`part_label`]).
+fn name_line(line: &str) -> Option<String> {
+    let line = line.trim();
+    if let Some(inner) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+        let inner = inner.trim();
+        if !inner.is_empty() {
+            return Some(inner.to_string());
+        }
+    }
+    part_label(line)
+}
+
 /// The part name a label line gives, such as "Chorus" for "CHORUS:" or
 /// "Verse 2" for "[verse 2]", or `None` if the line is words.
 fn part_label(line: &str) -> Option<String> {
@@ -349,7 +488,7 @@ mod tests {
     fn song() -> Song {
         Song::new(vec![
             SongPart::new("Verse 1", "a\nb\nc\nd"),
-            SongPart::new("Chorus", "x\n\ny"),
+            SongPart::new("Chorus", "x\ny"),
             SongPart::new("Verse 2", "e\nf\ng"),
         ])
     }
@@ -457,6 +596,56 @@ mod tests {
     fn background_goes_on_every_slide() {
         let s = song().with_background(MediaRef::looping("loop.mp4"));
         assert!(s.slides().iter().all(|slide| slide.background.is_some()));
+    }
+
+    #[test]
+    fn blank_lines_force_slide_breaks() {
+        let mut song = Song::new(vec![SongPart::new("Verse 1", "a\nb\nc\n\nd")]);
+        song.set_lines_per_slide(2);
+        assert_eq!(song.part_slides(0), ["a\nb", "c", "d"]);
+        song.set_lines_per_slide(4);
+        assert_eq!(song.part_slides(0), ["a\nb\nc", "d"]);
+    }
+
+    #[test]
+    fn words_editor_round_trip() {
+        let song = song();
+        let text = song.to_text();
+        assert!(text.starts_with("[Verse 1]\n"));
+        let mut again = song.clone();
+        assert!(again.set_text(&text));
+        assert_eq!(again, song);
+    }
+
+    #[test]
+    fn editing_words_keeps_the_arrangement_by_name() {
+        let mut song = Song::new(vec![
+            SongPart::new("Verse 1", "a"),
+            SongPart::new("Chorus", "c"),
+            SongPart::new("Verse 2", "b"),
+        ])
+        .with_arrangement(vec![0, 1, 2, 1]);
+        // Renaming one part keeps the arrangement, repeats and all.
+        let mut renamed = song.clone();
+        assert!(renamed.set_text("[Verse 1]\na\n[Refrain]\nc\n[Verse 2]\nb"));
+        assert_eq!(renamed.arrangement, [0, 1, 2, 1]);
+        assert_eq!(renamed.parts[1].name, "Refrain");
+        // Chorus renamed to Refrain, a Bridge added, Verse 2 moved first.
+        assert!(song.set_text("[Verse 2]\nb\n\n[Verse 1]\na\n[Refrain]\nc\n[Bridge]\nd"));
+        let names: Vec<&str> = song
+            .arrangement
+            .iter()
+            .map(|&i| song.parts[i].name.as_str())
+            .collect();
+        assert_eq!(names, ["Verse 1", "Verse 2", "Refrain", "Bridge"]);
+        assert!(!song.set_text("  \n "));
+    }
+
+    #[test]
+    fn any_bracketed_name_starts_a_part() {
+        let parts = parts_from_text("intro words\n[Ending 2]\nx\n\n\n\ny\n\n");
+        assert_eq!(parts[0], SongPart::new("Verse 1", "intro words"));
+        assert_eq!(parts[1], SongPart::new("Ending 2", "x\n\ny"));
     }
 
     fn text(slide: &Slide) -> String {

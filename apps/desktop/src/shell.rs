@@ -23,7 +23,7 @@ impl OperatorWindow {
         let closed = document.is_closed();
         let (name, state, state_color) = if closed {
             (
-                "No presentation".to_string(),
+                "Nothing open".to_string(),
                 "Open or start one".to_string(),
                 theme::mist(),
             )
@@ -103,6 +103,21 @@ impl OperatorWindow {
         let outputs = self.outputs.read(cx);
         let mut pills = div().flex().items_center().gap_2();
         for role in Role::ALL {
+            let has_display = outputs.target(role).is_some();
+            let tip = match (outputs.status(role), has_display) {
+                (_, false) => format!(
+                    "{0} output: no display chosen yet. Click to choose one in Outputs.",
+                    role.label()
+                ),
+                (Status::Off, true) => format!(
+                    "Click to turn the {0} output on. Right-click for output settings.",
+                    role.label()
+                ),
+                _ => format!(
+                    "Click to turn the {0} output off. Right-click for output settings.",
+                    role.label()
+                ),
+            };
             let (on, text) = match outputs.status(role) {
                 Status::Off => (false, format!("{} off", role.label())),
                 Status::Opening => (false, format!("{} opening", role.label())),
@@ -127,10 +142,22 @@ impl OperatorWindow {
                     } else {
                         theme::mist()
                     })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.screen = Screen::Outputs;
+                    .tooltip(move |_, cx| crate::present::tooltip_view(tip.clone(), cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if has_display {
+                            this.outputs.update(cx, |o, cx| o.toggle(role, cx));
+                        } else {
+                            this.screen = Screen::Outputs;
+                        }
                         cx.notify();
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.screen = Screen::Outputs;
+                            cx.notify();
+                        }),
+                    )
                     .child(
                         div()
                             .size(px(8.0))
@@ -260,7 +287,7 @@ impl OperatorWindow {
             .occlude()
             .child(item(
                 "menu-new",
-                "New presentation",
+                "New run of show",
                 shortcut("N"),
                 true,
                 |_, w, cx| w.dispatch_action(Box::new(NewFile), cx),
@@ -322,7 +349,7 @@ impl OperatorWindow {
             .child(rule())
             .child(item(
                 "menu-close",
-                "Close presentation",
+                "Close run of show",
                 shortcut("W"),
                 !closed,
                 |_, w, cx| w.dispatch_action(Box::new(CloseFile), cx),
@@ -407,10 +434,10 @@ impl OperatorWindow {
                     div()
                         .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("No presentation open"),
+                        .child("No run of show open"),
                 )
                 .child(div().text_color(theme::mist()).child(
-                    "The audience and stage screens are black. Open a presentation or start a new one.",
+                    "The audience and stage screens are black. Open a run of show or start a new one.",
                 ))
                 .children(message.map(|m| {
                     div()
@@ -422,7 +449,7 @@ impl OperatorWindow {
                     div()
                         .flex()
                         .gap_2()
-                        .child(big_button("start-new", "New presentation", true, cx, |_, w, cx| {
+                        .child(big_button("start-new", "New run of show", true, cx, |_, w, cx| {
                             w.dispatch_action(Box::new(NewFile), cx)
                         }))
                         .child(big_button("start-open", "Open\u{2026}", false, cx, |_, w, cx| {

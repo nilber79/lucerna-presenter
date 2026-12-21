@@ -197,6 +197,65 @@ impl Item {
         }
     }
 
+    /// The words of a text item's slides for the words editor: each slide's
+    /// text, with a blank line between slides. Elements other than text are
+    /// left out.
+    pub fn slides_text(&self) -> String {
+        self.slides
+            .iter()
+            .map(|slide| {
+                slide
+                    .elements
+                    .iter()
+                    .map(|Element::Text { text, .. }| text.trim().to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    /// Makes a text item's slides from the words editor: a blank line
+    /// starts the next slide. Each slide keeps the background and stage
+    /// notes of the slide that was in its place. Does nothing for songs.
+    pub fn set_slides_text(&mut self, text: &str) {
+        if self.song.is_some() {
+            return;
+        }
+        let text = text.replace("\r\n", "\n");
+        let mut texts: Vec<String> = Vec::new();
+        let mut current: Vec<&str> = Vec::new();
+        for line in text.lines() {
+            if line.trim().is_empty() {
+                if !current.is_empty() {
+                    texts.push(current.join("\n"));
+                    current.clear();
+                }
+            } else {
+                current.push(line.trim());
+            }
+        }
+        if !current.is_empty() {
+            texts.push(current.join("\n"));
+        }
+        if texts.is_empty() {
+            texts.push(String::new());
+        }
+        let old = std::mem::take(&mut self.slides);
+        self.slides = texts
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let mut slide = Slide::text(i as u64 + 1, text);
+                if let Some(before) = old.get(i) {
+                    slide.background = before.background.clone();
+                    slide.stage_notes = before.stage_notes.clone();
+                }
+                slide
+            })
+            .collect();
+    }
+
     /// A short label for slide `index`: the song part's name, or the slide
     /// number for other items.
     pub fn slide_label(&self, index: usize) -> String {
@@ -239,5 +298,36 @@ impl Presentation {
     /// Whether the presentation has at least one slide in any item.
     pub fn has_slides(&self) -> bool {
         self.items.iter().any(|item| !item.slides.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_slides_from_the_words_editor() {
+        let mut item = Item::new(
+            1,
+            "Welcome",
+            vec![
+                Slide::text(1, "Hello").with_background(MediaRef::looping("a.mp4")),
+                Slide::text(2, "Two"),
+            ],
+        );
+        assert_eq!(item.slides_text(), "Hello\n\nTwo");
+        item.set_slides_text("Hi\nthere\n\n\n\nNext\n\nLast\n");
+        let texts: Vec<String> = item
+            .slides
+            .iter()
+            .map(|s| match &s.elements[0] {
+                Element::Text { text, .. } => text.clone(),
+            })
+            .collect();
+        assert_eq!(texts, ["Hi\nthere", "Next", "Last"]);
+        assert_eq!(item.slides[0].background, Some(MediaRef::looping("a.mp4")));
+        assert_eq!(item.slides[2].id, SlideId(3));
+        item.set_slides_text("  ");
+        assert_eq!(item.slides.len(), 1);
     }
 }
