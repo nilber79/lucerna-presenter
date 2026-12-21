@@ -31,4 +31,18 @@ impl AppSettings {
         }
         cx.notify();
     }
+
+    /// Changes settings and tells observers without saving: for a fader
+    /// being dragged. `save` writes them once the drag ends.
+    pub fn preview(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        change(&mut self.settings);
+        cx.notify();
+    }
+
+    /// Writes the settings to disk.
+    pub fn save(&mut self) {
+        if let Err(error) = self.settings.save(&folders::settings_file()) {
+            eprintln!("Could not save settings: {error}");
+        }
+    }
 }

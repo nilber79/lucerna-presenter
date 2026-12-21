@@ -26,6 +26,7 @@ mod present;
 mod settings;
 mod shell;
 mod slide;
+mod sound_screen;
 mod stage;
 mod text_edit;
 mod theme;
