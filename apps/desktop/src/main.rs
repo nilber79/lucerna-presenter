@@ -13,6 +13,7 @@ mod folders;
 mod fonts;
 mod layout_view;
 mod live;
+mod loop_controls;
 mod media;
 mod media_library;
 mod monitors;

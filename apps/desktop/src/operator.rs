@@ -92,6 +92,8 @@ pub struct OperatorWindow {
     pub(crate) fader_drag: std::rc::Rc<std::cell::Cell<Option<crate::sound_screen::Grab>>>,
     /// Whether the lines-per-slide list in Prepare is open.
     pub(crate) lines_menu_open: bool,
+    /// Whether the media loop's folder list is open.
+    pub(crate) loop_menu_open: bool,
     /// Prepare's box for the selected item's name.
     pub(crate) name_editor: Entity<TextEditor>,
     /// Prepare's box for the selected item's words.
@@ -227,6 +229,7 @@ impl OperatorWindow {
             last_live_item: None,
             add_part_open: false,
             lines_menu_open: false,
+            loop_menu_open: false,
             box_menu: None,
             sound_menu: None,
             fader_drag: std::rc::Rc::default(),

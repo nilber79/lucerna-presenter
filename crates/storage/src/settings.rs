@@ -47,6 +47,10 @@ pub struct Settings {
     /// The outputs, in the operator's order. Empty until first set up:
     /// then the app makes an audience and a stage output.
     pub outputs: Vec<OutputSetting>,
+    /// Whether media loops play their folder shuffled.
+    pub loop_shuffle: bool,
+    /// How long each image stays up in a media loop, in seconds.
+    pub loop_image_seconds: u32,
 }
 
 /// One output: a window on a display showing the audience or stage view.
@@ -166,6 +170,8 @@ impl Default for Settings {
             media_folders: Vec::new(),
             monitor_boxes: vec!["output:1".into(), "output:2".into()],
             outputs: Vec::new(),
+            loop_shuffle: false,
+            loop_image_seconds: 8,
         }
     }
 }

@@ -63,9 +63,36 @@ pub struct Media {
     /// The device listing running now, if any.
     listing: Option<Task<()>>,
     _device_poll: Task<()>,
+    /// The media loop playing on the background layer, if any.
+    media_loop: Option<MediaLoop>,
     _observe: Subscription,
     _observe_settings: Subscription,
     _watch: Task<()>,
+}
+
+/// A folder of videos and images playing one after another on the
+/// background layer.
+struct MediaLoop {
+    /// The folder's name, for the operator.
+    folder: String,
+    playlist: lucerna_core::Playlist,
+    /// What the loop put on the background layer.
+    item: MediaRef,
+    /// When that item went up.
+    since: Instant,
+}
+
+/// What the operator sees of a running media loop.
+#[derive(Debug, Clone)]
+pub struct LoopStatus {
+    /// The folder's name.
+    pub folder: String,
+    /// The file playing, by name.
+    pub file: String,
+    /// Which file of the round, from 1.
+    pub position: usize,
+    /// How many files the folder has.
+    pub count: usize,
 }
 
 /// How often Media looks for audio devices coming and going.
@@ -88,6 +115,7 @@ impl Media {
         let observe_settings = cx.observe(&settings, |media, settings, cx| {
             let output = audio_output(settings.read(cx));
             media.setup = settings.read(cx).get().clone();
+            media.follow_loop_shuffle();
             media.set_output(output, cx);
             media.apply_mixer_setup();
         });
@@ -102,6 +130,7 @@ impl Media {
             loop {
                 cx.background_executor().timer(WATCH_INTERVAL).await;
                 let alive = this.update(cx, |media, cx| {
+                    media.tick_loop(cx);
                     let animating = media.animating();
                     if animating != was_animating {
                         was_animating = animating;
@@ -145,6 +174,7 @@ impl Media {
             output,
             devices: None,
             listing: None,
+            media_loop: None,
             _device_poll: device_poll,
             _observe: observe,
             _observe_settings: observe_settings,
@@ -449,6 +479,114 @@ impl Media {
         self.set_background(Some(media), cx);
     }
 
+    /// Starts playing `files` from the folder named `folder` one after
+    /// another on the background layer, starting over at the end.
+    pub fn start_loop(&mut self, folder: String, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let files: Vec<String> = files
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64);
+        let playlist = lucerna_core::Playlist::new(files, self.setup.loop_shuffle, seed);
+        let Some(first) = playlist.current().map(loop_item) else {
+            self.last_error = Some(format!("{folder} has no videos or images to loop"));
+            cx.notify();
+            return;
+        };
+        self.media_loop = Some(MediaLoop {
+            folder,
+            playlist,
+            item: first.clone(),
+            since: Instant::now(),
+        });
+        self.set_background(Some(first), cx);
+    }
+
+    /// Stops the media loop and clears the background layer.
+    pub fn stop_loop(&mut self, cx: &mut Context<Self>) {
+        if self.media_loop.take().is_some() {
+            self.set_background(None, cx);
+        }
+    }
+
+    /// Moves the media loop to its next file now.
+    pub fn skip_loop(&mut self, cx: &mut Context<Self>) {
+        let Some(media_loop) = self.media_loop.as_mut() else {
+            return;
+        };
+        let Some(next) = media_loop.playlist.advance().map(loop_item) else {
+            return;
+        };
+        // The same video again (a folder of one) must start from the top.
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|c| c.media.same_source(&next))
+            && let Some(image) = self.current.take().and_then(|old| old.image)
+        {
+            cx.drop_image(image, None);
+        }
+        media_loop.item = next.clone();
+        media_loop.since = Instant::now();
+        self.set_background(Some(next), cx);
+    }
+
+    /// Turns the running loop's shuffle on or off (the setting is the
+    /// app's; this follows it).
+    fn follow_loop_shuffle(&mut self) {
+        let shuffle = self.setup.loop_shuffle;
+        if let Some(media_loop) = self.media_loop.as_mut() {
+            media_loop.playlist.set_shuffle(shuffle);
+        }
+    }
+
+    /// Runs ten times a second: ends the loop if something else took the
+    /// background layer, and moves on when a video ends or an image's
+    /// time is up.
+    fn tick_loop(&mut self, cx: &mut Context<Self>) {
+        let Some(media_loop) = self.media_loop.as_ref() else {
+            return;
+        };
+        let background = self.live.read(cx).snapshot().background.clone();
+        if background.as_ref() != Some(&media_loop.item) {
+            // Cleared, or a slide brought its own background: the loop is
+            // done.
+            self.media_loop = None;
+            cx.notify();
+            return;
+        }
+        let done = if is_image(&media_loop.item.path) {
+            media_loop.since.elapsed()
+                >= Duration::from_secs(u64::from(self.setup.loop_image_seconds.max(1)))
+        } else {
+            self.current.as_ref().is_some_and(|c| {
+                c.media.same_source(&media_loop.item)
+                    && matches!(
+                        c.player.state(),
+                        PlayerState::Ended | PlayerState::Failed(_)
+                    )
+            }) || (self.current.is_none() && media_loop.since.elapsed() > Duration::from_secs(2))
+        };
+        if done {
+            self.skip_loop(cx);
+        }
+    }
+
+    /// The media loop playing now, if any.
+    pub fn loop_status(&self) -> Option<LoopStatus> {
+        let media_loop = self.media_loop.as_ref()?;
+        Some(LoopStatus {
+            folder: media_loop.folder.clone(),
+            file: std::path::Path::new(&media_loop.item.path)
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            position: media_loop.playlist.position() + 1,
+            count: media_loop.playlist.len(),
+        })
+    }
+
     /// Clears the background layer.
     pub fn clear_background(&mut self, cx: &mut Context<Self>) {
         self.set_background(None, cx);
@@ -734,6 +872,16 @@ impl Measure {
 }
 
 /// Whether `path` names a still image, which outputs draw without a player.
+/// What a loop puts on the background layer for `path`: a video plays once
+/// (the loop moves on when it ends); an image just stays up.
+fn loop_item(path: &str) -> MediaRef {
+    MediaRef {
+        path: path.to_string(),
+        looping: false,
+        trim_db: 0,
+    }
+}
+
 pub fn is_image(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [

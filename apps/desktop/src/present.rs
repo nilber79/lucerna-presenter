@@ -494,6 +494,7 @@ impl OperatorWindow {
             .background
             .as_ref()
             .map(|p| short(&file_name(&p.path)));
+        let looping = media.loop_status().is_some();
         let mixer = media.mixer().cloned();
         let peak = |m: Meter| mixer.as_ref().and_then(|x| x.peak(m));
         let meters = [
@@ -519,12 +520,16 @@ impl OperatorWindow {
                     .flex()
                     .gap_2()
                     .text_size(px(12.0))
+                    .items_center()
                     .child(div().text_color(theme::mist()).child("Background"))
-                    .child(
-                        div()
-                            .truncate()
-                            .child(playing.unwrap_or_else(|| "none".into())),
-                    )
+                    .when(!looping, |d| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .child(playing.unwrap_or_else(|| "none".into())),
+                        )
+                    })
+                    .child(self.loop_controls(None, cx))
                     .children(
                         message.map(|m| div().ml_4().truncate().text_color(theme::mist()).child(m)),
                     ),

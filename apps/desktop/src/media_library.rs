@@ -112,6 +112,11 @@ impl MediaLibrary {
             .clone()
     }
 
+    /// The videos and images in `folder`, in name order.
+    pub(crate) fn folder_files(&mut self, folder: &Path) -> Vec<PathBuf> {
+        self.files(folder)
+    }
+
     fn rescan(&mut self, cx: &mut Context<Self>) {
         self.files.clear();
         cx.notify();
@@ -383,6 +388,13 @@ impl OperatorWindow {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    .child(
+                        div()
+                            .flex_none()
+                            .px_5()
+                            .pt_4()
+                            .child(self.loop_controls(folder.clone(), cx)),
+                    )
                     .child(self.media_grid(folder.as_deref(), &files, cx))
                     .child(self.media_actions(cx)),
             )
@@ -664,7 +676,7 @@ impl OperatorWindow {
             return bar.child(
                 div()
                     .text_color(theme::mist())
-                    .child("Choose a video to use it."),
+                    .child("Choose a video or image to use it."),
             );
         };
         let media = MediaRef {

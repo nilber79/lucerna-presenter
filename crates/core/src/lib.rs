@@ -13,6 +13,7 @@
 pub mod engine;
 pub mod layout;
 pub mod model;
+pub mod playlist;
 pub mod projection;
 pub mod song;
 
@@ -21,5 +22,6 @@ pub use layout::{BoxContent, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts,
 pub use model::{
     Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
 };
+pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView};
 pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};
