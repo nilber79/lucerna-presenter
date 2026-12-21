@@ -89,6 +89,9 @@ pub struct OperatorWindow {
     pub(crate) click_cues: bool,
     /// Whether the "add a part" list under the arrangement is open.
     pub(crate) add_part_open: bool,
+    /// Which monitor box's source list is open (`monitors::ADD` for the
+    /// add-a-box list).
+    pub(crate) box_menu: Option<usize>,
     /// Whether the lines-per-slide list in Prepare is open.
     pub(crate) lines_menu_open: bool,
     /// Prepare's box for the selected item's name.
@@ -161,7 +164,9 @@ impl OperatorWindow {
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
-            cx.subscribe(&tags_editor, |this, _, event, cx| this.tags_event(*event, cx)),
+            cx.subscribe(&tags_editor, |this, _, event, cx| {
+                this.tags_event(*event, cx)
+            }),
             cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
             cx.observe(&media_library, |_, _, cx| cx.notify()),
         ];
@@ -202,6 +207,7 @@ impl OperatorWindow {
             click_cues: false,
             add_part_open: false,
             lines_menu_open: false,
+            box_menu: None,
             name_editor,
             words_editor,
             tags_editor,

@@ -118,7 +118,8 @@ impl OperatorWindow {
         };
         if event != EditorEvent::Changed {
             let tags = self.tags_editor.read(cx).text().to_string();
-            self.document.update(cx, |d, cx| d.set_tags(index, &tags, cx));
+            self.document
+                .update(cx, |d, cx| d.set_tags(index, &tags, cx));
             self.save_library_copy(index, cx);
         }
         cx.notify();
@@ -472,10 +473,15 @@ impl OperatorWindow {
                     .text_color(theme::mist())
                     .child("Only in this run of show."),
             )
-            .child(text_button("save-library", "Save to library", cx, move |this, cx| {
-                this.document
-                    .update(cx, |d, cx| d.save_to_library(index, cx));
-            }))
+            .child(text_button(
+                "save-library",
+                "Save to library",
+                cx,
+                move |this, cx| {
+                    this.document
+                        .update(cx, |d, cx| d.save_to_library(index, cx));
+                },
+            ))
         }
     }
 
@@ -774,14 +780,14 @@ impl OperatorWindow {
                             .hover(|s| s.border_color(theme::mist()))
                             .tooltip(|_, cx| {
                                 crate::present::tooltip_view(
-                                    "Add a copy to the run of show, after the selected item"
-                                        .into(),
+                                    "Add a copy to the run of show, after the selected item".into(),
                                     cx,
                                 )
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let after = (!this.document.read(cx).presentation().items.is_empty())
-                                    .then_some(this.selected_item);
+                                let after =
+                                    (!this.document.read(cx).presentation().items.is_empty())
+                                        .then_some(this.selected_item);
                                 if let Some(at) = this
                                     .document
                                     .update(cx, |d, cx| d.add_from_library(after, &path, cx))

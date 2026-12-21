@@ -41,6 +41,9 @@ pub struct Settings {
     pub sound_delay_ms: i32,
     /// Folders the media library shows, in the operator's order.
     pub media_folders: Vec<PathBuf>,
+    /// The boxes down the right of the Present screen, top to bottom, by
+    /// what each shows: "audience", "stage" or "next".
+    pub monitor_boxes: Vec<String>,
 }
 
 /// One mixer strip's fader, mute and sends.
@@ -136,6 +139,7 @@ impl Default for Settings {
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
+            monitor_boxes: vec!["audience".into(), "stage".into()],
         }
     }
 }

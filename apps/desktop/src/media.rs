@@ -49,6 +49,10 @@ pub struct Media {
     /// The live slide when the replacement was opened. Moving to another
     /// slide that has its own background ends the replacement.
     replaced_at: Option<Cursor>,
+    /// Set when the operator cleared the background: the live slide then
+    /// (None if nothing was live). Cleared until a slide with its own
+    /// background goes live after that.
+    cleared_at: Option<Option<Cursor>>,
     current: Option<Current>,
     last_error: Option<String>,
     overlay: bool,
@@ -137,6 +141,7 @@ impl Media {
                 .unwrap_or(Backend::Gstreamer),
             replacement: None,
             replaced_at: None,
+            cleared_at: None,
             current: None,
             last_error: None,
             overlay: false,
@@ -356,6 +361,9 @@ impl Media {
     /// The video the live slide wants, whether or not the output is blanked:
     /// blank hides the video but keeps it playing, so it comes back in step.
     fn wanted(&self, cx: &Context<Self>) -> Option<MediaRef> {
+        if self.cleared_at.is_some() {
+            return None;
+        }
         let snapshot = self.live.read(cx).snapshot();
         let background = snapshot.current_slide()?.background.clone();
         match &self.replacement {
@@ -367,6 +375,15 @@ impl Media {
     /// Starts, keeps or stops the player to match the live slide. The same
     /// video on the next slide keeps playing without a restart.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        if let Some(cleared_at) = self.cleared_at {
+            let snapshot = self.live.read(cx).snapshot();
+            let own_background = snapshot
+                .current_slide()
+                .is_some_and(|slide| slide.background.is_some());
+            if snapshot.cursor != cleared_at && own_background {
+                self.cleared_at = None;
+            }
+        }
         if self.replacement.is_some() {
             let snapshot = self.live.read(cx).snapshot();
             let moved = snapshot.cursor != self.replaced_at;
@@ -463,8 +480,23 @@ impl Media {
         self.sync(cx);
     }
 
+    /// Stops the video or page behind the slides until another slide with
+    /// its own background goes live.
+    pub fn clear_background(&mut self, cx: &mut Context<Self>) {
+        self.replacement = None;
+        self.replaced_at = None;
+        self.cleared_at = Some(self.live.read(cx).snapshot().cursor);
+        self.sync(cx);
+    }
+
+    /// Whether the background was cleared by the operator.
+    pub fn background_cleared(&self) -> bool {
+        self.cleared_at.is_some()
+    }
+
     /// Goes back to each slide's own background.
     pub fn use_slide_backgrounds(&mut self, cx: &mut Context<Self>) {
+        self.cleared_at = None;
         self.replacement = None;
         self.replaced_at = None;
         self.sync(cx);

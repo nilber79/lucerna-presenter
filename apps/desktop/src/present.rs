@@ -4,7 +4,7 @@
 use gpui::{
     Context, Div, ElementId, FontWeight, Hsla, Render, Stateful, Window, div, prelude::*, px, size,
 };
-use lucerna_core::{AudienceView, Command, Cursor, Element, Item};
+use lucerna_core::{Cursor, Item};
 use lucerna_media::{Meter, SourceKind};
 
 use crate::{
@@ -13,7 +13,6 @@ use crate::{
 };
 
 const ORDER_WIDTH: f32 = 260.0;
-const SIDE_WIDTH: f32 = 400.0;
 const THUMB_WIDTH: f32 = 170.0;
 
 /// An arrangement entry being dragged to a new place.
@@ -281,7 +280,7 @@ impl OperatorWindow {
                 .text_color(theme::mist())
                 .child("Space or \u{2192} next slide")
                 .child("\u{2190} previous")
-                .child("Enter shows Preview")
+                .child("Enter shows the next slide")
                 .child("C clears the text")
                 .child("B black screen")
                 .when(item.song.is_some(), |d| {
@@ -512,174 +511,6 @@ impl OperatorWindow {
             .child(option("click-preview", "Preview", self.click_cues, true))
     }
 
-    fn live_side(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let presentation = self.document.read(cx).presentation().clone();
-        let live = self.live.read(cx);
-        let snapshot = live.snapshot();
-        let preview = live.preview();
-        let cued = live.is_cued();
-        let error = live.last_error().map(str::to_string);
-        let width = SIDE_WIDTH - 36.0;
-        let canvas = size(px(width), px(width / slide::ASPECT));
-
-        let preview_slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
-        let preview_label = match preview {
-            Some(c) => format!(
-                "{} \u{00b7} {}",
-                if cued { "Cued" } else { "Next" },
-                describe_slide(&presentation, c)
-            ),
-            None => "Nothing after this slide".into(),
-        };
-        let preview_canvas = match preview_slide {
-            Some(s) => slide::canvas(&s.elements, canvas)
-                .children(s.background.as_ref().map(|_| video_tag())),
-            None => slide::canvas(&[], canvas),
-        };
-
-        let view = AudienceView::from_snapshot(&snapshot);
-        let elements: &[Element] = if view.blanked { &[] } else { &view.elements };
-        let frame = if view.blanked {
-            None
-        } else {
-            self.media.update(cx, |media, cx| media.frame(cx))
-        };
-        let live_label = match snapshot.cursor {
-            Some(c) => describe_slide(&presentation, c),
-            None => "Not live".into(),
-        };
-        let go_label = if snapshot.is_live() {
-            "Show Preview \u{00b7} Enter"
-        } else {
-            "Go live \u{00b7} Enter"
-        };
-
-        let is_live = snapshot.is_live();
-        let mut side = div()
-            .id("live-side")
-            .w(px(SIDE_WIDTH))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .bg(theme::deep_navy())
-            .border_l_1()
-            .border_color(theme::line())
-            .overflow_y_scroll()
-            .child(monitor_title(
-                "Preview",
-                theme::preview_blue(),
-                preview_label,
-            ))
-            .child(
-                div()
-                    .flex_none()
-                    .p(px(2.0))
-                    .rounded_md()
-                    .bg(theme::preview_blue())
-                    .child(preview_canvas),
-            )
-            .child(
-                div()
-                    .id("take")
-                    .flex_none()
-                    .h(px(44.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .bg(theme::warm_gold())
-                    .text_color(theme::midnight_navy())
-                    .font_weight(FontWeight::BOLD)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::gold_light()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.live.update(cx, |live, cx| live.take(cx));
-                    }))
-                    .child(go_label),
-            )
-            .child(monitor_title(
-                "Live on audience",
-                theme::warm_gold(),
-                live_label,
-            ))
-            .child(
-                div()
-                    .flex_none()
-                    .p(px(3.0))
-                    .rounded_md()
-                    .bg(if is_live {
-                        theme::warm_gold()
-                    } else {
-                        theme::line()
-                    })
-                    .child(slide::canvas_with_video(elements, frame, canvas)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap_2()
-                    .child(control(
-                        "prev",
-                        "\u{25c0} Previous",
-                        "\u{2190}",
-                        false,
-                        cx,
-                        |this, cx| this.live.update(cx, |l, cx| l.apply(Command::Previous, cx)),
-                    ))
-                    .child(control(
-                        "next",
-                        "Next \u{25b6}",
-                        "\u{2192}",
-                        false,
-                        cx,
-                        |this, cx| this.live.update(cx, |l, cx| l.apply(Command::Next, cx)),
-                    ))
-                    .children(is_live.then(|| {
-                        control("end-show", "End show", "", false, cx, |this, cx| {
-                            this.live.update(cx, |l, cx| l.apply(Command::End, cx))
-                        })
-                    })),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap_2()
-                    .child(control(
-                        "clear-text",
-                        "Clear text",
-                        "C",
-                        snapshot.slide_cleared,
-                        cx,
-                        |this, cx| {
-                            this.live
-                                .update(cx, |l, cx| l.apply(Command::ClearSlide, cx))
-                        },
-                    ))
-                    .child(control(
-                        "black",
-                        "Black screen",
-                        "B",
-                        snapshot.blanked,
-                        cx,
-                        |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
-                    )),
-            );
-        if let Some(error) = error {
-            side = side.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::gold_light())
-                    .child(error),
-            );
-        }
-        side
-    }
-
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let media = self.media.read(cx);
         let playing = media.playing().map(|p| short(&p.path));
@@ -759,7 +590,7 @@ pub(crate) fn item_kind(item: &Item) -> String {
 }
 
 /// "Blessed Assurance · Chorus · 3/12", or "Welcome · 2/2" for slides.
-fn describe_slide(presentation: &lucerna_core::Presentation, c: Cursor) -> String {
+pub(crate) fn describe_slide(presentation: &lucerna_core::Presentation, c: Cursor) -> String {
     let Some(item) = presentation.items.get(c.item) else {
         return String::new();
     };
@@ -793,75 +624,6 @@ pub(crate) fn live_badge() -> Div {
         .text_size(px(11.0))
         .font_weight(FontWeight::BOLD)
         .child("LIVE")
-}
-
-fn monitor_title(title: &'static str, color: Hsla, detail: String) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .justify_between()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .truncate()
-                .child(detail),
-        )
-}
-
-fn control(
-    id: &'static str,
-    label: &'static str,
-    key: &'static str,
-    on: bool,
-    cx: &mut Context<OperatorWindow>,
-    run: fn(&mut OperatorWindow, &mut Context<OperatorWindow>),
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(38.0))
-        .px_3()
-        .flex()
-        .items_center()
-        .gap_2()
-        .rounded_md()
-        .border_1()
-        .cursor_pointer()
-        .when(on, |d| {
-            d.bg(theme::warm_gold())
-                .border_color(theme::warm_gold())
-                .text_color(theme::midnight_navy())
-        })
-        .when(!on, |d| {
-            d.bg(theme::raised())
-                .border_color(theme::line_strong())
-                .hover(|s| s.border_color(theme::mist()))
-        })
-        .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
-        .child(label)
-        .when(!key.is_empty(), |d| {
-            d.child(
-                div()
-                    .px(px(5.0))
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(if on {
-                        theme::midnight_navy()
-                    } else {
-                        theme::line_strong()
-                    })
-                    .text_size(px(11.0))
-                    .child(key),
-            )
-        })
 }
 
 fn chip_box(label: &str, bg: Hsla, fg: Hsla) -> Div {

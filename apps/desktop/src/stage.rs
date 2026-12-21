@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use gpui::{
-    Context, Div, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size,
+    Context, Div, Entity, FontWeight, Pixels, Size, Subscription, Task, Window, div, prelude::*,
+    px, size,
 };
-use lucerna_core::{StageSlide, StageView};
+use lucerna_core::{LiveSnapshot, StageSlide, StageView};
 
 use crate::{live::Live, slide, theme};
 
@@ -41,56 +42,64 @@ impl StageWindow {
 impl Render for StageWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.live.read(cx).snapshot();
-        let view = StageView::from_snapshot(&snapshot);
         let area = window.viewport_size();
-        let width = f32::from(area.width);
-        let height = f32::from(area.height);
-        let unit = (height / 60.0).max(8.0);
-
-        let audience = if snapshot.blanked {
-            ("Audience: blank", theme::warm_gold())
-        } else if !view.audience_sees_slide {
-            ("Audience: nothing showing", theme::mist())
-        } else {
-            ("Audience: showing slide", theme::soft_white())
-        };
-        let clock = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
-
-        let top = div()
-            .flex()
-            .justify_between()
-            .items_center()
-            .text_size(px(unit * 2.2))
-            .child(div().text_color(audience.1).child(audience.0))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme::soft_white())
-                    .child(clock),
-            );
-
-        let current_size = slide::fit(size(px(width * 0.62), px(height * 0.62)));
-        let next_size = slide::fit(size(px(width * 0.32), px(height * 0.32)));
-
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(unit))
-            .p(px(unit * 1.5))
-            .bg(theme::midnight_navy())
-            .font_family(theme::FONT)
-            .text_color(theme::soft_white())
-            .child(top)
-            .child(
-                div()
-                    .flex()
-                    .gap(px(unit * 1.5))
-                    .child(panel("Now", view.current.as_ref(), current_size, unit))
-                    .child(panel("Next", view.next.as_ref(), next_size, unit)),
-            )
-            .child(notes(view.current.as_ref(), unit))
+        let unit = (f32::from(area.height) / 60.0).max(8.0);
+        stage_screen(&snapshot, area, unit).size_full()
     }
+}
+
+/// The stage display for `snapshot`, laid out for an area of `area`,
+/// with text sized from `unit`. The operator window draws it small in its
+/// monitor boxes.
+pub fn stage_screen(snapshot: &LiveSnapshot, area: Size<Pixels>, unit: f32) -> Div {
+    let view = StageView::from_snapshot(snapshot);
+    let width = f32::from(area.width);
+    let height = f32::from(area.height);
+    let audience = if snapshot.blanked {
+        ("Audience: blank", theme::warm_gold())
+    } else if !view.audience_sees_slide {
+        ("Audience: nothing showing", theme::mist())
+    } else {
+        ("Audience: showing slide", theme::soft_white())
+    };
+    let clock = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+
+    let top = div()
+        .flex()
+        .justify_between()
+        .items_center()
+        .text_size(px(unit * 2.2))
+        .child(div().text_color(audience.1).child(audience.0))
+        .child(
+            div()
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme::soft_white())
+                .child(clock),
+        );
+
+    let current_size = slide::fit(size(px(width * 0.62), px(height * 0.62)));
+    let next_size = slide::fit(size(px(width * 0.32), px(height * 0.32)));
+
+    div()
+        .w(area.width)
+        .h(area.height)
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(unit))
+        .p(px(unit * 1.5))
+        .bg(theme::midnight_navy())
+        .font_family(theme::FONT)
+        .text_color(theme::soft_white())
+        .child(top)
+        .child(
+            div()
+                .flex()
+                .gap(px(unit * 1.5))
+                .child(panel("Now", view.current.as_ref(), current_size, unit))
+                .child(panel("Next", view.next.as_ref(), next_size, unit)),
+        )
+        .child(notes(view.current.as_ref(), unit))
 }
 
 fn panel(

@@ -89,7 +89,10 @@ fn grab(
     let mut bgra = Vec::with_capacity(row * h as usize);
     for y in 0..h as usize {
         let start = y * stride;
-        bgra.extend_from_slice(map.get(start..start + row).ok_or_else(|| fail("short picture"))?);
+        bgra.extend_from_slice(
+            map.get(start..start + row)
+                .ok_or_else(|| fail("short picture"))?,
+        );
     }
     Ok(Thumbnail {
         width: w,

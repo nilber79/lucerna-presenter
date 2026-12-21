@@ -10,8 +10,8 @@ use std::{
 };
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, ObjectFit, PathPromptOptions, RenderImage, Stateful,
-    div, img, prelude::*, px,
+    Context, Div, ElementId, FontWeight, ObjectFit, PathPromptOptions, RenderImage, Stateful, div,
+    img, prelude::*, px,
 };
 use image::{Frame, RgbaImage};
 use lucerna_core::MediaRef;
@@ -223,7 +223,9 @@ impl OperatorWindow {
                     )
                     .child(
                         div()
-                            .id(ElementId::Name(format!("media-folder-remove-{index}").into()))
+                            .id(ElementId::Name(
+                                format!("media-folder-remove-{index}").into(),
+                            ))
                             .px_1()
                             .text_size(px(12.0))
                             .text_color(theme::slate())
@@ -277,31 +279,33 @@ impl OperatorWindow {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(small_action("media-add-folder", "+ Add folder", cx, |this, cx| {
-                        add_folder(this, cx)
-                    }))
+                    .child(small_action(
+                        "media-add-folder",
+                        "+ Add folder",
+                        cx,
+                        add_folder,
+                    ))
                     .children(offer_clips.then(|| {
                         small_action("media-add-clips", "+ Test clips", cx, move |this, cx| {
                             let clips = crate::demo::clips_dir();
                             let clips = clips.canonicalize().unwrap_or(clips);
-                            this.settings.update(cx, |s, cx| {
-                                s.update(|s| s.media_folders.push(clips), cx)
-                            });
+                            this.settings
+                                .update(cx, |s, cx| s.update(|s| s.media_folders.push(clips), cx));
                         })
                     }))
-                    .child(small_action("media-rescan", "Look again", cx, |this, cx| {
-                        this.media_library.update(cx, |l, cx| l.rescan(cx));
-                    })),
+                    .child(small_action(
+                        "media-rescan",
+                        "Look again",
+                        cx,
+                        |this, cx| {
+                            this.media_library.update(cx, |l, cx| l.rescan(cx));
+                        },
+                    )),
             )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme::mist())
-                    .child(
-                        "Add the folders where you keep backgrounds and videos. Lucerna \
+            .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
+                "Add the folders where you keep backgrounds and videos. Lucerna \
                          doesn't copy or move the files.",
-                    ),
-            )
+            ))
     }
 
     fn media_grid(
@@ -374,9 +378,9 @@ impl OperatorWindow {
                             .gap_2()
                             .text_size(px(12.0))
                             .child(div().flex_1().min_w_0().truncate().child(file_name(path)))
-                            .children(duration.map(|d| {
-                                div().text_color(theme::mist()).child(length(d))
-                            })),
+                            .children(
+                                duration.map(|d| div().text_color(theme::mist()).child(length(d))),
+                            ),
                     ),
             );
         }
@@ -404,13 +408,11 @@ impl OperatorWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(header),
             )
-            .children(
-                (folder.is_some() && files.is_empty()).then(|| {
-                    div()
-                        .text_color(theme::mist())
-                        .child("No video files in this folder.")
-                }),
-            )
+            .children((folder.is_some() && files.is_empty()).then(|| {
+                div()
+                    .text_color(theme::mist())
+                    .child("No video files in this folder.")
+            }))
             .child(grid)
             .child(
                 div()
@@ -495,7 +497,9 @@ impl OperatorWindow {
                         .items_center()
                         .justify_center()
                         .text_size(px(11.0))
-                        .when(looping, |d| d.bg(theme::soft_white()).text_color(theme::ink()))
+                        .when(looping, |d| {
+                            d.bg(theme::soft_white()).text_color(theme::ink())
+                        })
                         .child(if looping { "\u{2713}" } else { "" }),
                 )
                 .child("Loop"),
