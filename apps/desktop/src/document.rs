@@ -222,6 +222,16 @@ impl Document {
         });
     }
 
+    /// Sets the trim (own sound level, in dB) of the background of the
+    /// slide at `cursor`.
+    pub fn set_trim(&mut self, cursor: Cursor, trim_db: i32, cx: &mut Context<Self>) {
+        self.edit(cx, |p| {
+            if let Some(media) = slide_mut(p, cursor).and_then(|s| s.background.as_mut()) {
+                *media = media.clone().with_trim(trim_db);
+            }
+        });
+    }
+
     /// Removes the background of the slide at `cursor`.
     pub fn remove_background(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
         self.edit(cx, |p| {

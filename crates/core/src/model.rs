@@ -78,15 +78,37 @@ pub struct MediaRef {
     pub path: String,
     /// Start again from the beginning when it ends.
     pub looping: bool,
+    /// This item's own sound level, in whole dB, on top of its strip's
+    /// fader: negative for a video mixed too loud. 0 leaves it as it is.
+    pub trim_db: i32,
 }
 
 impl MediaRef {
+    /// The quietest trim: −24 dB.
+    pub const TRIM_MIN_DB: i32 = -24;
+    /// The loudest trim: +12 dB.
+    pub const TRIM_MAX_DB: i32 = 12;
+
     /// A video that loops, as backgrounds usually do.
     pub fn looping(path: impl Into<String>) -> Self {
         MediaRef {
             path: path.into(),
             looping: true,
+            trim_db: 0,
         }
+    }
+
+    /// Whether `other` plays the same thing the same way, whatever its
+    /// trim: a trim change doesn't need the media opened again.
+    pub fn same_source(&self, other: &MediaRef) -> bool {
+        self.path == other.path && self.looping == other.looping
+    }
+
+    /// Returns the reference with its trim set, kept within
+    /// [`MediaRef::TRIM_MIN_DB`]..=[`MediaRef::TRIM_MAX_DB`].
+    pub fn with_trim(mut self, trim_db: i32) -> Self {
+        self.trim_db = trim_db.clamp(Self::TRIM_MIN_DB, Self::TRIM_MAX_DB);
+        self
     }
 }
 

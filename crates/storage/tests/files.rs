@@ -26,6 +26,7 @@ fn sample(dir: &std::path::Path) -> Presentation {
                 vec![Slide::text(1, "").with_background(MediaRef {
                     path: "https://example.com/lyrics".into(),
                     looping: false,
+                    trim_db: -6,
                 })],
             ),
         ],
@@ -43,6 +44,7 @@ fn save_and_open_round_trip() {
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"schema_version\": 1"));
     assert!(text.contains("\"path\": \"media/intro.mp4\""), "{text}");
+    assert!(text.contains("\"trim_db\": -6"), "{text}");
     assert!(!dir.path().join(".Sunday Service.lucerna.saving").exists());
 }
 

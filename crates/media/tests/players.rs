@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use lucerna_core::MediaRef;
-use lucerna_media::{AudioOutput, Backend, Player, PlayerState, open};
+use lucerna_media::{AudioOutput, AudioRoute, Backend, Player, PlayerState, open};
 
 const CLIP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/160x90-1s.mp4");
 
@@ -12,6 +12,7 @@ fn clip(looping: bool) -> MediaRef {
     MediaRef {
         path: CLIP.into(),
         looping,
+        trim_db: 0,
     }
 }
 
@@ -38,8 +39,12 @@ fn wait_for(player: &dyn Player, backend: Backend, what: &str, done: impl Fn(&dy
 #[test]
 fn every_backend_produces_opaque_frames_and_pauses() {
     for backend in Backend::available() {
-        let player = open(&clip(true), backend, &AudioOutput::default())
-            .expect("the backend opens the test clip");
+        let player = open(
+            &clip(true),
+            backend,
+            &AudioRoute::Device(AudioOutput::default()),
+        )
+        .expect("the backend opens the test clip");
         wait_for(&*player, backend, "frames", |p| {
             p.latest_frame().is_some_and(|f| f.sequence >= 3)
         });
@@ -76,8 +81,12 @@ fn every_backend_produces_opaque_frames_and_pauses() {
 #[test]
 fn every_backend_ends_a_clip_that_does_not_loop_on_its_last_frame() {
     for backend in Backend::available() {
-        let player = open(&clip(false), backend, &AudioOutput::default())
-            .expect("the backend opens the test clip");
+        let player = open(
+            &clip(false),
+            backend,
+            &AudioRoute::Device(AudioOutput::default()),
+        )
+        .expect("the backend opens the test clip");
         wait_for(&*player, backend, "the end", |p| {
             p.state() == PlayerState::Ended
         });
@@ -89,8 +98,12 @@ fn every_backend_ends_a_clip_that_does_not_loop_on_its_last_frame() {
 #[test]
 fn every_backend_loops_a_looping_clip() {
     for backend in Backend::available() {
-        let player = open(&clip(true), backend, &AudioOutput::default())
-            .expect("the backend opens the test clip");
+        let player = open(
+            &clip(true),
+            backend,
+            &AudioRoute::Device(AudioOutput::default()),
+        )
+        .expect("the backend opens the test clip");
         // The clip has 30 frames; more than 45 means it went round again.
         // It must not look paused while it goes round, or the app would
         // stop redrawing the output.

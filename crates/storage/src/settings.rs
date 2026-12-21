@@ -27,6 +27,98 @@ pub struct Settings {
     pub volume: f64,
     /// Media muted.
     pub muted: bool,
+    /// Which pair of Main's device channels it plays on: 0 is channels
+    /// 1–2, 1 is 3–4 and so on.
+    pub channel_pair: u32,
+    /// The mixer's strips (M5).
+    pub strips: StripSettings,
+    /// The mixes after Main ("Mix 2", "Mix 3"); Main is the device,
+    /// volume and mute above.
+    pub mixes: Vec<MixSettings>,
+    /// How much later sound plays than the mixer's own timing, in ms
+    /// (negative: earlier), to line it up with the picture on this
+    /// computer's screens.
+    pub sound_delay_ms: i32,
+}
+
+/// One mixer strip's fader, mute and sends.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StripSettings {
+    /// Videos.
+    pub video: StripSetting,
+    /// Web pages.
+    pub web: StripSetting,
+}
+
+/// A strip's fader, mute and which mixes it is sent to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StripSetting {
+    /// Fader, 0.0 to 1.0 as heard.
+    pub volume: f64,
+    /// Muted.
+    pub muted: bool,
+    /// Sent to each mix, Main first.
+    pub sends: Vec<bool>,
+}
+
+impl Default for StripSetting {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            muted: false,
+            sends: vec![true],
+        }
+    }
+}
+
+impl StripSetting {
+    /// Whether the strip is sent to mix `index` (Main is 0). Mixes not yet
+    /// recorded get Main only.
+    pub fn sends_to(&self, index: usize) -> bool {
+        self.sends.get(index).copied().unwrap_or(index == 0)
+    }
+
+    /// Sends the strip to mix `index`, or stops.
+    pub fn set_send(&mut self, index: usize, on: bool) {
+        while self.sends.len() <= index {
+            let next = self.sends.len();
+            self.sends.push(next == 0);
+        }
+        self.sends[index] = on;
+    }
+}
+
+/// A mix after Main.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MixSettings {
+    /// Whether it plays.
+    pub enabled: bool,
+    /// Its device, by the media layer's id; `None` is the system default.
+    pub device: Option<String>,
+    /// That device's name as last seen.
+    pub device_name: Option<String>,
+    /// Fader, 0.0 to 1.0 as heard.
+    pub volume: f64,
+    /// Muted.
+    pub muted: bool,
+    /// Which pair of the device's channels it plays on (0 is 1–2).
+    pub channel_pair: u32,
+}
+
+impl Default for MixSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            device: None,
+            device_name: None,
+            volume: 1.0,
+            muted: false,
+            channel_pair: 0,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -37,11 +129,28 @@ impl Default for Settings {
             audio_device_name: None,
             volume: 1.0,
             muted: false,
+            channel_pair: 0,
+            strips: StripSettings::default(),
+            mixes: Vec::new(),
+            sound_delay_ms: 0,
         }
     }
 }
 
 impl Settings {
+    /// Mix `index` after Main (0 is "Mix 2"), with defaults if not set yet.
+    pub fn mix(&self, index: usize) -> MixSettings {
+        self.mixes.get(index).cloned().unwrap_or_default()
+    }
+
+    /// Changes mix `index` after Main, adding defaults up to it if needed.
+    pub fn mix_mut(&mut self, index: usize) -> &mut MixSettings {
+        while self.mixes.len() <= index {
+            self.mixes.push(MixSettings::default());
+        }
+        &mut self.mixes[index]
+    }
+
     /// Reads settings, or the defaults if there are none yet or the file
     /// can't be read (a broken settings file must never stop the app).
     pub fn load(path: &Path) -> Settings {

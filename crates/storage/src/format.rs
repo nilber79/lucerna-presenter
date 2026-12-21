@@ -92,6 +92,13 @@ pub struct MediaData {
     /// Start again when it ends.
     #[serde(default)]
     pub looping: bool,
+    /// The item's own sound level in dB (0: as it is).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trim_db: i32,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 impl PresentationFile {
@@ -119,6 +126,7 @@ impl PresentationFile {
                                 background: slide.background.as_ref().map(|media| MediaData {
                                     path: media_path(&media.path),
                                     looping: media.looping,
+                                    trim_db: media.trim_db,
                                 }),
                             })
                             .collect(),
@@ -148,9 +156,13 @@ impl PresentationFile {
                             id: SlideId(slide.id),
                             elements: slide.elements.into_iter().map(Element::from).collect(),
                             stage_notes: slide.stage_notes,
-                            background: slide.background.map(|media| MediaRef {
-                                path: media_path(&media.path),
-                                looping: media.looping,
+                            background: slide.background.map(|media| {
+                                MediaRef {
+                                    path: media_path(&media.path),
+                                    looping: media.looping,
+                                    trim_db: 0,
+                                }
+                                .with_trim(media.trim_db)
                             }),
                         })
                         .collect(),

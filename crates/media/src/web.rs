@@ -24,7 +24,9 @@ use cef::{args::Args, *};
 use lucerna_core::MediaRef;
 
 use crate::{
-    AudioOutput, OpenError, Player, PlayerState, PlayerStats, VideoFrame, audio::PacketPlayer,
+    AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
+    audio::PacketPlayer,
+    mixer::{MixerInput, SourceKind, Trim},
 };
 
 /// The size pages are laid out and drawn at, in pixels.
@@ -128,9 +130,11 @@ struct Shared {
     closed: AtomicBool,
     /// Where the page's sound goes. Chromium hands the sound to us instead
     /// of playing it itself, so it follows the operator's device choice.
-    output: Mutex<AudioOutput>,
+    route: Mutex<Option<AudioRoute>>,
     /// The page's sound while a stream is running.
-    sound: Mutex<Option<PacketPlayer>>,
+    sound: Mutex<Option<PageSoundOut>>,
+    /// The page's own sound level in the mixer.
+    trim: Trim,
     /// Why the page's sound couldn't play, for the operator.
     sound_error: Mutex<Option<String>>,
 }
@@ -149,10 +153,11 @@ pub struct WebPage {
 
 impl WebPage {
     /// Starts CEF if needed and opens the page.
-    pub fn open(media: &MediaRef, output: &AudioOutput) -> Result<Self, OpenError> {
+    pub fn open(media: &MediaRef, route: &AudioRoute) -> Result<Self, OpenError> {
         start()?;
         let shared = Arc::new(Shared {
-            output: Mutex::new(output.clone()),
+            route: Mutex::new(Some(route.clone())),
+            trim: Trim::new(media.trim_db),
             ..Shared::default()
         });
         let url = page_url(&media.path)?;
@@ -197,15 +202,29 @@ impl Player for WebPage {
     fn pause(&self) {}
 
     fn set_audio(&self, output: &AudioOutput) {
-        *self.shared.output.lock().unwrap_or_else(|e| e.into_inner()) = output.clone();
+        {
+            let mut route = self.shared.route.lock().unwrap_or_else(|e| e.into_inner());
+            match route.as_mut() {
+                Some(AudioRoute::Device(current)) => *current = output.clone(),
+                // The mixer has its own device, fader and mute.
+                _ => return,
+            }
+        }
         let sound = self.shared.sound.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(Err(error)) = sound.as_ref().map(|sound| sound.set_output(output)) {
+        if let Some(Err(error)) = sound.as_ref().map(|sound| match sound {
+            PageSoundOut::Direct(player) => player.set_output(output),
+            PageSoundOut::Mixed(_) => Ok(()),
+        }) {
             *self
                 .shared
                 .sound_error
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
         }
+    }
+
+    fn set_trim(&self, trim_db: i32) {
+        self.shared.trim.set_db(trim_db);
     }
 
     fn state(&self) -> PlayerState {
@@ -401,6 +420,30 @@ wrap_life_span_handler! {
     }
 }
 
+/// Where a running page sound stream goes.
+enum PageSoundOut {
+    /// Its own device output (no mixer).
+    Direct(PacketPlayer),
+    /// The mixer's Web pages strip.
+    Mixed(MixerInput),
+}
+
+impl PageSoundOut {
+    fn channels(&self) -> usize {
+        match self {
+            PageSoundOut::Direct(player) => player.channels(),
+            PageSoundOut::Mixed(input) => input.channels(),
+        }
+    }
+
+    fn push(&self, planes: &[&[f32]]) {
+        match self {
+            PageSoundOut::Direct(player) => player.push(planes),
+            PageSoundOut::Mixed(input) => input.push_planar(planes),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct PageSound {
     shared: Arc<Shared>,
@@ -430,8 +473,17 @@ wrap_audio_handler! {
         ) {
             let shared = &self.handler.shared;
             let rate = params.map_or(0, |p| p.sample_rate.max(0) as u32);
-            let output = shared.output.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let started = PacketPlayer::start(rate, channels.max(0) as usize, &output);
+            let route = shared.route.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let channels = channels.max(0) as usize;
+            let started = match route {
+                Some(AudioRoute::Mixer(mixer)) => mixer
+                    .connect(SourceKind::Web, rate, channels, &shared.trim)
+                    .map(PageSoundOut::Mixed),
+                Some(AudioRoute::Device(output)) => {
+                    PacketPlayer::start(rate, channels, &output).map(PageSoundOut::Direct)
+                }
+                None => return,
+            };
             let mut sound = shared.sound.lock().unwrap_or_else(|e| e.into_inner());
             match started {
                 Ok(player) => *sound = Some(player),

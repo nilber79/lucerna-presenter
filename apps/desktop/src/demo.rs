@@ -23,6 +23,7 @@ fn clip(name: &str, looping: bool) -> MediaRef {
     MediaRef {
         path: clips_dir().join(name).to_string_lossy().into_owned(),
         looping,
+        trim_db: 0,
     }
 }
 
@@ -33,6 +34,7 @@ fn clock_page() -> MediaRef {
     MediaRef {
         path: format!("data:text/html;base64,{}", base64(html)),
         looping: true,
+        trim_db: 0,
     }
 }
 

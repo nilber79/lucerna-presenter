@@ -17,6 +17,11 @@ use lucerna_core::MediaRef;
 mod audio;
 #[cfg(feature = "gstreamer")]
 mod gst;
+#[cfg(feature = "gstreamer")]
+mod mixer;
+
+#[cfg(feature = "gstreamer")]
+pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};
 
 #[cfg(feature = "gstreamer")]
 pub use audio::output_devices;
@@ -59,6 +64,9 @@ pub struct AudioDevice {
     pub id: String,
     /// Name for the operator, as the system shows it.
     pub name: String,
+    /// How many output channels it takes (2 for stereo, 8 for an
+    /// interface with eight outputs).
+    pub channels: u32,
 }
 
 /// Where media sound goes and how loud. These are app settings, not part
@@ -79,6 +87,28 @@ impl Default for AudioOutput {
             device: None,
             volume: 1.0,
             muted: false,
+        }
+    }
+}
+
+/// Where a player's sound goes.
+#[derive(Debug, Clone)]
+pub enum AudioRoute {
+    /// Straight to a device, without the mixer.
+    Device(AudioOutput),
+    /// Into the mixer, on the strip for the player's kind of source.
+    #[cfg(feature = "gstreamer")]
+    Mixer(Mixer),
+}
+
+impl AudioRoute {
+    /// The device, volume and mute this route ends at, for players that
+    /// can't feed the mixer (libmpv).
+    pub fn output(&self) -> AudioOutput {
+        match self {
+            AudioRoute::Device(output) => output.clone(),
+            #[cfg(feature = "gstreamer")]
+            AudioRoute::Mixer(mixer) => mixer.main_output(),
         }
     }
 }
@@ -163,13 +193,18 @@ pub trait Player: Send {
     fn latest_frame(&self) -> Option<Arc<VideoFrame>>;
     /// Numbers for the measurement overlay.
     fn stats(&self) -> PlayerStats;
-    /// Applies a new device, volume or mute while playing.
+    /// Applies a new device, volume or mute while playing (players that
+    /// feed the mixer ignore it: the mixer has those controls).
     fn set_audio(&self, output: &AudioOutput);
     /// Whether the chosen device wasn't found, so sound plays on the system
     /// default instead.
     fn audio_device_missing(&self) -> bool {
         false
     }
+    /// Sets this item's own sound level (its trim, in dB) while playing.
+    /// Only sound that goes through the mixer has a trim; other players
+    /// ignore it.
+    fn set_trim(&self, _trim_db: i32) {}
 }
 
 /// Why a player couldn't be created.
@@ -189,20 +224,22 @@ impl std::error::Error for OpenError {}
 pub fn open(
     media: &MediaRef,
     backend: Backend,
-    output: &AudioOutput,
+    route: &AudioRoute,
 ) -> Result<Box<dyn Player>, OpenError> {
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     if web::is_web(media) {
-        return web::WebPage::open(media, output).map(|p| Box::new(p) as Box<dyn Player>);
+        return web::WebPage::open(media, route).map(|p| Box::new(p) as Box<dyn Player>);
     }
     match backend {
         #[cfg(feature = "mpv")]
-        Backend::Mpv => mpv::MpvPlayer::open(media, output).map(|p| Box::new(p) as Box<dyn Player>),
+        Backend::Mpv => {
+            mpv::MpvPlayer::open(media, &route.output()).map(|p| Box::new(p) as Box<dyn Player>)
+        }
         #[cfg(not(feature = "mpv"))]
         Backend::Mpv => Err(OpenError("this build has no libmpv backend".into())),
         #[cfg(feature = "gstreamer")]
         Backend::Gstreamer => {
-            gst::GstPlayer::open(media, output).map(|p| Box::new(p) as Box<dyn Player>)
+            gst::GstPlayer::open(media, route).map(|p| Box::new(p) as Box<dyn Player>)
         }
         #[cfg(not(feature = "gstreamer"))]
         Backend::Gstreamer => Err(OpenError("this build has no GStreamer backend".into())),

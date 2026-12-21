@@ -48,7 +48,32 @@ fn describe(device: &gst::Device) -> AudioDevice {
     AudioDevice {
         id: device_id(device),
         name: device.display_name().to_string(),
+        channels: device_channels(device),
     }
+}
+
+/// How many output channels a device takes: the most its caps allow, or 2
+/// when the caps don't say.
+fn device_channels(device: &gst::Device) -> u32 {
+    let Some(caps) = device.caps() else {
+        return 2;
+    };
+    caps.iter()
+        .filter_map(|structure| {
+            let value = structure.value("channels").ok()?;
+            if let Ok(fixed) = value.get::<i32>() {
+                return Some(fixed);
+            }
+            if let Ok(range) = value.get::<gst::IntRange<i32>>() {
+                return Some(range.max());
+            }
+            if let Ok(list) = value.get::<gst::List>() {
+                return list.iter().filter_map(|v| v.get::<i32>().ok()).max();
+            }
+            None
+        })
+        .max()
+        .map_or(2, |most| most.max(1) as u32)
 }
 
 fn monitor() -> Result<Vec<gst::Device>, OpenError> {
@@ -75,23 +100,84 @@ fn device_id(device: &gst::Device) -> String {
         .unwrap_or_else(|| device.display_name().to_string())
 }
 
+/// A sink element and what was found when making it.
+struct MadeSink {
+    element: gst::Element,
+    /// The chosen device wasn't there, so this is the system default.
+    missing: bool,
+    /// How many channels the device takes.
+    channels: u32,
+}
+
 /// Makes the sink element for `device`: the chosen device if it is still
-/// there, otherwise the system default. The flag says whether the chosen
-/// device was missing.
-fn make_sink(device: Option<&str>) -> Result<(gst::Element, bool), OpenError> {
+/// there, otherwise the system default.
+fn make_sink(device: Option<&str>) -> Result<MadeSink, OpenError> {
     if let Some(id) = device {
         let found = monitor()?
             .into_iter()
             .find(|candidate| device_id(candidate) == id)
-            .and_then(|candidate| candidate.create_element(None).ok());
-        if let Some(sink) = found {
-            return Ok((sink, false));
+            .and_then(|candidate| {
+                let channels = device_channels(&candidate);
+                candidate
+                    .create_element(None)
+                    .ok()
+                    .map(|element| (element, channels))
+            });
+        if let Some((element, channels)) = found {
+            return Ok(MadeSink {
+                element,
+                missing: false,
+                channels,
+            });
         }
     }
-    let sink = gst::ElementFactory::make("autoaudiosink")
+    let element = gst::ElementFactory::make("autoaudiosink")
         .build()
         .map_err(|_| OpenError("GStreamer has no audio output (autoaudiosink)".into()))?;
-    Ok((sink, device.is_some()))
+    Ok(MadeSink {
+        element,
+        missing: device.is_some(),
+        channels: 2,
+    })
+}
+
+/// The elements that place stereo sound on one pair of a device's channels
+/// (`pair` 1 is channels 3–4, 2 is 5–6 and so on), silence on the others:
+/// stereo in, `channels` out, mapped by a mix matrix. Empty for pair 0 or a
+/// pair the device doesn't have; sound then goes to the device as usual.
+fn pair_elements(pair: u32, channels: u32) -> Result<Vec<gst::Element>, OpenError> {
+    let first = pair as usize * 2;
+    let channels = channels as usize;
+    if pair == 0 || first + 2 > channels {
+        return Ok(Vec::new());
+    }
+    let caps = |count: usize| {
+        gst::Caps::builder("audio/x-raw")
+            .field("channels", count as i32)
+            .build()
+    };
+    let stereo = gst::ElementFactory::make("capsfilter")
+        .property("caps", caps(2))
+        .build()
+        .map_err(|_| OpenError("GStreamer has no capsfilter".into()))?;
+    // One row per output channel, one column per input channel (left,
+    // right): output `first` takes left, `first + 1` takes right.
+    let matrix = gst::Array::new((0..channels).map(|out| {
+        gst::Array::new((0..2).map(|input| {
+            let gain: f32 = if out == first + input { 1.0 } else { 0.0 };
+            gain.to_send_value()
+        }))
+        .to_send_value()
+    }));
+    let place = gst::ElementFactory::make("audioconvert")
+        .property("mix-matrix", matrix)
+        .build()
+        .map_err(|_| OpenError("GStreamer has no audioconvert".into()))?;
+    let wide = gst::ElementFactory::make("capsfilter")
+        .property("caps", caps(channels))
+        .build()
+        .map_err(|_| OpenError("GStreamer has no capsfilter".into()))?;
+    Ok(vec![stereo, place, wide])
 }
 
 /// The end of an audio chain: converts whatever arrives and plays it to one
@@ -101,17 +187,58 @@ pub(crate) struct DeviceSink {
     bin: gst::Bin,
     volume: gst::Element,
     resample: gst::Element,
-    sink: Mutex<gst::Element>,
+    /// What follows the resampler: the pair elements, if any, then the
+    /// device element.
+    tail: Mutex<Vec<gst::Element>>,
     device: Mutex<Option<String>>,
+    /// The channel pair asked for (0 is channels 1–2).
+    pair: Mutex<u32>,
     missing: Mutex<bool>,
+    /// Plays to no device: sound is taken at the right pace and dropped.
+    off: Mutex<bool>,
+}
+
+/// A sink that takes sound at playing pace and drops it, for an output
+/// that is switched off.
+fn silent_sink() -> Result<gst::Element, OpenError> {
+    gst::ElementFactory::make("fakesink")
+        .property("sync", true)
+        .build()
+        .map_err(|_| OpenError("GStreamer has no fakesink".into()))
 }
 
 impl DeviceSink {
+    /// An output that is switched off until [`DeviceSink::switch`] turns
+    /// it on.
+    pub fn new_off() -> Result<Self, OpenError> {
+        crate::gst::init()?;
+        let sink = Self::with_sink(silent_sink()?, None, false)?;
+        *sink.off.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        Ok(sink)
+    }
+
+    /// Whether this output is switched off.
+    pub fn is_off(&self) -> bool {
+        *self.off.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Switches the output off: sound to it is dropped.
+    pub fn turn_off(&self) -> Result<(), OpenError> {
+        if self.is_off() {
+            return Ok(());
+        }
+        *self.off.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        *self.device.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.missing.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        self.replace_tail(vec![silent_sink()?])
+    }
+
     /// Plays to `device` (an [`AudioDevice::id`]), or the system default
     /// for `None` or a device that isn't there any more.
     pub fn new(device: Option<&str>) -> Result<Self, OpenError> {
-        let (sink, missing) = make_sink(device)?;
-        Self::with_sink(sink, device, missing)
+        crate::gst::init()?;
+        let made = make_sink(device)?;
+        Self::with_sink(made.element, device, made.missing)
     }
 
     fn with_sink(
@@ -130,7 +257,7 @@ impl DeviceSink {
         // sound moves to another device.
         let volume = make("volume")?;
         let resample = make("audioresample")?;
-        let bin = gst::Bin::with_name("lucerna-audio-out");
+        let bin = gst::Bin::new();
         bin.add_many([&convert, &volume, &resample, &sink])
             .and_then(|()| gst::Element::link_many([&convert, &volume, &resample, &sink]))
             .map_err(|_| OpenError("could not build the audio output".into()))?;
@@ -145,9 +272,11 @@ impl DeviceSink {
             bin,
             volume,
             resample,
-            sink: Mutex::new(sink),
+            tail: Mutex::new(vec![sink]),
             device: Mutex::new(device.map(str::to_string)),
+            pair: Mutex::new(0),
             missing: Mutex::new(missing),
+            off: Mutex::new(false),
         })
     }
 
@@ -185,56 +314,84 @@ impl DeviceSink {
     /// system default instead. The chosen device is marked missing; when it
     /// is connected again, [`DeviceSink::switch`] moves back to it.
     pub fn fall_back_to_default(&self) -> Result<(), OpenError> {
-        let (sink, _) = make_sink(None)?;
+        let made = make_sink(None)?;
         *self.device.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.missing.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        self.replace_sink(sink)
+        // The default device's channels are unknown: plain stereo there.
+        self.replace_tail(vec![made.element])
     }
 
     /// Moves the sound to `device` without stopping playback. The old
     /// device's clock goes away with it; the owner must answer the
     /// pipeline's clock-lost message by pausing and playing again.
     pub fn switch(&self, device: Option<&str>) -> Result<(), OpenError> {
-        if self
-            .device
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_deref()
-            == device
+        self.switch_pair(device, 0)
+    }
+
+    /// Like [`DeviceSink::switch`], and puts the sound on one pair of the
+    /// device's channels: `pair` 0 is channels 1–2, 1 is 3–4 and so on. A
+    /// pair the device doesn't have (or the system default, standing in for
+    /// a missing device) plays as plain stereo.
+    pub fn switch_pair(&self, device: Option<&str>, pair: u32) -> Result<(), OpenError> {
+        if !self.is_off()
+            && self
+                .device
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_deref()
+                == device
+            && *self.pair.lock().unwrap_or_else(|e| e.into_inner()) == pair
         {
             return Ok(());
         }
-        let (new_sink, missing) = make_sink(device)?;
+        *self.off.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        let made = make_sink(device)?;
         *self.device.lock().unwrap_or_else(|e| e.into_inner()) = device.map(str::to_string);
-        *self.missing.lock().unwrap_or_else(|e| e.into_inner()) = missing;
-        self.replace_sink(new_sink)
+        *self.missing.lock().unwrap_or_else(|e| e.into_inner()) = made.missing;
+        *self.pair.lock().unwrap_or_else(|e| e.into_inner()) = pair;
+        let pair = if made.missing { 0 } else { pair };
+        let mut tail = pair_elements(pair, made.channels)?;
+        tail.push(made.element);
+        self.replace_tail(tail)
     }
 
-    fn replace_sink(&self, new_sink: gst::Element) -> Result<(), OpenError> {
+    /// Replaces everything after the resampler with `new_tail`, linked in
+    /// order, without stopping playback.
+    fn replace_tail(&self, new_tail: Vec<gst::Element>) -> Result<(), OpenError> {
         let pad = self
             .resample
             .static_pad("src")
             .ok_or_else(|| OpenError("audioresample has no src pad".into()))?;
         let bin = self.bin.clone();
         let resample = self.resample.clone();
-        let old_sink = self.sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        *self.sink.lock().unwrap_or_else(|e| e.into_inner()) = new_sink.clone();
+        let old_tail = std::mem::replace(
+            &mut *self.tail.lock().unwrap_or_else(|e| e.into_inner()),
+            new_tail.clone(),
+        );
         // Swap when no buffer is passing through, which is at once if the
         // pipeline isn't running.
-        let pending = Mutex::new(Some((old_sink, new_sink)));
+        let pending = Mutex::new(Some((old_tail, new_tail)));
         pad.add_probe(gst::PadProbeType::IDLE, move |_, _| {
-            let Some((old_sink, new_sink)) =
+            let Some((old_tail, new_tail)) =
                 pending.lock().unwrap_or_else(|e| e.into_inner()).take()
             else {
                 return gst::PadProbeReturn::Remove;
             };
-            resample.unlink(&old_sink);
+            if let Some(first) = old_tail.first() {
+                resample.unlink(first);
+            }
             // Leaving PAUSED posts clock-lost if the pipeline used this
             // device's clock; the owner restarts the clock on that message.
-            let _ = old_sink.set_state(gst::State::Null);
-            let _ = bin.remove(&old_sink);
-            if bin.add(&new_sink).is_ok() && resample.link(&new_sink).is_ok() {
-                let _ = new_sink.sync_state_with_parent();
+            for element in &old_tail {
+                let _ = element.set_state(gst::State::Null);
+                let _ = bin.remove(element);
+            }
+            let mut chain = vec![resample.clone()];
+            chain.extend(new_tail.iter().cloned());
+            if bin.add_many(&new_tail).is_ok() && gst::Element::link_many(&chain).is_ok() {
+                for element in new_tail.iter().rev() {
+                    let _ = element.sync_state_with_parent();
+                }
             }
             gst::PadProbeReturn::Remove
         });
@@ -249,7 +406,22 @@ impl DeviceSink {
     #[cfg(test)]
     pub fn switch_to_test_sink(&self, sink: gst::Element) -> Result<(), OpenError> {
         *self.device.lock().unwrap_or_else(|e| e.into_inner()) = Some("test-b".into());
-        self.replace_sink(sink)
+        self.replace_tail(vec![sink])
+    }
+
+    /// Moves to a test sink that takes `channels` channels, on `pair`.
+    #[cfg(test)]
+    pub fn switch_to_test_device(
+        &self,
+        sink: gst::Element,
+        channels: u32,
+        pair: u32,
+    ) -> Result<(), OpenError> {
+        *self.device.lock().unwrap_or_else(|e| e.into_inner()) = Some("test-wide".into());
+        *self.pair.lock().unwrap_or_else(|e| e.into_inner()) = pair;
+        let mut tail = pair_elements(pair, channels)?;
+        tail.push(sink);
+        self.replace_tail(tail)
     }
 }
 
@@ -418,5 +590,119 @@ impl Drop for PacketPlayer {
         if let Some(thread) = self.bus_thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Loudness of each channel in the samples an 8-channel sink got.
+    fn channel_energy(sink: &gstreamer_app::AppSink) -> Vec<f32> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut energy = vec![0.0f32; 8];
+        let mut samples = 0;
+        while samples < 4_800 {
+            assert!(Instant::now() < deadline, "no sound on the wide device");
+            let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(500)) else {
+                continue;
+            };
+            let caps = sample.caps().expect("caps");
+            let channels = caps
+                .structure(0)
+                .and_then(|s| s.get::<i32>("channels").ok());
+            assert_eq!(channels, Some(8), "the device gets all its channels");
+            let buffer = sample.buffer().expect("buffer");
+            let map = buffer.map_readable().expect("readable");
+            for frame in map.as_chunks::<32>().0 {
+                for (channel, bytes) in frame.as_chunks::<4>().0.iter().enumerate() {
+                    let value = f32::from_ne_bytes(*bytes);
+                    energy[channel] += value.abs();
+                }
+                samples += 1;
+            }
+        }
+        energy
+    }
+
+    /// Stereo sound moved, while playing, onto channels 3–4 of a device
+    /// with eight outputs plays there and nowhere else.
+    #[test]
+    fn stereo_goes_to_the_chosen_channel_pair() {
+        crate::gst::init().expect("GStreamer starts");
+        let pipeline = gst::Pipeline::new();
+        let source = gst::ElementFactory::make("audiotestsrc")
+            .property("is-live", true)
+            .build()
+            .expect("audiotestsrc");
+        let stereo = gst::ElementFactory::make("capsfilter")
+            .property(
+                "caps",
+                gst::Caps::builder("audio/x-raw")
+                    .field("channels", 2)
+                    .field("rate", 48_000)
+                    .build(),
+            )
+            .build()
+            .expect("capsfilter");
+        let first = gst::ElementFactory::make("fakesink")
+            .property("sync", true)
+            .build()
+            .expect("fakesink");
+        let output = DeviceSink::for_test(first).expect("output");
+        let out = output.element();
+        pipeline.add_many([&source, &stereo, &out]).expect("add");
+        gst::Element::link_many([&source, &stereo, &out]).expect("link");
+        pipeline.set_state(gst::State::Playing).expect("plays");
+        std::thread::sleep(Duration::from_millis(200));
+
+        let wide = gstreamer_app::AppSink::builder()
+            .caps(
+                &gst::Caps::builder("audio/x-raw")
+                    .field(
+                        "format",
+                        if cfg!(target_endian = "little") {
+                            "F32LE"
+                        } else {
+                            "F32BE"
+                        },
+                    )
+                    .field("layout", "interleaved")
+                    .field("channels", 8)
+                    // 7.1, as a Windows device lists its channels.
+                    .field("channel-mask", gst::Bitmask::new(0x63f))
+                    .build(),
+            )
+            .sync(false)
+            .build();
+        output
+            .switch_to_test_device(wide.clone().upcast(), 8, 1)
+            .expect("moves to the wide device");
+        let energy = channel_energy(&wide);
+        let _ = pipeline.set_state(gst::State::Null);
+
+        for (channel, level) in energy.iter().enumerate() {
+            if channel == 2 || channel == 3 {
+                assert!(*level > 100.0, "channel {} silent: {energy:?}", channel + 1);
+            } else {
+                assert!(
+                    *level < 0.001,
+                    "channel {} not silent: {energy:?}",
+                    channel + 1
+                );
+            }
+        }
+    }
+
+    /// Pair 0, and a pair the device doesn't have, add nothing.
+    #[test]
+    fn pair_elements_only_for_a_real_pair() {
+        crate::gst::init().expect("GStreamer starts");
+        assert!(pair_elements(0, 8).expect("ok").is_empty());
+        assert!(pair_elements(1, 2).expect("ok").is_empty());
+        assert!(pair_elements(4, 8).expect("ok").is_empty());
+        assert_eq!(pair_elements(3, 8).expect("ok").len(), 3);
     }
 }

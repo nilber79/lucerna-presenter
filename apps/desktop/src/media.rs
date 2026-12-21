@@ -17,7 +17,11 @@ use std::{
 use gpui::{Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
 use lucerna_core::{Cursor, MediaRef};
-use lucerna_media::{AudioDevice, AudioOutput, Backend, Player, PlayerState, PlayerStats};
+use lucerna_media::{
+    AudioDevice, AudioOutput, AudioRoute, Backend, MIXES, Meter, MixOutput, Mixer, Player,
+    PlayerState, PlayerStats, SourceKind, StripLevel,
+};
+use lucerna_storage::settings::Settings;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::{live::Live, settings::AppSettings};
@@ -54,6 +58,12 @@ pub struct Media {
     /// What players were last told: the chosen device while it is
     /// connected, the system default while it isn't.
     applied: AudioOutput,
+    /// The app settings, for the mixer's strips, extra mixes and sound
+    /// delay.
+    setup: Settings,
+    /// The mixer every player's sound goes through, or `None` if it
+    /// couldn't start (then players play straight to the device).
+    mixer: Option<Mixer>,
     /// The computer's audio outputs, once listed.
     devices: Option<Vec<AudioDevice>>,
     /// The device listing running now, if any.
@@ -83,9 +93,12 @@ impl Media {
         let observe = cx.observe(&live, |media, _, cx| media.sync(cx));
         let observe_settings = cx.observe(&settings, |media, settings, cx| {
             let output = audio_output(settings.read(cx));
+            media.setup = settings.read(cx).get().clone();
             media.set_output(output, cx);
+            media.apply_mixer_setup();
         });
         let output = audio_output(settings.read(cx));
+        let setup = settings.read(cx).get().clone();
         // Outputs redraw every display frame only while video moves. Tell
         // them whenever that changes (a video starting, ending, pausing or
         // looping), or an output that stopped redrawing would freeze on its
@@ -128,7 +141,15 @@ impl Media {
             last_error: None,
             overlay: false,
             measure: Measure::new(),
+            mixer: match Mixer::start(&output) {
+                Ok(mixer) => Some(mixer),
+                Err(error) => {
+                    eprintln!("Mixer didn't start, playing straight to the device: {error}");
+                    None
+                }
+            },
             applied: output.clone(),
+            setup,
             output,
             devices: None,
             listing: None,
@@ -137,6 +158,7 @@ impl Media {
             _observe_settings: observe_settings,
             _watch: watch,
         };
+        media.apply_mixer_setup();
         media.sync(cx);
         media.refresh_devices(cx);
         media
@@ -166,6 +188,7 @@ impl Media {
                 if media.devices.as_ref() != Some(&devices) {
                     media.devices = Some(devices);
                     media.apply_output(cx);
+                    media.apply_mixer_setup();
                     cx.notify();
                 }
             });
@@ -202,8 +225,20 @@ impl Media {
             return;
         }
         self.applied = output;
-        if let Some(current) = &self.current {
+        if let Some(mixer) = &self.mixer {
+            if let Err(error) = mixer.set_main_output(&self.applied, self.setup.channel_pair) {
+                self.last_error = Some(error.to_string());
+            }
+        } else if let Some(current) = &self.current {
             current.player.set_audio(&self.applied);
+        }
+    }
+
+    /// Where new players send their sound.
+    fn route(&self) -> AudioRoute {
+        match &self.mixer {
+            Some(mixer) => AudioRoute::Mixer(mixer.clone()),
+            None => AudioRoute::Device(self.applied.clone()),
         }
     }
 
@@ -217,9 +252,96 @@ impl Media {
     pub fn device_missing(&self) -> bool {
         self.chosen_missing()
             || self
+                .mixer
+                .as_ref()
+                .is_some_and(|mixer| mixer.device_missing(0))
+            || self
                 .current
                 .as_ref()
                 .is_some_and(|c| c.player.audio_device_missing())
+    }
+
+    /// Whether a device is known to be disconnected.
+    fn is_unplugged(&self, device: Option<&String>) -> bool {
+        match (device, &self.devices) {
+            (Some(id), Some(devices)) => !devices.iter().any(|d| &d.id == id),
+            _ => false,
+        }
+    }
+
+    /// Whether extra mix `index` (0 is Mix 2) is on but can't reach its
+    /// chosen device, so it plays on the system default.
+    pub fn mix_device_missing(&self, index: usize) -> bool {
+        let mix = self.setup.mix(index);
+        mix.enabled
+            && (self.is_unplugged(mix.device.as_ref())
+                || self
+                    .mixer
+                    .as_ref()
+                    .is_some_and(|mixer| mixer.device_missing(index + 1)))
+    }
+
+    /// Applies the strips, extra mixes and sound delay from the settings.
+    fn apply_mixer_setup(&mut self) {
+        let Some(mixer) = &self.mixer else {
+            return;
+        };
+        for (kind, strip) in [
+            (SourceKind::Video, &self.setup.strips.video),
+            (SourceKind::Web, &self.setup.strips.web),
+        ] {
+            mixer.set_strip(
+                kind,
+                StripLevel {
+                    volume: strip.volume,
+                    muted: strip.muted,
+                },
+            );
+            for index in 0..MIXES {
+                mixer.set_send(kind, index, strip.sends_to(index));
+            }
+        }
+        for index in 0..MIXES - 1 {
+            let mix = self.setup.mix(index);
+            let device = if self.is_unplugged(mix.device.as_ref()) {
+                None
+            } else {
+                mix.device.clone()
+            };
+            let output = MixOutput {
+                enabled: mix.enabled,
+                output: AudioOutput {
+                    device,
+                    volume: mix.volume,
+                    muted: mix.muted,
+                },
+                pair: mix.channel_pair,
+            };
+            if let Err(error) = mixer.set_mix(index + 1, &output) {
+                self.last_error = Some(error.to_string());
+            }
+        }
+        if let Err(error) = mixer.set_main_output(&self.applied, self.setup.channel_pair) {
+            self.last_error = Some(error.to_string());
+        }
+        mixer.set_sound_delay(self.setup.sound_delay_ms);
+    }
+
+    /// Whether any mixer meter shows sound, so the operator window keeps
+    /// its meters moving.
+    pub fn sound_moving(&self) -> bool {
+        self.mixer.as_ref().is_some_and(|mixer| {
+            SourceKind::ALL
+                .iter()
+                .map(|kind| Meter::Strip(*kind))
+                .chain((0..MIXES).map(Meter::Mix))
+                .any(|meter| mixer.peak(meter).is_some_and(|db| db > -70.0))
+        })
+    }
+
+    /// The mixer, if it is running.
+    pub fn mixer(&self) -> Option<&Mixer> {
+        self.mixer.as_ref()
     }
 
     fn set_output(&mut self, output: AudioOutput, cx: &mut Context<Self>) {
@@ -257,7 +379,18 @@ impl Media {
             }
         }
         let wanted = self.wanted(cx);
-        if self.current.as_ref().map(|c| &c.media) == wanted.as_ref() {
+        if let (Some(current), Some(wanted)) = (self.current.as_mut(), wanted.as_ref())
+            && current.media.same_source(wanted)
+        {
+            // Same video or page: only its trim may have changed, which
+            // doesn't need it opened again.
+            if current.media.trim_db != wanted.trim_db {
+                current.player.set_trim(wanted.trim_db);
+                current.media.trim_db = wanted.trim_db;
+            }
+            return;
+        }
+        if self.current.is_none() && wanted.is_none() {
             return;
         }
         if let Some(image) = self.current.take().and_then(|old| old.image) {
@@ -265,7 +398,7 @@ impl Media {
         }
         self.measure.reset();
         if let Some(media) = wanted {
-            match lucerna_media::open(&media, self.backend, &self.applied) {
+            match lucerna_media::open(&media, self.backend, &self.route()) {
                 Ok(player) => {
                     self.last_error = None;
                     self.current = Some(Current {
@@ -460,7 +593,24 @@ impl Media {
             ms(m.last_latency)
         ));
         lines.push(format!("App CPU: {}", m.cpu()));
+        lines.push(sound_path(self.mixer.as_ref(), self.backend));
         lines
+    }
+}
+
+/// How sound travels, for the overlay: through the mixer (and how long
+/// video is held back to stay in step), or straight to the device.
+fn sound_path(mixer: Option<&Mixer>, backend: Backend) -> String {
+    match mixer {
+        Some(_) if backend == Backend::Mpv => {
+            "Sound: libmpv plays straight to the device (not through the mixer)".into()
+        }
+        Some(mixer) => format!(
+            "Sound: through the mixer ({:.0} ms); video held back {:.0} ms to match",
+            ms(mixer.delay()),
+            mixer.video_hold_back_ms()
+        ),
+        None => "Sound: straight to the device (mixer not running)".into(),
     }
 }
 
