@@ -5,10 +5,17 @@
 use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task};
-use lucerna_core::{Command, Cursor};
-use lucerna_remote::{Action, Extra, Server};
+use lucerna_core::{Command, Cursor, Step};
+use lucerna_remote::{Action, Extra, Lists, Server, Which};
 
-use crate::{live::Live, media::Media, settings::AppSettings, timers::Timers};
+use crate::{
+    live::Live,
+    media::Media,
+    outputs::{Outputs, Status},
+    sequences::Sequences,
+    settings::AppSettings,
+    timers::Timers,
+};
 
 /// How often actions from browsers are picked up.
 const POLL: Duration = Duration::from_millis(50);
@@ -19,6 +26,8 @@ pub struct Remote {
     media: Entity<Media>,
     settings: Entity<AppSettings>,
     timers: Entity<Timers>,
+    sequences: Entity<Sequences>,
+    outputs: Entity<Outputs>,
     server: Option<Server>,
     /// Why the server isn't running although it should, for the operator.
     error: Option<String>,
@@ -27,7 +36,7 @@ pub struct Remote {
     /// The last state published, without its version, and its version.
     last: String,
     version: u64,
-    _observers: [Subscription; 4],
+    _observers: [Subscription; 6],
     _poll: Task<()>,
 }
 
@@ -38,6 +47,8 @@ impl Remote {
         media: Entity<Media>,
         settings: Entity<AppSettings>,
         timers: Entity<Timers>,
+        sequences: Entity<Sequences>,
+        outputs: Entity<Outputs>,
         cx: &mut Context<Self>,
     ) -> Self {
         let observers = [
@@ -45,6 +56,8 @@ impl Remote {
             cx.observe(&live, |this, _, cx| this.publish(cx)),
             cx.observe(&media, |this, _, cx| this.publish(cx)),
             cx.observe(&timers, |this, _, cx| this.publish(cx)),
+            cx.observe(&sequences, |this, _, cx| this.publish(cx)),
+            cx.observe(&outputs, |this, _, cx| this.publish(cx)),
         ];
         let poll = cx.spawn(async move |this, cx| {
             loop {
@@ -59,6 +72,8 @@ impl Remote {
             media,
             settings,
             timers,
+            sequences,
+            outputs,
             server: None,
             error: None,
             running_with: None,
@@ -110,6 +125,15 @@ impl Remote {
                 running.1 = pin.clone();
             }
         }
+        let osc = self.settings.read(cx).get().osc_enabled;
+        if let Some(server) = &mut self.server
+            && server.osc_port().is_some() != osc
+        {
+            self.error = server.set_osc(osc).err();
+            cx.notify();
+        }
+        // Names of actions, looks and so on may have changed.
+        self.publish(cx);
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
@@ -136,6 +160,7 @@ impl Remote {
                 .background_status(cx)
                 .and_then(|s| s.playlist)
                 .map(|p| format!("{}, {} of {}", p.name, p.position, p.count)),
+            lists: self.lists(cx),
         };
         // Browsers redraw only when the version changes, so it changes only
         // when something they show does.
@@ -146,6 +171,97 @@ impl Remote {
         self.last = unversioned;
         self.version += 1;
         server.publish(lucerna_remote::state_json(&snapshot, &extra, self.version));
+    }
+
+    fn lists(&self, cx: &Context<Self>) -> Lists {
+        let settings = self.settings.read(cx).get();
+        Lists {
+            actions: self
+                .sequences
+                .read(cx)
+                .list()
+                .iter()
+                .map(|a| (a.id, a.name.clone()))
+                .collect(),
+            timers: self
+                .timers
+                .read(cx)
+                .list()
+                .into_iter()
+                .map(|t| (t.id, t.name))
+                .collect(),
+            playlists: settings
+                .playlists
+                .iter()
+                .map(|p| (p.id, p.name.clone()))
+                .collect(),
+            messages: settings
+                .messages
+                .iter()
+                .map(|m| (m.id, m.name.clone()))
+                .collect(),
+            looks: settings
+                .looks
+                .iter()
+                .map(|l| (l.id, l.name.clone()))
+                .collect(),
+            outputs: self
+                .outputs
+                .read(cx)
+                .list()
+                .into_iter()
+                .map(|o| (o.id, o.name, matches!(o.status, Status::Live(_))))
+                .collect(),
+        }
+    }
+
+    /// The step that does `action`, for those that name something of the
+    /// operator's. `None` if there is no such thing.
+    fn step(&self, action: &Action, cx: &Context<Self>) -> Option<Step> {
+        let lists = self.lists(cx);
+        let id = |which: &Which, list: &[(u32, String)]| match which {
+            Which::Id(id) => list.iter().find(|(i, _)| i == id).map(|(i, _)| *i),
+            // A number sent as text is an id if nothing has it as a name.
+            Which::Name(name) => list
+                .iter()
+                .find(|(_, n)| n.eq_ignore_ascii_case(name.trim()))
+                .or_else(|| {
+                    let number: u32 = name.trim().parse().ok()?;
+                    list.iter().find(|(i, _)| *i == number)
+                })
+                .map(|(i, _)| *i),
+        };
+        Some(match action {
+            Action::RunAction(which) => Step::RunAction(id(which, &lists.actions)?),
+            Action::StartTimer(which) => Step::StartTimer(id(which, &lists.timers)?),
+            Action::PauseTimer(which) => Step::PauseTimer(id(which, &lists.timers)?),
+            Action::ResetTimer(which) => Step::ResetTimer(id(which, &lists.timers)?),
+            Action::TimerOnScreen(which, on) => Step::TimerOnScreen(id(which, &lists.timers)?, *on),
+            Action::PlayPlaylist(which) => Step::PlayPlaylist(id(which, &lists.playlists)?),
+            Action::StopMusic => Step::StopMusic,
+            Action::ShowMessage(which) => Step::ShowMessage(id(which, &lists.messages)?),
+            Action::HideMessages => Step::HideMessages,
+            Action::UseLook(which) => Step::UseLook(id(which, &lists.looks)?),
+            Action::Output(which, on) => {
+                let outputs: Vec<(u32, String)> = lists
+                    .outputs
+                    .into_iter()
+                    .map(|(id, name, _)| (id, name))
+                    .collect();
+                Step::OutputOn(id(which, &outputs)?, *on)
+            }
+            Action::Mute(strip, on) => Step::Mute(strip.clone(), *on),
+            Action::Fader(strip, db) => Step::SetFader(strip.clone(), *db),
+            Action::ClearAll => Step::ClearAll,
+            _ => return None,
+        })
+    }
+
+    /// The port programs stay connected on, and the OSC port, while on.
+    pub fn ports(&self) -> (Option<u16>, Option<u16>) {
+        self.server
+            .as_ref()
+            .map_or((None, None), |s| (s.socket_port(), s.osc_port()))
     }
 
     fn run_actions(&mut self, cx: &mut Context<Self>) {
@@ -160,7 +276,11 @@ impl Remote {
                 crate::variables::set(&self.live, &self.settings, name, value, cx);
                 continue;
             }
-            if matches!(action, Action::ClearAll | Action::ClearTimers) {
+            if let Some(step) = self.step(&action, cx) {
+                self.sequences.update(cx, |s, cx| s.carry_out(step, cx));
+                continue;
+            }
+            if matches!(action, Action::ClearTimers) {
                 self.timers.update(cx, |t, cx| t.clear_screen(cx));
             }
             self.live.update(cx, |live, cx| match action {
@@ -170,9 +290,9 @@ impl Remote {
                 Action::GoTo { item, slide } => live.show(Cursor::new(item, slide), cx),
                 Action::ClearSlide => live.apply(Command::ClearSlide, cx),
                 Action::ClearBackground => live.apply(Command::SetBackground(None), cx),
-                Action::ClearAll => live.apply(Command::ClearAll, cx),
-                Action::ClearTimers | Action::SetVariable(..) => {}
                 Action::Black(on) => live.apply(Command::Blank(on), cx),
+                // Done above, or it names something that isn't there.
+                _ => {}
             });
         }
     }

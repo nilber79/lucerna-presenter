@@ -20,6 +20,9 @@
   button.lit { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:600; }
   .clears { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
   .clears button { padding:8px 4px; font-size:13px; }
+  .more { display:flex; gap:6px; margin-top:8px; overflow-x:auto; }
+  .more:empty { display:none; }
+  .more button { flex:none; padding:8px 12px; font-size:13px; white-space:nowrap; }
   .now { margin-top:10px; padding:10px; border-radius:10px; background:var(--navy); border:1px solid var(--line); min-height:52px; white-space:pre-line; text-align:center; font-weight:600; }
   main { padding:10px 14px 40px; }
   .item { margin:14px 0 6px; font-size:13px; color:var(--mist); font-weight:600; }
@@ -54,6 +57,7 @@
     <button id="c-all">Clear all</button>
     <button id="b-black">Black</button>
   </div>
+  <div class="more" id="more"></div>
   <div class="now" id="now"></div>
 </header>
 <main id="list"></main>
@@ -92,6 +96,19 @@ function render() {
   $("loop").textContent = s.media_loop || "";
   $("loop").className = "chip on";
   $("now").textContent = s.current_text || "";
+  // The operator's actions and messages, in one row to swipe.
+  const more = $("more"), lists = s.lists || {}, at = more.scrollLeft;
+  more.replaceChildren();
+  const add = (label, body) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.addEventListener("click", () => act(body));
+    more.appendChild(b);
+  };
+  (lists.actions || []).forEach((a) => add("\u26a1 " + a.name, { action: "run_action", which: a.id }));
+  (lists.messages || []).forEach((m) => add("\u2709 " + m.name, { action: "show_message", which: m.id }));
+  if ((lists.messages || []).length) add("Hide messages", { action: "hide_messages" });
+  more.scrollLeft = at;
   const list = $("list");
   list.replaceChildren();
   (s.items || []).forEach((item, i) => {

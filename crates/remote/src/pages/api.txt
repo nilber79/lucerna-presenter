@@ -1,24 +1,93 @@
-Lucerna Presenter API
+Lucerna Presenter: control from other programs
 
-GET  /api/state    The show's state as JSON: live, black, slide_cleared,
-                   cursor {item, slide}, next, current_text, next_text,
-                   notes, background, media_loop, variables {name: value}, timers [{name, time,
-                   overtime}], run_of_show, items
-                   [{name, kind, slides [text]}], and a version number
-                   that changes with every change.
+The addresses below use this computer's address and the port from Lucerna's
+Outputs screen (7380 unless it was changed). Reading needs nothing. Changing
+the show needs the PIN from the same place.
 
-POST /api/action   Changes the show. Send the PIN in an "X-Pin" header
-                   (or ?pin=...) and a JSON body, one of:
-                     {"action": "next"}
-                     {"action": "previous"}
-                     {"action": "goto", "item": 0, "slide": 2}
-                     {"action": "clear_slide"}
-                     {"action": "clear_background"}
-                     {"action": "clear_all"}
-                     {"action": "clear_timers"}
-                     {"action": "black", "on": true}
-                     {"action": "set_variable", "name": "Speaker",
-                      "value": "Pastor Ann"}
-                   Items and slides count from 0.
 
-Pages: /  (phone remote)   /stage  (stage screen in a browser)
+STREAM DECK, without Companion
+
+  Use the "Website" action with "GET request in background" and an address
+  like these:
+    http://ADDRESS:7380/api/action?pin=PIN&action=next
+    http://ADDRESS:7380/api/action?pin=PIN&action=run_action&which=Start%20of%20service
+
+
+COMPANION
+
+  Add the "Generic: HTTP" connection. For each button use a GET with an
+  address like the ones above. To light buttons with what is live, use the
+  "Generic: WebSocket" connection with ws://ADDRESS:7381/?pin=PIN: it gets
+  the state below as JSON with every change.
+
+
+WEB REQUESTS
+
+  GET  /api/state     The show's state as JSON.
+  GET  /api/action    An action in the address: ?pin=PIN&action=goto&item=0&slide=2
+  POST /api/action    An action as JSON: {"action": "goto", "item": 0, "slide": 2}
+                      with the PIN in an "X-Pin" header or as ?pin=PIN
+
+
+WEBSOCKET   ws://ADDRESS:7381/?pin=PIN   (the port after the web one)
+
+  Sends the state at once and after every change; "items" is there only when
+  the run of show changed. Send actions as the same JSON as above. Each gets
+  {"ok": true} or {"ok": false, "error": "..."} back.
+
+
+OSC   UDP port 7382   (two after the web one; turn it on in Outputs)
+
+  /lucerna/ and the action's name, with its values in the order listed:
+    /lucerna/next
+    /lucerna/goto 0 2
+    /lucerna/run_action "Start of service"
+  OSC has no PIN, so anyone on the network can use it while it is on.
+
+
+ACTIONS
+
+  next
+  previous
+  goto               item, slide          both count from 0
+  black              on                   true or false
+  clear_slide
+  clear_background
+  clear_all
+  clear_timers
+  set_variable       name, value
+  run_action         which                an action's name or id
+  start_timer        which
+  pause_timer        which                pauses it, or lets it go on
+  reset_timer        which
+  timer_on_screen    which, on
+  play_playlist      which
+  stop_music
+  show_message       which
+  hide_messages
+  use_look           which
+  output             which, on
+  mute               strip, on            strip: video, music, web or main
+  fader              strip, db            -60 (silent) to 10
+
+
+STATE
+
+  version            changes with every change
+  live, black, slide_cleared
+  cursor, next       {item, slide}
+  current_text, next_text, notes
+  background, media_loop
+  variables          {name: value}
+  timers             the running ones: [{name, time, overtime}]
+  run_of_show        its name
+  items              [{name, kind, slides: [text]}]
+  lists              everything "which" can name:
+                     {actions, timers, playlists, messages, looks, outputs},
+                     each [{id, name}], outputs also with "on"
+
+
+PAGES
+
+  /        phone remote
+  /stage   stage screen in a browser

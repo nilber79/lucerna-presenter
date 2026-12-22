@@ -156,6 +156,8 @@ fn main() -> std::process::ExitCode {
                     media.clone(),
                     settings.clone(),
                     timers.clone(),
+                    sequences.clone(),
+                    outputs.clone(),
                     cx,
                 )
             });

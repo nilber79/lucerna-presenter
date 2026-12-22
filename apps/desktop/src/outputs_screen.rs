@@ -535,8 +535,8 @@ impl OperatorWindow {
             .gap_2()
             .child(title(
                 "Phones and browsers",
-                "Run the show from a phone, or show a stage screen in any browser on the same \
-                 network.",
+                "Run the show from a phone, Stream Deck or Companion, or show a stage screen in any \
+                 browser on the same network.",
             ))
             .child(
                 switch("remote-toggle", "Let them connect", on).on_click(cx.listener(
@@ -563,6 +563,7 @@ impl OperatorWindow {
                     .child(error.to_string()),
             );
         }
+        let ports = remote.ports();
         if let Some(addresses) = remote.addresses() {
             let main = addresses[0].clone();
             let address = |a: String| {
@@ -581,6 +582,13 @@ impl OperatorWindow {
                 .child(labeled("Phone remote", address(main.clone())))
                 .child(labeled("Stage screen", address(format!("{main}/stage"))))
                 .child(labeled("For programs", address(format!("{main}/api"))))
+                .children(ports.0.map(|port| {
+                    let host = main.rsplit_once(':').map_or(main.as_str(), |(h, _)| h);
+                    labeled(
+                        "WebSocket",
+                        address(format!("{}:{port}", host.replacen("http", "ws", 1))),
+                    )
+                }))
                 .child(labeled(
                     "PIN",
                     div()
@@ -610,6 +618,29 @@ impl OperatorWindow {
                                 })),
                         ),
                 ));
+            let osc = settings.osc_enabled;
+            col =
+                col.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(switch("remote-osc", "Take OSC messages", osc).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.update(cx, |s, cx| {
+                                    s.update(|s| s.osc_enabled = !s.osc_enabled, cx)
+                                });
+                            }),
+                        ))
+                        .child(crate::ui::detail(match ports.1 {
+                            Some(port) => {
+                                format!(
+                                    "UDP port {port}. No PIN: anyone on this network can send them."
+                                )
+                            }
+                            None => "For lighting desks, Companion and show control.".into(),
+                        })),
+                );
         }
         col
     }

@@ -6,6 +6,8 @@
 //!   and a clock.
 //! - `/api/state` gives the show's state as JSON, and `/api/action` takes
 //!   commands, for other programs (a Stream Deck, Companion, a script).
+//! - A WebSocket on the next port tells programs every change at once, and
+//!   OSC on the one after takes commands; see `socket.rs`.
 //!
 //! Reading needs nothing; anything that changes the show needs the PIN the
 //! operator sees, so a phone on the church Wi-Fi can't take over by
@@ -23,88 +25,16 @@ use std::{
     thread::JoinHandle,
 };
 
+mod action;
+mod socket;
+
+pub use action::{Action, Which};
 use lucerna_core::{Cursor, LiveSnapshot, fill, layout::slide_text};
 use serde_json::{Value, json};
+use socket::Listener;
 
 /// The port Lucerna listens on unless the operator picks another.
 pub const DEFAULT_PORT: u16 = 7380;
-
-/// Something a browser or program asked the show to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Action {
-    /// The next slide (going live at the first one if nothing is live).
-    Next,
-    /// The previous slide.
-    Previous,
-    /// A slide of an item, both counted from 0.
-    GoTo {
-        /// The item in the run of show.
-        item: usize,
-        /// The slide in the item.
-        slide: usize,
-    },
-    /// Take the slide's words off the screens.
-    ClearSlide,
-    /// Clear the background layer.
-    ClearBackground,
-    /// Clear every layer.
-    ClearAll,
-    /// Take timers off the audience's screens.
-    ClearTimers,
-    /// Turn black on or off.
-    Black(bool),
-    /// Set a variable (name, value).
-    SetVariable(String, String),
-}
-
-impl Action {
-    /// Reads an action from JSON such as `{"action": "next"}`,
-    /// `{"action": "goto", "item": 2, "slide": 0}` or
-    /// `{"action": "black", "on": true}`.
-    pub fn from_json(text: &str) -> Result<Action, String> {
-        let value: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
-        let name = value
-            .get("action")
-            .and_then(Value::as_str)
-            .ok_or("missing \"action\"")?;
-        let number = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_u64)
-                .map(|n| n as usize)
-                .ok_or(format!("\"{name}\" needs a number \"{key}\""))
-        };
-        Ok(match name {
-            "next" => Action::Next,
-            "previous" => Action::Previous,
-            "goto" => Action::GoTo {
-                item: number("item")?,
-                slide: number("slide")?,
-            },
-            "clear_slide" => Action::ClearSlide,
-            "clear_background" => Action::ClearBackground,
-            "clear_all" => Action::ClearAll,
-            "clear_timers" => Action::ClearTimers,
-            "black" => Action::Black(
-                value
-                    .get("on")
-                    .and_then(Value::as_bool)
-                    .ok_or("\"black\" needs \"on\": true or false")?,
-            ),
-            "set_variable" => {
-                let text = |key: &str| {
-                    value
-                        .get(key)
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                        .ok_or(format!("\"set_variable\" needs a text \"{key}\""))
-                };
-                Action::SetVariable(text("name")?, text("value")?)
-            }
-            other => return Err(format!("unknown action \"{other}\"")),
-        })
-    }
-}
 
 /// Extra things the app knows that the snapshot doesn't.
 #[derive(Debug, Clone, Default)]
@@ -116,6 +46,43 @@ pub struct Extra {
     pub media_loop: Option<String>,
     /// Running timers: name, time ("4:59") and whether past their end.
     pub timers: Vec<(String, String, bool)>,
+    /// Everything actions can name.
+    pub lists: Lists,
+}
+
+/// The operator's things, by id and name.
+#[derive(Debug, Clone, Default)]
+#[expect(missing_docs, reason = "the names say it")]
+pub struct Lists {
+    pub actions: Vec<(u32, String)>,
+    pub timers: Vec<(u32, String)>,
+    pub playlists: Vec<(u32, String)>,
+    pub messages: Vec<(u32, String)>,
+    pub looks: Vec<(u32, String)>,
+    /// And whether each is on.
+    pub outputs: Vec<(u32, String, bool)>,
+}
+
+impl Lists {
+    fn json(&self) -> Value {
+        let named = |list: &[(u32, String)]| {
+            list.iter()
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect::<Vec<_>>()
+        };
+        json!({
+            "actions": named(&self.actions),
+            "timers": named(&self.timers),
+            "playlists": named(&self.playlists),
+            "messages": named(&self.messages),
+            "looks": named(&self.looks),
+            "outputs": self
+                .outputs
+                .iter()
+                .map(|(id, name, on)| json!({"id": id, "name": name, "on": on}))
+                .collect::<Vec<_>>(),
+        })
+    }
 }
 
 /// The show's state as JSON, for `/api/state` and the pages.
@@ -169,6 +136,7 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
             .collect::<Vec<_>>(),
         "run_of_show": presentation.map(|p| p.name.clone()),
         "items": items,
+        "lists": extra.lists.json(),
     })
     .to_string()
 }
@@ -194,6 +162,8 @@ pub fn addresses(port: u16) -> Vec<String> {
 
 struct Shared {
     state: String,
+    /// Changes with every state.
+    version: u64,
     pin: String,
 }
 
@@ -202,7 +172,10 @@ pub struct Server {
     server: Arc<tiny_http::Server>,
     shared: Arc<Mutex<Shared>>,
     actions: Receiver<Action>,
+    send: Sender<Action>,
     port: u16,
+    socket: Option<(Listener, u16)>,
+    osc: Option<(Listener, u16)>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -221,22 +194,31 @@ impl Server {
         let server = Arc::new(server);
         let shared = Arc::new(Mutex::new(Shared {
             state: "{}".into(),
+            version: 0,
             pin: pin.to_string(),
         }));
         let (send, actions) = channel();
         let thread = {
             let server = server.clone();
             let shared = shared.clone();
+            let send = send.clone();
             std::thread::Builder::new()
                 .name("lucerna-remote".into())
                 .spawn(move || serve(&server, &shared, &send))
                 .map_err(|e| e.to_string())?
         };
+        // Without the WebSocket, phones and the web requests still work.
+        let socket = socket::websocket(port.saturating_add(1), shared.clone(), send.clone())
+            .map_err(|error| eprintln!("No WebSocket: {error}"))
+            .ok();
         Ok(Server {
             server,
             shared,
             actions,
+            send,
             port,
+            socket,
+            osc: None,
             thread: Some(thread),
         })
     }
@@ -246,10 +228,32 @@ impl Server {
         self.port
     }
 
+    /// The port programs can stay connected to, if it is free.
+    pub fn socket_port(&self) -> Option<u16> {
+        self.socket.as_ref().map(|(_, port)| *port)
+    }
+
+    /// Starts or stops taking OSC, two ports after the web one.
+    pub fn set_osc(&mut self, on: bool) -> Result<(), String> {
+        if !on {
+            self.osc = None;
+        } else if self.osc.is_none() {
+            let port = self.port.saturating_add(2);
+            self.osc = Some(socket::osc(port, self.send.clone())?);
+        }
+        Ok(())
+    }
+
+    /// The port OSC comes in on, while it is on.
+    pub fn osc_port(&self) -> Option<u16> {
+        self.osc.as_ref().map(|(_, port)| *port)
+    }
+
     /// Replaces the state browsers see.
     pub fn publish(&self, state: String) {
         if let Ok(mut shared) = self.shared.lock() {
             shared.state = state;
+            shared.version += 1;
         }
     }
 
@@ -292,28 +296,29 @@ fn serve(server: &tiny_http::Server, shared: &Mutex<Shared>, send: &Sender<Actio
                 let state = shared.lock().map(|s| s.state.clone()).unwrap_or_default();
                 page(&state, "application/json")
             }
-            (tiny_http::Method::Post, "/api/action") => {
+            (tiny_http::Method::Post | tiny_http::Method::Get, "/api/action") => {
                 let expected = shared.lock().map(|s| s.pin.clone()).unwrap_or_default();
                 let given = request
                     .headers()
                     .iter()
                     .find(|h| h.field.equiv("X-Pin"))
                     .map(|h| h.value.as_str().to_string())
-                    .or_else(|| {
-                        query
-                            .split('&')
-                            .find_map(|kv| kv.strip_prefix("pin=").map(str::to_string))
-                    })
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| pin_in(query));
                 if !expected.is_empty() && given.trim() != expected {
                     reply(403, "Wrong or missing PIN")
                 } else {
-                    let mut body = String::new();
-                    let read = request.as_reader().take(4096).read_to_string(&mut body);
-                    match read
-                        .map_err(|e| e.to_string())
-                        .and_then(|_| Action::from_json(&body))
-                    {
+                    let action = if method == tiny_http::Method::Get {
+                        Action::from_query(query)
+                    } else {
+                        let mut body = String::new();
+                        request
+                            .as_reader()
+                            .take(4096)
+                            .read_to_string(&mut body)
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| Action::from_json(&body))
+                    };
+                    match action {
                         Ok(action) => {
                             send.send(action).ok();
                             reply(200, "{\"ok\":true}")
@@ -326,6 +331,15 @@ fn serve(server: &tiny_http::Server, shared: &Mutex<Shared>, send: &Sender<Actio
         };
         request.respond(response).ok();
     }
+}
+
+/// The PIN in the part of a web address after the "?".
+fn pin_in(query: &str) -> String {
+    query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("pin="))
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn page(body: &str, kind: &str) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
@@ -372,22 +386,6 @@ mod tests {
                 body.len()
             ),
         )
-    }
-
-    #[test]
-    fn actions_read_from_json() {
-        assert_eq!(Action::from_json(r#"{"action":"next"}"#), Ok(Action::Next));
-        assert_eq!(
-            Action::from_json(r#"{"action":"goto","item":2,"slide":1}"#),
-            Ok(Action::GoTo { item: 2, slide: 1 })
-        );
-        assert_eq!(
-            Action::from_json(r#"{"action":"black","on":true}"#),
-            Ok(Action::Black(true))
-        );
-        assert!(Action::from_json(r#"{"action":"goto","item":2}"#).is_err());
-        assert!(Action::from_json(r#"{"action":"explode"}"#).is_err());
-        assert!(Action::from_json("nope").is_err());
     }
 
     #[test]
@@ -451,5 +449,79 @@ mod tests {
             "GET /stage HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
         );
         assert!(page.contains("<html"), "stage page");
+    }
+
+    /// The first thing `ready` accepts, within a few seconds.
+    fn soon<T>(mut ready: impl FnMut() -> Option<T>) -> T {
+        for _ in 0..200 {
+            if let Some(value) = ready() {
+                return value;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("nothing came");
+    }
+
+    #[test]
+    fn a_program_stays_connected() {
+        let server = Server::start(0, "42").unwrap();
+        server.publish(json!({"live": false, "items": [1]}).to_string());
+        let port = server.socket_port().expect("a WebSocket");
+        let (mut socket, _) =
+            tungstenite::connect(format!("ws://127.0.0.1:{port}/?pin=42")).unwrap();
+        let mut hear = || -> Value {
+            let message = socket.read().unwrap();
+            serde_json::from_str(message.to_text().unwrap()).unwrap()
+        };
+        assert_eq!(hear()["items"][0], 1);
+        server.publish(json!({"live": true, "items": [1]}).to_string());
+        let news = hear();
+        assert_eq!(news["live"], true);
+        assert!(news.get("items").is_none(), "the same items again");
+        socket
+            .send(tungstenite::Message::text(
+                r#"{"action":"run_action","which":"Go"}"#,
+            ))
+            .unwrap();
+        assert_eq!(
+            soon(|| server.try_recv()),
+            Action::RunAction(Which::Name("Go".into()))
+        );
+        socket
+            .send(tungstenite::Message::text(r#"{"action":"next","pin":"1"}"#))
+            .unwrap();
+        let _ = socket.read().unwrap();
+        let refused = socket.read().unwrap();
+        assert!(refused.to_text().unwrap().contains("PIN"));
+        assert!(server.try_recv().is_none());
+    }
+
+    #[test]
+    fn osc_and_plain_addresses_do_things() {
+        let mut server = Server::start(0, "42").unwrap();
+        server.set_osc(true).unwrap();
+        let port = server.osc_port().unwrap();
+        let message = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+            addr: "/lucerna/black".into(),
+            args: vec![rosc::OscType::Int(1)],
+        }))
+        .unwrap();
+        UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .send_to(&message, ("127.0.0.1", port))
+            .unwrap();
+        assert_eq!(soon(|| server.try_recv()), Action::Black(true));
+
+        let get = |query: &str| {
+            http(
+                server.port(),
+                &format!(
+                    "GET /api/action?{query} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+                ),
+            )
+        };
+        assert!(get("pin=42&action=next").contains("200 OK"));
+        assert_eq!(server.try_recv(), Some(Action::Next));
+        assert!(get("action=next").contains("403"));
     }
 }

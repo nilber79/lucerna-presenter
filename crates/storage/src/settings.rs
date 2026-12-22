@@ -59,6 +59,8 @@ pub struct Settings {
     pub remote_port: u16,
     /// The PIN browsers need to change the show.
     pub remote_pin: String,
+    /// Whether OSC messages can change the show. They carry no PIN.
+    pub osc_enabled: bool,
     /// The operator's timers, in order. Empty until first set up.
     pub timers: Vec<TimerSetting>,
     /// The operator's sequences, in order.
@@ -395,6 +397,7 @@ impl Default for Settings {
             remote_enabled: false,
             remote_port: 7380,
             remote_pin: String::new(),
+            osc_enabled: false,
             timers: Vec::new(),
             sequences: Vec::new(),
             variables: Vec::new(),
