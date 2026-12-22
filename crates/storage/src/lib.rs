@@ -17,6 +17,7 @@ mod migrate;
 mod paths;
 pub mod recovery;
 pub mod settings;
+pub mod templates;
 mod write;
 
 use std::path::{Path, PathBuf};

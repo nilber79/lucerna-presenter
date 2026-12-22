@@ -3,7 +3,7 @@
 
 use lucerna_core::{
     Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat,
-    Shape, ShapeKind, TextBox, TextStyle, VAlign,
+    Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,20 @@ pub struct ElementData {
     /// Elements with the same group move together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
+    /// `"design"` for a template's design, else the name of the
+    /// placeholder it is; missing for the slide's own elements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotData>,
+}
+
+/// What an element is to a template.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotData {
+    /// Part of the design.
+    Design,
+    /// A placeholder with this name.
+    Placeholder(String),
 }
 
 /// The kinds of element.
@@ -375,6 +389,10 @@ impl ElementData {
             locked: element.locked,
             hidden: element.hidden,
             group: element.group,
+            slot: element.slot.as_ref().map(|slot| match slot {
+                Slot::Design => SlotData::Design,
+                Slot::Placeholder(name) => SlotData::Placeholder(name.clone()),
+            }),
         }
     }
 
@@ -450,6 +468,10 @@ impl ElementData {
             locked: self.locked,
             hidden: self.hidden,
             group: self.group,
+            slot: self.slot.map(|slot| match slot {
+                SlotData::Design => Slot::Design,
+                SlotData::Placeholder(name) => Slot::Placeholder(name),
+            }),
         }
     }
 }
@@ -513,6 +535,7 @@ mod tests {
         );
         shape.locked = true;
         shape.group = Some(2);
+        shape.slot = Some(Slot::Placeholder("Words".into()));
         let elements = vec![
             Element::new(ElementKind::Text(words), Rect::FULL),
             Element::new(ElementKind::Picture(picture), Rect::FULL),

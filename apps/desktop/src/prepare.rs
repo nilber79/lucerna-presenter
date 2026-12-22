@@ -512,6 +512,7 @@ impl OperatorWindow {
                     .child(self.arrangement_strip(item, index, false, cx)),
             )
             .child(self.lines_dropdown(song, index, cx))
+            .child(self.song_design(song, index, cx))
             .child(
                 div()
                     .flex()
@@ -537,6 +538,68 @@ impl OperatorWindow {
                     .child(caption("Slides this makes"))
                     .child(self.slide_strip(item, index, cx)),
             )
+    }
+
+    /// The template the song's slides are made in.
+    fn song_design(&self, song: &Song, index: usize, cx: &mut Context<Self>) -> Div {
+        let current = song.template.as_ref().map(|t| t.name.clone());
+        let names: Vec<String> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let choice = |id: String, label: String, on: bool| {
+            div()
+                .id(ElementId::Name(id.into()))
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded_sm()
+                .border_1()
+                .border_color(if on {
+                    theme::warm_gold()
+                } else {
+                    theme::line_strong()
+                })
+                .when(on, |d| d.bg(theme::warm_gold()).text_color(theme::ink()))
+                .text_size(px(12.0))
+                .cursor_pointer()
+                .child(label)
+        };
+        let mut row = div().flex().flex_wrap().gap_1().child(
+            choice("song-tpl-none".into(), "Plain".into(), current.is_none()).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.document
+                        .update(cx, |d, cx| d.set_song_template(index, None, cx))
+                }),
+            ),
+        );
+        for (i, name) in names.into_iter().enumerate() {
+            let on = current.as_deref() == Some(name.as_str());
+            let pick = name.clone();
+            row = row.child(
+                choice(format!("song-tpl-{i}"), name, on).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let name = pick.clone();
+                        this.document
+                            .update(cx, |d, cx| d.set_song_template(index, Some(&name), cx))
+                    },
+                )),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(caption_info(
+                "Design",
+                "song-design-info",
+                "Make every slide of the song in a template: the words go into its \
+                 \u{201c}Words\u{201d} placeholder. Make templates in a presentation's \
+                 slide editor.",
+            ))
+            .child(row)
     }
 
     /// "Lines per slide" with a list of 1 to 4.

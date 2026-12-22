@@ -242,6 +242,7 @@ mod tests {
             stage_notes: format!("notes {id}"),
             background: None,
             fill: None,
+            template: None,
         }
     }
 

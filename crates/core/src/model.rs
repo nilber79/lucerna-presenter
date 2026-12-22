@@ -9,6 +9,7 @@ use std::fmt;
 
 use crate::design::{Fill, Picture, Shape, TextBox};
 use crate::song::Song;
+use crate::template::{Slot, main_text};
 
 macro_rules! id_type {
     ($(#[$doc:meta])* $name:ident) => {
@@ -74,6 +75,9 @@ pub struct Element {
     pub hidden: bool,
     /// Elements with the same group move together.
     pub group: Option<u32>,
+    /// What it is to a template: design, or a placeholder for the slide's
+    /// own words or picture. `None` for an element of the slide's own.
+    pub slot: Option<Slot>,
 }
 
 /// The kinds of things a slide can hold.
@@ -96,6 +100,7 @@ impl Element {
             locked: false,
             hidden: false,
             group: None,
+            slot: None,
         }
     }
 
@@ -176,6 +181,8 @@ pub struct Slide {
     pub background: Option<MediaRef>,
     /// Colour behind everything; `None` is black.
     pub fill: Option<Fill>,
+    /// The name of the template the slide was made from, if any.
+    pub template: Option<String>,
 }
 
 impl Slide {
@@ -187,6 +194,7 @@ impl Slide {
             stage_notes: String::new(),
             background: None,
             fill: None,
+            template: None,
         }
     }
 
@@ -273,10 +281,8 @@ impl Item {
         self.slides
             .iter()
             .map(|slide| {
-                slide
-                    .elements
-                    .iter()
-                    .find_map(Element::words)
+                main_text(slide)
+                    .and_then(|i| slide.elements[i].words())
                     .map(|t| t.trim().to_string())
                     .unwrap_or_default()
             })
@@ -320,8 +326,12 @@ impl Item {
                 Some(before) => {
                     let mut slide = before.clone();
                     slide.id = SlideId(i as u64 + 1);
-                    match slide.elements.iter_mut().find_map(Element::text_box_mut) {
-                        Some(words) => words.set_text(&text),
+                    match main_text(&slide) {
+                        Some(i) => {
+                            if let Some(words) = slide.elements[i].text_box_mut() {
+                                words.set_text(&text);
+                            }
+                        }
                         None => slide.elements.push(Element::text(text, Rect::FULL)),
                     }
                     slide

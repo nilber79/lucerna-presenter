@@ -83,6 +83,9 @@ pub struct Song {
     pub lines_per_slide: u8,
     /// Video behind every slide of the song, if any.
     pub background: Option<MediaRef>,
+    /// The design every slide of the song is made in, if any: the words
+    /// go into its "Words" placeholder (or its first text placeholder).
+    pub template: Option<crate::template::Template>,
 }
 
 impl Song {
@@ -99,6 +102,7 @@ impl Song {
             arrangement,
             lines_per_slide: 2,
             background: None,
+            template: None,
         }
     }
 
@@ -228,6 +232,13 @@ impl Song {
                 let id = slides.len() as u64 + 1;
                 let mut slide = Slide::text(id, text);
                 slide.background = self.background.clone();
+                if let Some(template) = &self.template {
+                    slide = template.apply(&slide);
+                    // The song's own background wins over the template's.
+                    if self.background.is_some() {
+                        slide.background = self.background.clone();
+                    }
+                }
                 slides.push(slide);
             }
         }

@@ -9,10 +9,11 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song};
+use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song, Template};
 use lucerna_storage::{
     library::{self, Entry},
     recovery::{self, Recovered},
+    templates,
 };
 
 use crate::{folders, live::Live, settings::AppSettings};
@@ -36,6 +37,8 @@ pub struct Document {
     closed: bool,
     /// The library's presentations, as last read from its folder.
     library: Vec<Entry>,
+    /// The library's templates, as last read from its folder.
+    templates: Vec<Template>,
     _autosave: Task<()>,
 }
 
@@ -67,6 +70,7 @@ impl Document {
             message: None,
             closed: false,
             library: library::list(&folders::library()),
+            templates: templates::list(&templates_folder()),
             _autosave: autosave,
         }
     }
@@ -691,7 +695,87 @@ impl Document {
     /// Reads the library folder again.
     pub fn reload_library(&mut self, cx: &mut Context<Self>) {
         self.library = library::list(&folders::library());
+        self.templates = templates::list(&templates_folder());
         cx.notify();
+    }
+
+    /// The library's templates, by name.
+    pub fn templates(&self) -> &[Template] {
+        &self.templates
+    }
+
+    /// Saves `template` in the library (replacing one of the same name)
+    /// and redoes every slide and song of the run of show made from it.
+    pub fn save_template(&mut self, template: Template, cx: &mut Context<Self>) {
+        if let Err(error) = templates::save(&templates_folder(), &template) {
+            self.message = Some(format!("Could not save the template: {error}"));
+            cx.notify();
+            return;
+        }
+        self.templates = templates::list(&templates_folder());
+        self.edit(cx, |p| {
+            for item in &mut p.items {
+                if let Some(song) = item.song.as_mut() {
+                    if song
+                        .template
+                        .as_ref()
+                        .is_some_and(|t| t.name == template.name)
+                    {
+                        song.template = Some(template.clone());
+                        item.rebuild();
+                    }
+                    continue;
+                }
+                for slide in &mut item.slides {
+                    if slide.template.as_deref() == Some(template.name.as_str()) {
+                        *slide = template.apply(slide);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Deletes a template from the library. Slides made from it keep
+    /// their look.
+    pub fn remove_template(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Err(error) = templates::remove(&templates_folder(), name) {
+            self.message = Some(format!("Could not delete the template: {error}"));
+        }
+        self.templates = templates::list(&templates_folder());
+        cx.notify();
+    }
+
+    /// Redoes the slide at `cursor` (or, with `all`, every slide of its
+    /// item) in the template named `name`.
+    pub fn use_template(&mut self, cursor: Cursor, name: &str, all: bool, cx: &mut Context<Self>) {
+        let Some(template) = self.templates.iter().find(|t| t.name == name).cloned() else {
+            return;
+        };
+        self.edit(cx, |p| {
+            let Some(item) = p.items.get_mut(cursor.item) else {
+                return;
+            };
+            if item.song.is_some() {
+                return;
+            }
+            for (i, slide) in item.slides.iter_mut().enumerate() {
+                if all || i == cursor.slide {
+                    *slide = template.apply(slide);
+                }
+            }
+        });
+    }
+
+    /// Makes every slide of song `item` in the template named `name`, or
+    /// plain with `None`.
+    pub fn set_song_template(&mut self, item: usize, name: Option<&str>, cx: &mut Context<Self>) {
+        let template = name.and_then(|n| self.templates.iter().find(|t| t.name == n).cloned());
+        self.edit(cx, |p| {
+            if let Some(song) = song_mut(p, item) {
+                song.template = template;
+                p.items[item].rebuild();
+            }
+        });
     }
 
     /// Adds a copy of a library presentation after item `after` (or at the
@@ -884,4 +968,9 @@ fn new_id() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(1)
+}
+
+/// Where templates are kept: a Templates folder in the library.
+fn templates_folder() -> PathBuf {
+    folders::library().join("Templates")
 }

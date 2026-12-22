@@ -87,6 +87,8 @@ pub struct OperatorWindow {
     pub(crate) design_words: Entity<TextEditor>,
     /// The box for typing a colour code in the slide editor.
     pub(crate) design_hex: Entity<TextEditor>,
+    /// The box for a new template's name.
+    pub(crate) design_template_name: Entity<TextEditor>,
     /// Slide elements copied in the slide editor.
     pub(crate) design_clipboard: Vec<lucerna_core::Element>,
     /// The fonts this computer has, once the font list was opened.
@@ -156,7 +158,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 19],
+    _observers: [Subscription; 20],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -225,6 +227,9 @@ impl OperatorWindow {
         });
         let design_words =
             cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
+        let design_template_name = cx.new(|cx| {
+            TextEditor::single_line("", "New template's name", cx).return_focus_to(focus.clone())
+        });
         let design_hex =
             cx.new(|cx| TextEditor::single_line("", "#rrggbb", cx).return_focus_to(focus.clone()));
         let variable_editor =
@@ -259,6 +264,9 @@ impl OperatorWindow {
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
+            cx.subscribe(&design_template_name, |this, _, event, cx| {
+                this.design_template_name_event(*event, cx)
+            }),
             cx.subscribe(&design_hex, |this, _, event, cx| {
                 this.design_hex_event(*event, cx)
             }),
@@ -315,6 +323,7 @@ impl OperatorWindow {
             design_hex,
             font_names: Vec::new(),
             design_clipboard: Vec::new(),
+            design_template_name,
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             editing_variable: None,
             media,

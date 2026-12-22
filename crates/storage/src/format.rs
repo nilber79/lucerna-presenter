@@ -3,6 +3,7 @@
 
 use lucerna_core::{
     Fill, Item, ItemId, MediaRef, Presentation, PresentationId, Slide, SlideId, Song, SongPart,
+    Template,
 };
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +65,9 @@ pub struct SongData {
     /// Video or web page behind every slide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<MediaData>,
+    /// The design the song's slides are made in (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<TemplateData>,
 }
 
 /// A song part as stored.
@@ -92,6 +96,74 @@ pub struct SlideData {
     /// Colour behind everything (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<FillData>,
+    /// The template the slide was made from (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+}
+
+/// A template as stored, in a song or in its own file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateData {
+    /// The template's name.
+    pub name: String,
+    /// The design.
+    pub slide: SlideData,
+}
+
+impl SlideData {
+    /// Builds a stored slide; `media_path` turns each media path into its
+    /// stored form.
+    pub fn from_core(slide: &Slide, media_path: &impl Fn(&str) -> String) -> Self {
+        SlideData {
+            id: slide.id.0,
+            elements: slide
+                .elements
+                .iter()
+                .map(|e| ElementData::from_core(e, media_path))
+                .collect(),
+            stage_notes: slide.stage_notes.clone(),
+            background: slide
+                .background
+                .as_ref()
+                .map(|media| media_data(media, media_path)),
+            fill: slide.fill.as_ref().map(FillData::from),
+            template: slide.template.clone(),
+        }
+    }
+
+    /// Turns a stored slide into one the app uses.
+    pub fn into_core(self, media_path: &impl Fn(&str) -> String) -> Slide {
+        Slide {
+            id: SlideId(self.id),
+            elements: self
+                .elements
+                .into_iter()
+                .map(|e| e.into_core(media_path))
+                .collect(),
+            stage_notes: self.stage_notes,
+            background: self.background.map(|m| media_ref(m, media_path)),
+            fill: self.fill.map(Fill::from),
+            template: self.template,
+        }
+    }
+}
+
+impl TemplateData {
+    /// Builds a stored template.
+    pub fn from_core(template: &Template, media_path: &impl Fn(&str) -> String) -> Self {
+        TemplateData {
+            name: template.name.clone(),
+            slide: SlideData::from_core(&template.slide, media_path),
+        }
+    }
+
+    /// Turns a stored template into one the app uses.
+    pub fn into_core(self, media_path: &impl Fn(&str) -> String) -> Template {
+        Template {
+            name: self.name,
+            slide: self.slide.into_core(media_path),
+        }
+    }
 }
 
 /// A media reference as stored. `path` is relative to the file's folder when
@@ -156,20 +228,7 @@ impl ItemData {
             slides: item
                 .slides
                 .iter()
-                .map(|slide| SlideData {
-                    id: slide.id.0,
-                    elements: slide
-                        .elements
-                        .iter()
-                        .map(|e| ElementData::from_core(e, media_path))
-                        .collect(),
-                    fill: slide.fill.as_ref().map(FillData::from),
-                    stage_notes: slide.stage_notes.clone(),
-                    background: slide
-                        .background
-                        .as_ref()
-                        .map(|media| media_data(media, media_path)),
-                })
+                .map(|slide| SlideData::from_core(slide, media_path))
                 .collect(),
             song: item.song.as_ref().map(|song| SongData {
                 parts: song
@@ -186,6 +245,10 @@ impl ItemData {
                     .background
                     .as_ref()
                     .map(|media| media_data(media, media_path)),
+                template: song
+                    .template
+                    .as_ref()
+                    .map(|t| TemplateData::from_core(t, media_path)),
             }),
             library_id: item.library_id.clone(),
             tags: item.tags.clone(),
@@ -202,17 +265,7 @@ impl ItemData {
             slides: self
                 .slides
                 .into_iter()
-                .map(|slide| Slide {
-                    id: SlideId(slide.id),
-                    elements: slide
-                        .elements
-                        .into_iter()
-                        .map(|e| e.into_core(media_path))
-                        .collect(),
-                    fill: slide.fill.map(Fill::from),
-                    stage_notes: slide.stage_notes,
-                    background: slide.background.map(|m| media_ref(m, media_path)),
-                })
+                .map(|slide| slide.into_core(media_path))
                 .collect(),
             song: self.song.map(|song| {
                 let mut out = Song::new(
@@ -224,6 +277,7 @@ impl ItemData {
                 .with_arrangement(song.arrangement);
                 out.set_lines_per_slide(song.lines_per_slide);
                 out.background = song.background.map(|m| media_ref(m, media_path));
+                out.template = song.template.map(|t| t.into_core(media_path));
                 out
             }),
             library_id: self.library_id,

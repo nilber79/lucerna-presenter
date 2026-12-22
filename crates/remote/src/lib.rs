@@ -398,6 +398,7 @@ mod tests {
             stage_notes: String::new(),
             background: None,
             fill: None,
+            template: None,
         };
         let mut engine = Engine::new();
         engine

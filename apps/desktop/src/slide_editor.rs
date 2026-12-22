@@ -11,7 +11,7 @@ use gpui::{
 };
 use lucerna_core::{
     Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect,
-    RunFormat, Shape, ShapeKind, Slide, TextBox, TextStyle, VAlign,
+    RunFormat, Shape, ShapeKind, Slide, Slot, Template, TextBox, TextStyle, VAlign, WORDS,
 };
 
 use crate::{
@@ -255,6 +255,7 @@ pub(crate) struct Design {
     /// Where the canvas was last drawn, in window coordinates.
     canvas: Rc<RefCell<Bounds<Pixels>>>,
     shape_menu_open: bool,
+    template_menu_open: bool,
     /// The text box whose words are being typed on the canvas.
     editing_words: Option<usize>,
     /// Words chosen in a text box (element, bytes): word settings change
@@ -286,6 +287,7 @@ impl Design {
             redo: Vec::new(),
             canvas: Rc::default(),
             shape_menu_open: false,
+            template_menu_open: false,
             editing_words: None,
             chosen: None,
             font_menu_open: false,
@@ -1186,7 +1188,26 @@ impl OperatorWindow {
                 tool("design-redo", "Redo", can_redo)
                     .tooltip(|_, cx| tooltip_view(format!("Redo ({})", key_label("Y")), cx))
                     .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
+            )
+            .child(div().w(px(12.0)))
+            .child(
+                toggle(
+                    "design-templates",
+                    "Template \u{25be}",
+                    design.template_menu_open,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(d) = this.design.as_mut() {
+                        d.template_menu_open = !d.template_menu_open;
+                        d.shape_menu_open = false;
+                    }
+                    this.document.update(cx, |d, cx| d.reload_library(cx));
+                    cx.notify();
+                })),
             );
+        if design.template_menu_open {
+            bar = bar.child(self.template_menu(at, cx));
+        }
         if menu_open {
             let mut menu = div()
                 .flex()
@@ -1238,6 +1259,187 @@ impl OperatorWindow {
             bar = bar.child(menu);
         }
         bar
+    }
+
+    /// The templates: use one for this slide or every slide, save this
+    /// slide as one, or update the one it was made from.
+    fn template_menu(&self, at: Cursor, cx: &mut Context<Self>) -> Div {
+        let templates: Vec<String> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let current = self.design_slide(cx).and_then(|s| s.template);
+        let mut menu = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::line_strong())
+            .text_size(px(12.0));
+        menu = menu.child(
+            div().text_color(theme::mist()).child(match &current {
+                Some(name) => format!(
+                    "This slide is made from \u{201c}{name}\u{201d}. Its placeholders keep \
+                 their words; everything else follows the template."
+                ),
+                None => "A template is a slide design with placeholders (Title, Words, \
+                     Picture). Mark placeholders in the settings of a text box or picture, \
+                     then save the slide as a template."
+                    .to_string(),
+            }),
+        );
+        for (i, name) in templates.iter().enumerate() {
+            let use_one = name.clone();
+            let use_all = name.clone();
+            let gone = name.clone();
+            menu =
+                menu.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .font_weight(if current.as_deref() == Some(name) {
+                                    FontWeight::BOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .child(name.clone()),
+                        )
+                        .child(tool(format!("tpl-one-{i}"), "This slide", true).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let name = use_one.clone();
+                                this.document
+                                    .update(cx, |d, cx| d.use_template(at, &name, false, cx));
+                            }),
+                        ))
+                        .child(tool(format!("tpl-all-{i}"), "Every slide", true).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let name = use_all.clone();
+                                this.document
+                                    .update(cx, |d, cx| d.use_template(at, &name, true, cx));
+                            }),
+                        ))
+                        .child(
+                            tool(format!("tpl-del-{i}"), "\u{00d7}", true)
+                                .tooltip(|_, cx| {
+                                    tooltip_view(
+                                        "Delete the template (slides made from it keep their look)"
+                                            .into(),
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let name = gone.clone();
+                                    this.document
+                                        .update(cx, |d, cx| d.remove_template(&name, cx));
+                                })),
+                        ),
+                );
+        }
+        let mut save = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().w(px(220.0)).child(self.design_template_name.clone()))
+            .child(
+                tool("tpl-save", "Save as template", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.save_as_template(cx))),
+            );
+        if let Some(name) = current {
+            save = save.child(
+                tool("tpl-update", format!("Update \u{201c}{name}\u{201d}"), true)
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                            "Save this slide's design into its template; every slide and \
+                             song made from it follows"
+                                .into(),
+                            cx,
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(slide) = this.design_slide(cx) {
+                            let template = Template::from_slide(name.clone(), &slide);
+                            this.document
+                                .update(cx, |d, cx| d.save_template(template, cx));
+                        }
+                    })),
+            );
+        }
+        menu.child(save)
+    }
+
+    /// Saves the slide as a template under the typed name, and makes the
+    /// slide follow it.
+    fn save_as_template(&mut self, cx: &mut Context<Self>) {
+        let name = self.design_template_name.read(cx).text().trim().to_string();
+        let Some(slide) = self.design_slide(cx) else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        let template = Template::from_slide(name.clone(), &slide);
+        self.document
+            .update(cx, |d, cx| d.save_template(template, cx));
+        // The slide itself is now made from the template.
+        self.design_edit(cx, |slide, _| slide.template = Some(name));
+    }
+
+    pub(crate) fn design_template_name_event(
+        &mut self,
+        event: EditorEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, EditorEvent::Done) {
+            self.save_as_template(cx);
+        }
+    }
+
+    /// Whether an element is a placeholder, and which.
+    fn slot_row(&self, element: &Element, cx: &mut Context<Self>) -> Div {
+        let picture = matches!(element.kind, ElementKind::Picture(_));
+        let names: &[&'static str] = if picture {
+            &["Picture"]
+        } else if matches!(element.kind, ElementKind::Text(_)) {
+            &["Title", WORDS]
+        } else {
+            &[]
+        };
+        let mut items = vec![
+            toggle(
+                "slot-own",
+                "No",
+                !matches!(element.slot, Some(Slot::Placeholder(_))),
+            )
+            .tooltip(|_, cx| tooltip_view("Part of the design, the same on every slide".into(), cx))
+            .on_click(cx.listener(|this, _, _, cx| this.edit_selected(cx, |e| e.slot = None)))
+            .into_any_element(),
+        ];
+        for name in names {
+            let on = element.slot == Some(Slot::Placeholder((*name).to_string()));
+            items.push(
+                toggle(format!("slot-{name}"), *name, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_selected(cx, |e| e.slot = Some(Slot::Placeholder((*name).into())))
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if names.is_empty() {
+            return div();
+        }
+        row("Holder", items)
     }
 
     fn design_canvas(&self, s: &Slide, canvas: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Div {
@@ -1556,6 +1758,7 @@ impl OperatorWindow {
                 ],
             ));
         panel = self.align_rows(panel, 1, cx);
+        panel = panel.child(self.slot_row(&element, cx));
         panel = match &element.kind {
             ElementKind::Text(text) => self.text_settings(panel, index, text, cx),
             ElementKind::Picture(p) => picture_settings(panel, p, cx),
