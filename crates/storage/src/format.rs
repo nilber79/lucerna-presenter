@@ -1,12 +1,12 @@
-//! The file format, version 1. Field names here are the file's field names;
+//! The file format, version 2. Field names here are the file's field names;
 //! changing one needs a migration (see `migrate.rs`).
 
 use lucerna_core::{
-    Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId, Song,
-    SongPart,
+    Fill, Item, ItemId, MediaRef, Presentation, PresentationId, Slide, SlideId, Song, SongPart,
 };
 use serde::{Deserialize, Serialize};
 
+pub use crate::elements::{ElementData, FillData, RectData};
 use crate::migrate::CURRENT_VERSION;
 
 /// A whole `.lucerna` file.
@@ -89,32 +89,9 @@ pub struct SlideData {
     /// Video or web page behind the elements.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<MediaData>,
-}
-
-/// A slide element as stored.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ElementData {
-    /// A text box.
-    Text {
-        /// The text, `\n` for line breaks.
-        text: String,
-        /// Position on the slide, 0 to 1.
-        bounds: RectData,
-    },
-}
-
-/// A rectangle in slide coordinates, 0 to 1.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct RectData {
-    /// Left edge.
-    pub x: f32,
-    /// Top edge.
-    pub y: f32,
-    /// Width.
-    pub width: f32,
-    /// Height.
-    pub height: f32,
+    /// Colour behind everything (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<FillData>,
 }
 
 /// A media reference as stored. `path` is relative to the file's folder when
@@ -181,7 +158,12 @@ impl ItemData {
                 .iter()
                 .map(|slide| SlideData {
                     id: slide.id.0,
-                    elements: slide.elements.iter().map(ElementData::from).collect(),
+                    elements: slide
+                        .elements
+                        .iter()
+                        .map(|e| ElementData::from_core(e, media_path))
+                        .collect(),
+                    fill: slide.fill.as_ref().map(FillData::from),
                     stage_notes: slide.stage_notes.clone(),
                     background: slide
                         .background
@@ -222,7 +204,12 @@ impl ItemData {
                 .into_iter()
                 .map(|slide| Slide {
                     id: SlideId(slide.id),
-                    elements: slide.elements.into_iter().map(Element::from).collect(),
+                    elements: slide
+                        .elements
+                        .into_iter()
+                        .map(|e| e.into_core(media_path))
+                        .collect(),
+                    fill: slide.fill.map(Fill::from),
                     stage_notes: slide.stage_notes,
                     background: slide.background.map(|m| media_ref(m, media_path)),
                 })
@@ -262,36 +249,4 @@ fn media_ref(media: MediaData, media_path: &impl Fn(&str) -> String) -> MediaRef
         trim_db: 0,
     }
     .with_trim(media.trim_db)
-}
-
-impl From<&Element> for ElementData {
-    fn from(element: &Element) -> Self {
-        match element {
-            Element::Text { text, bounds } => ElementData::Text {
-                text: text.clone(),
-                bounds: RectData {
-                    x: bounds.x,
-                    y: bounds.y,
-                    width: bounds.width,
-                    height: bounds.height,
-                },
-            },
-        }
-    }
-}
-
-impl From<ElementData> for Element {
-    fn from(element: ElementData) -> Self {
-        match element {
-            ElementData::Text { text, bounds } => Element::Text {
-                text,
-                bounds: Rect {
-                    x: bounds.x,
-                    y: bounds.y,
-                    width: bounds.width,
-                    height: bounds.height,
-                },
-            },
-        }
-    }
 }

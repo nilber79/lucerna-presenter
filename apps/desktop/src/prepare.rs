@@ -704,7 +704,7 @@ impl OperatorWindow {
                         cx.notify();
                     }))
                     .child(
-                        slide::canvas_with_video(&s.elements, backdrop, thumb)
+                        slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
                             .rounded_sm()
                             .children(s.background.as_ref().map(|b| video_tag(&b.path))),
                     ),

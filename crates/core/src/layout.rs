@@ -156,11 +156,13 @@ pub fn layout(id: &str) -> Layout {
 /// The words a text box shows: `text_box` picks one text element of the
 /// slide, `None` joins all of them with a blank line between.
 pub fn slide_text(slide: &Slide, text_box: Option<usize>) -> String {
-    let texts = slide.elements.iter().map(|element| match element {
-        Element::Text { text, .. } => text.as_str(),
-    });
+    let mut texts = slide
+        .elements
+        .iter()
+        .filter(|e| !e.hidden)
+        .filter_map(Element::words);
     match text_box {
-        Some(index) => texts.into_iter().nth(index).unwrap_or_default().to_string(),
+        Some(index) => texts.nth(index).unwrap_or_default(),
         None => texts.collect::<Vec<_>>().join("\n\n"),
     }
 }
@@ -235,13 +237,11 @@ mod tests {
             id: SlideId(id),
             elements: texts
                 .iter()
-                .map(|t| Element::Text {
-                    text: t.to_string(),
-                    bounds: rect(0.0, 0.0, 1.0, 1.0),
-                })
+                .map(|t| Element::text(*t, rect(0.0, 0.0, 1.0, 1.0)))
                 .collect(),
             stage_notes: format!("notes {id}"),
             background: None,
+            fill: None,
         }
     }
 

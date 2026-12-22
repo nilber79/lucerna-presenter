@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::design::Fill;
 use crate::engine::{Cursor, LiveSnapshot};
 use crate::model::{Element, MediaRef, Presentation, Slide};
 
@@ -40,11 +41,14 @@ pub fn fill(text: &str, variables: &BTreeMap<String, String>) -> String {
 pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>) -> Vec<Element> {
     elements
         .iter()
-        .map(|element| match element {
-            Element::Text { text, bounds } => Element::Text {
-                text: fill(text, variables),
-                bounds: *bounds,
-            },
+        .map(|element| {
+            let mut element = element.clone();
+            if let Some(text) = element.text_box_mut() {
+                for run in &mut text.runs {
+                    run.text = fill(&run.text, variables);
+                }
+            }
+            element
         })
         .collect()
 }
@@ -60,6 +64,9 @@ pub struct AudienceView {
     /// The live slide's background video. It stays when the slide is
     /// cleared (only the text goes) and goes when the output is blanked.
     pub background: Option<MediaRef>,
+    /// The live slide's colour behind everything; like the background, it
+    /// stays when the slide is cleared.
+    pub fill: Option<Fill>,
 }
 
 impl AudienceView {
@@ -75,10 +82,15 @@ impl AudienceView {
             Some(slide) if !snapshot.blanked => slide.background.clone(),
             _ => None,
         };
+        let fill = match snapshot.current_slide() {
+            Some(slide) if !snapshot.blanked => slide.fill,
+            _ => None,
+        };
         AudienceView {
             blanked: snapshot.blanked,
             elements,
             background,
+            fill,
         }
     }
 }
@@ -94,6 +106,8 @@ pub struct StageSlide {
     pub elements: Vec<Element>,
     /// The slide's stage notes.
     pub notes: String,
+    /// The slide's colour behind everything.
+    pub fill: Option<Fill>,
 }
 
 impl StageSlide {
@@ -108,6 +122,7 @@ impl StageSlide {
             item_name: presentation.items[position.item].name.clone(),
             elements: fill_elements(&slide.elements, variables),
             notes: fill(&slide.stage_notes, variables),
+            fill: slide.fill,
         }
     }
 }
@@ -294,17 +309,18 @@ mod fill_tests {
         use crate::{Command, Engine, Item, PresentationId, Rect, SlideId};
         let slide = Slide {
             id: SlideId(1),
-            elements: vec![Element::Text {
-                text: "Speaker: {Speaker}".into(),
-                bounds: Rect {
+            elements: vec![Element::text(
+                "Speaker: {Speaker}",
+                Rect {
                     x: 0.0,
                     y: 0.0,
                     width: 1.0,
                     height: 1.0,
                 },
-            }],
+            )],
             stage_notes: String::new(),
             background: None,
+            fill: None,
         };
         let mut engine = Engine::new();
         engine
@@ -326,10 +342,11 @@ mod fill_tests {
                 .unwrap()
                 .is_empty()
         );
-        let text =
-            |engine: &Engine| match &AudienceView::from_snapshot(&engine.snapshot()).elements[0] {
-                Element::Text { text, .. } => text.clone(),
-            };
+        let text = |engine: &Engine| {
+            AudienceView::from_snapshot(&engine.snapshot()).elements[0]
+                .words()
+                .unwrap()
+        };
         assert_eq!(text(&engine), "Speaker: Pastor Ann");
         engine
             .apply(Command::RemoveVariable("Speaker".into()))

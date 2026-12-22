@@ -5,7 +5,10 @@
 
 use std::path::PathBuf;
 
-use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart};
+use lucerna_core::{
+    Color, Element, ElementKind, Fill, HAlign, Item, ListKind, MediaRef, Picture, PictureFit,
+    Presentation, Rect, Shape, ShapeKind, Slide, Song, SongPart, TextBox, VAlign,
+};
 
 /// Where the test clips are: `clips` next to the app, or in the current
 /// folder when running with `cargo run`.
@@ -148,6 +151,105 @@ fn songs(first_id: u64) -> [Item; 2] {
     ]
 }
 
+fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn shape(kind: ShapeKind, color: Color, bounds: Rect) -> Element {
+    Element::new(ElementKind::Shape(Shape::filled(kind, color)), bounds)
+}
+
+/// The app icon as a picture file, written to the temporary folder so the
+/// demo needs no file beside the app.
+fn logo() -> String {
+    let path = std::env::temp_dir().join("lucerna-demo-logo.png");
+    if !path.exists() {
+        let _ = std::fs::write(
+            &path,
+            include_bytes!("../../../brand/logos/lucerna-app-icon.png"),
+        );
+    }
+    path.to_string_lossy().into_owned()
+}
+
+/// Slides that use pictures, shapes, formatted words and fills, to check
+/// how they draw until the slide editor can make them.
+fn designed_slides(id: u64) -> Item {
+    let gold = Color::rgb(0xf5, 0xa6, 0x23);
+    let navy = Color::rgb(0x07, 0x16, 0x29);
+    let mut title = TextBox::plain("Welcome home");
+    title.format_range(8, 12, |f| f.color = Some(gold));
+    title.style.align = HAlign::Left;
+    title.style.size = 0.11;
+    title.style.shadow = true;
+    let mut list = TextBox::plain(
+        "Coffee in the lobby\nChildren's check-in opens at 9:45\nLunch after the service",
+    );
+    list.style.align = HAlign::Left;
+    list.style.valign = VAlign::Top;
+    list.style.size = 0.055;
+    list.style.bold = false;
+    list.style.list = ListKind::Bullets;
+    let mut icon = Picture::new(logo());
+    icon.fit = PictureFit::Fit;
+    let first = Slide {
+        id: lucerna_core::SlideId(40),
+        elements: vec![
+            shape(
+                ShapeKind::Ellipse,
+                Color { a: 60, ..gold },
+                rect(0.62, 0.1, 0.5, 0.9),
+            ),
+            shape(ShapeKind::Rectangle, gold, rect(0.0, 0.9, 1.0, 0.1)),
+            Element::new(ElementKind::Picture(icon), rect(0.06, 0.08, 0.12, 0.2)),
+            Element::new(ElementKind::Text(title), rect(0.05, 0.3, 0.9, 0.2)),
+            shape(ShapeKind::Line, gold, rect(0.07, 0.5, 0.3, 0.02)),
+            Element::new(ElementKind::Text(list), rect(0.05, 0.55, 0.6, 0.32)),
+        ],
+        stage_notes: "Designed slide: gradient, ellipse, band, picture, gold word, list.".into(),
+        background: None,
+        fill: Some(Fill::Gradient {
+            from: Color::rgb(0x0d, 0x20, 0x38),
+            to: navy,
+            angle: 180.0,
+        }),
+    };
+    let mut long = TextBox::plain(
+        "These words are far too long for this small box, so they shrink until every \
+         one of them fits inside the rounded frame without spilling over its edges.",
+    );
+    long.style.size = 0.09;
+    let mut boxed = shape(
+        ShapeKind::RoundedRectangle,
+        Color::rgb(0x0d, 0x20, 0x38),
+        rect(0.2, 0.25, 0.6, 0.5),
+    );
+    if let ElementKind::Shape(s) = &mut boxed.kind {
+        s.border = Some(gold);
+    }
+    let mut crop = Picture::new(logo());
+    crop.crop = rect(0.25, 0.25, 0.5, 0.5);
+    crop.corner_radius = 0.1;
+    crop.opacity = 0.8;
+    let second = Slide {
+        id: lucerna_core::SlideId(41),
+        elements: vec![
+            boxed,
+            Element::new(ElementKind::Text(long), rect(0.2, 0.25, 0.6, 0.5)),
+            Element::new(ElementKind::Picture(crop), rect(0.86, 0.04, 0.1, 0.18)),
+        ],
+        stage_notes: "Shrink to fit, a rounded frame, and a cropped picture.".into(),
+        background: None,
+        fill: Some(Fill::Color(Color::rgb(0x1b, 0x3a, 0x2b))),
+    };
+    Item::new(id, "Designed slides", vec![first, second])
+}
+
 /// The presentation the app opens with.
 pub fn presentation() -> Presentation {
     Presentation::new(
@@ -187,6 +289,7 @@ pub fn presentation() -> Presentation {
                     .with_stage_notes("Reader: please pause after this verse."),
                 ],
             ),
+            designed_slides(10),
             video_tests(6),
             web_tests(7),
             Item::new(

@@ -10,6 +10,7 @@
 //! - [`song`]: songs, which make slides from words and an arrangement.
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
+pub mod design;
 pub mod engine;
 pub mod layout;
 pub mod model;
@@ -19,10 +20,15 @@ pub mod sequence;
 pub mod song;
 pub mod timer;
 
+pub use design::{
+    Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, Shape,
+    ShapeKind, TextBox, TextStyle, VAlign,
+};
 pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
 pub use layout::{BoxContent, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
-    Element, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide, SlideId,
+    Element, ElementKind, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide,
+    SlideId,
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill};

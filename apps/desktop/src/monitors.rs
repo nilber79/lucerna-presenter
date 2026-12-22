@@ -321,8 +321,8 @@ impl OperatorWindow {
                     None => "Nothing after this slide".into(),
                 };
                 let canvas = match slide {
-                    Some(s) => slide::canvas(&s.elements, area),
-                    None => slide::canvas(&[], area),
+                    Some(s) => slide::canvas(&s.elements, s.fill, area),
+                    None => slide::canvas(&[], None, area),
                 };
                 (detail, canvas)
             }

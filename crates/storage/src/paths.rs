@@ -55,12 +55,14 @@ fn is_plain_relative(path: &Path) -> bool {
 pub fn missing_media(presentation: &Presentation) -> Vec<String> {
     let mut missing = Vec::new();
     for slide in presentation.items.iter().flat_map(|item| &item.slides) {
-        if let Some(media) = &slide.background
-            && !is_address(&media.path)
-            && !Path::new(&media.path).exists()
-            && !missing.contains(&media.path)
-        {
-            missing.push(media.path.clone());
+        let pictures = slide.elements.iter().filter_map(|e| match &e.kind {
+            lucerna_core::ElementKind::Picture(p) => Some(&p.path),
+            _ => None,
+        });
+        for path in slide.background.iter().map(|m| &m.path).chain(pictures) {
+            if !is_address(path) && !Path::new(path).exists() && !missing.contains(path) {
+                missing.push(path.clone());
+            }
         }
     }
     missing

@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use crate::design::{Fill, Picture, Shape, TextBox};
 use crate::song::Song;
 
 macro_rules! id_type {
@@ -62,14 +63,62 @@ impl Rect {
 
 /// Something drawn on a slide for the audience.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Element {
-    /// A block of text.
-    Text {
-        /// The text, with `\n` for line breaks.
-        text: String,
-        /// Where the text box sits on the slide.
-        bounds: Rect,
-    },
+pub struct Element {
+    /// Where it sits on the slide.
+    pub bounds: Rect,
+    /// What it is.
+    pub kind: ElementKind,
+    /// Can't be selected or moved on the canvas.
+    pub locked: bool,
+    /// Not drawn (but kept).
+    pub hidden: bool,
+    /// Elements with the same group move together.
+    pub group: Option<u32>,
+}
+
+/// The kinds of things a slide can hold.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ElementKind {
+    /// Words.
+    Text(TextBox),
+    /// A picture file.
+    Picture(Picture),
+    /// A rectangle, ellipse or line.
+    Shape(Shape),
+}
+
+impl Element {
+    /// An element of `kind` at `bounds`.
+    pub fn new(kind: ElementKind, bounds: Rect) -> Self {
+        Element {
+            bounds,
+            kind,
+            locked: false,
+            hidden: false,
+            group: None,
+        }
+    }
+
+    /// A text box with plain words in the default look.
+    pub fn text(text: impl Into<String>, bounds: Rect) -> Self {
+        Element::new(ElementKind::Text(TextBox::plain(text)), bounds)
+    }
+
+    /// The element's words, if it is a text box.
+    pub fn words(&self) -> Option<String> {
+        match &self.kind {
+            ElementKind::Text(text) => Some(text.text()),
+            _ => None,
+        }
+    }
+
+    /// The text box, if it is one.
+    pub fn text_box_mut(&mut self) -> Option<&mut TextBox> {
+        match &mut self.kind {
+            ElementKind::Text(text) => Some(text),
+            _ => None,
+        }
+    }
 }
 
 /// A video file shown behind a slide's elements. Core only names the file;
@@ -125,6 +174,8 @@ pub struct Slide {
     pub stage_notes: String,
     /// Video behind the elements, if any.
     pub background: Option<MediaRef>,
+    /// Colour behind everything; `None` is black.
+    pub fill: Option<Fill>,
 }
 
 impl Slide {
@@ -132,12 +183,10 @@ impl Slide {
     pub fn text(id: u64, text: impl Into<String>) -> Self {
         Slide {
             id: SlideId(id),
-            elements: vec![Element::Text {
-                text: text.into(),
-                bounds: Rect::FULL,
-            }],
+            elements: vec![Element::text(text, Rect::FULL)],
             stage_notes: String::new(),
             background: None,
+            fill: None,
         }
     }
 
@@ -218,8 +267,8 @@ impl Item {
     }
 
     /// The words of a text item's slides for the words editor: each slide's
-    /// text, with a blank line between slides. Elements other than text are
-    /// left out.
+    /// first text box, with a blank line between slides. Other boxes,
+    /// pictures and shapes are changed on the slide itself.
     pub fn slides_text(&self) -> String {
         self.slides
             .iter()
@@ -227,9 +276,9 @@ impl Item {
                 slide
                     .elements
                     .iter()
-                    .map(|Element::Text { text, .. }| text.trim().to_string())
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                    .find_map(Element::words)
+                    .map(|t| t.trim().to_string())
+                    .unwrap_or_default()
             })
             .collect::<Vec<_>>()
             .join("\n\n")
@@ -265,13 +314,19 @@ impl Item {
         self.slides = texts
             .into_iter()
             .enumerate()
-            .map(|(i, text)| {
-                let mut slide = Slide::text(i as u64 + 1, text);
-                if let Some(before) = old.get(i) {
-                    slide.background = before.background.clone();
-                    slide.stage_notes = before.stage_notes.clone();
+            .map(|(i, text)| match old.get(i) {
+                // The slide keeps its design; only its first text box's
+                // words change.
+                Some(before) => {
+                    let mut slide = before.clone();
+                    slide.id = SlideId(i as u64 + 1);
+                    match slide.elements.iter_mut().find_map(Element::text_box_mut) {
+                        Some(words) => words.set_text(&text),
+                        None => slide.elements.push(Element::text(text, Rect::FULL)),
+                    }
+                    slide
                 }
-                slide
+                None => Slide::text(i as u64 + 1, text),
             })
             .collect();
     }
@@ -326,6 +381,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_words_editor_keeps_a_slide_design() {
+        use crate::design::{Color, Shape, ShapeKind};
+        let band = Element::new(
+            ElementKind::Shape(Shape::filled(ShapeKind::Rectangle, Color::WHITE)),
+            Rect::FULL,
+        );
+        let mut slide = Slide::text(1, "Old words");
+        slide.elements.insert(0, band.clone());
+        slide.elements[1].text_box_mut().unwrap().style.size = 0.2;
+        let mut item = Item::new(1, "Designed", vec![slide]);
+        assert_eq!(item.slides_text(), "Old words");
+        item.set_slides_text("New words\n\nAnother slide");
+        assert_eq!(item.slides[0].elements[0], band);
+        let words = &item.slides[0].elements[1];
+        assert_eq!(words.words().as_deref(), Some("New words"));
+        assert_eq!(
+            item.slides[0].elements[1]
+                .clone()
+                .text_box_mut()
+                .unwrap()
+                .style
+                .size,
+            0.2
+        );
+        assert_eq!(item.slides[1].elements.len(), 1);
+    }
+
+    #[test]
     fn text_slides_from_the_words_editor() {
         let mut item = Item::new(
             1,
@@ -340,9 +423,7 @@ mod tests {
         let texts: Vec<String> = item
             .slides
             .iter()
-            .map(|s| match &s.elements[0] {
-                Element::Text { text, .. } => text.clone(),
-            })
+            .map(|s| s.elements[0].words().unwrap())
             .collect();
         assert_eq!(texts, ["Hi\nthere", "Next", "Last"]);
         assert_eq!(item.slides[0].background, Some(MediaRef::looping("a.mp4")));

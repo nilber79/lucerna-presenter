@@ -649,8 +649,6 @@ mod tests {
     }
 
     fn text(slide: &Slide) -> String {
-        match &slide.elements[0] {
-            crate::model::Element::Text { text, .. } => text.clone(),
-        }
+        slide.elements[0].words().unwrap()
     }
 }

@@ -42,7 +42,7 @@ fn save_and_open_round_trip() {
     assert_eq!(open(&path).unwrap(), presentation);
 
     let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains("\"schema_version\": 1"));
+    assert!(text.contains("\"schema_version\": 2"));
     assert!(text.contains("\"path\": \"media/intro.mp4\""), "{text}");
     assert!(text.contains("\"trim_db\": -6"), "{text}");
     assert!(!dir.path().join(".Sunday Service.lucerna.saving").exists());

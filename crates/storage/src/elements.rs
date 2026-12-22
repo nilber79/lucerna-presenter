@@ -1,0 +1,537 @@
+//! Slide elements and fills as stored. Colours are `#rrggbb` (or
+//! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
+
+use lucerna_core::{
+    Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat,
+    Shape, ShapeKind, TextBox, TextStyle, VAlign,
+};
+use serde::{Deserialize, Serialize};
+
+/// A slide element as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ElementData {
+    /// What it is, with a `type` field: `text`, `picture` or `shape`.
+    #[serde(flatten)]
+    pub kind: KindData,
+    /// Position on the slide, 0 to 1.
+    pub bounds: RectData,
+    /// Can't be moved on the canvas.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// Not drawn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// Elements with the same group move together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+}
+
+/// The kinds of element.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum KindData {
+    /// A text box. Version 1 files have only `text`.
+    Text {
+        /// All the words, `\n` for line breaks.
+        text: String,
+        /// The words in formatted pieces, when parts differ from the box.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runs: Option<Vec<RunData>>,
+        /// The look of the box.
+        #[serde(default)]
+        style: TextStyleData,
+    },
+    /// A picture.
+    Picture {
+        /// The file, relative to the presentation when beside it.
+        path: String,
+        /// `fill`, `fit` or `stretch`.
+        #[serde(default)]
+        fit: FitData,
+        /// The part of the picture used.
+        #[serde(default = "full", skip_serializing_if = "is_full")]
+        crop: RectData,
+        /// 0 to 1.
+        #[serde(default = "one")]
+        opacity: f32,
+        /// Corner rounding.
+        #[serde(default)]
+        corner_radius: f32,
+    },
+    /// A shape.
+    Shape {
+        /// `rectangle`, `rounded_rectangle`, `ellipse` or `line`.
+        shape: ShapeData,
+        /// Inside colour.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill: Option<String>,
+        /// Edge colour.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        border: Option<String>,
+        /// Edge thickness.
+        #[serde(default)]
+        border_width: f32,
+        /// Corner rounding.
+        #[serde(default)]
+        corner_radius: f32,
+        /// 0 to 1.
+        #[serde(default = "one")]
+        opacity: f32,
+    },
+}
+
+/// A rectangle in slide coordinates, 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RectData {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+}
+
+/// Formatted words as stored. Only the fields that differ from the box
+/// are written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunData {
+    /// The words.
+    pub text: String,
+    /// Font family.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// Size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+    /// Colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Heavy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    /// Slanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    /// Underlined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+}
+
+/// A text box's look as stored; missing fields take the defaults.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextStyleData {
+    /// Font family; missing for the app's font.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// Size.
+    pub size: f32,
+    /// Colour.
+    pub color: String,
+    /// Heavy.
+    pub bold: bool,
+    /// Slanted.
+    pub italic: bool,
+    /// Underlined.
+    pub underline: bool,
+    /// `left`, `center` or `right`.
+    pub align: String,
+    /// `top`, `middle` or `bottom`.
+    pub valign: String,
+    /// Line height as a multiple of the size.
+    pub line_spacing: f32,
+    /// `none`, `bullets` or `numbers`.
+    pub list: String,
+    /// Shadow under the words.
+    pub shadow: bool,
+    /// Smaller words when they don't fit.
+    pub shrink_to_fit: bool,
+}
+
+impl Default for TextStyleData {
+    fn default() -> Self {
+        TextStyleData::from(&TextStyle::default())
+    }
+}
+
+/// How a picture fills its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitData {
+    /// Covers the box.
+    #[default]
+    Fill,
+    /// Whole picture shown.
+    Fit,
+    /// Stretched.
+    Stretch,
+}
+
+/// A shape's outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeData {
+    /// Rectangle.
+    Rectangle,
+    /// Rectangle with rounded corners.
+    RoundedRectangle,
+    /// Ellipse.
+    Ellipse,
+    /// Line.
+    Line,
+}
+
+/// A slide's fill as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FillData {
+    /// One colour.
+    Color {
+        /// The colour.
+        color: String,
+    },
+    /// A blend of two colours.
+    Gradient {
+        /// First colour.
+        from: String,
+        /// Last colour.
+        to: String,
+        /// Direction in degrees.
+        angle: f32,
+    },
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn full() -> RectData {
+    RectData::from(Rect::FULL)
+}
+
+fn is_full(rect: &RectData) -> bool {
+    *rect == full()
+}
+
+fn color(text: &str) -> Color {
+    Color::from_hex(text).unwrap_or(Color::WHITE)
+}
+
+impl From<Rect> for RectData {
+    fn from(r: Rect) -> Self {
+        RectData {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+        }
+    }
+}
+
+impl From<RectData> for Rect {
+    fn from(r: RectData) -> Self {
+        Rect {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+        }
+    }
+}
+
+impl From<&TextStyle> for TextStyleData {
+    fn from(s: &TextStyle) -> Self {
+        TextStyleData {
+            font: s.font.clone(),
+            size: s.size,
+            color: s.color.to_hex(),
+            bold: s.bold,
+            italic: s.italic,
+            underline: s.underline,
+            align: match s.align {
+                HAlign::Left => "left",
+                HAlign::Center => "center",
+                HAlign::Right => "right",
+            }
+            .into(),
+            valign: match s.valign {
+                VAlign::Top => "top",
+                VAlign::Middle => "middle",
+                VAlign::Bottom => "bottom",
+            }
+            .into(),
+            line_spacing: s.line_spacing,
+            list: match s.list {
+                ListKind::None => "none",
+                ListKind::Bullets => "bullets",
+                ListKind::Numbers => "numbers",
+            }
+            .into(),
+            shadow: s.shadow,
+            shrink_to_fit: s.shrink_to_fit,
+        }
+    }
+}
+
+impl From<TextStyleData> for TextStyle {
+    fn from(s: TextStyleData) -> Self {
+        TextStyle {
+            font: s.font,
+            size: if s.size > 0.0 {
+                s.size
+            } else {
+                lucerna_core::DEFAULT_TEXT_SIZE
+            },
+            color: color(&s.color),
+            bold: s.bold,
+            italic: s.italic,
+            underline: s.underline,
+            align: match s.align.as_str() {
+                "left" => HAlign::Left,
+                "right" => HAlign::Right,
+                _ => HAlign::Center,
+            },
+            valign: match s.valign.as_str() {
+                "top" => VAlign::Top,
+                "bottom" => VAlign::Bottom,
+                _ => VAlign::Middle,
+            },
+            line_spacing: if s.line_spacing > 0.0 {
+                s.line_spacing
+            } else {
+                1.25
+            },
+            list: match s.list.as_str() {
+                "bullets" => ListKind::Bullets,
+                "numbers" => ListKind::Numbers,
+                _ => ListKind::None,
+            },
+            shadow: s.shadow,
+            shrink_to_fit: s.shrink_to_fit,
+        }
+    }
+}
+
+impl ElementData {
+    /// Builds a stored element; `media_path` turns a picture's path into
+    /// its stored form.
+    pub fn from_core(element: &Element, media_path: &impl Fn(&str) -> String) -> Self {
+        let kind = match &element.kind {
+            ElementKind::Text(text) => {
+                let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
+                KindData::Text {
+                    text: text.text(),
+                    runs: formatted.then(|| {
+                        text.runs
+                            .iter()
+                            .map(|r| RunData {
+                                text: r.text.clone(),
+                                font: r.format.font.clone(),
+                                size: r.format.size,
+                                color: r.format.color.map(Color::to_hex),
+                                bold: r.format.bold,
+                                italic: r.format.italic,
+                                underline: r.format.underline,
+                            })
+                            .collect()
+                    }),
+                    style: TextStyleData::from(&text.style),
+                }
+            }
+            ElementKind::Picture(p) => KindData::Picture {
+                path: media_path(&p.path),
+                fit: match p.fit {
+                    PictureFit::Fill => FitData::Fill,
+                    PictureFit::Fit => FitData::Fit,
+                    PictureFit::Stretch => FitData::Stretch,
+                },
+                crop: RectData::from(p.crop),
+                opacity: p.opacity,
+                corner_radius: p.corner_radius,
+            },
+            ElementKind::Shape(s) => KindData::Shape {
+                shape: match s.kind {
+                    ShapeKind::Rectangle => ShapeData::Rectangle,
+                    ShapeKind::RoundedRectangle => ShapeData::RoundedRectangle,
+                    ShapeKind::Ellipse => ShapeData::Ellipse,
+                    ShapeKind::Line => ShapeData::Line,
+                },
+                fill: s.fill.map(Color::to_hex),
+                border: s.border.map(Color::to_hex),
+                border_width: s.border_width,
+                corner_radius: s.corner_radius,
+                opacity: s.opacity,
+            },
+        };
+        ElementData {
+            kind,
+            bounds: RectData::from(element.bounds),
+            locked: element.locked,
+            hidden: element.hidden,
+            group: element.group,
+        }
+    }
+
+    /// Turns a stored element into one the app uses; `media_path` turns a
+    /// stored picture path back into a usable one.
+    pub fn into_core(self, media_path: &impl Fn(&str) -> String) -> Element {
+        let kind = match self.kind {
+            KindData::Text { text, runs, style } => {
+                let mut text_box = TextBox {
+                    runs: match runs {
+                        Some(runs) => runs
+                            .into_iter()
+                            .map(|r| Run {
+                                text: r.text,
+                                format: RunFormat {
+                                    font: r.font,
+                                    size: r.size,
+                                    color: r.color.as_deref().and_then(Color::from_hex),
+                                    bold: r.bold,
+                                    italic: r.italic,
+                                    underline: r.underline,
+                                },
+                            })
+                            .collect(),
+                        None => vec![Run::plain(text)],
+                    },
+                    style: style.into(),
+                };
+                text_box.tidy();
+                ElementKind::Text(text_box)
+            }
+            KindData::Picture {
+                path,
+                fit,
+                crop,
+                opacity,
+                corner_radius,
+            } => ElementKind::Picture(Picture {
+                path: media_path(&path),
+                fit: match fit {
+                    FitData::Fill => PictureFit::Fill,
+                    FitData::Fit => PictureFit::Fit,
+                    FitData::Stretch => PictureFit::Stretch,
+                },
+                crop: crop.into(),
+                opacity: opacity.clamp(0.0, 1.0),
+                corner_radius,
+            }),
+            KindData::Shape {
+                shape,
+                fill,
+                border,
+                border_width,
+                corner_radius,
+                opacity,
+            } => ElementKind::Shape(Shape {
+                kind: match shape {
+                    ShapeData::Rectangle => ShapeKind::Rectangle,
+                    ShapeData::RoundedRectangle => ShapeKind::RoundedRectangle,
+                    ShapeData::Ellipse => ShapeKind::Ellipse,
+                    ShapeData::Line => ShapeKind::Line,
+                },
+                fill: fill.as_deref().and_then(Color::from_hex),
+                border: border.as_deref().and_then(Color::from_hex),
+                border_width,
+                corner_radius,
+                opacity: opacity.clamp(0.0, 1.0),
+            }),
+        };
+        Element {
+            bounds: self.bounds.into(),
+            kind,
+            locked: self.locked,
+            hidden: self.hidden,
+            group: self.group,
+        }
+    }
+}
+
+impl From<&Fill> for FillData {
+    fn from(fill: &Fill) -> Self {
+        match *fill {
+            Fill::Color(c) => FillData::Color { color: c.to_hex() },
+            Fill::Gradient { from, to, angle } => FillData::Gradient {
+                from: from.to_hex(),
+                to: to.to_hex(),
+                angle,
+            },
+        }
+    }
+}
+
+impl From<FillData> for Fill {
+    fn from(fill: FillData) -> Self {
+        match fill {
+            FillData::Color { color: c } => Fill::Color(color(&c)),
+            FillData::Gradient { from, to, angle } => Fill::Gradient {
+                from: color(&from),
+                to: color(&to),
+                angle,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn same(path: &str) -> String {
+        path.to_string()
+    }
+
+    #[test]
+    fn version_1_text_reads_with_the_default_look() {
+        let json = r#"{"type":"text","text":"Hello","bounds":{"x":0,"y":0,"width":1,"height":1}}"#;
+        let data: ElementData = serde_json::from_str(json).unwrap();
+        assert_eq!(data.into_core(&same), Element::text("Hello", Rect::FULL));
+    }
+
+    #[test]
+    fn every_kind_of_element_survives_a_round_trip() {
+        let mut words = TextBox::plain("Welcome Pastor Ann");
+        words.format_range(8, 18, |f| {
+            f.color = Some(Color::rgb(245, 166, 35));
+            f.size = Some(0.1);
+        });
+        words.style.align = HAlign::Left;
+        words.style.list = ListKind::Bullets;
+        let mut picture = Picture::new("logo.png");
+        picture.fit = PictureFit::Fit;
+        picture.opacity = 0.5;
+        let mut shape = Element::new(
+            ElementKind::Shape(Shape::filled(ShapeKind::Ellipse, Color::rgb(7, 22, 41))),
+            Rect::FULL,
+        );
+        shape.locked = true;
+        shape.group = Some(2);
+        let elements = vec![
+            Element::new(ElementKind::Text(words), Rect::FULL),
+            Element::new(ElementKind::Picture(picture), Rect::FULL),
+            shape,
+        ];
+        for element in elements {
+            let json = serde_json::to_string(&ElementData::from_core(&element, &same)).unwrap();
+            let back: ElementData = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.into_core(&same), element, "{json}");
+        }
+        let fill = Fill::Gradient {
+            from: Color::BLACK,
+            to: Color::rgb(13, 32, 56),
+            angle: 180.0,
+        };
+        let json = serde_json::to_string(&FillData::from(&fill)).unwrap();
+        assert_eq!(
+            Fill::from(serde_json::from_str::<FillData>(&json).unwrap()),
+            fill
+        );
+    }
+}

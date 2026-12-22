@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::StorageError;
 
 /// The file version this build writes and the newest it reads.
-pub const CURRENT_VERSION: u64 = 1;
+pub const CURRENT_VERSION: u64 = 2;
 
 /// A migration from version `from` to `from + 1`.
 pub(crate) struct Migration {
@@ -15,12 +15,25 @@ pub(crate) struct Migration {
     pub run: fn(Value) -> Result<Value, String>,
 }
 
-/// Every migration, oldest first. Version 1 is the first released format,
-/// so there are none yet.
-pub(crate) const MIGRATIONS: &[Migration] = &[];
+/// Every migration, oldest first.
+pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
+    from: 1,
+    run: designed_slides,
+}];
 
-/// Steps from older library file versions; none yet.
-pub(crate) const LIBRARY_MIGRATIONS: &[Migration] = &[];
+/// Steps from older library file versions.
+pub(crate) const LIBRARY_MIGRATIONS: &[Migration] = &[Migration {
+    from: 1,
+    run: designed_slides,
+}];
+
+/// Version 2 added pictures, shapes, formatted words and slide fills.
+/// Every new field has a default that matches how version 1 looked, so a
+/// version 1 file needs no change; the version goes up so older builds
+/// refuse files that hold the new kinds instead of dropping them.
+fn designed_slides(value: Value) -> Result<Value, String> {
+    Ok(value)
+}
 
 /// Brings `value` up to [`CURRENT_VERSION`] using `migrations`.
 pub(crate) fn to_current(value: Value, migrations: &[Migration]) -> Result<Value, StorageError> {

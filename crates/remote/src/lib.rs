@@ -394,17 +394,10 @@ mod tests {
     fn state_has_the_live_words() {
         let slide = |id, text: &str| Slide {
             id: SlideId(id),
-            elements: vec![Element::Text {
-                text: text.into(),
-                bounds: Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 1.0,
-                    height: 1.0,
-                },
-            }],
+            elements: vec![Element::text(text, Rect::FULL)],
             stage_notes: String::new(),
             background: None,
+            fill: None,
         };
         let mut engine = Engine::new();
         engine

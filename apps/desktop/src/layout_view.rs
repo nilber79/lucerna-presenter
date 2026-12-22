@@ -78,7 +78,12 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             if view.blanked {
                 return div().size_full().bg(theme::output_black());
             }
-            slide::canvas_with_video(&view.elements, inputs.backdrop.clone(), slide::fit(area))
+            slide::canvas_with_video(
+                &view.elements,
+                view.fill,
+                inputs.backdrop.clone(),
+                slide::fit(area),
+            )
         }
         BoxContent::CurrentSlide | BoxContent::NextSlide => {
             let view = StageView::from_snapshot(snapshot);
@@ -87,8 +92,9 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             } else {
                 view.next
             };
+            let fill = pick.as_ref().and_then(|s| s.fill);
             let elements = pick.map(|s| s.elements).unwrap_or_default();
-            slide::canvas(&elements, slide::fit(area))
+            slide::canvas(&elements, fill, slide::fit(area))
         }
         BoxContent::Clock => {
             let clock = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
