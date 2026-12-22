@@ -37,6 +37,9 @@ pub(crate) struct Outcome {
     before: usize,
     /// Files that gave nothing, and why.
     skipped: Vec<(String, String)>,
+    /// PowerPoint files with charts or diagrams that slides here can't
+    /// have, and how many.
+    missing: Vec<(String, usize)>,
 }
 
 /// What to make of PowerPoint files.
@@ -80,10 +83,15 @@ fn bring_in(paths: Vec<PathBuf>, how: Decks) -> Outcome {
         let read = if editable {
             decks::as_slides(&deck, &folder)
         } else {
-            decks::as_pictures(&deck, &folder)
+            decks::as_pictures(&deck, &folder).map(|item| (item, 0))
         };
         match read {
-            Ok(item) => items.push(item),
+            Ok((item, missing)) => {
+                if missing > 0 {
+                    out.missing.push((item.name.clone(), missing));
+                }
+                items.push(item)
+            }
             Err(why) => {
                 // Only what this import made; it goes if it is empty or
                 // half done.
@@ -116,7 +124,7 @@ fn bring_in(paths: Vec<PathBuf>, how: Decks) -> Outcome {
 impl OperatorWindow {
     /// Reads files dropped on the window or picked, and adds them.
     pub(crate) fn import(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        self.import_as(paths, Decks::Pictures, cx);
+        self.import_as(paths, Decks::Slides, cx);
     }
 
     fn import_as(&mut self, paths: Vec<PathBuf>, how: Decks, cx: &mut Context<Self>) {
@@ -209,12 +217,12 @@ impl OperatorWindow {
                     "file-text",
                     "Songs or slides\u{2026}",
                     "ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, \
-                     SongBeamer, MediaShout, VideoPsalm, Quelea, text or CSV files. PowerPoint, \
-                     Keynote and PDF files come in looking exactly the same, one picture a page.",
+                     SongBeamer, MediaShout, VideoPsalm, Quelea, text or CSV files. PowerPoint \
+                     slides can be edited here. PDF and Keynote pages come in as pictures.",
                 )
                 .id("import-files-row")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.pick_imports(false, Decks::Pictures, cx);
+                    this.pick_imports(false, Decks::Slides, cx);
                 })),
             )
             .child(
@@ -226,20 +234,20 @@ impl OperatorWindow {
                 )
                 .id("import-folder-row")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.pick_imports(true, Decks::Pictures, cx);
+                    this.pick_imports(true, Decks::Slides, cx);
                 })),
             )
             .child(
                 row(
-                    "import-editable",
-                    "pencil",
-                    "PowerPoint, to edit in Lucerna\u{2026}",
-                    "Words, pictures and shapes you can change here. Small details may look \
-                     different.",
+                    "import-pictures",
+                    "image",
+                    "PowerPoint, as pictures\u{2026}",
+                    "Looks exactly the same, one picture a slide, but the words can\u{2019}t be \
+                     changed here.",
                 )
-                .id("import-editable-row")
+                .id("import-pictures-row")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.pick_imports(false, Decks::Slides, cx);
+                    this.pick_imports(false, Decks::Pictures, cx);
                 })),
             )
             .child(
@@ -294,6 +302,18 @@ impl OperatorWindow {
                     }
                 )))
             })
+            .children(outcome.missing.iter().map(|(name, n)| {
+                div().text_color(theme::gold_light()).child(format!(
+                    "\u{201c}{name}\u{201d} has {} that didn\u{2019}t come along. To keep {}, import \
+                     it as pictures.",
+                    if *n == 1 {
+                        "a chart or diagram".to_string()
+                    } else {
+                        format!("{n} charts or diagrams")
+                    },
+                    if *n == 1 { "it" } else { "them" },
+                ))
+            }))
             .when(!outcome.skipped.is_empty(), |d| {
                 d.child(
                     div()

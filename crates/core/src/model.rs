@@ -329,6 +329,9 @@ pub struct Cue {
     pub next_after: Option<u32>,
     /// A sound file to play.
     pub audio: Option<String>,
+    /// How long it takes to fade in, in milliseconds (0: a cut); `None` is
+    /// the presentation's or the output's own.
+    pub fade_ms: Option<u32>,
 }
 
 impl Cue {
@@ -418,6 +421,9 @@ pub struct Item {
     pub tags: Vec<String>,
     /// What the row is. Only `Slides` rows have slides.
     pub kind: ItemKind,
+    /// How long its slides take to fade in, in milliseconds (0: a cut);
+    /// `None` is each output's own.
+    pub fade_ms: Option<u32>,
 }
 
 impl Item {
@@ -431,6 +437,7 @@ impl Item {
             library_id: None,
             tags: Vec::new(),
             kind: ItemKind::Slides,
+            fade_ms: None,
         }
     }
 
@@ -452,6 +459,7 @@ impl Item {
             library_id: None,
             tags: Vec::new(),
             kind: ItemKind::Slides,
+            fade_ms: None,
         }
     }
 

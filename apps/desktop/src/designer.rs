@@ -1232,6 +1232,7 @@ impl OperatorWindow {
         };
         if !self.designing_one(cx) {
             panel = panel
+                .child(self.transition(s, cx))
                 .child(self.slide_start(s, cx))
                 .child(self.slide_notes(cx));
         }
@@ -2141,6 +2142,65 @@ impl OperatorWindow {
                                 (m.trim_db + by).clamp(MediaRef::TRIM_MIN_DB, MediaRef::TRIM_MAX_DB)
                         })
                     },
+                ),
+            ))
+    }
+
+    /// How the slide takes over from the one before, for it alone or for
+    /// the whole presentation.
+    fn transition(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
+        use crate::outputs_screen::{FADES, fade_label};
+        let whole = self.design_item(cx).and_then(|i| i.fade_ms);
+        let item = self.design.as_ref().map_or(0, |d| d.cursor.item);
+        let default = "Output\u{2019}s own";
+        let mut for_slide = vec![choice("As the presentation", |this: &mut Self, _, cx| {
+            this.design_edit(cx, |s, _| s.cue.fade_ms = None)
+        })];
+        let mut for_all = vec![choice(default, move |this: &mut Self, _, cx| {
+            this.undoable(cx, |d, cx| d.set_item_fade(item, None, cx))
+        })];
+        for ms in FADES {
+            for_slide.push(choice(fade_label(ms), move |this: &mut Self, _, cx| {
+                this.design_edit(cx, |s, _| s.cue.fade_ms = Some(ms))
+            }));
+            for_all.push(choice(fade_label(ms), move |this: &mut Self, _, cx| {
+                this.undoable(cx, |d, cx| d.set_item_fade(item, Some(ms), cx))
+            }));
+        }
+        part()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(heading("Transition"))
+                    .child(crate::present::info(
+                        "transition",
+                        "How a slide takes over from the one before it. Set it for the whole \
+                         presentation, and differently for single slides. Left alone, each \
+                         output uses the one set on the Outputs screen.",
+                    )),
+            )
+            .child(line(
+                "This slide",
+                self.dropdown(
+                    "slide-fade",
+                    s.cue
+                        .fade_ms
+                        .map_or("As the presentation".into(), fade_label),
+                    168.0,
+                    for_slide,
+                    cx,
+                ),
+            ))
+            .child(line(
+                "Every slide",
+                self.dropdown(
+                    "item-fade",
+                    whole.map_or(default.into(), fade_label),
+                    168.0,
+                    for_all,
+                    cx,
                 ),
             ))
     }

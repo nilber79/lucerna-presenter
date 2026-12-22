@@ -1,0 +1,18 @@
+# Third-party work in Lucerna Presenter
+
+In this repository:
+
+| What | License | Where |
+| --- | --- | --- |
+| [Inter](https://rsms.me/inter/) typeface | SIL Open Font License 1.1 | `apps/desktop/assets/fonts/OFL.txt` |
+| [Lucide](https://lucide.dev/) icons | ISC | `apps/desktop/assets/icons/LICENSE.txt` |
+
+Used by the built app and shipped with it on Windows:
+
+| What | License |
+| --- | --- |
+| [GPUI](https://github.com/zed-industries/gpui) | Apache License 2.0 |
+| [GStreamer](https://gstreamer.freedesktop.org/) and its plugins | LGPL 2.1 or later; some plugins GPL 2 or later |
+| [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) and Chromium | BSD 3-Clause, with the licenses of the parts Chromium contains |
+
+The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3.

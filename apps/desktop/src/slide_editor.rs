@@ -365,6 +365,9 @@ impl OperatorWindow {
         change: impl FnOnce(&mut Document, &mut Context<Document>),
     ) {
         let Some(before) = self.design_item(cx) else {
+            // The slide editor isn't open: nothing to undo with, but the
+            // change counts.
+            self.work().clone().update(cx, change);
             return;
         };
         self.work().clone().update(cx, change);

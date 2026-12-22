@@ -106,6 +106,10 @@ fn pptx(path: &std::path::Path) {
                  <a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"100\" cy=\"100\"/></a:xfrm></p:grpSpPr>\
                  <p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"\"/></p:nvSpPr><p:spPr>{}<a:prstGeom prst=\"ellipse\"/>\
                  <a:solidFill><a:schemeClr val=\"accent1\"><a:lumMod val=\"50000\"/></a:schemeClr></a:solidFill></p:spPr></p:sp></p:grpSp>\
+                 <p:graphicFrame><p:xfrm><a:off x=\"0\" y=\"100\"/><a:ext cx=\"400\" cy=\"100\"/></p:xfrm><a:graphic><a:graphicData><a:tbl>\
+                 <a:tblGrid><a:gridCol w=\"1\"/><a:gridCol w=\"3\"/></a:tblGrid><a:tr h=\"5\"><a:tc><a:txBody><a:p><a:r><a:t>Sunday</a:t></a:r></a:p></a:txBody></a:tc>\
+                 <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Potluck</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>\
+                 <p:graphicFrame><p:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"4\" cy=\"1\"/></p:xfrm></p:graphicFrame>\
                  </p:spTree></p:cSld></p:sld>",
                 holder("title"),
                 frame(50, 0, 50, 50),
@@ -177,7 +181,8 @@ fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Deck.pptx");
     pptx(&file);
-    let item = decks::as_slides(&file, &folder.path().join("out")).unwrap();
+    let (item, missing) = decks::as_slides(&file, &folder.path().join("out")).unwrap();
+    assert_eq!(missing, 1, "the chart is counted");
     assert_eq!(item.slides.len(), 1, "the hidden slide is left out");
     let slide = &item.slides[0];
     assert_eq!(slide.stage_notes, "Wave");
@@ -197,4 +202,11 @@ fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
         panic!("a shape");
     };
     assert_eq!(shape.fill, Some(Color::rgb(0, 0, 128)));
+    let cells: Vec<_> = slide.elements[2..]
+        .iter()
+        .map(|e| (e.text_box().unwrap().text(), e.bounds.x))
+        .collect();
+    assert_eq!(cells[0].0, "Sunday");
+    assert_eq!(cells[1].0, "Potluck");
+    assert!((cells[1].1 - 0.1).abs() < 0.02, "a quarter of the table in");
 }

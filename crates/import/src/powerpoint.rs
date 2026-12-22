@@ -439,11 +439,14 @@ struct Reader<'a> {
     height: f32,
     /// Pictures already written out, by their name in the file.
     pictures: HashMap<String, Option<PathBuf>>,
+    /// Charts and diagrams that were left out.
+    missing: usize,
 }
 
 /// Makes ordinary slides from the `.pptx` at `path`. Its pictures go into
-/// `folder`, which is made if needed.
-pub fn as_slides(path: &Path, folder: &Path) -> Result<Item, String> {
+/// `folder`, which is made if needed. Also returns how many charts and
+/// diagrams were left out, as slides here can't have them.
+pub fn as_slides(path: &Path, folder: &Path) -> Result<(Item, usize), String> {
     let mut zip = open(path)?;
     let (parts, width, height) = slide_parts(&mut zip)?;
     if parts.is_empty() {
@@ -456,6 +459,7 @@ pub fn as_slides(path: &Path, folder: &Path) -> Result<Item, String> {
         width,
         height,
         pictures: HashMap::new(),
+        missing: 0,
     };
     let mut slides = Vec::new();
     for (index, part) in parts.iter().enumerate() {
@@ -466,11 +470,12 @@ pub fn as_slides(path: &Path, folder: &Path) -> Result<Item, String> {
         slide.stage_notes = slide_notes(reader.zip, part);
         slides.push(slide);
     }
+    let missing = reader.missing;
     let name = path
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Slides".into());
-    Ok(Item::new(1, name, slides))
+    Ok((Item::new(1, name, slides), missing))
 }
 
 impl Reader<'_> {
@@ -684,9 +689,115 @@ impl Reader<'_> {
                         .elements
                         .push(Element::new(ElementKind::Picture(picture), bounds));
                 }
+                // Newer drawings come with a simpler one for programs that
+                // don't know them.
+                "AlternateContent" => {
+                    let inside = child(node, "Fallback")
+                        .filter(|n| n.children().any(|c| c.is_element()))
+                        .or_else(|| child(node, "Choice"));
+                    if let Some(inside) = inside {
+                        self.shapes(inside, shift, level, roots, sheets, theme, slide);
+                    }
+                }
+                "graphicFrame" => {
+                    let table = find(node, "tbl");
+                    match (table, place(Some(node)).map(|p| self.rect(p, shift))) {
+                        (Some(table), Some(bounds)) => self.table(table, bounds, theme, slide),
+                        _ => self.missing += 1,
+                    }
+                }
                 "sp" | "cxnSp" => self.shape(node, shift, level, roots, sheets, theme, slide),
                 _ => {}
             }
+        }
+    }
+
+    /// A table as a text box for each cell, with the cell's color behind it.
+    fn table(&self, table: Node, bounds: Rect, theme: &Theme, slide: &mut Slide) {
+        let sizes = |nodes: Vec<Node>, name: &str| -> Vec<f32> {
+            let all: Vec<f32> = nodes
+                .iter()
+                .map(|n| {
+                    n.attribute(name)
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(1.0)
+                })
+                .collect();
+            let sum = all.iter().sum::<f32>().max(1.0);
+            all.into_iter().map(|v| v / sum).collect()
+        };
+        let named = |node: Node<'_, '_>, name: &str| -> usize {
+            node.attribute(name)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1)
+        };
+        let columns: Vec<Node> = child(table, "tblGrid")
+            .map(|g| {
+                g.children()
+                    .filter(|n| n.tag_name().name() == "gridCol")
+                    .collect()
+            })
+            .unwrap_or_default();
+        let columns = sizes(columns, "w");
+        let rows: Vec<Node> = table
+            .children()
+            .filter(|n| n.tag_name().name() == "tr")
+            .collect();
+        let heights = sizes(rows.clone(), "h");
+        let mut y = bounds.y;
+        for (r, row) in rows.iter().enumerate() {
+            let mut x = bounds.x;
+            let cells = row.children().filter(|n| n.tag_name().name() == "tc");
+            for (c, cell) in cells.enumerate() {
+                let Some(width) = columns.get(c) else { break };
+                // A cell can reach over the ones after it.
+                let across = columns.iter().skip(c).take(named(cell, "gridSpan"));
+                let down = heights.iter().skip(r).take(named(cell, "rowSpan"));
+                let place = Rect {
+                    x,
+                    y,
+                    width: across.sum::<f32>() * bounds.width,
+                    height: down.sum::<f32>() * bounds.height,
+                };
+                x += width * bounds.width;
+                if cell.attribute("hMerge").is_some() || cell.attribute("vMerge").is_some() {
+                    continue;
+                }
+                let look = child(cell, "tcPr");
+                if let Some(color) = look
+                    .and_then(|p| child(p, "solidFill"))
+                    .and_then(|f| theme.color(f))
+                {
+                    let shape = Shape {
+                        kind: ShapeKind::Rectangle,
+                        fill: Some(color),
+                        border: None,
+                        border_width: 0.0,
+                        corner_radius: 0.0,
+                        opacity: 1.0,
+                    };
+                    slide
+                        .elements
+                        .push(Element::new(ElementKind::Shape(shape), place));
+                }
+                let Some(body) = child(cell, "txBody") else {
+                    continue;
+                };
+                if plain_words(body).trim().is_empty() {
+                    continue;
+                }
+                let mut words = self.words(body, Look::default(), 1.0, theme);
+                words.style.valign = match look.and_then(|p| p.attribute("anchor")) {
+                    Some("ctr") => VAlign::Middle,
+                    Some("b") => VAlign::Bottom,
+                    _ => VAlign::Top,
+                };
+                slide.elements.push(Element::new(
+                    ElementKind::Text(words),
+                    inset(place, body, self.width, self.height),
+                ));
+            }
+            y += heights[r] * bounds.height;
         }
     }
 

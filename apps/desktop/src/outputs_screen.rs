@@ -14,9 +14,9 @@ use crate::{
 };
 
 /// How long an output can take to fade from slide to slide.
-const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
+pub(crate) const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
 
-fn fade_label(ms: u32) -> String {
+pub(crate) fn fade_label(ms: u32) -> String {
     match ms {
         0 => "Cut".into(),
         ms => format!("Fade {} s", f64::from(ms) / 1000.0),

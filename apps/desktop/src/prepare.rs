@@ -809,13 +809,20 @@ impl OperatorWindow {
         let index = self.work_item();
         let mut kept = div().flex().flex_wrap().items_center().gap_2();
         for (n, arrangement) in song.arrangements.iter().enumerate() {
-            let on = song.arrangement_name() == Some(arrangement.name.as_str());
+            let on = arrangement.order == song.arrangement;
+            let order = arrangement
+                .order
+                .iter()
+                .filter_map(|&p| Some(song.parts.get(p)?.name.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ");
             let (name, gone) = (arrangement.name.clone(), arrangement.name.clone());
             kept = kept.child(
                 pill(format!("arrangement-{n}"), arrangement.name.clone(), on)
                     .flex()
                     .items_center()
                     .gap_1()
+                    .tooltip(move |_, cx| tooltip_view(order.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let name = name.clone();
                         this.undoable(cx, |d, cx| {
@@ -843,7 +850,26 @@ impl OperatorWindow {
                     ),
             );
         }
-        kept = kept.child(self.field(Field::ArrangementName, "", "Keep this order as\u{2026}", cx));
+        kept = kept
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(self.field(
+                        Field::ArrangementName,
+                        "",
+                        "+ Save this order under a name\u{2026}",
+                        cx,
+                    )),
+            )
+            .child(crate::present::info(
+                "kept-orders",
+                "Sing the song in a different order on some days? Put the parts in that order, \
+                 save it under a name such as \u{201c}Short\u{201d}, and click the name to use it \
+                 again. The words are shared.",
+            ));
         let details = &song.details;
         let mut boxes = div().flex().flex_wrap().gap_3();
         for (n, (label, value)) in [

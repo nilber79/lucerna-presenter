@@ -787,6 +787,16 @@ impl Document {
         self.push_edit(before, snapshot.cursor, cx);
     }
 
+    /// Sets how long an item's slides take to fade in, in milliseconds;
+    /// `None` is each output's own.
+    pub fn set_item_fade(&mut self, item: usize, fade: Option<u32>, cx: &mut Context<Self>) {
+        self.edit(cx, |p| {
+            if let Some(item) = p.items.get_mut(item) {
+                item.fade_ms = fade;
+            }
+        });
+    }
+
     /// Adds a song after item `after` (or at the end) and returns its index.
     pub fn add_song(
         &mut self,
@@ -1508,6 +1518,7 @@ impl Document {
             };
             item.name = stored.name.clone();
             item.tags = stored.tags.clone();
+            item.fade_ms = stored.fade_ms;
             if item.song.is_some() {
                 copy_words(&stored, item);
             } else if stored.song.is_none() {

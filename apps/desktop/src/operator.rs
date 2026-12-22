@@ -119,6 +119,12 @@ pub struct OperatorWindow {
     /// The live item when last drawn, so the selection can follow the
     /// show into the next item.
     pub(crate) last_live_item: Option<usize>,
+    /// How far the pictures of the outputs in Present have come in, and
+    /// whether any of them moves now.
+    pub(crate) previews: std::cell::RefCell<
+        std::collections::HashMap<crate::outputs::OutputId, crate::output_window::Follower>,
+    >,
+    pub(crate) previews_moving: std::cell::Cell<bool>,
     /// Whether the "add a part" list under the arrangement is open.
     pub(crate) add_part_open: bool,
     /// Which monitor box's source list is open (`monitors::ADD` for the
@@ -311,6 +317,8 @@ impl OperatorWindow {
             screen: Screen::Present,
             selected_item: 0,
             last_live_item: None,
+            previews: Default::default(),
+            previews_moving: Default::default(),
             add_part_open: false,
             box_menu: None,
             sound_menu: None,
@@ -516,6 +524,11 @@ impl Render for OperatorWindow {
         ));
         self.viewport = window.viewport_size();
         self.follow_live(cx);
+        self.previews_moving.set(false);
+        if self.screen != Screen::Present {
+            // Coming back to Present shows what is up, not how it came.
+            self.previews.borrow_mut().clear();
+        }
         if self.screen == Screen::Prepare {
             self.sync_editors(window, cx);
         }
@@ -530,6 +543,9 @@ impl Render for OperatorWindow {
                 Screen::Outputs => self.outputs_screen(cx).into_any_element(),
             }
         };
+        if self.previews_moving.get() {
+            window.request_animation_frame();
+        }
         let root = div().track_focus(&self.focus);
         self.design_actions(root, cx)
             // A click anywhere but a text box gives the keyboard back to the

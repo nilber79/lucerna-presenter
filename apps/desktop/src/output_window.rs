@@ -6,7 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size};
+use gpui::{
+    App, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size,
+};
 use lucerna_core::{AudienceView, BoxContent, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
@@ -59,6 +61,14 @@ struct Moving {
     end: u32,
 }
 
+/// Notices when another slide is up and works out how far it has come in.
+/// Each output window has one, and each picture of an output in Present.
+#[derive(Default)]
+pub(crate) struct Follower {
+    last: Option<Last>,
+    moving: Option<Moving>,
+}
+
 /// Root view of an output window.
 pub struct OutputWindow {
     id: OutputId,
@@ -66,8 +76,7 @@ pub struct OutputWindow {
     media: Entity<Media>,
     outputs: Entity<Outputs>,
     timers: Entity<Timers>,
-    last: Option<Last>,
-    moving: Option<Moving>,
+    follower: Follower,
     _observers: [Subscription; 4],
     _clock: Task<()>,
 }
@@ -104,24 +113,24 @@ impl OutputWindow {
             media,
             outputs,
             timers,
-            last: None,
-            moving: None,
+            follower: Follower::default(),
             _observers: observers,
             _clock: clock,
         }
     }
 }
 
-impl OutputWindow {
+impl Follower {
     /// Notices that another slide is up and starts moving to it. Returns
     /// the move going on, if any.
-    fn follow(
+    pub(crate) fn follow(
         &mut self,
         snapshot: &Arc<LiveSnapshot>,
         backdrop: &Option<Backdrop>,
         fade: u32,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) -> Option<Motion> {
+        let fade = snapshot.fade_ms().unwrap_or(fade);
         let shown = Shown::of(snapshot);
         if let Some(last) = self.last.take_if(|l| l.shown != shown) {
             let old = AudienceView::from_snapshot(&last.snapshot).elements;
@@ -160,9 +169,9 @@ impl OutputWindow {
         })
     }
 
-    /// Ends the move and frees the old video's last picture, which only
-    /// this window still drew.
-    fn stop_moving(&mut self, now: &Option<Backdrop>, cx: &mut Context<Self>) {
+    /// Ends the move and frees the old video's last picture, which
+    /// nothing else draws by now.
+    fn stop_moving(&mut self, now: &Option<Backdrop>, cx: &mut App) {
         let Some(Backdrop {
             picture: BackdropPicture::Frame(old),
             ..
@@ -210,7 +219,10 @@ impl Render for OutputWindow {
             (backdrop, media.animating(), overlay)
         });
         let motion = shows_slides
-            .then(|| self.follow(&snapshot, &backdrop, output.fade_ms, cx))
+            .then(|| {
+                self.follower
+                    .follow(&snapshot, &backdrop, output.fade_ms, cx)
+            })
             .flatten();
         // Keep drawing every display refresh while video plays or a slide
         // comes in (also when

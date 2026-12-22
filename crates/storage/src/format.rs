@@ -62,6 +62,9 @@ pub struct CueData {
     /// A sound file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<String>,
+    /// How long it takes to fade in, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_ms: Option<u32>,
 }
 
 impl CueData {
@@ -70,6 +73,7 @@ impl CueData {
             action: cue.action,
             next_after: cue.next_after,
             audio: cue.audio.as_deref().map(media_path),
+            fade_ms: cue.fade_ms,
         }
     }
 
@@ -78,6 +82,7 @@ impl CueData {
             action: self.action,
             next_after: self.next_after,
             audio: self.audio.as_deref().map(media_path),
+            fade_ms: self.fade_ms,
         }
     }
 
@@ -152,6 +157,9 @@ pub struct ItemData {
     /// What the row is, when it has no slides (version 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<RowData>,
+    /// How long its slides take to fade in, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_ms: Option<u32>,
 }
 
 /// A song as stored.
@@ -433,6 +441,7 @@ impl ItemData {
             }),
             library_id: item.library_id.clone(),
             tags: item.tags.clone(),
+            fade_ms: item.fade_ms,
             row: match item.kind {
                 ItemKind::Slides => None,
                 ItemKind::Header => Some(RowData::Header),
@@ -499,6 +508,7 @@ impl ItemData {
             }),
             library_id: self.library_id,
             tags: self.tags,
+            fade_ms: self.fade_ms,
             kind: match self.row {
                 None => ItemKind::Slides,
                 Some(RowData::Header) => ItemKind::Header,

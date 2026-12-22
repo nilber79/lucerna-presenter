@@ -823,6 +823,21 @@ impl OperatorWindow {
         };
         let screen = layout_view::screen_size(area, output.and_then(|o| o.resolution));
         let timers = self.timers.read(cx).list();
+        // It moves as the output does.
+        let shows_slides = layout.boxes.iter().any(|b| {
+            matches!(
+                b.content,
+                lucerna_core::BoxContent::Slide | lucerna_core::BoxContent::OutputCopy(_)
+            )
+        });
+        let motion = output.filter(|_| shows_slides).and_then(|o| {
+            let mut followers = self.previews.borrow_mut();
+            let follower = followers.entry(o.id).or_default();
+            follower.follow(&snapshot, &backdrop, o.fade_ms, cx)
+        });
+        if motion.is_some() {
+            self.previews_moving.set(true);
+        }
         div()
             .w(area.width)
             .h(area.height)
@@ -837,7 +852,7 @@ impl OperatorWindow {
                     backdrop,
                     timers: &timers,
                     outputs: &outputs,
-                    motion: None,
+                    motion: motion.as_ref(),
                 },
                 screen,
             ))

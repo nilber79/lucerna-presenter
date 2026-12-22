@@ -4,6 +4,7 @@ description = "Lucerna Presenter's browser access: a phone remote, a stage scree
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

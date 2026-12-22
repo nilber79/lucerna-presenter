@@ -241,6 +241,16 @@ impl LiveSnapshot {
         self.current_slide().filter(|_| !self.all_cleared)
     }
 
+    /// How long the live slide takes to fade in, in milliseconds, if it or
+    /// its presentation says so.
+    pub fn fade_ms(&self) -> Option<u32> {
+        let own = self.current_slide()?.cue.fade_ms;
+        own.or_else(|| {
+            let item = self.cursor?.item;
+            self.presentation.as_ref()?.items.get(item)?.fade_ms
+        })
+    }
+
     /// The name of the live item.
     pub fn item_name(&self) -> Option<&str> {
         match self.cursor {

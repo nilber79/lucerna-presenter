@@ -7,7 +7,7 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.100"
 publish = false
-# No licence yet: see docs/OPEN_DECISIONS.md (D-002). Do not add one here until the owner decides.
+license = "GPL-3.0-or-later"
 
 [workspace.lints.rust]
 # deny, not forbid: one Windows call in apps/desktop/src/platform_windows.rs

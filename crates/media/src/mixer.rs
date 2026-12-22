@@ -59,8 +59,8 @@ fn mix_caps() -> gst::Caps {
         .build()
 }
 
-/// The kinds of sound source, one strip each (one strip
-/// per kind, so the mixer looks the same every service).
+/// The kinds of sound source. Each has one strip, so the mixer looks the
+/// same every time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceKind {
     /// Slide videos and opened videos.
