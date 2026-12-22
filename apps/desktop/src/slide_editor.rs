@@ -54,6 +54,12 @@ actions!(
         Redo,
         /// Select nothing.
         Deselect,
+        /// Copy what is selected, to paste on this or another slide.
+        CopyElements,
+        /// Paste what was copied.
+        PasteElements,
+        /// Select everything on the slide.
+        SelectAll,
     ]
 );
 
@@ -62,9 +68,25 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     #[cfg(target_os = "macos")]
-    let (undo, redo, redo2, dup) = ("cmd-z", "cmd-shift-z", "cmd-y", "cmd-d");
+    let (undo, redo, redo2, dup, copy, paste, all) = (
+        "cmd-z",
+        "cmd-shift-z",
+        "cmd-y",
+        "cmd-d",
+        "cmd-c",
+        "cmd-v",
+        "cmd-a",
+    );
     #[cfg(not(target_os = "macos"))]
-    let (undo, redo, redo2, dup) = ("ctrl-z", "ctrl-shift-z", "ctrl-y", "ctrl-d");
+    let (undo, redo, redo2, dup, copy, paste, all) = (
+        "ctrl-z",
+        "ctrl-shift-z",
+        "ctrl-y",
+        "ctrl-d",
+        "ctrl-c",
+        "ctrl-v",
+        "ctrl-a",
+    );
     cx.bind_keys([
         KeyBinding::new("left", NudgeLeft, ctx),
         KeyBinding::new("right", NudgeRight, ctx),
@@ -81,6 +103,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(redo, Redo, ctx),
         KeyBinding::new(redo2, Redo, ctx),
         KeyBinding::new(dup, DuplicateElement, ctx),
+        KeyBinding::new(copy, CopyElements, ctx),
+        KeyBinding::new(paste, PasteElements, ctx),
+        KeyBinding::new(all, SelectAll, ctx),
         // Not show keys while designing.
         KeyBinding::new("space", gpui::NoAction, ctx),
         KeyBinding::new("pageup", gpui::NoAction, ctx),
@@ -206,6 +231,8 @@ struct Drag {
     element: usize,
     start: Point<Pixels>,
     original: Rect,
+    /// Other selected elements that move with it.
+    others: Vec<(usize, Rect)>,
     /// The slide before the drag, put on the undo list once it moves.
     before: Slide,
     moved: bool,
@@ -215,8 +242,12 @@ struct Drag {
 pub(crate) struct Design {
     /// The slide being designed.
     pub cursor: Cursor,
-    /// The selected element, by index.
+    /// The selected element, by index: the one the settings panel shows.
     selected: Option<usize>,
+    /// Other elements selected with it (Shift+click, groups).
+    also: Vec<usize>,
+    /// Guide lines shown while a drag snaps: (upright, position).
+    guides: Vec<(bool, f32)>,
     drag: Option<Drag>,
     /// Earlier versions of slides, newest last.
     undo: Vec<(Cursor, Slide)>,
@@ -248,6 +279,8 @@ impl Design {
         Design {
             cursor,
             selected: None,
+            also: Vec::new(),
+            guides: Vec::new(),
             drag: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -311,9 +344,139 @@ impl OperatorWindow {
         if design.selected.is_some_and(|i| i >= after.elements.len()) {
             design.selected = None;
         }
+        let len = after.elements.len();
+        design.also.retain(|i| *i < len);
         self.document
             .update(cx, |d, cx| d.set_slide(cursor, after, cx));
         cx.notify();
+    }
+
+    /// Every selected element, in stacking order.
+    fn picked(&self, cx: &App) -> Vec<usize> {
+        let Some(design) = self.design.as_ref() else {
+            return Vec::new();
+        };
+        let len = self.design_slide(cx).map_or(0, |s| s.elements.len());
+        let mut all: Vec<usize> = design
+            .selected
+            .iter()
+            .chain(&design.also)
+            .copied()
+            .collect();
+        all.retain(|i| *i < len);
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// Changes every selected element.
+    fn edit_picked(&mut self, cx: &mut Context<Self>, change: impl Fn(&mut Element)) {
+        let picked = self.picked(cx);
+        self.design_edit(cx, |slide, _| {
+            for i in &picked {
+                if let Some(e) = slide.elements.get_mut(*i) {
+                    change(e);
+                }
+            }
+        });
+    }
+
+    /// Changes the boxes of the selected elements that aren't locked.
+    fn arrange(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut [Rect])) {
+        let picked = self.picked(cx);
+        self.design_edit(cx, |slide, _| {
+            let movable: Vec<usize> = picked
+                .iter()
+                .copied()
+                .filter(|i| slide.elements.get(*i).is_some_and(|e| !e.locked))
+                .collect();
+            let mut rects: Vec<Rect> = movable.iter().map(|i| slide.elements[*i].bounds).collect();
+            change(&mut rects);
+            for (i, r) in movable.into_iter().zip(rects) {
+                slide.elements[i].bounds = r;
+            }
+        });
+    }
+
+    fn copy_elements(&mut self, cx: &mut Context<Self>) {
+        let picked = self.picked(cx);
+        if let Some(slide) = self.design_slide(cx)
+            && !picked.is_empty()
+        {
+            self.design_clipboard = picked.iter().map(|i| slide.elements[*i].clone()).collect();
+        }
+    }
+
+    fn paste_elements(&mut self, cx: &mut Context<Self>) {
+        if self.design_clipboard.is_empty() {
+            return;
+        }
+        let copied = self.design_clipboard.clone();
+        let mut added = Vec::new();
+        self.design_edit(cx, |slide, _| {
+            // Pasted on top of the same things, they shift so both show.
+            let shift = if copied.iter().all(|c| slide.elements.contains(c)) {
+                0.02
+            } else {
+                0.0
+            };
+            let next_group = slide
+                .elements
+                .iter()
+                .filter_map(|e| e.group)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            for mut e in copied {
+                e.bounds.x += shift;
+                e.bounds.y += shift;
+                e.group = e.group.map(|_| next_group);
+                slide.elements.push(e);
+                added.push(slide.elements.len() - 1);
+            }
+        });
+        // Keep the copies copied, so a second paste shifts again.
+        if let Some(slide) = self.design_slide(cx) {
+            self.design_clipboard = added
+                .iter()
+                .filter_map(|i| slide.elements.get(*i).cloned())
+                .collect();
+        }
+        if let Some(design) = self.design.as_mut() {
+            design.selected = added.first().copied();
+            design.also = added;
+        }
+        cx.notify();
+    }
+
+    fn select_all(&mut self, cx: &mut Context<Self>) {
+        let len = self.design_slide(cx).map_or(0, |s| s.elements.len());
+        if let Some(design) = self.design.as_mut() {
+            design.selected = (len > 0).then_some(0);
+            design.also = (0..len).collect();
+            design.editing_words = None;
+        }
+        cx.notify();
+    }
+
+    fn group_picked(&mut self, cx: &mut Context<Self>) {
+        let picked = self.picked(cx);
+        self.design_edit(cx, |slide, _| {
+            let next = slide
+                .elements
+                .iter()
+                .filter_map(|e| e.group)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            for i in &picked {
+                slide.elements[*i].group = Some(next);
+            }
+        });
+    }
+
+    fn ungroup_picked(&mut self, cx: &mut Context<Self>) {
+        self.edit_picked(cx, |e| e.group = None);
     }
 
     /// Changes the selected element.
@@ -384,7 +547,7 @@ impl OperatorWindow {
     }
 
     fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
-        self.edit_selected(cx, |e| {
+        self.edit_picked(cx, |e| {
             if !e.locked {
                 e.bounds.x += dx;
                 e.bounds.y += dy;
@@ -434,8 +597,10 @@ impl OperatorWindow {
     }
 
     fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        let group_mates = index.map(|i| self.group_mates(i, cx)).unwrap_or_default();
         if let Some(design) = self.design.as_mut() {
             design.selected = index;
+            design.also = group_mates;
             design.shape_menu_open = false;
             if design.editing_words.is_some() && design.editing_words != index {
                 design.editing_words = None;
@@ -447,6 +612,19 @@ impl OperatorWindow {
             design.hex_target = None;
         }
         cx.notify();
+    }
+
+    /// The other elements in `index`'s group.
+    fn group_mates(&self, index: usize, cx: &App) -> Vec<usize> {
+        let Some(slide) = self.design_slide(cx) else {
+            return Vec::new();
+        };
+        match slide.elements.get(index).and_then(|e| e.group) {
+            Some(g) => (0..slide.elements.len())
+                .filter(|i| *i != index && slide.elements[*i].group == Some(g))
+                .collect(),
+            None => Vec::new(),
+        }
     }
 
     fn start_drag(
@@ -464,26 +642,72 @@ impl OperatorWindow {
         };
         let original = element.bounds;
         let locked = element.locked;
+        let mates = self.group_mates(index, cx);
+        let picked = self.picked(cx);
         let Some(design) = self.design.as_mut() else {
             return;
         };
-        design.selected = Some(index);
         design.shape_menu_open = false;
+        design.font_menu_open = false;
+        design.hex_target = None;
         if design.editing_words.is_some_and(|i| i != index) {
             design.editing_words = None;
         }
+        if handle == Handle::Move && event.modifiers.shift {
+            // Shift+click adds to the selection or takes out of it.
+            let mut all = picked;
+            let with: Vec<usize> = std::iter::once(index).chain(mates).collect();
+            if all.contains(&index) {
+                all.retain(|i| !with.contains(i));
+            } else {
+                all.extend(with);
+            }
+            design.selected = all.first().copied();
+            design.also = all;
+            design.chosen = None;
+            cx.notify();
+            return;
+        }
+        if !picked.contains(&index) {
+            design.selected = Some(index);
+            design.also = mates;
+            design.chosen = None;
+        } else if handle == Handle::Move {
+            design.selected = Some(index);
+        }
+        let others: Vec<(usize, Rect)> = if handle == Handle::Move {
+            design
+                .also
+                .iter()
+                .chain(&picked)
+                .copied()
+                .filter(|i| *i != index)
+                .filter_map(|i| {
+                    let e = slide.elements.get(i)?;
+                    (!e.locked).then_some((i, e.bounds))
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
         design.drag = (!locked).then_some(Drag {
             handle,
             element: index,
             start: event.position,
             original,
+            others,
             before: slide,
             moved: false,
         });
         cx.notify();
     }
 
-    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    fn drag_to(&mut self, position: Point<Pixels>, free: bool, cx: &mut Context<Self>) {
+        let Some(slide) = self.design_slide(cx) else {
+            return;
+        };
         let Some(design) = self.design.as_mut() else {
             return;
         };
@@ -500,18 +724,92 @@ impl OperatorWindow {
         }
         let first_move = !drag.moved;
         drag.moved = true;
-        let bounds = drag.handle.apply(drag.original, dx / width, dy / height);
+        let (mut fx, mut fy) = (dx / width, dy / height);
+        // Guides: the slide's edges and middle, and the edges and middles
+        // of everything that isn't moving.
+        let moving: Vec<usize> = std::iter::once(drag.element)
+            .chain(drag.others.iter().map(|(i, _)| *i))
+            .collect();
+        let mut xs = vec![0.0, 0.5, 1.0];
+        let mut ys = vec![0.0, 0.5, 1.0];
+        for (i, e) in slide.elements.iter().enumerate() {
+            if !moving.contains(&i) && !e.hidden {
+                xs.extend(edges_x(e.bounds));
+                ys.extend(edges_y(e.bounds));
+            }
+        }
+        design.guides.clear();
+        let mut bounds = drag.handle.apply(drag.original, fx, fy);
+        if !free {
+            let reach_x = SNAP_PX / width;
+            let reach_y = SNAP_PX / height;
+            if drag.handle == Handle::Move {
+                let rects: Vec<Rect> = std::iter::once(bounds)
+                    .chain(drag.others.iter().map(|(_, r)| Rect {
+                        x: r.x + fx,
+                        y: r.y + fy,
+                        ..*r
+                    }))
+                    .collect();
+                if let Some(all) = union(&rects) {
+                    if let Some((shift, line)) = snap_axis(edges_x(all), &xs, reach_x) {
+                        fx += shift;
+                        design.guides.push((true, line));
+                    }
+                    if let Some((shift, line)) = snap_axis(edges_y(all), &ys, reach_y) {
+                        fy += shift;
+                        design.guides.push((false, line));
+                    }
+                }
+                bounds = drag.handle.apply(drag.original, fx, fy);
+            } else {
+                // Only the edges the knob moves snap.
+                let (sx, sy) = drag.handle.spot();
+                let edge_x = if sx == 0.0 {
+                    Some(bounds.x)
+                } else if sx == 1.0 {
+                    Some(bounds.x + bounds.width)
+                } else {
+                    None
+                };
+                let edge_y = if sy == 0.0 {
+                    Some(bounds.y)
+                } else if sy == 1.0 {
+                    Some(bounds.y + bounds.height)
+                } else {
+                    None
+                };
+                if let Some(e) = edge_x
+                    && let Some((shift, line)) = snap_axis([e, e, e], &xs, reach_x)
+                {
+                    fx += shift;
+                    design.guides.push((true, line));
+                }
+                if let Some(e) = edge_y
+                    && let Some((shift, line)) = snap_axis([e, e, e], &ys, reach_y)
+                {
+                    fy += shift;
+                    design.guides.push((false, line));
+                }
+                bounds = drag.handle.apply(drag.original, fx, fy);
+            }
+        }
         let index = drag.element;
+        let others = drag.others.clone();
         let cursor = design.cursor;
         if first_move {
             design.undo.push((cursor, drag.before.clone()));
             design.redo.clear();
         }
-        let Some(mut slide) = self.design_slide(cx) else {
-            return;
-        };
+        let mut slide = slide;
         if let Some(element) = slide.elements.get_mut(index) {
             element.bounds = bounds;
+        }
+        for (i, r) in others {
+            if let Some(element) = slide.elements.get_mut(i) {
+                element.bounds.x = r.x + fx;
+                element.bounds.y = r.y + fy;
+            }
         }
         self.document
             .update(cx, |d, cx| d.set_slide(cursor, slide, cx));
@@ -522,6 +820,7 @@ impl OperatorWindow {
         if let Some(design) = self.design.as_mut()
             && design.drag.take().is_some()
         {
+            design.guides.clear();
             cx.notify();
         }
     }
@@ -701,34 +1000,51 @@ impl OperatorWindow {
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo_redo(false, cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo_redo(true, cx)))
             .on_action(cx.listener(|this, _: &Deselect, _, cx| this.select(None, cx)))
+            .on_action(cx.listener(|this, _: &CopyElements, _, cx| this.copy_elements(cx)))
+            .on_action(cx.listener(|this, _: &PasteElements, _, cx| this.paste_elements(cx)))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
     }
 
     fn delete_selected(&mut self, cx: &mut Context<Self>) {
-        self.design_edit(cx, |slide, selected| {
-            if let Some(i) = selected
-                && i < slide.elements.len()
-            {
-                slide.elements.remove(i);
+        let picked = self.picked(cx);
+        self.design_edit(cx, |slide, _| {
+            for i in picked.iter().rev() {
+                if *i < slide.elements.len() {
+                    slide.elements.remove(*i);
+                }
             }
         });
         self.select(None, cx);
     }
 
     fn duplicate_selected(&mut self, cx: &mut Context<Self>) {
-        let mut copy_at = None;
-        self.design_edit(cx, |slide, selected| {
-            if let Some(element) = selected.and_then(|i| slide.elements.get(i)) {
-                let mut copy = element.clone();
+        let picked = self.picked(cx);
+        let mut added = Vec::new();
+        self.design_edit(cx, |slide, _| {
+            let next_group = slide
+                .elements
+                .iter()
+                .filter_map(|e| e.group)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            for i in &picked {
+                let mut copy = slide.elements[*i].clone();
                 copy.bounds.x += 0.02;
                 copy.bounds.y += 0.02;
                 copy.locked = false;
+                copy.group = copy.group.map(|_| next_group);
                 slide.elements.push(copy);
-                copy_at = Some(slide.elements.len() - 1);
+                added.push(slide.elements.len() - 1);
             }
         });
-        if copy_at.is_some() {
-            self.select(copy_at, cx);
+        if let Some(design) = self.design.as_mut()
+            && !added.is_empty()
+        {
+            design.selected = added.first().copied();
+            design.also = added;
         }
+        cx.notify();
     }
 
     /// Moves the selected element `by` places in the stacking order
@@ -945,7 +1261,14 @@ impl OperatorWindow {
                 let me2 = me.clone();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                     if phase == gpui::DispatchPhase::Bubble {
-                        let _ = me.update(cx, |this, cx| this.drag_to(e.position, cx));
+                        let _ = me.update(cx, |this, cx| {
+                            // A release the editor didn't see ends the drag.
+                            if e.pressed_button == Some(MouseButton::Left) {
+                                this.drag_to(e.position, e.modifiers.alt, cx)
+                            } else {
+                                this.end_drag(cx)
+                            }
+                        });
                     }
                 });
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
@@ -964,6 +1287,10 @@ impl OperatorWindow {
             .left_0()
             .w(px(width))
             .h(px(height))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.end_drag(cx)),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -1003,6 +1330,33 @@ impl OperatorWindow {
                     ),
             );
         }
+        // The rest of a multiple selection: outlined, without knobs.
+        for i in &design.also {
+            if Some(*i) == design.selected {
+                continue;
+            }
+            if let Some(e) = s.elements.get(*i) {
+                let b = e.bounds;
+                overlay = overlay.child(
+                    div()
+                        .absolute()
+                        .left(px(b.x * width - 1.0))
+                        .top(px(b.y * height - 1.0))
+                        .w(px(b.width * width + 2.0))
+                        .h(px(b.height * height + 2.0))
+                        .border_1()
+                        .border_color(theme::gold_light()),
+                );
+            }
+        }
+        for (upright, at) in &design.guides {
+            let line = div().absolute().bg(theme::warm_gold());
+            overlay = overlay.child(if *upright {
+                line.left(px(at * width)).top_0().w(px(1.0)).h(px(height))
+            } else {
+                line.top(px(at * height)).left_0().h(px(1.0)).w(px(width))
+            });
+        }
         if let Some(index) = design.selected
             && let Some(element) = s.elements.get(index)
         {
@@ -1038,7 +1392,7 @@ impl OperatorWindow {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(self.design_words.clone()),
                 );
-            } else if !element.locked {
+            } else if !element.locked && design.also.iter().all(|i| *i == index) {
                 const KNOB: f32 = 9.0;
                 for handle in Handle::RESIZE {
                     let (fx, fy) = handle.spot();
@@ -1099,6 +1453,10 @@ impl OperatorWindow {
             .p_3()
             .rounded_md()
             .bg(theme::deep_navy());
+        let picked = self.picked(cx);
+        if picked.len() >= 2 {
+            return self.many_settings(panel, s, &picked, cx);
+        }
         let Some((index, element)) = design
             .selected
             .and_then(|i| s.elements.get(i).map(|e| (i, e.clone())))
@@ -1197,6 +1555,7 @@ impl OperatorWindow {
                         .into_any_element(),
                 ],
             ));
+        panel = self.align_rows(panel, 1, cx);
         panel = match &element.kind {
             ElementKind::Text(text) => self.text_settings(panel, index, text, cx),
             ElementKind::Picture(p) => picture_settings(panel, p, cx),
@@ -1558,6 +1917,124 @@ impl OperatorWindow {
             );
         }
         row(label, items)
+    }
+
+    /// Line-up buttons: with each other, or with the slide for one thing.
+    fn align_rows(&self, panel: Div, count: usize, cx: &mut Context<Self>) -> Div {
+        let buttons = |list: [(Align, &'static str); 3], cx: &mut Context<Self>| {
+            list.into_iter()
+                .map(|(how, label)| {
+                    tool(format!("align-{label}"), label, true)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.arrange(cx, |rects| align(rects, how))
+                        }))
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>()
+        };
+        let across = buttons(
+            [
+                (Align::Left, "Left"),
+                (Align::Centre, "Centre"),
+                (Align::Right, "Right"),
+            ],
+            cx,
+        );
+        let down = buttons(
+            [
+                (Align::Top, "Top"),
+                (Align::Middle, "Middle"),
+                (Align::Bottom, "Bottom"),
+            ],
+            cx,
+        );
+        let panel = panel
+            .child(caption_text(if count < 2 {
+                "Line up with the slide".to_string()
+            } else {
+                "Line up with each other".to_string()
+            }))
+            .child(row("Across", across))
+            .child(row("Down", down));
+        if count < 3 {
+            return panel;
+        }
+        panel.child(row(
+            "Spread",
+            vec![
+                tool("spread-across", "Evenly across", true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.arrange(cx, |rects| space_evenly(rects, true))
+                    }))
+                    .into_any_element(),
+                tool("spread-down", "Evenly down", true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.arrange(cx, |rects| space_evenly(rects, false))
+                    }))
+                    .into_any_element(),
+            ],
+        ))
+    }
+
+    /// Settings for several selected things.
+    fn many_settings(
+        &self,
+        panel: Div,
+        s: &Slide,
+        picked: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let groups: Vec<Option<u32>> = picked.iter().map(|i| s.elements[*i].group).collect();
+        let one_group = groups[0].is_some() && groups.iter().all(|g| *g == groups[0]);
+        let any_group = groups.iter().any(Option::is_some);
+        let panel = panel.child(caption_text(format!("{} things selected", picked.len())));
+        let panel = self.align_rows(panel, picked.len(), cx);
+        panel
+            .child(row(
+                "",
+                vec![if one_group {
+                    toggle("group-off", "Grouped", true)
+                        .tooltip(|_, cx| tooltip_view("Click to ungroup".into(), cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
+                        .into_any_element()
+                } else {
+                    tool("group-on", "Group", true)
+                        .tooltip(|_, cx| {
+                            tooltip_view(
+                                "Keep them together: a click on one selects all".into(),
+                                cx,
+                            )
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
+                        .into_any_element()
+                }]
+                .into_iter()
+                .chain((any_group && !one_group).then(|| {
+                    tool("group-clear", "Ungroup", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
+                        .into_any_element()
+                }))
+                .chain([
+                    tool("many-dup", "Duplicate", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.duplicate_selected(cx)))
+                        .into_any_element(),
+                    tool("many-del", "Delete", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx)))
+                        .into_any_element(),
+                ])
+                .collect(),
+            ))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme::mist())
+                    .child(format!(
+                        "Drag any of them to move them all. {} copies them; paste on any \
+                         slide with {}.",
+                        key_label("C"),
+                        key_label("V")
+                    )),
+            )
     }
 
     fn slide_settings(&self, panel: Div, s: &Slide, cx: &mut Context<Self>) -> Div {
@@ -1989,6 +2466,110 @@ fn step_view(
         .into_any_element()
 }
 
+/// How far (in pixels) an edge or centre is pulled onto a guide.
+const SNAP_PX: f32 = 6.0;
+
+/// The smallest shift that puts one of `edges` on one of `targets`, if
+/// any is within `reach`: (shift, the guide's position).
+fn snap_axis(edges: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
+    let mut best: Option<(f32, f32)> = None;
+    for edge in edges {
+        for &t in targets {
+            let d = t - edge;
+            if d.abs() <= reach && best.is_none_or(|(b, _)| d.abs() < b.abs()) {
+                best = Some((d, t));
+            }
+        }
+    }
+    best
+}
+
+/// Left, centre and right of a box (or top, middle and bottom).
+fn edges_x(r: Rect) -> [f32; 3] {
+    [r.x, r.x + r.width / 2.0, r.x + r.width]
+}
+
+fn edges_y(r: Rect) -> [f32; 3] {
+    [r.y, r.y + r.height / 2.0, r.y + r.height]
+}
+
+/// The box around all of `rects`.
+fn union(rects: &[Rect]) -> Option<Rect> {
+    let first = *rects.first()?;
+    let (mut l, mut t) = (first.x, first.y);
+    let (mut r, mut b) = (first.x + first.width, first.y + first.height);
+    for x in rects {
+        l = l.min(x.x);
+        t = t.min(x.y);
+        r = r.max(x.x + x.width);
+        b = b.max(x.y + x.height);
+    }
+    Some(Rect {
+        x: l,
+        y: t,
+        width: r - l,
+        height: b - t,
+    })
+}
+
+/// Ways to line things up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Align {
+    Left,
+    Centre,
+    Right,
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// Lines `rects` up with the box around them, or with the slide when
+/// there is only one.
+fn align(rects: &mut [Rect], how: Align) {
+    let area = if rects.len() < 2 {
+        Rect::FULL
+    } else {
+        union(rects).unwrap_or(Rect::FULL)
+    };
+    for r in rects.iter_mut() {
+        match how {
+            Align::Left => r.x = area.x,
+            Align::Centre => r.x = area.x + (area.width - r.width) / 2.0,
+            Align::Right => r.x = area.x + area.width - r.width,
+            Align::Top => r.y = area.y,
+            Align::Middle => r.y = area.y + (area.height - r.height) / 2.0,
+            Align::Bottom => r.y = area.y + area.height - r.height,
+        }
+    }
+}
+
+/// Spreads `rects` so the gaps between them are equal, keeping the first
+/// and last in place (across, or down).
+fn space_evenly(rects: &mut [Rect], across: bool) {
+    if rects.len() < 3 {
+        return;
+    }
+    let pos = |r: &Rect| if across { r.x } else { r.y };
+    let len = |r: &Rect| if across { r.width } else { r.height };
+    let mut order: Vec<usize> = (0..rects.len()).collect();
+    order.sort_by(|a, b| pos(&rects[*a]).total_cmp(&pos(&rects[*b])));
+    let first = rects[order[0]];
+    let last = rects[*order.last().expect("three")];
+    let total: f32 = rects.iter().map(len).sum();
+    let span = pos(&last) + len(&last) - pos(&first);
+    let gap = (span - total) / (rects.len() - 1) as f32;
+    let mut at = pos(&first);
+    for i in order {
+        let r = &mut rects[i];
+        if across {
+            r.x = at;
+        } else {
+            r.y = at;
+        }
+        at += len(r) + gap;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2011,6 +2592,42 @@ mod tests {
         // Dragging past the other edge stops at the smallest size.
         let tiny = Handle::Left.apply(R, 1.0, 0.0);
         assert!((tiny.width - SMALLEST).abs() < 1e-6);
+    }
+
+    fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width: w,
+            height: h,
+        }
+    }
+
+    #[test]
+    fn edges_and_centres_snap_to_the_nearest_guide() {
+        // The box's centre (0.49) is near the slide's middle.
+        let snap = snap_axis(edges_x(r(0.39, 0.0, 0.2, 0.1)), &[0.0, 0.5, 1.0], 0.02);
+        let (shift, line) = snap.unwrap();
+        assert!((shift - 0.01).abs() < 1e-6 && line == 0.5);
+        assert!(snap_axis(edges_x(r(0.3, 0.0, 0.1, 0.1)), &[0.0, 1.0], 0.02).is_none());
+    }
+
+    #[test]
+    fn align_and_space_evenly() {
+        let mut rects = [r(0.1, 0.1, 0.2, 0.1), r(0.5, 0.3, 0.1, 0.1)];
+        align(&mut rects, Align::Right);
+        assert!((rects[0].x - 0.4).abs() < 1e-6 && (rects[1].x - 0.5).abs() < 1e-6);
+        let mut one = [r(0.1, 0.1, 0.2, 0.2)];
+        align(&mut one, Align::Middle);
+        assert!((one[0].y - 0.4).abs() < 1e-6);
+        let mut row = [
+            r(0.0, 0.0, 0.1, 0.1),
+            r(0.8, 0.0, 0.2, 0.1),
+            r(0.15, 0.0, 0.1, 0.1),
+        ];
+        space_evenly(&mut row, true);
+        // Gaps: (1.0 - 0.4) / 2 = 0.3, so the middle one starts at 0.4.
+        assert!((row[2].x - 0.4).abs() < 1e-6 && (row[1].x - 0.8).abs() < 1e-6);
     }
 
     #[test]

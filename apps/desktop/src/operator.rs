@@ -87,6 +87,8 @@ pub struct OperatorWindow {
     pub(crate) design_words: Entity<TextEditor>,
     /// The box for typing a colour code in the slide editor.
     pub(crate) design_hex: Entity<TextEditor>,
+    /// Slide elements copied in the slide editor.
+    pub(crate) design_clipboard: Vec<lucerna_core::Element>,
     /// The fonts this computer has, once the font list was opened.
     pub(crate) font_names: Vec<String>,
     /// The window's size when last drawn, for sizing the slide editor.
@@ -312,6 +314,7 @@ impl OperatorWindow {
             design_words,
             design_hex,
             font_names: Vec::new(),
+            design_clipboard: Vec::new(),
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             editing_variable: None,
             media,
