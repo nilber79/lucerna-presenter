@@ -15,7 +15,7 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use lucerna_storage::settings::{LookOutput, LookSetting, OutputSetting};
+use lucerna_storage::settings::{DisplaySetting, LookOutput, LookSetting, OutputSetting};
 
 use crate::{
     live::Live, media::Media, output_window::OutputWindow, settings::AppSettings, timers::Timers,
@@ -49,8 +49,13 @@ pub struct DisplayInfo {
     pub bounds: Bounds<Pixels>,
     /// Whether this is the main display.
     pub primary: bool,
-    /// Name by position relative to the main display.
+    /// The operator's name for it, or one by its position relative to the
+    /// main display.
     pub name: String,
+    /// The number the operating system gives it, or its place in the list.
+    pub number: u32,
+    /// Its size in real pixels.
+    pub pixels: (u32, u32),
 }
 
 struct Output {
@@ -59,6 +64,7 @@ struct Output {
     layout: String,
     resolution: Option<(u32, u32)>,
     target: Option<String>,
+    fade_ms: u32,
     status: Status,
 }
 
@@ -73,10 +79,10 @@ pub const RESOLUTIONS: [Option<(u32, u32)>; 4] = [
 /// A name for a resolution choice.
 pub fn resolution_label(resolution: Option<(u32, u32)>) -> String {
     match resolution {
-        None => "Display's own".into(),
-        Some((1920, 1080)) => "1080p".into(),
-        Some((1280, 720)) => "720p".into(),
-        Some((3840, 2160)) => "4K".into(),
+        None => "Match the display".into(),
+        Some((1920, 1080)) => "1920 \u{00d7} 1080".into(),
+        Some((1280, 720)) => "1280 \u{00d7} 720".into(),
+        Some((3840, 2160)) => "3840 \u{00d7} 2160".into(),
         Some((w, h)) => format!("{w}\u{00d7}{h}"),
     }
 }
@@ -94,6 +100,8 @@ pub struct OutputInfo {
     pub resolution: Option<(u32, u32)>,
     /// The display it opens on.
     pub target: Option<String>,
+    /// How long slides fade into each other, in milliseconds; 0 to cut.
+    pub fade_ms: u32,
     /// Where it is in its lifecycle.
     pub status: Status,
 }
@@ -139,7 +147,7 @@ impl Outputs {
             weak.update(cx, |this, cx| this.display_event(event, cx))
                 .ok();
         });
-        let displays = read_displays(cx);
+        let displays = read_displays(&settings.read(cx).get().displays, cx);
         let saved = settings.read(cx).get().outputs.clone();
         let outputs: Vec<Output> = if saved.is_empty() {
             let mut others = displays
@@ -153,6 +161,7 @@ impl Outputs {
                     layout: "slides".into(),
                     resolution: None,
                     target: others.next(),
+                    fade_ms: 0,
                     status: Status::Off,
                 },
                 Output {
@@ -161,6 +170,7 @@ impl Outputs {
                     layout: "stage-words".into(),
                     resolution: None,
                     target: others.next(),
+                    fade_ms: 0,
                     status: Status::Off,
                 },
             ]
@@ -180,6 +190,7 @@ impl Outputs {
                     }),
                     resolution: o.resolution.map(|[w, h]| (w, h)),
                     target: o.display,
+                    fade_ms: o.fade_ms,
                     status: Status::Off,
                 })
                 .collect()
@@ -242,6 +253,7 @@ impl Outputs {
                 layout: o.layout.clone(),
                 resolution: o.resolution,
                 target: o.target.clone(),
+                fade_ms: o.fade_ms,
                 status: o.status.clone(),
             })
             .collect()
@@ -291,6 +303,7 @@ impl Outputs {
             layout: lucerna_core::DEFAULT_LAYOUT.into(),
             resolution: None,
             target: None,
+            fade_ms: 0,
             status: Status::Off,
         });
         self.save(cx);
@@ -342,6 +355,74 @@ impl Outputs {
         cx.notify();
     }
 
+    /// Changes how long slides fade into each other on an output.
+    pub fn set_fade(&mut self, id: OutputId, ms: u32, cx: &mut Context<Self>) {
+        if let Some(output) = self.find_mut(id) {
+            output.fade_ms = ms;
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Gives a display the operator's name; an empty one goes back to its
+    /// name by position.
+    pub fn name_display(&mut self, key: &str, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim().to_string();
+        let key = key.to_string();
+        self.settings.update(cx, |s, cx| {
+            s.update(
+                |s| {
+                    s.displays.retain(|d| d.key != key);
+                    if !name.is_empty() {
+                        s.displays.push(DisplaySetting { key, name });
+                    }
+                },
+                cx,
+            )
+        });
+        self.displays = read_displays(&self.settings.read(cx).get().displays, cx);
+        cx.notify();
+    }
+
+    /// Shows each display's number and name on it for a few seconds.
+    pub fn show_numbers(&mut self, cx: &mut Context<Self>) {
+        for display in &self.displays {
+            let center = display.bounds.center();
+            let area = gpui::size(gpui::px(420.0), gpui::px(260.0));
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    gpui::point(center.x - area.width / 2.0, center.y - area.height / 2.0),
+                    area,
+                ))),
+                display_id: Some(display.id),
+                titlebar: None,
+                focus: false,
+                kind: WindowKind::PopUp,
+                is_movable: false,
+                is_resizable: false,
+                ..Default::default()
+            };
+            let (number, name) = (display.number, display.name.clone());
+            let task = cx.open_window(options, move |window, cx| {
+                #[cfg(windows)]
+                crate::platform_windows::keep_on_top(window);
+                let _ = window;
+                cx.new(|_| DisplayNumber { number, name })
+            });
+            cx.spawn(async move |_, cx| {
+                if let Ok(window) = task.await {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(4))
+                        .await;
+                    window
+                        .update(cx, |_, window, _| window.remove_window())
+                        .ok();
+                }
+            })
+            .detach();
+        }
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let list: Vec<OutputSetting> = self
             .outputs
@@ -357,6 +438,7 @@ impl Outputs {
                 display: o.target.clone(),
                 layout: Some(o.layout.clone()),
                 resolution: o.resolution.map(|(w, h)| [w, h]),
+                fade_ms: o.fade_ms,
             })
             .collect();
         self.settings
@@ -515,7 +597,7 @@ impl Outputs {
 
     fn display_event(&mut self, event: DisplayEvent, cx: &mut Context<Self>) {
         let before = self.displays.clone();
-        self.displays = read_displays(cx);
+        self.displays = read_displays(&self.settings.read(cx).get().displays, cx);
         let name_of = |id: DisplayId, list: &[DisplayInfo]| {
             list.iter()
                 .find(|d| d.id == id)
@@ -581,12 +663,47 @@ impl Outputs {
     }
 }
 
+/// The number of a display, shown on it for a moment.
+struct DisplayNumber {
+    number: u32,
+    name: String,
+}
+
+impl Render for DisplayNumber {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .bg(crate::theme::deep_navy())
+            .border_4()
+            .border_color(crate::theme::warm_gold())
+            .font_family(crate::theme::FONT)
+            .text_color(crate::theme::soft_white())
+            .child(
+                gpui::div()
+                    .text_size(gpui::px(120.0))
+                    .line_height(gpui::px(130.0))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(self.number.to_string()),
+            )
+            .child(
+                gpui::div()
+                    .text_size(gpui::px(24.0))
+                    .child(self.name.clone()),
+            )
+    }
+}
+
 /// One line describing a display.
 pub fn describe(display: &DisplayInfo) -> String {
     let size = display.bounds.size;
     let origin = display.bounds.origin;
     format!(
-        "{}: {}×{} at {},{}",
+        "{} {}: {}×{} at {},{}",
+        display.number,
         display.name,
         f32::from(size.width).round(),
         f32::from(size.height).round(),
@@ -597,7 +714,7 @@ pub fn describe(display: &DisplayInfo) -> String {
 
 /// Reads the displays, main display first, then the others from left to
 /// right and top to bottom.
-fn read_displays(cx: &App) -> Vec<DisplayInfo> {
+fn read_displays(named: &[DisplaySetting], cx: &App) -> Vec<DisplayInfo> {
     let primary = cx.primary_display().map(|d| d.id());
     let displays = cx.displays();
     let uuids: Vec<Option<String>> = displays
@@ -624,6 +741,14 @@ fn read_displays(cx: &App) -> Vec<DisplayInfo> {
         })
     });
     name_displays(&mut list);
+    for (at, display) in list.iter_mut().enumerate() {
+        if display.number == 0 {
+            display.number = at as u32 + 1;
+        }
+        if let Some(given) = named.iter().find(|d| d.key == display.key) {
+            display.name = given.name.clone();
+        }
+    }
     list
 }
 
@@ -676,12 +801,23 @@ fn info(
         Some(uuid) => uuid.to_string(),
         None => format!("id-{id:?}"),
     };
+    let size = display.bounds().size;
+    let scaled = (
+        f32::from(size.width).round() as u32,
+        f32::from(size.height).round() as u32,
+    );
+    #[cfg(windows)]
+    let (number, pixels) = crate::platform_windows::display(id).unwrap_or((0, scaled));
+    #[cfg(not(windows))]
+    let (number, pixels) = (0, scaled);
     DisplayInfo {
         key,
         id,
         bounds: display.bounds(),
         primary: primary == Some(id),
         name: String::new(),
+        number,
+        pixels,
     }
 }
 
@@ -749,6 +885,8 @@ mod tests {
             bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
             primary,
             name: String::new(),
+            number: 0,
+            pixels: (w as u32, h as u32),
         }
     }
 

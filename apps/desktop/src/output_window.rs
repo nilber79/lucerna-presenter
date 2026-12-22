@@ -1,19 +1,63 @@
 //! An output window: its layout drawn full screen, at the shape of the
 //! output's resolution (letterboxed if that differs from the display's).
 
-use std::time::Duration;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size};
-use lucerna_core::BoxContent;
+use lucerna_core::{AudienceView, BoxContent, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
-    layout_view::{self, Inputs},
+    layout_view::{self, Inputs, Motion},
     live::Live,
     media::Media,
     outputs::{OutputId, Outputs},
+    slide::{Backdrop, BackdropPicture},
     theme,
     timers::Timers,
 };
+
+/// What makes one slide on the output another one: when it changes, the
+/// output moves to the new one.
+#[derive(PartialEq)]
+struct Shown {
+    slide: Option<(u64, Option<Cursor>, u64)>,
+    cleared: bool,
+    blanked: bool,
+    background: Option<MediaRef>,
+}
+
+impl Shown {
+    fn of(snapshot: &LiveSnapshot) -> Self {
+        Self {
+            slide: snapshot.current_slide().map(|s| {
+                let show = snapshot.presentation.as_ref().map_or(0, |p| p.id.0);
+                (show, snapshot.cursor, s.id.0)
+            }),
+            cleared: snapshot.slide_cleared,
+            blanked: snapshot.blanked,
+            background: snapshot.background.clone(),
+        }
+    }
+}
+
+/// The last thing drawn, to move from.
+struct Last {
+    shown: Shown,
+    snapshot: Arc<LiveSnapshot>,
+    backdrop: Option<Backdrop>,
+}
+
+/// A change of slide going on.
+struct Moving {
+    from: Arc<LiveSnapshot>,
+    backdrop: Option<Backdrop>,
+    since: Instant,
+    /// When everything is in place, in milliseconds.
+    end: u32,
+}
 
 /// Root view of an output window.
 pub struct OutputWindow {
@@ -22,6 +66,8 @@ pub struct OutputWindow {
     media: Entity<Media>,
     outputs: Entity<Outputs>,
     timers: Entity<Timers>,
+    last: Option<Last>,
+    moving: Option<Moving>,
     _observers: [Subscription; 4],
     _clock: Task<()>,
 }
@@ -58,8 +104,76 @@ impl OutputWindow {
             media,
             outputs,
             timers,
+            last: None,
+            moving: None,
             _observers: observers,
             _clock: clock,
+        }
+    }
+}
+
+impl OutputWindow {
+    /// Notices that another slide is up and starts moving to it. Returns
+    /// the move going on, if any.
+    fn follow(
+        &mut self,
+        snapshot: &Arc<LiveSnapshot>,
+        backdrop: &Option<Backdrop>,
+        fade: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<Motion> {
+        let shown = Shown::of(snapshot);
+        if let Some(last) = self.last.take_if(|l| l.shown != shown) {
+            let old = AudienceView::from_snapshot(&last.snapshot).elements;
+            let end = AudienceView::from_snapshot(snapshot)
+                .elements
+                .iter()
+                .filter(|e| !old.contains(e))
+                .filter_map(|e| e.entrance.map(|e| e.end()))
+                .fold(fade, u32::max);
+            self.stop_moving(backdrop, cx);
+            if end > 0 {
+                self.moving = Some(Moving {
+                    from: last.snapshot,
+                    backdrop: last.backdrop,
+                    since: Instant::now(),
+                    end,
+                });
+            }
+        }
+        self.last = Some(Last {
+            shown,
+            snapshot: snapshot.clone(),
+            backdrop: backdrop.clone(),
+        });
+        let moving = self.moving.as_ref()?;
+        let elapsed = moving.since.elapsed().as_millis() as u32;
+        if elapsed >= moving.end {
+            self.stop_moving(backdrop, cx);
+            return None;
+        }
+        Some(Motion {
+            from: moving.from.clone(),
+            from_backdrop: moving.backdrop.clone(),
+            elapsed,
+            fade,
+        })
+    }
+
+    /// Ends the move and frees the old video's last picture, which only
+    /// this window still drew.
+    fn stop_moving(&mut self, now: &Option<Backdrop>, cx: &mut Context<Self>) {
+        let Some(Backdrop {
+            picture: BackdropPicture::Frame(old),
+            ..
+        }) = self.moving.take().and_then(|m| m.backdrop)
+        else {
+            return;
+        };
+        let still_used = matches!(now, Some(Backdrop { picture: BackdropPicture::Frame(new), .. })
+            if Arc::ptr_eq(new, &old));
+        if !still_used {
+            cx.drop_image(old, None);
         }
     }
 }
@@ -95,9 +209,13 @@ impl Render for OutputWindow {
             let overlay = media.overlay().then(|| media.measurements());
             (backdrop, media.animating(), overlay)
         });
-        // Keep drawing every display refresh while video plays (also when
+        let motion = shows_slides
+            .then(|| self.follow(&snapshot, &backdrop, output.fade_ms, cx))
+            .flatten();
+        // Keep drawing every display refresh while video plays or a slide
+        // comes in (also when
         // black, so the measurement overlay keeps counting).
-        if animating || overlay.is_some() {
+        if animating || overlay.is_some() || motion.is_some() {
             window.request_animation_frame();
         }
         let area = window.viewport_size();
@@ -117,6 +235,7 @@ impl Render for OutputWindow {
                     backdrop,
                     timers: &timers,
                     outputs: &outputs,
+                    motion: motion.as_ref(),
                 },
                 size(screen.width, screen.height),
             ));

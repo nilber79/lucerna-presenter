@@ -28,8 +28,8 @@ pub use design::{
 pub use engine::{Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot, Overlay};
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
-    AtEnd, Cue, Element, ElementKind, Item, ItemId, ItemKind, MediaRef, Presentation,
-    PresentationId, Rect, Slide, SlideId,
+    AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,
+    Presentation, PresentationId, Rect, Slide, SlideId,
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};

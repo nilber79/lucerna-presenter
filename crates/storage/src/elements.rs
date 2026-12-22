@@ -2,8 +2,8 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    BoxContent, Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect,
-    Run, RunFormat, Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
+    BoxContent, Color, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign, ListKind,
+    Picture, PictureFit, Rect, Run, RunFormat, Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,55 @@ pub struct ElementData {
     /// On a stage layout: what the box shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceData>,
+    /// How it comes in when the slide is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrance: Option<EntranceData>,
+}
+
+/// How an element comes in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EntranceData {
+    /// Its kind: "fade", "rise", "drop", "from_left", "from_right" or
+    /// "wipe".
+    pub kind: String,
+    /// How long it takes, in milliseconds.
+    pub ms: u32,
+    /// How long it waits first.
+    #[serde(default)]
+    pub delay_ms: u32,
+}
+
+const ENTRANCES: [(&str, EntranceKind); 6] = [
+    ("fade", EntranceKind::Fade),
+    ("rise", EntranceKind::Rise),
+    ("drop", EntranceKind::Drop),
+    ("from_left", EntranceKind::FromLeft),
+    ("from_right", EntranceKind::FromRight),
+    ("wipe", EntranceKind::Wipe),
+];
+
+impl EntranceData {
+    fn from_core(e: Entrance) -> Self {
+        let (kind, _) = ENTRANCES
+            .iter()
+            .find(|(_, k)| *k == e.kind)
+            .expect("every kind has a name");
+        Self {
+            kind: (*kind).into(),
+            ms: e.ms,
+            delay_ms: e.delay_ms,
+        }
+    }
+
+    /// `None` for a kind this version doesn't know.
+    fn into_core(self) -> Option<Entrance> {
+        let (_, kind) = ENTRANCES.iter().find(|(name, _)| *name == self.kind)?;
+        Some(Entrance {
+            kind: *kind,
+            ms: self.ms.clamp(1, 60_000),
+            delay_ms: self.delay_ms.min(600_000),
+        })
+    }
 }
 
 /// What a box of a stage layout shows.
@@ -469,6 +518,7 @@ impl ElementData {
                 Slot::Placeholder(name) => SlotData::Placeholder(name.clone()),
             }),
             source: element.source.as_ref().map(SourceData::from_core),
+            entrance: element.entrance.map(EntranceData::from_core),
         }
     }
 
@@ -536,6 +586,7 @@ impl ElementData {
                 SlotData::Placeholder(name) => Slot::Placeholder(name),
             }),
             source: self.source.and_then(SourceData::into_core),
+            entrance: self.entrance.and_then(EntranceData::into_core),
         }
     }
 }
@@ -598,6 +649,11 @@ mod tests {
             Rect::FULL,
         );
         shape.locked = true;
+        shape.entrance = Some(Entrance {
+            kind: EntranceKind::Wipe,
+            ms: 700,
+            delay_ms: 150,
+        });
         shape.group = Some(2);
         shape.slot = Some(Slot::Placeholder("Words".into()));
         shape.source = Some(BoxContent::NextText { text_box: Some(1) });

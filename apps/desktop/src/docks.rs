@@ -39,7 +39,7 @@ impl Dock {
         match self {
             Dock::PresentLeft => (180.0, 520.0),
             Dock::PresentRight => (366.0, 900.0),
-            Dock::PrepareLeft => (300.0, 640.0),
+            Dock::PrepareLeft => (260.0, 640.0),
         }
     }
 
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn docks_grow_away_from_their_side_and_stop_at_their_limits() {
         assert_eq!(Dock::PresentLeft.dragged(260.0, 40.0), 300.0);
-        assert_eq!(Dock::PresentRight.dragged(400.0, 40.0), 360.0);
+        assert_eq!(Dock::PresentRight.dragged(400.0, 40.0), 366.0);
         assert_eq!(Dock::PresentLeft.dragged(260.0, -900.0), 180.0);
         assert_eq!(Dock::PrepareLeft.dragged(400.0, 900.0), 640.0);
     }

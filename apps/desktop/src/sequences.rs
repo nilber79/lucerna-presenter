@@ -409,7 +409,7 @@ impl Sequences {
         let snapshot = self.live.read(cx).snapshot();
         let shown = snapshot
             .cursor
-            .map(|c| (snapshot.presentation.as_ref().map(|p| p.id.0.clone()), c));
+            .map(|c| (snapshot.presentation.as_ref().map(|p| p.id.0), c));
         if shown != self.shown {
             self.shown = shown;
             self.shown_at = Instant::now();

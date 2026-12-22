@@ -373,7 +373,16 @@ impl OperatorWindow {
                             .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
                     )
                     .child(
-                        push_button("switch-all", None, "See all in Library", false)
+                        push_button("switch-file", None, "Open a file\u{2026}", false)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.ui.popover = None;
+                                crate::file_actions::open_presentation(this.document.clone(), cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        push_button("switch-all", None, "See all", false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;

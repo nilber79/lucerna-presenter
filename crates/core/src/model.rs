@@ -82,6 +82,67 @@ pub struct Element {
     /// On a stage layout: what the box shows instead of its own words, such
     /// as the next slide's.
     pub source: Option<BoxContent>,
+    /// How it comes in when the slide is shown; `None` to be there at once
+    /// (or with the output's own fade).
+    pub entrance: Option<Entrance>,
+}
+
+/// How an element comes in when its slide is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entrance {
+    /// The way it moves.
+    pub kind: EntranceKind,
+    /// How long that takes, in milliseconds.
+    pub ms: u32,
+    /// How long it waits first, in milliseconds.
+    pub delay_ms: u32,
+}
+
+impl Default for Entrance {
+    fn default() -> Self {
+        Entrance {
+            kind: EntranceKind::Fade,
+            ms: 500,
+            delay_ms: 0,
+        }
+    }
+}
+
+impl Entrance {
+    /// How far along it is `elapsed` milliseconds after the slide was
+    /// shown: 0 not there yet, 1 in place. It slows down toward the end.
+    pub fn progress(&self, elapsed: u32) -> f32 {
+        let Some(gone) = elapsed.checked_sub(self.delay_ms) else {
+            return 0.0;
+        };
+        if gone >= self.ms {
+            return 1.0;
+        }
+        let left = 1.0 - gone as f32 / self.ms as f32;
+        1.0 - left * left * left
+    }
+
+    /// When it is in place, in milliseconds after the slide was shown.
+    pub fn end(&self) -> u32 {
+        self.delay_ms.saturating_add(self.ms)
+    }
+}
+
+/// The ways an element can come in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntranceKind {
+    /// Appears slowly.
+    Fade,
+    /// Comes up from a little below.
+    Rise,
+    /// Comes down from a little above.
+    Drop,
+    /// Comes in from the left side.
+    FromLeft,
+    /// Comes in from the right side.
+    FromRight,
+    /// Is uncovered from left to right.
+    Wipe,
 }
 
 /// The kinds of things a slide can hold.
@@ -106,6 +167,7 @@ impl Element {
             group: None,
             slot: None,
             source: None,
+            entrance: None,
         }
     }
 
@@ -503,6 +565,19 @@ impl Presentation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entrance_waits_then_moves_and_ends_in_place() {
+        let e = Entrance {
+            kind: EntranceKind::Rise,
+            ms: 400,
+            delay_ms: 200,
+        };
+        assert_eq!(e.progress(199), 0.0);
+        assert!(e.progress(300) > 0.0 && e.progress(300) < e.progress(500));
+        assert_eq!(e.progress(600), 1.0);
+        assert_eq!(e.end(), 600);
+    }
 
     #[test]
     fn the_words_editor_keeps_a_slide_design() {

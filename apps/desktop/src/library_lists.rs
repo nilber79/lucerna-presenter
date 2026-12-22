@@ -198,18 +198,12 @@ impl OperatorWindow {
                             this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
                         }))
                     }))
-                    .child(
-                        icon_button(
-                            format!("lt-delete-{id}"),
-                            "trash-2",
-                            "Delete this timer",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.timers.update(cx, |t, cx| t.remove(id, cx))
-                        })),
-                    ),
+                    .child(self.delete_button(
+                        format!("lt-delete-{id}"),
+                        "Delete this timer",
+                        cx,
+                        move |this, cx| this.timers.update(cx, |t, cx| t.remove(id, cx)),
+                    )),
             );
         }
         listing("timers-section")
@@ -372,23 +366,19 @@ impl OperatorWindow {
                             cx.notify();
                         })),
                     )
-                    .child(
-                        icon_button(
-                            format!("lm-delete-{id}"),
-                            "trash-2",
-                            "Delete this message",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        format!("lm-delete-{id}"),
+                        "Delete this message",
+                        cx,
+                        move |this, cx| {
                             this.live.update(cx, |l, cx| {
                                 l.apply(lucerna_core::Command::HideOverlay(id), cx)
                             });
                             this.settings.update(cx, |s, cx| {
                                 s.update(|s| s.messages.retain(|m| m.id != id), cx)
                             });
-                        })),
-                    ),
+                        },
+                    )),
             );
         }
         listing("messages-section")
@@ -456,18 +446,14 @@ impl OperatorWindow {
                         cx,
                     )))
                     .child(detail(format!("Type {{{name}}} on a slide")))
-                    .child(
-                        icon_button(
-                            format!("variable-delete-{name}"),
-                            "trash-2",
-                            "Delete this variable",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        format!("variable-delete-{name}"),
+                        "Delete this variable",
+                        cx,
+                        move |this, cx| {
                             crate::variables::remove(&this.live, &this.settings, &gone, cx)
-                        })),
-                    ),
+                        },
+                    )),
             );
         }
         listing("variables-section")
@@ -894,22 +880,18 @@ impl OperatorWindow {
                             }
                         })),
                     )
-                    .child(
-                        icon_button(
-                            "playlist-delete",
-                            "trash-2",
-                            "Delete this playlist. The files stay where they are.",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        "playlist-delete",
+                        "Delete this playlist. The files stay where they are.",
+                        cx,
+                        move |this, cx| {
                             this.settings.update(cx, |s, cx| {
                                 s.update(|s| s.playlists.retain(|p| p.id != id), cx)
                             });
                             this.ui.picked_id = None;
                             cx.notify();
-                        })),
-                    ),
+                        },
+                    )),
             )
             .child(
                 div()
@@ -1127,6 +1109,24 @@ impl OperatorWindow {
                     },
                     cx,
                 );
+            }
+            Field::OutputName(id) => self.outputs.update(cx, |o, cx| o.rename(id, &text, cx)),
+            Field::DisplayName(key) => self
+                .outputs
+                .update(cx, |o, cx| o.name_display(&key, &text, cx)),
+            Field::LookName(id) => {
+                if !text.is_empty() {
+                    self.settings.update(cx, |s, cx| {
+                        s.update(
+                            |s| {
+                                if let Some(l) = s.looks.iter_mut().find(|l| l.id == id) {
+                                    l.name = text;
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                }
             }
             Field::ItemName => {
                 let index = self.work_item();

@@ -6,7 +6,10 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
     Win32::{
         Foundation::HWND,
-        Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute},
+        Graphics::{
+            Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute},
+            Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW},
+        },
         UI::WindowsAndMessaging::{
             HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
         },
@@ -63,6 +66,42 @@ pub fn keep_on_top(window: &gpui::Window) {
     if let Err(error) = result {
         eprintln!("Could not keep an output window on top: {error}");
     }
+}
+
+/// What Windows calls a display: its number and its size in real pixels.
+/// GPUI gives neither.
+pub fn display(id: gpui::DisplayId) -> Option<(u32, (u32, u32))> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: GPUI's display id on Windows is the monitor's handle; a stale
+    // one makes the call fail. `info` is a MONITORINFOEXW with its size set,
+    // which the call accepts in place of the MONITORINFO it starts with.
+    #[allow(unsafe_code)]
+    let found = unsafe {
+        GetMonitorInfoW(
+            HMONITOR(u64::from(id) as *mut c_void),
+            (&raw mut info).cast::<MONITORINFO>(),
+        )
+    };
+    if !found.as_bool() {
+        return None;
+    }
+    // Such as \\.\DISPLAY2.
+    let end = info
+        .szDevice
+        .iter()
+        .position(|c| *c == 0)
+        .unwrap_or(info.szDevice.len());
+    let device = String::from_utf16_lossy(&info.szDevice[..end]);
+    let number = device.rsplit("DISPLAY").next()?.parse().ok()?;
+    let place = info.monitorInfo.rcMonitor;
+    Some((
+        number,
+        (
+            place.right.abs_diff(place.left),
+            place.bottom.abs_diff(place.top),
+        ),
+    ))
 }
 
 fn hwnd(window: &gpui::Window) -> Option<HWND> {

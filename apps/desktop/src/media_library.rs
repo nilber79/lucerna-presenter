@@ -112,11 +112,6 @@ impl MediaLibrary {
             .clone()
     }
 
-    /// The videos and images in `folder`, in name order.
-    pub(crate) fn folder_files(&mut self, folder: &Path) -> Vec<PathBuf> {
-        self.files(folder)
-    }
-
     fn rescan(&mut self, cx: &mut Context<Self>) {
         self.files.clear();
         cx.notify();
@@ -667,7 +662,8 @@ impl OperatorWindow {
                     .child("No videos, pictures or sound files in this folder.")
             }))
             .child(grid)
-            .child(
+            // How well videos play, for tests: F9 shows it.
+            .children(self.media.read(cx).overlay().then(|| {
                 div()
                     .mt_6()
                     .pt_4()
@@ -677,8 +673,8 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_3()
                     .child(caption("Playback tests"))
-                    .child(self.video(cx)),
-            )
+                    .child(self.video(cx))
+            }))
     }
 
     /// Plays a folder in the background, or as music if it holds only

@@ -10,7 +10,7 @@ use crate::{
     library_screen::{labeled, page, side},
     operator::{OperatorWindow, Screen},
     slide, theme,
-    ui::{Field, choice, detail, icon_button, push_button, search_box},
+    ui::{Field, choice, detail, push_button, search_box},
 };
 
 /// Width of a card in the galleries.
@@ -34,12 +34,10 @@ impl OperatorWindow {
     /// Opens one thing of the library in Prepare.
     pub(crate) fn put_on_bench(&mut self, item: Item, bench: Bench, cx: &mut Context<Self>) {
         self.leave_bench(cx);
-        let song = item.song.is_some();
         self.bench.update(cx, |b, cx| b.take_up(item, bench, cx));
         self.benching = true;
         self.design = None;
         self.editing_item = None;
-        self.words_mode = song;
         self.ui.popover = None;
         self.screen = Screen::Prepare;
         self.open_design(Cursor::new(0, 0), cx);
@@ -84,6 +82,8 @@ impl OperatorWindow {
         };
         item.library_id = Some(format!("{:016x}", crate::media::seed()));
         self.put_on_bench(item, Bench::Presentation, cx);
+        // A new song starts with its words.
+        self.words_mode = song;
         self.bench.update(cx, |b, cx| b.touch(cx));
     }
 
@@ -265,20 +265,16 @@ impl OperatorWindow {
                             }),
                         ),
                     )
-                    .child(
-                        icon_button(
-                            "template-delete",
-                            "trash-2",
-                            "Delete it. Slides made from it keep their look.",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        "template-delete",
+                        "Delete it. Slides made from it keep their look.",
+                        cx,
+                        move |this, cx| {
                             this.document
                                 .update(cx, |d, cx| d.remove_template(&delete, cx));
                             this.ui.picked_name = None;
-                        })),
-                    ),
+                        },
+                    )),
             )
             .children(shown.map(|s| {
                 let backdrop = self.slide_backdrop(&s, cx);
@@ -319,7 +315,12 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let snapshot = self.live.read(cx).snapshot();
-        let backdrop = self.media.update(cx, |m, cx| m.backdrop(cx));
+        let live = snapshot.is_live();
+        // With nothing live, sample words show what goes where.
+        let snapshot = if live { snapshot } else { sample() };
+        let backdrop = live
+            .then(|| self.media.update(cx, |m, cx| m.backdrop(cx)))
+            .flatten();
         let timers = self.timers.read(cx).list();
         let outputs = self.outputs.read(cx).layouts(cx);
         layout_view::draw(
@@ -329,6 +330,7 @@ impl OperatorWindow {
                 backdrop,
                 timers: &timers,
                 outputs: &outputs,
+                motion: None,
             },
             size(px(width), px(width / slide::ASPECT)),
         )
@@ -481,13 +483,11 @@ impl OperatorWindow {
                         ),
                     )
                     .children(own.then(|| {
-                        icon_button("layout-delete", "trash-2", "Delete it", false, true).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                let _ = crate::layouts::remove(&delete, cx);
-                                this.ui.picked_name = None;
-                                cx.notify();
-                            }),
-                        )
+                        self.delete_button("layout-delete", "Delete it", cx, move |this, cx| {
+                            let _ = crate::layouts::remove(&delete, cx);
+                            this.ui.picked_name = None;
+                            cx.notify();
+                        })
                     })),
             )
             .child(self.layout_picture(&layout, 290.0, cx))
@@ -587,4 +587,26 @@ fn card(id: String, name: &str, on: bool) -> Stateful<Div> {
                 .text_size(px(13.0))
                 .child(name.to_string()),
         )
+}
+
+/// What the pictures of layouts show while nothing is live.
+fn sample() -> std::sync::Arc<lucerna_core::LiveSnapshot> {
+    static SAMPLE: std::sync::OnceLock<std::sync::Arc<lucerna_core::LiveSnapshot>> =
+        std::sync::OnceLock::new();
+    SAMPLE
+        .get_or_init(|| {
+            let mut now = Slide::text(1, "The words on\nthe screens now");
+            now.stage_notes = "Notes for the stage".into();
+            let next = Slide::text(2, "The words that\ncome next");
+            let mut engine = lucerna_core::Engine::new();
+            let show = lucerna_core::Presentation::new(
+                u64::MAX,
+                "Sample",
+                vec![Item::new(1, "Sample", vec![now, next])],
+            );
+            let _ = engine.apply(lucerna_core::Command::Load(show));
+            let _ = engine.apply(lucerna_core::Command::GoLive(None));
+            engine.snapshot()
+        })
+        .clone()
 }

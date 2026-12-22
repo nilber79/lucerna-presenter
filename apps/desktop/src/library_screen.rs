@@ -922,20 +922,15 @@ impl OperatorWindow {
                         cx,
                     )))
                     .child(detail(format!("used {count}\u{00d7}")))
-                    .child(
-                        icon_button(
-                            format!("tag-delete-{tag}"),
-                            "trash-2",
-                            "Take this tag off everything",
-                            false,
-                            true,
-                        )
-                        .size(px(28.0))
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        format!("tag-delete-{tag}"),
+                        "Take this tag off everything",
+                        cx,
+                        move |this, cx| {
                             this.document
                                 .update(cx, |d, cx| d.replace_tag(&gone, None, cx));
-                        })),
-                    ),
+                        },
+                    )),
             );
         }
         crate::ui::float()
@@ -1000,20 +995,16 @@ impl OperatorWindow {
                                     .update(cx, |d, cx| d.tell(format!("Added to {name}"), cx));
                             })),
                     )
-                    .child(
-                        icon_button(
-                            "pres-delete",
-                            "trash-2",
-                            "Delete from the library. Runs of show that use it keep their copy.",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        "pres-delete",
+                        "Delete from the library. Runs of show that use it keep their copy.",
+                        cx,
+                        move |this, cx| {
                             this.document
                                 .update(cx, |d, cx| d.delete_from_library(&delete, cx));
                             this.ui.picked_show = None;
-                        })),
-                    ),
+                        },
+                    )),
             )
             .child(labeled(
                 "Tags",

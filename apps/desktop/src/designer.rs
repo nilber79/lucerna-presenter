@@ -8,9 +8,9 @@ use gpui::{
     Window, div, prelude::*, px, size,
 };
 use lucerna_core::{
-    AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, MediaRef,
-    Picture, PictureFit, Rect, RunFormat, Shape, ShapeKind, Slide, Slot, TextBox, TextStyle,
-    VAlign, WORDS,
+    AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
+    ListKind, MediaRef, Picture, PictureFit, Rect, RunFormat, Shape, ShapeKind, Slide, Slot,
+    TextBox, TextStyle, VAlign, WORDS,
 };
 
 use crate::{
@@ -75,7 +75,8 @@ const COLORS: [(u8, u8, u8); 40] = [
 ];
 
 /// Two-color blends to start from.
-const BLENDS: [((u8, u8, u8), (u8, u8, u8)); 8] = [
+type Rgb = (u8, u8, u8);
+const BLENDS: [(Rgb, Rgb); 8] = [
     ((0x1c, 0x2f, 0x5c), (0x0a, 0x0c, 0x18)),
     ((0xf5, 0xa6, 0x23), (0x8b, 0x1e, 0x2d)),
     ((0x2e, 0x8b, 0x57), (0x0b, 0x24, 0x1a)),
@@ -178,6 +179,40 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
             .iter()
             .find(|o| o.id == *id)
             .map_or("A deleted output".into(), |o| format!("Output: {}", o.name)),
+    }
+}
+
+/// How big a button of the toolbar is: small enough that all of them fit in
+/// one row on a laptop.
+const TOOL: f32 = 30.0;
+
+fn tool(
+    id: impl Into<SharedString>,
+    name: &'static str,
+    tip: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    icon_button(id, name, tip, on, enabled).size(px(TOOL))
+}
+
+const ENTRANCES: [EntranceKind; 6] = [
+    EntranceKind::Fade,
+    EntranceKind::Rise,
+    EntranceKind::Drop,
+    EntranceKind::FromLeft,
+    EntranceKind::FromRight,
+    EntranceKind::Wipe,
+];
+
+fn entrance_name(kind: EntranceKind) -> &'static str {
+    match kind {
+        EntranceKind::Fade => "Fade in",
+        EntranceKind::Rise => "Rise",
+        EntranceKind::Drop => "Drop",
+        EntranceKind::FromLeft => "From the left",
+        EntranceKind::FromRight => "From the right",
+        EntranceKind::Wipe => "Wipe",
     }
 }
 
@@ -295,7 +330,7 @@ impl OperatorWindow {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .bg(theme::output_black())
+                                    .bg(theme::midnight_navy())
                                     .child(self.design_canvas(&slide, canvas, cx)),
                             )
                             .children((!one).then(|| self.filmstrip(design.cursor, cx))),
@@ -328,7 +363,7 @@ impl OperatorWindow {
                     on: bool,
                     run: fn(&mut Self, &mut Context<Self>),
                     cx: &mut Context<Self>| {
-            icon_button(id, icon_name, tip, on && has_text, has_text).when(has_text, |d| {
+            tool(id, icon_name, tip, on && has_text, has_text).when(has_text, |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
             })
         };
@@ -364,7 +399,7 @@ impl OperatorWindow {
         ] {
             aligns =
                 aligns.child(
-                    icon_button(
+                    tool(
                         format!("text-{name}"),
                         name,
                         tip,
@@ -449,7 +484,7 @@ impl OperatorWindow {
             // Tools don't take the keyboard from words being typed.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .child(
-                icon_button(
+                tool(
                     "undo",
                     "undo-2",
                     format!("Undo ({})", key("Z")),
@@ -459,7 +494,7 @@ impl OperatorWindow {
                 .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
             )
             .child(
-                icon_button(
+                tool(
                     "redo",
                     "redo-2",
                     format!("Redo ({})", key("Y")),
@@ -514,7 +549,7 @@ impl OperatorWindow {
             .child(aligns)
             .child(self.menu_under(
                 "text-up-down",
-                icon_button(
+                tool(
                     "text-up-down-button",
                     "align-center-horizontal",
                     "Top, middle or bottom of its box",
@@ -526,7 +561,7 @@ impl OperatorWindow {
             ))
             .child(self.menu_under(
                 "text-list",
-                icon_button(
+                tool(
                     "text-list-button",
                     "list",
                     "Bullets or numbers",
@@ -539,7 +574,7 @@ impl OperatorWindow {
             .child(divider())
             .child(self.menu_under(
                 "align-things",
-                icon_button(
+                tool(
                     "align-button",
                     "align-start-vertical",
                     if picked.len() > 1 {
@@ -555,7 +590,7 @@ impl OperatorWindow {
             ))
             .child(self.menu_under(
                 "distribute-things",
-                icon_button(
+                tool(
                     "distribute-button",
                     "align-horizontal-space-around",
                     if picked.len() < 3 {
@@ -574,18 +609,18 @@ impl OperatorWindow {
                 cx,
             ))
             .child(
-                icon_button("to-front", "bring-to-front", "Bring to front", false, some)
+                tool("to-front", "bring-to-front", "Bring to front", false, some)
                     .on_click(cx.listener(|this, _, _, cx| this.restack(None, true, cx))),
             )
             .child(
-                icon_button("to-back", "send-to-back", "Send to back", false, some)
+                tool("to-back", "send-to-back", "Send to back", false, some)
                     .on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx))),
             )
             .child(if grouped {
-                icon_button("ungroup", "ungroup", "Ungroup", true, true)
+                tool("ungroup", "ungroup", "Ungroup", true, true)
                     .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
             } else {
-                icon_button(
+                tool(
                     "group",
                     "group",
                     if picked.len() < 2 {
@@ -651,30 +686,25 @@ impl OperatorWindow {
                 this.toggle_menu(id, cx);
             }))
         });
-        let mut holder = div().flex().flex_col().flex_none().child(button);
+        let mut holder = div().relative().flex().flex_col().flex_none().child(button);
         if open {
-            holder = holder.child(
-                gpui::deferred(
-                    gpui::anchored().snap_to_window_with_margin(px(8.0)).child(
-                        div()
-                            .mt_1()
-                            .p_1()
-                            .rounded_md()
-                            .bg(theme::raised())
-                            .border_1()
-                            .border_color(theme::line_strong())
-                            .shadow_lg()
-                            .occlude()
-                            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                                // The color's code is typed in a box
-                                // inside; a click there isn't outside.
-                                this.close_menu(cx)
-                            }))
-                            .child(content),
-                    ),
-                )
-                .with_priority(2),
-            );
+            holder = holder.child(crate::ui::under(
+                div()
+                    .mt_1()
+                    .p_1()
+                    .rounded_md()
+                    .bg(theme::raised())
+                    .border_1()
+                    .border_color(theme::line_strong())
+                    .shadow_lg()
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                        // The color's code is typed in a box
+                        // inside; a click there isn't outside.
+                        this.close_menu(cx)
+                    }))
+                    .child(content),
+            ));
         }
         holder
     }
@@ -683,10 +713,10 @@ impl OperatorWindow {
         const APP_FONT: &str = "Inter";
         let shown = look.font.clone().unwrap_or_else(|| APP_FONT.into());
         if !usable {
-            return div().w(px(128.0)).opacity(0.4).child(self.dropdown(
+            return div().w(px(116.0)).opacity(0.4).child(self.dropdown(
                 "no-font",
                 "Font",
-                128.0,
+                116.0,
                 Vec::new(),
                 cx,
             ));
@@ -707,7 +737,7 @@ impl OperatorWindow {
             .collect();
         div()
             .mr_1()
-            .child(self.dropdown("font", shown, 128.0, choices, cx))
+            .child(self.dropdown("font", shown, 116.0, choices, cx))
     }
 
     fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
@@ -802,14 +832,16 @@ impl OperatorWindow {
         let button = if let Some(tip) = tip {
             div()
                 .id(id)
-                .size(px(34.0))
+                .size(px(TOOL))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(px(1.0))
                 .rounded_md()
-                .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
+                .when(self.ui.menu.as_deref() != Some(id), |d| {
+                    d.tooltip(move |_, cx| tooltip_view(tip.into(), cx))
+                })
                 .when(usable, |d| {
                     d.cursor_pointer().hover(|s| s.bg(theme::line()))
                 })
@@ -1428,6 +1460,9 @@ impl OperatorWindow {
             ElementKind::Picture(p) => self.picture_settings(panel, p, cx),
             ElementKind::Shape(shape) => self.shape_settings(panel, shape, cx),
         };
+        if !layout {
+            panel = panel.child(self.entrance_settings(e, cx));
+        }
         let b = e.bounds;
         let place = |label: &'static str, which: u8, value: f32, cx: &mut Context<Self>| {
             div()
@@ -1547,6 +1582,98 @@ impl OperatorWindow {
                 .into_any_element(),
         )
         .map(|e| div().child(e))
+    }
+
+    /// How the element comes in when the slide is shown.
+    fn entrance_settings(&self, element: &Element, cx: &mut Context<Self>) -> Div {
+        let shown = element
+            .entrance
+            .map_or("At once", |e| entrance_name(e.kind));
+        let mut choices = vec![choice("At once", |this: &mut Self, _, cx| {
+            this.edit_selected(cx, |e| e.entrance = None)
+        })];
+        choices.extend(ENTRANCES.into_iter().map(|kind| {
+            choice(entrance_name(kind), move |this: &mut Self, _, cx| {
+                this.edit_selected(cx, |e| {
+                    e.entrance = Some(Entrance {
+                        kind,
+                        ..e.entrance.unwrap_or_default()
+                    })
+                });
+                this.play_entrances(cx);
+            })
+        }));
+        let mut col = div().flex().flex_col().gap_2().child(line(
+            "Comes in",
+            self.dropdown("entrance", shown, 128.0, choices, cx),
+        ));
+        if let Some(e) = element.entrance {
+            let seconds = |ms: u32| format!("{:.1} s", f64::from(ms) / 1000.0);
+            col = col
+                .child(line(
+                    "Takes",
+                    stepper("entrance-ms", seconds(e.ms), cx, |this, by, cx| {
+                        this.edit_selected(cx, |e| {
+                            if let Some(e) = &mut e.entrance {
+                                e.ms = (e.ms as i32 + by * 100).clamp(100, 10_000) as u32;
+                            }
+                        })
+                    }),
+                ))
+                .child(line(
+                    "Waits",
+                    stepper("entrance-delay", seconds(e.delay_ms), cx, |this, by, cx| {
+                        this.edit_selected(cx, |e| {
+                            if let Some(e) = &mut e.entrance {
+                                e.delay_ms = (e.delay_ms as i32 + by * 100).clamp(0, 60_000) as u32;
+                            }
+                        })
+                    }),
+                ))
+                .child(
+                    crate::ui::push_button("entrance-play", Some("play"), "Try it", false)
+                        .on_click(cx.listener(|this, _, _, cx| this.play_entrances(cx))),
+                );
+        }
+        col
+    }
+
+    /// Plays how the slide comes in, on the canvas.
+    fn play_entrances(&mut self, cx: &mut Context<Self>) {
+        let Some(slide) = self.design_slide(cx) else {
+            return;
+        };
+        let end = slide
+            .elements
+            .iter()
+            .filter_map(|e| e.entrance.map(|e| e.end()))
+            .max()
+            .unwrap_or(0);
+        let started = std::time::Instant::now();
+        self.ui.trying = Some(started);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let going = this.update(cx, |this, cx| {
+                    cx.notify();
+                    if this.ui.trying != Some(started) {
+                        return false;
+                    }
+                    let going = started.elapsed().as_millis() < u128::from(end);
+                    if !going {
+                        this.ui.trying = None;
+                    }
+                    going
+                });
+                if !going.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     fn text_settings(&self, panel: Div, text: &TextBox, cx: &mut Context<Self>) -> Div {

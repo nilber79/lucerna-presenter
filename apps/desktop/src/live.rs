@@ -51,12 +51,6 @@ impl Live {
         }
     }
 
-    /// Whether the preview was chosen by the operator rather than being
-    /// the next slide.
-    pub fn is_cued(&self) -> bool {
-        self.cued.is_some() && self.preview() == self.cued
-    }
-
     /// Lines up a slide in Preview without showing it.
     pub fn cue(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
         self.cued = Some(cursor);

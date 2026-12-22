@@ -73,7 +73,7 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     #[cfg(target_os = "macos")]
-    let (undo, redo, redo2, dup, copy, paste, all) = (
+    let (undo, redo, redo2, dup, copy, paste, all, bold, italic, underline) = (
         "cmd-z",
         "cmd-shift-z",
         "cmd-y",
@@ -81,9 +81,12 @@ pub fn bind_keys(cx: &mut App) {
         "cmd-c",
         "cmd-v",
         "cmd-a",
+        "cmd-b",
+        "cmd-i",
+        "cmd-u",
     );
     #[cfg(not(target_os = "macos"))]
-    let (undo, redo, redo2, dup, copy, paste, all) = (
+    let (undo, redo, redo2, dup, copy, paste, all, bold, italic, underline) = (
         "ctrl-z",
         "ctrl-shift-z",
         "ctrl-y",
@@ -91,6 +94,9 @@ pub fn bind_keys(cx: &mut App) {
         "ctrl-c",
         "ctrl-v",
         "ctrl-a",
+        "ctrl-b",
+        "ctrl-i",
+        "ctrl-u",
     );
     cx.bind_keys([
         KeyBinding::new("left", NudgeLeft, ctx),
@@ -111,9 +117,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(copy, CopyElements, ctx),
         KeyBinding::new(paste, PasteElements, ctx),
         KeyBinding::new(all, SelectAll, ctx),
-        KeyBinding::new("secondary-b", Bold, ctx),
-        KeyBinding::new("secondary-i", Italic, ctx),
-        KeyBinding::new("secondary-u", Underline, ctx),
+        KeyBinding::new(bold, Bold, ctx),
+        KeyBinding::new(italic, Italic, ctx),
+        KeyBinding::new(underline, Underline, ctx),
         // Not show keys while designing.
         KeyBinding::new("space", gpui::NoAction, ctx),
         KeyBinding::new("pageup", gpui::NoAction, ctx),
@@ -309,6 +315,16 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Slide, Option<usize>),
     ) {
+        self.commit_typing(cx);
+        self.change_slide(false, cx, change);
+    }
+
+    fn change_slide(
+        &mut self,
+        typing: bool,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Slide, Option<usize>),
+    ) {
         let Some(before) = self.design_slide(cx) else {
             return;
         };
@@ -325,6 +341,16 @@ impl OperatorWindow {
         }
         let len = after.elements.len();
         design.also.retain(|i| *i < len);
+        // What was typed is on the slide by now. When that box moved in the
+        // list or went, typing is over.
+        if let Some(i) = design.editing_words
+            && (len != before.elements.len()
+                || after.elements.get(i).and_then(Element::words)
+                    != before.elements.get(i).and_then(Element::words))
+            && !typing
+        {
+            design.editing_words = None;
+        }
         let cursor = design.cursor;
         self.undoable(cx, |document, cx| document.set_slide(cursor, after, cx));
     }
@@ -455,6 +481,7 @@ impl OperatorWindow {
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
         let len = self.design_slide(cx).map_or(0, |s| s.elements.len());
         if let Some(design) = self.design.as_mut() {
             design.selected = (len > 0).then_some(0);
@@ -608,6 +635,7 @@ impl OperatorWindow {
     }
 
     pub(crate) fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
         let group_mates = index.map(|i| self.group_mates(i, cx)).unwrap_or_default();
         if let Some(design) = self.design.as_mut() {
             design.selected = index;
@@ -652,13 +680,7 @@ impl OperatorWindow {
         let locked = element.locked;
         let mates = self.group_mates(index, cx);
         let picked = self.picked(cx);
-        if self
-            .design
-            .as_ref()
-            .is_some_and(|d| d.editing_words.is_some_and(|i| i != index))
-        {
-            self.commit_typing(cx);
-        }
+        self.commit_typing(cx);
         let Some(before) = self.design_item(cx) else {
             return;
         };
@@ -909,7 +931,7 @@ impl OperatorWindow {
             return;
         };
         let text = self.design_words.read(cx).text().to_string();
-        self.design_edit(cx, |slide, _| {
+        self.change_slide(true, cx, |slide, _| {
             if let Some(words) = slide
                 .elements
                 .get_mut(index)
@@ -1210,6 +1232,27 @@ impl OperatorWindow {
                     ),
             );
         }
+        // The boxes of a stage layout can be empty just now, so they show
+        // where they are.
+        if matches!(
+            self.work().read(cx).bench(),
+            Some(crate::document::Bench::Layout(_))
+        ) {
+            for e in s.elements.iter().filter(|e| !e.hidden) {
+                let b = e.bounds;
+                overlay = overlay.child(
+                    div()
+                        .absolute()
+                        .left(px(b.x * width))
+                        .top(px(b.y * height))
+                        .w(px(b.width * width))
+                        .h(px(b.height * height))
+                        .border_1()
+                        .border_dashed()
+                        .border_color(theme::slate()),
+                );
+            }
+        }
         // The rest of a multiple selection: outlined, without knobs.
         for i in &design.also {
             if Some(*i) == design.selected {
@@ -1346,7 +1389,19 @@ impl OperatorWindow {
             // A stage layout is shown with what it would show now.
             self.layout_picture(&lucerna_core::Layout::custom("", s), width, cx)
         } else {
-            slide::canvas_with_video(&s.elements, s.fill, backdrop, canvas)
+            match self.ui.trying {
+                None => slide::canvas_with_video(&s.elements, s.fill, backdrop, canvas),
+                Some(since) => {
+                    let elapsed = since.elapsed().as_millis() as u32;
+                    let height = f32::from(canvas.height);
+                    slide::canvas_with_video(&[], s.fill, backdrop, canvas).children(
+                        s.elements
+                            .iter()
+                            .filter(|e| !e.hidden)
+                            .map(|e| slide::draw_coming_in(e, width, height, elapsed, 1.0)),
+                    )
+                }
+            }
         };
         div()
             .id("design-canvas")
@@ -1495,6 +1550,9 @@ pub(crate) fn space_evenly(rects: &mut [Rect], across: bool) {
     }
 }
 
+/// How far (in pixels) an edge or center is pulled onto a guide.
+const SNAP_PX: f32 = 6.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1566,6 +1624,3 @@ mod tests {
         assert_eq!(p.crop, Rect::FULL);
     }
 }
-
-/// How far (in pixels) an edge or center is pulled onto a guide.
-const SNAP_PX: f32 = 6.0;

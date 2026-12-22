@@ -225,41 +225,6 @@ impl Timers {
         cx.notify();
     }
 
-    /// Makes a countdown longer or shorter by `minutes`, or moves a
-    /// countdown to a time of day by that many minutes. Starts it over.
-    pub fn adjust(&mut self, id: u32, minutes: i32, cx: &mut Context<Self>) {
-        if let Some(t) = self.find(id) {
-            let kind = match t.run.kind() {
-                TimerKind::Countdown(s) => {
-                    TimerKind::Countdown((s as i64 + i64::from(minutes) * 60).max(60) as u32)
-                }
-                TimerKind::Until(s) => {
-                    TimerKind::Until((s as i64 + i64::from(minutes) * 60).rem_euclid(86_400) as u32)
-                }
-                TimerKind::CountUp => TimerKind::CountUp,
-            };
-            t.run.set_kind(kind);
-        }
-        self.save(cx);
-    }
-
-    /// Switches a timer to the next kind: countdown, to a time, count up.
-    pub fn cycle_kind(&mut self, id: u32, cx: &mut Context<Self>) {
-        if let Some(t) = self.find(id) {
-            let kind = match t.run.kind() {
-                TimerKind::Countdown(_) => {
-                    // The next whole half hour from now.
-                    let day = seconds_of_day();
-                    TimerKind::Until(((day / 1800) + 1) * 1800 % 86_400)
-                }
-                TimerKind::Until(_) => TimerKind::CountUp,
-                TimerKind::CountUp => TimerKind::Countdown(300),
-            };
-            t.run.set_kind(kind);
-        }
-        self.save(cx);
-    }
-
     /// Adds a five-minute countdown.
     pub fn add(&mut self, cx: &mut Context<Self>) -> u32 {
         let id = self.timers.iter().map(|t| t.id).max().unwrap_or(0) + 1;

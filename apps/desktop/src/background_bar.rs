@@ -318,6 +318,20 @@ impl OperatorWindow {
             .child(icon("music", 18.0, theme::warm_gold()))
             .child(names(&status.song, &under))
             .child(buttons)
+            .children((!status.length.is_zero()).then(|| {
+                let place = status.at.as_secs_f64() / status.length.as_secs_f64();
+                seek_line("music-seek", place.clamp(0.0, 1.0))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(place) = this.seek_place("music-seek", e.position.x) {
+                                this.music.update(cx, |m, cx| m.seek(place, cx));
+                            }
+                        }),
+                    )
+                    .child(self.seek_bounds("music-seek"))
+            }))
     }
 
     /// Where on a seek line `x` is, from 0 to 1.

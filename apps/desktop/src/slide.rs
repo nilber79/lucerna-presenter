@@ -10,8 +10,8 @@ use gpui::{
     linear_gradient, point, prelude::*, px, size,
 };
 use lucerna_core::{
-    Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Run, Shape,
-    ShapeKind, TextBox, VAlign,
+    Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit, Run,
+    Shape, ShapeKind, TextBox, VAlign,
 };
 
 use crate::theme;
@@ -160,6 +160,64 @@ pub fn draw(element: &Element, width: f32, height: f32) -> Div {
             draw_shape(frame, shape, b.width * width, b.height * height, height)
         }
     }
+}
+
+/// An element while its slide comes in: `elapsed` milliseconds after the
+/// slide was shown, on an output whose own fade has come as far as `fade`
+/// (0 to 1).
+pub fn draw_coming_in(element: &Element, width: f32, height: f32, elapsed: u32, fade: f32) -> Div {
+    let Some(entrance) = element.entrance else {
+        return faded(fade).child(draw(element, width, height));
+    };
+    let p = entrance.progress(elapsed);
+    if p >= 1.0 {
+        return draw(element, width, height);
+    }
+    let away = 1.0 - p;
+    let mut moved = element.clone();
+    let b = &mut moved.bounds;
+    let mut seen = p;
+    match entrance.kind {
+        EntranceKind::Fade => {}
+        EntranceKind::Rise => b.y += 0.08 * away,
+        EntranceKind::Drop => b.y -= 0.08 * away,
+        EntranceKind::FromLeft => {
+            b.x -= (b.x + b.width) * away;
+            seen = 1.0;
+        }
+        EntranceKind::FromRight => {
+            b.x += (1.0 - b.x) * away;
+            seen = 1.0;
+        }
+        EntranceKind::Wipe => {
+            let at = *b;
+            (b.x, b.y) = (0.0, 0.0);
+            return div()
+                .absolute()
+                .left(px(at.x * width))
+                .top(px(at.y * height))
+                .w(px(at.width * width * p))
+                .h(px(at.height * height))
+                .overflow_hidden()
+                .child(draw(&moved, width, height));
+        }
+    }
+    faded(if elapsed < entrance.delay_ms {
+        0.0
+    } else {
+        seen
+    })
+    .child(draw(&moved, width, height))
+}
+
+/// Something over the whole slide, see-through by `opacity`.
+pub fn faded(opacity: f32) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .opacity(opacity.clamp(0.0, 1.0))
 }
 
 fn draw_picture(frame: Div, picture: &Picture, w: f32, h: f32, slide_h: f32) -> Div {

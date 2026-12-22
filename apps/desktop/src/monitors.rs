@@ -837,6 +837,7 @@ impl OperatorWindow {
                     backdrop,
                     timers: &timers,
                     outputs: &outputs,
+                    motion: None,
                 },
                 screen,
             ))

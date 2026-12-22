@@ -139,10 +139,6 @@ pub struct OperatorWindow {
     /// The library list shows only this kind ("Song", "Presentation"), or
     /// everything.
     pub(crate) library_kind: Option<&'static str>,
-    /// The Outputs screen's box for renaming an output.
-    pub(crate) output_name_editor: Entity<TextEditor>,
-    /// The output being renamed, if any.
-    pub(crate) renaming_output: Option<crate::outputs::OutputId>,
     /// The Media screen's folders, choice and stills.
     pub(crate) media_library: Entity<MediaLibrary>,
     /// The item the boxes hold.
@@ -151,7 +147,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 17],
+    _observers: [Subscription; 16],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -212,9 +208,6 @@ impl OperatorWindow {
                 .return_focus_to(focus.clone())
         });
         let media_library = cx.new(|_| MediaLibrary::new());
-        let output_name_editor = cx.new(|cx| {
-            TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
-        });
         let design_words =
             cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
         let show_search =
@@ -232,9 +225,6 @@ impl OperatorWindow {
                 this.words_event(*event, cx)
             }),
             cx.observe(&media_library, |_, _, cx| cx.notify()),
-            cx.subscribe(&output_name_editor, |this, _, event, cx| {
-                this.output_name_event(*event, cx)
-            }),
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
@@ -317,8 +307,6 @@ impl OperatorWindow {
             notes_of: None,
             no_snapping: false,
             media_library,
-            output_name_editor,
-            renaming_output: None,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,
@@ -562,7 +550,7 @@ impl Render for OperatorWindow {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    if !this.focus.is_focused(window) {
+                    if !window.default_prevented() && !this.focus.is_focused(window) {
                         window.focus(&this.focus, cx);
                     }
                 }),

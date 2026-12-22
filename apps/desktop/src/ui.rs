@@ -76,6 +76,7 @@ pub(crate) enum Field {
     /// Its date.
     TriggerDate(u32, usize),
     LookName(u32),
+    OutputName(u32),
     TemplateName(String),
     LayoutName(String),
     DisplayName(String),
@@ -111,6 +112,10 @@ pub(crate) struct UiState {
     /// click elsewhere.
     pub menu: Option<String>,
     menu_closed: Option<(String, std::time::Instant)>,
+    /// Since when the slide being designed plays how it comes in.
+    pub(crate) trying: Option<std::time::Instant>,
+    /// The delete button that was clicked once and asks to be sure.
+    pub(crate) sure: Option<String>,
     /// The calendar's month, as months from this one; `None` for the table.
     pub calendar: Option<i32>,
     /// The field being typed in.
@@ -210,6 +215,19 @@ pub(crate) fn switch(
                 .child(div().size(px(14.0)).rounded_full().bg(theme::soft_white())),
         )
         .child(label.into())
+}
+
+/// `list` opened under the control it belongs to, over everything else and
+/// kept inside the window. The control must be `relative`.
+pub(crate) fn under(list: impl IntoElement) -> Div {
+    div().absolute().left_0().top_full().child(
+        gpui::deferred(
+            gpui::anchored()
+                .snap_to_window_with_margin(px(8.0))
+                .child(list),
+        )
+        .with_priority(2),
+    )
 }
 
 /// A button that is only an icon, with its name as the tooltip.
@@ -534,6 +552,41 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// A button that deletes on the second click: the first one turns it
+    /// into the question, and a click anywhere else takes that back.
+    pub(crate) fn delete_button(
+        &self,
+        id: impl Into<String>,
+        tip: &'static str,
+        cx: &mut Context<Self>,
+        delete: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let id: String = id.into();
+        if self.ui.sure.as_ref() == Some(&id) {
+            return push_button(format!("{id}-sure"), None, "Delete?", false)
+                .border_color(theme::alert())
+                .text_color(theme::alert())
+                .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.ui.sure = None;
+                    cx.notify();
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.ui.sure = None;
+                    delete(this, cx);
+                    cx.notify();
+                }));
+        }
+        icon_button(id.clone(), "trash-2", tip, false, true).on_click(cx.listener(
+            move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.ui.sure = Some(id.clone());
+                cx.notify();
+            },
+        ))
+    }
+
     /// A box showing the choice made, that opens a list of the others.
     pub(crate) fn dropdown(
         &self,
@@ -571,7 +624,7 @@ impl OperatorWindow {
             }))
             .child(div().flex_1().min_w_0().truncate().child(shown.into()))
             .child(icon("chevron-down", 14.0, theme::mist()));
-        let mut holder = div().flex().flex_col().flex_none().child(button);
+        let mut holder = div().relative().flex().flex_col().flex_none().child(button);
         if open {
             let mut list = div()
                 .id(ElementId::Name(format!("list-{id}").into()))
@@ -609,14 +662,7 @@ impl OperatorWindow {
                         .child(label),
                 );
             }
-            holder = holder.child(
-                gpui::deferred(
-                    gpui::anchored()
-                        .snap_to_window_with_margin(px(8.0))
-                        .child(list),
-                )
-                .with_priority(2),
-            );
+            holder = holder.child(under(list));
         }
         holder
     }

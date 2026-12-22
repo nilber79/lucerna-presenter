@@ -831,20 +831,16 @@ impl OperatorWindow {
                             }),
                         ),
                     )
-                    .child(
-                        icon_button(
-                            "action-delete",
-                            "trash-2",
-                            "Delete this action",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.delete_button(
+                        "action-delete",
+                        "Delete this action",
+                        cx,
+                        move |this, cx| {
                             this.sequences.update(cx, |s, cx| s.remove(id, cx));
                             this.ui.picked_id = None;
                             cx.notify();
-                        })),
-                    ),
+                        },
+                    )),
             )
             .children(outcome.map(detail))
             .child(steps)

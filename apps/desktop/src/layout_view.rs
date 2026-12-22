@@ -18,6 +18,20 @@ pub struct Inputs<'a> {
     pub timers: &'a [TimerView],
     /// Every output with its layout, for boxes that copy one.
     pub outputs: &'a [(u32, Layout)],
+    /// The change of slide going on, if any.
+    pub motion: Option<&'a Motion>,
+}
+
+/// A slide coming in after another on an output.
+pub struct Motion {
+    /// What was shown before.
+    pub from: std::sync::Arc<LiveSnapshot>,
+    /// The background then.
+    pub from_backdrop: Option<Backdrop>,
+    /// Milliseconds since the change.
+    pub elapsed: u32,
+    /// How long the output fades between slides, in milliseconds.
+    pub fade: u32,
 }
 
 /// The size, within `area`, of a screen with the shape of `resolution`
@@ -159,21 +173,30 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
     match content {
         BoxContent::Slide => {
             let view = AudienceView::from_snapshot(snapshot);
-            if view.blanked {
-                return div().size_full().bg(theme::output_black());
-            }
             let fitted = slide::fit(area);
-            slide::canvas_with_video(&view.elements, view.fill, inputs.backdrop.clone(), fitted)
+            slide_coming_in(&view, inputs, fitted)
                 // Messages and logos lie over the slide.
-                .children(snapshot.overlays.iter().map(|overlay| {
-                    let elements =
-                        lucerna_core::fill_elements(&overlay.slide.elements, &snapshot.variables);
-                    div().absolute().size_full().children(
-                        elements.iter().filter(|e| !e.hidden).map(|e| {
-                            slide::draw(e, f32::from(fitted.width), f32::from(fitted.height))
+                .children(
+                    snapshot
+                        .overlays
+                        .iter()
+                        .filter(|_| !view.blanked)
+                        .map(|overlay| {
+                            let elements = lucerna_core::fill_elements(
+                                &overlay.slide.elements,
+                                &snapshot.variables,
+                            );
+                            div().absolute().size_full().children(
+                                elements.iter().filter(|e| !e.hidden).map(|e| {
+                                    slide::draw(
+                                        e,
+                                        f32::from(fitted.width),
+                                        f32::from(fitted.height),
+                                    )
+                                }),
+                            )
                         }),
-                    )
-                }))
+                )
         }
         BoxContent::OutputCopy(id) => {
             let Some((_, layout)) = inputs.outputs.iter().find(|(o, _)| o == id) else {
@@ -188,6 +211,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                     // A copy of a copy stops there, so two outputs that
                     // copy each other don't go on forever.
                     outputs: &[],
+                    motion: inputs.motion,
                 },
                 slide::fit(area),
             )
@@ -250,6 +274,53 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             Style::Label,
         ),
     }
+}
+
+/// The live slide, with the one before it still going while the output
+/// fades. What both slides have stays as it is.
+fn slide_coming_in(view: &AudienceView, inputs: &Inputs<'_>, fitted: Size<Pixels>) -> Div {
+    let (w, h) = (f32::from(fitted.width), f32::from(fitted.height));
+    let Some(motion) = inputs.motion else {
+        return slide::canvas_with_video(
+            &view.elements,
+            view.fill,
+            inputs.backdrop.clone(),
+            fitted,
+        );
+    };
+    let fade = if motion.elapsed >= motion.fade {
+        1.0
+    } else {
+        motion.elapsed as f32 / motion.fade as f32
+    };
+    let old = AudienceView::from_snapshot(&motion.from);
+    let mut root = slide::canvas_with_video(&[], view.fill, inputs.backdrop.clone(), fitted);
+    if fade < 1.0 {
+        let same_behind = old.fill == view.fill
+            && old.blanked == view.blanked
+            && motion.from.background == inputs.snapshot.background;
+        if !same_behind {
+            root = root.child(slide::faded(1.0 - fade).child(slide::canvas_with_video(
+                &[],
+                old.fill,
+                motion.from_backdrop.clone(),
+                fitted,
+            )));
+        }
+        root = root.children(
+            old.elements
+                .iter()
+                .filter(|e| !e.hidden && !view.elements.contains(e))
+                .map(|e| slide::faded(1.0 - fade).child(slide::draw(e, w, h))),
+        );
+    }
+    root.children(view.elements.iter().filter(|e| !e.hidden).map(|e| {
+        if old.elements.contains(e) {
+            slide::draw(e, w, h)
+        } else {
+            slide::draw_coming_in(e, w, h, motion.elapsed, fade)
+        }
+    }))
 }
 
 /// Timers as rows of name and time, sized to fill the box. Times past

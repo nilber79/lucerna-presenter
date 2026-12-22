@@ -649,27 +649,6 @@ pub(crate) fn info(id: &'static str, text: &'static str) -> Stateful<Div> {
 }
 
 /// A caption with an "i" that explains it.
-pub(crate) fn caption_info(text: &'static str, id: &'static str, tip: &'static str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(caption(text))
-        .child(info(id, tip))
-}
-
-pub(crate) fn live_badge() -> Div {
-    div()
-        .px(px(6.0))
-        .py(px(1.0))
-        .rounded_sm()
-        .bg(theme::warm_gold())
-        .text_color(theme::midnight_navy())
-        .text_size(px(11.0))
-        .font_weight(FontWeight::BOLD)
-        .child("LIVE")
-}
-
 fn chip_box(label: &str, bg: Hsla, fg: Hsla) -> Div {
     div()
         .h(px(30.0))

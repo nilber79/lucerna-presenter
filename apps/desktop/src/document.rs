@@ -145,11 +145,6 @@ impl Document {
         self.bench.as_ref()
     }
 
-    /// The live state it edits: its own for the bench.
-    pub fn live(&self) -> &Entity<Live> {
-        &self.live
-    }
-
     /// Tells the operator something, at the bottom of Present.
     pub fn tell(&mut self, message: String, cx: &mut Context<Self>) {
         self.message = Some(message);
@@ -446,12 +441,6 @@ impl Document {
         })
         .filter(|m| !m.is_empty());
         cx.notify();
-    }
-
-    /// Saves to the current file, if there is one. Returns whether it saved.
-    pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
-        self.flush(cx);
-        !self.dirty
     }
 
     /// The name to show: the file's name once saved, so the title matches

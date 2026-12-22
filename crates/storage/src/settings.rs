@@ -63,6 +63,8 @@ pub struct Settings {
     pub timers: Vec<TimerSetting>,
     /// The operator's sequences, in order.
     pub sequences: Vec<SequenceSetting>,
+    /// The displays the operator named.
+    pub displays: Vec<DisplaySetting>,
     /// Saved looks of the outputs.
     pub looks: Vec<LookSetting>,
     /// Variables, by name.
@@ -75,7 +77,9 @@ pub struct Settings {
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
     pub present_right_width: f32,
-    /// The width of Prepare's left dock, in pixels.
+    /// The width of Prepare's left dock, in pixels. Its name in the file is
+    /// new because the screen is: an old width would crowd the slide.
+    #[serde(rename = "prepare_dock_width")]
     pub prepare_left_width: f32,
 }
 
@@ -262,6 +266,18 @@ pub struct OutputSetting {
     /// The width and height it draws at; missing means the display's own.
     #[serde(default)]
     pub resolution: Option<[u32; 2]>,
+    /// How long slides fade into each other, in milliseconds; 0 to cut.
+    #[serde(default)]
+    pub fade_ms: u32,
+}
+
+/// The operator's name for a display.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplaySetting {
+    /// The app's key for the display.
+    pub key: String,
+    /// The name.
+    pub name: String,
 }
 
 /// One mixer strip's fader, mute and sends.
@@ -371,10 +387,11 @@ impl Default for Settings {
             variables: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
+            displays: Vec::new(),
             looks: Vec::new(),
             present_left_width: 260.0,
             present_right_width: 400.0,
-            prepare_left_width: 400.0,
+            prepare_left_width: 320.0,
         }
     }
 }

@@ -1,253 +1,527 @@
-//! The Outputs screen: the operator's outputs as cards (name, layout,
-//! resolution, which display, on or off, and a small picture of it), and
-//! the displays this computer has.
+//! The Outputs screen: the displays this computer has, the outputs and how
+//! each is set, saved looks, and access from phones and browsers.
 
-use gpui::{Context, Div, ElementId, Focusable, FontWeight, Stateful, div, prelude::*, px, size};
+use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px, size};
+use lucerna_storage::settings::LookSetting;
 
 use crate::{
+    library_screen::labeled,
     operator::OperatorWindow,
     outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
-    present::{caption_info, tooltip_view},
-    slide,
-    text_edit::EditorEvent,
-    theme,
+    present::tooltip_view,
+    slide, theme,
+    ui::{Field, choice, detail, push_button, switch},
 };
 
-const CARD_WIDTH: f32 = 340.0;
+/// How long an output can take to fade from slide to slide.
+const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
+
+fn fade_label(ms: u32) -> String {
+    match ms {
+        0 => "Cut".into(),
+        ms => format!("Fade {} s", f64::from(ms) / 1000.0),
+    }
+}
+
+/// The title of a part of the screen, what it is for, and its buttons.
+fn title(name: &'static str, about: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(20.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .child(detail(about).flex_1().min_w_0())
+}
+
+/// A setting with its name above it.
+fn setting(label: &'static str, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_1()
+        .child(detail(label))
+        .child(control)
+}
 
 impl OperatorWindow {
     /// The Outputs screen.
     pub(crate) fn outputs_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let outputs = self.outputs.read(cx).list();
-        let mut cards = div().flex().flex_wrap().gap_4();
-        for output in &outputs {
-            cards = cards.child(self.output_card(output, cx));
+        let mut rows = div().flex().flex_col().gap_3();
+        if outputs.is_empty() {
+            rows = rows.child(detail("No outputs. Add one to show slides on a display."));
         }
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .child(
-                div()
-                    .id("outputs-main")
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .p_5()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(caption_info(
-                                "Outputs",
-                                "outputs-info",
-                                "An output is a screen you send to, such as \"FOH TVs\" or \
-                                 \"Stage monitor\". Give it a name, pick its layout (what \
-                                 it shows) and its display. It stays off until you turn it on \
-                                 here or with its button at the top.\n\nResolution sets the \
-                                 shape it draws at: 1080p on a 4K display fills the display \
-                                 at 16:9.",
-                            ))
-                            .child(add_button(cx)),
-                    )
-                    .child(cards),
-            )
-            .child(
-                div()
-                    .id("outputs-displays")
-                    .w(px(360.0))
-                    .flex_none()
-                    .p_4()
-                    .border_l_1()
-                    .border_color(theme::line())
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_6()
-                    .child(self.browser_access(cx))
-                    .child(self.display_log(cx)),
-            )
-    }
-
-    fn output_card(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Div {
-        let id = output.id;
-        let outputs = self.outputs.read(cx);
-        let displays = outputs.displays().to_vec();
-        let (status, status_color) = match output.status {
-            Status::Off => ("Off", theme::slate()),
-            Status::Opening => ("Opening\u{2026}", theme::mist()),
-            Status::Live(_) => ("On", theme::warm_gold()),
-            Status::Lost => ("Display lost", theme::gold_light()),
-        };
-        let is_on = !matches!(output.status, Status::Off);
-        let renaming = self.renaming_output == Some(id);
-        let width = CARD_WIDTH - 24.0;
-        let area = size(px(width), px(width / slide::ASPECT));
-
-        let name: gpui::AnyElement = if renaming {
+        for output in &outputs {
+            rows = rows.child(self.output_row(output, cx));
+        }
+        let measuring = self.media.read(cx).overlay();
+        div().flex_1().min_h_0().flex().child(
             div()
-                .flex_1()
-                .child(self.output_name_editor.clone())
-                .into_any_element()
-        } else {
-            let name = output.name.clone();
-            div()
-                .id(ElementId::Name(format!("output-name-{id}").into()))
+                .id("outputs-main")
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(16.0))
-                .cursor_pointer()
-                .tooltip(|_, cx| tooltip_view("Click to rename this output".into(), cx))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.renaming_output = Some(id);
-                    let name = name.clone();
-                    this.output_name_editor
-                        .update(cx, |e, cx| e.set_text(&name, cx));
-                    let handle = this.output_name_editor.read(cx).focus_handle(cx);
-                    window.focus(&handle, cx);
-                    cx.notify();
-                }))
-                .child(output.name.clone())
-                .into_any_element()
-        };
+                .flex()
+                .flex_col()
+                .gap_8()
+                .p_6()
+                .overflow_y_scroll()
+                .child(self.displays_part(&outputs, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            title("Outputs", "What Lucerna sends to each display.").child(
+                                push_button("add-output", Some("plus"), "Add output", false)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.outputs.update(cx, |o, cx| {
+                                            o.add(cx);
+                                        });
+                                    })),
+                            ),
+                        )
+                        .child(rows),
+                )
+                .child(self.looks_part(cx))
+                .child(self.browser_access(cx))
+                .children(measuring.then(|| self.display_log(cx))),
+        )
+    }
 
-        let mut layouts = div().flex().flex_wrap().gap_1();
-        for layout in crate::layouts::all(cx) {
-            let on = output.layout == layout.id;
-            let purpose = layout.purpose.to_string();
-            layouts = layouts.child(
-                choice(
-                    ElementId::Name(format!("output-layout-{id}-{}", layout.id).into()),
-                    layout.name.to_string(),
-                    on,
-                )
-                .tooltip(move |_, cx| tooltip_view(purpose.clone(), cx))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.outputs
-                        .update(cx, |o, cx| o.set_layout(id, &layout.id, cx));
-                })),
-            );
-        }
-        let mut sizes = div().flex().flex_wrap().gap_1();
-        for (index, resolution) in RESOLUTIONS.into_iter().enumerate() {
-            let on = output.resolution == resolution;
-            sizes = sizes.child(
-                choice(
-                    ElementId::Name(format!("output-size-{id}-{index}").into()),
-                    resolution_label(resolution),
-                    on,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.outputs
-                        .update(cx, |o, cx| o.set_resolution(id, resolution, cx));
-                })),
-            );
-        }
-        let mut screens = div().flex().flex_wrap().gap_1();
+    /// Every display, drawn to scale, with a name the operator can change.
+    fn displays_part(&self, outputs: &[OutputInfo], cx: &mut Context<Self>) -> Div {
+        let displays = self.outputs.read(cx).displays().to_vec();
+        let widest = displays
+            .iter()
+            .map(|d| d.pixels.0)
+            .max()
+            .unwrap_or(1)
+            .max(1) as f32;
+        let mut row = div().flex().flex_wrap().items_end().gap_6();
         for display in displays {
-            let on = output.target.as_deref() == Some(display.key.as_str());
-            let key = display.key.clone();
-            screens = screens.child(
-                choice(
-                    ElementId::Name(format!("output-display-{id}-{}", display.key).into()),
-                    display.name.clone(),
-                    on,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let key = key.clone();
-                    this.outputs.update(cx, |o, cx| o.set_target(id, key, cx));
-                })),
+            let (w, h) = (
+                display.pixels.0.max(1) as f32,
+                display.pixels.1.max(1) as f32,
             );
-        }
-        if output.target.is_none() {
-            screens = screens.child(
+            // To scale, but never too small to read.
+            let width = (250.0 * w / widest).max(150.0);
+            let area = size(px(width), px(width * h / w));
+            let showing = outputs.iter().find(|o| {
+                o.target.as_deref() == Some(display.key.as_str()) && o.status != Status::Off
+            });
+            let given = self
+                .settings
+                .read(cx)
+                .get()
+                .displays
+                .iter()
+                .any(|d| d.key == display.key);
+            let system = if cfg!(windows) {
+                format!("Windows display {}", display.number)
+            } else {
+                format!("Display {}", display.number)
+            };
+            let scale = w / f32::from(display.bounds.size.width).max(1.0);
+            let mut about = format!("{} \u{00d7} {}", display.pixels.0, display.pixels.1);
+            if (scale - 1.0).abs() > 0.01 {
+                about.push_str(&format!(", scaled {:.0}%", scale * 100.0));
+            }
+            let picture = match showing {
+                Some(output) => self.output_canvas(Some(output), area, cx),
+                None => div()
+                    .w(area.width)
+                    .h(area.height)
+                    .bg(theme::raised())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(28.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(display.number.to_string()),
+            };
+            row = row.child(
                 div()
-                    .text_size(px(12.0))
-                    .text_color(theme::gold_light())
-                    .child("Choose a display"),
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_2()
+                            .border_color(if showing.is_some() {
+                                theme::warm_gold()
+                            } else {
+                                theme::line_strong()
+                            })
+                            .child(picture),
+                    )
+                    .child(
+                        div()
+                            .pt_1()
+                            .max_w(px(260.0))
+                            .flex()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(self.field(
+                                Field::DisplayName(display.key.clone()),
+                                &display.name,
+                                "Name this display",
+                                cx,
+                            )),
+                    )
+                    .child(detail(match showing {
+                        Some(output) => format!("{system}, showing {}", output.name),
+                        None if display.primary && !given => {
+                            format!("{system}, where this window usually is")
+                        }
+                        None => system,
+                    }))
+                    .child(detail(about)),
             );
         }
-
         div()
-            .w(px(CARD_WIDTH))
             .flex()
             .flex_col()
             .gap_3()
-            .p_3()
+            .child(
+                title(
+                    "Displays",
+                    "The screens your computer sees. Click a name to change it; Lucerna remembers \
+                     it.",
+                )
+                .child(
+                    push_button("show-numbers", None, "Show numbers on screens", false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.outputs.update(cx, |o, cx| o.show_numbers(cx));
+                        }),
+                    ),
+                ),
+            )
+            .child(row)
+    }
+
+    fn output_row(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Div {
+        let id = output.id;
+        let displays = self.outputs.read(cx).displays().to_vec();
+        let display = displays
+            .iter()
+            .find(|d| output.target.as_deref() == Some(d.key.as_str()));
+        let (status, ink) = match output.status {
+            Status::Off => ("Off", theme::mist()),
+            Status::Opening => ("Opening\u{2026}", theme::mist()),
+            Status::Live(_) => ("On", theme::warm_gold()),
+            Status::Lost => ("Display unplugged", theme::alert()),
+        };
+        let on = output.status != Status::Off;
+        // What the size setting means on this display, in words.
+        let about = match (display, output.resolution) {
+            (None, _) if output.target.is_some() => "Its display isn\u{2019}t connected".into(),
+            (None, _) => "No display yet".to_string(),
+            (Some(d), None) => format!("{} \u{00d7} {}", d.pixels.0, d.pixels.1),
+            (Some(d), Some((w, h))) => {
+                let fit = (d.pixels.0 as f32 / w as f32).min(d.pixels.1 as f32 / h as f32);
+                let (fw, fh) = (
+                    (w as f32 * fit).round() as u32,
+                    (h as f32 * fit).round() as u32,
+                );
+                if fw.abs_diff(d.pixels.0) < 2 && fh.abs_diff(d.pixels.1) < 2 {
+                    format!("Fills a {} \u{00d7} {} screen", d.pixels.0, d.pixels.1)
+                } else {
+                    format!(
+                        "Uses {fw} \u{00d7} {fh} of a {} \u{00d7} {} screen, black around it",
+                        d.pixels.0, d.pixels.1
+                    )
+                }
+            }
+        };
+        let screens = displays
+            .iter()
+            .map(|d| {
+                let key = d.key.clone();
+                choice(
+                    format!("{} ({})", d.name, d.number),
+                    move |this: &mut Self, _, cx| {
+                        let key = key.clone();
+                        this.outputs.update(cx, |o, cx| o.set_target(id, key, cx));
+                    },
+                )
+            })
+            .collect();
+        let layouts = crate::layouts::all(cx);
+        let layout_name = layouts
+            .iter()
+            .find(|l| l.id == output.layout)
+            .map_or("Slides".to_string(), |l| l.name.clone());
+        let mut layouts: Vec<_> = layouts
+            .into_iter()
+            .map(|l| {
+                choice(l.name, move |this: &mut Self, _, cx| {
+                    this.outputs.update(cx, |o, cx| o.set_layout(id, &l.id, cx));
+                })
+            })
+            .collect();
+        layouts.push(choice("Edit layouts\u{2026}", |this: &mut Self, _, cx| {
+            this.go_to(crate::library_screen::Section::Layouts, cx)
+        }));
+        let sizes = RESOLUTIONS
+            .into_iter()
+            .map(|r| {
+                choice(resolution_label(r), move |this: &mut Self, _, cx| {
+                    this.outputs.update(cx, |o, cx| o.set_resolution(id, r, cx));
+                })
+            })
+            .collect();
+        let fades = FADES
+            .into_iter()
+            .map(|ms| {
+                choice(fade_label(ms), move |this: &mut Self, _, cx| {
+                    this.outputs.update(cx, |o, cx| o.set_fade(id, ms, cx));
+                })
+            })
+            .collect();
+        let area = size(px(114.0), px(114.0 / slide::ASPECT));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_5()
+            .gap_y_3()
+            .p_4()
             .rounded_lg()
             .border_1()
-            .border_color(if is_on {
+            .border_color(if on {
                 theme::warm_gold()
             } else {
                 theme::line()
             })
             .bg(theme::deep_navy())
+            .child(self.output_canvas(Some(output), area, cx).flex_none())
+            .child(
+                div()
+                    .w(px(172.0))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .min_w_0()
+                                    .text_size(px(16.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.field(
+                                        Field::OutputName(id),
+                                        &output.name,
+                                        "Name",
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(12.0))
+                                    .text_color(ink)
+                                    .child(status),
+                            ),
+                    )
+                    .child(detail(about)),
+            )
+            .child(setting(
+                "On display",
+                self.dropdown(
+                    format!("output-display-{id}"),
+                    display.map_or("Choose a display".into(), |d| d.name.clone()),
+                    164.0,
+                    screens,
+                    cx,
+                ),
+            ))
+            .child(setting(
+                "Shows",
+                self.dropdown(
+                    format!("output-layout-{id}"),
+                    layout_name,
+                    164.0,
+                    layouts,
+                    cx,
+                ),
+            ))
+            .child(setting(
+                "Drawn at",
+                self.dropdown(
+                    format!("output-size-{id}"),
+                    resolution_label(output.resolution),
+                    172.0,
+                    sizes,
+                    cx,
+                ),
+            ))
+            .child(setting(
+                "Between slides",
+                self.dropdown(
+                    format!("output-fade-{id}"),
+                    fade_label(output.fade_ms),
+                    110.0,
+                    fades,
+                    cx,
+                ),
+            ))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(name)
+                    .ml_auto()
                     .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(status_color)
-                            .child(status),
+                        push_button(
+                            format!("output-toggle-{id}"),
+                            None,
+                            if on { "Turn off" } else { "Turn on" },
+                            !on && display.is_some(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.outputs.update(cx, |o, cx| o.toggle(id, cx));
+                        })),
                     )
-                    .child(
-                        div()
-                            .id(ElementId::Name(format!("output-toggle-{id}").into()))
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme::line_strong())
-                            .bg(theme::raised())
-                            .text_size(px(12.0))
-                            .cursor_pointer()
-                            .hover(|s| s.border_color(theme::mist()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.outputs.update(cx, |o, cx| o.toggle(id, cx));
-                            }))
-                            .child(if is_on { "Turn off" } else { "Turn on" }),
-                    )
-                    .child(
-                        div()
-                            .id(ElementId::Name(format!("output-remove-{id}").into()))
-                            .px_1()
-                            .text_color(theme::slate())
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(theme::soft_white()))
-                            .tooltip(|_, cx| {
-                                tooltip_view(
-                                    "Remove this output. Its window closes; nothing else \
-                                     changes."
-                                        .into(),
-                                    cx,
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.outputs.update(cx, |o, cx| o.remove(id, cx));
-                            }))
-                            .child("\u{00d7}"),
-                    ),
+                    .child(self.delete_button(
+                        format!("output-remove-{id}"),
+                        "Remove this output",
+                        cx,
+                        move |this, cx| this.outputs.update(cx, |o, cx| o.remove(id, cx)),
+                    )),
+            )
+    }
+
+    /// Looks: every output's layout, and whether it is on, under one name.
+    fn looks_part(&self, cx: &mut Context<Self>) -> Div {
+        let looks = self.settings.read(cx).get().looks.clone();
+        let outputs = self.outputs.read(cx).list();
+        let mut col = div().flex().flex_col().gap_3().child(
+            title(
+                "Looks",
+                "One click sets every output: on or off, and what it shows. An action can use \
+                 one too.",
             )
             .child(
+                push_button("add-look", Some("plus"), "Save how it is now", false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        let outputs = this.outputs.read(cx).current_look();
+                        this.settings.update(cx, |s, cx| {
+                            s.update(
+                                |s| {
+                                    let id = s.looks.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+                                    s.looks.push(LookSetting {
+                                        id,
+                                        name: format!("Look {id}"),
+                                        outputs,
+                                    });
+                                },
+                                cx,
+                            )
+                        });
+                    }),
+                ),
+            ),
+        );
+        let now = self.outputs.read(cx).current_look();
+        for look in looks {
+            let id = look.id;
+            let sets = look
+                .outputs
+                .iter()
+                .filter_map(|o| {
+                    let name = &outputs.iter().find(|x| x.id == o.id)?.name;
+                    Some(if o.on {
+                        let layout = crate::layouts::find(&o.layout, cx).name;
+                        format!("{name}: {layout}")
+                    } else {
+                        format!("{name}: off")
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let on = look.outputs == now;
+            let use_it = look.clone();
+            col = col.child(
                 div()
-                    .p(px(2.0))
-                    .rounded_md()
-                    .bg(theme::line())
-                    .child(self.output_canvas(Some(output), area, cx)),
-            )
-            .child(row("Layout", layouts))
-            .child(row("Display", screens))
-            .child(row("Size", sizes))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .px_4()
+                    .py_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(if on {
+                        theme::warm_gold()
+                    } else {
+                        theme::line()
+                    })
+                    .bg(theme::deep_navy())
+                    .child(
+                        div()
+                            .w(px(190.0))
+                            .flex_none()
+                            .flex()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(self.field(Field::LookName(id), &look.name, "Name", cx)),
+                    )
+                    .child(detail(sets).flex_1().min_w_0().truncate())
+                    .child(
+                        push_button(format!("look-keep-{id}"), None, "Update", false)
+                            .tooltip(|_, cx| {
+                                tooltip_view("Make it how the outputs are now".into(), cx)
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let outputs = this.outputs.read(cx).current_look();
+                                this.settings.update(cx, |s, cx| {
+                                    s.update(
+                                        |s| {
+                                            if let Some(l) = s.looks.iter_mut().find(|l| l.id == id)
+                                            {
+                                                l.outputs = outputs;
+                                            }
+                                        },
+                                        cx,
+                                    )
+                                });
+                            })),
+                    )
+                    .child(
+                        push_button(
+                            format!("look-use-{id}"),
+                            None,
+                            if on { "In use" } else { "Use" },
+                            !on,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.outputs.update(cx, |o, cx| o.use_look(&use_it, cx));
+                        })),
+                    )
+                    .child(self.delete_button(
+                        format!("look-delete-{id}"),
+                        "Delete this look",
+                        cx,
+                        move |this, cx| {
+                            this.settings.update(cx, |s, cx| {
+                                s.update(|s| s.looks.retain(|l| l.id != id), cx)
+                            })
+                        },
+                    )),
+            );
+        }
+        col
     }
 
     /// Browser access: on or off, the addresses to open, and the PIN.
@@ -255,26 +529,18 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get().clone();
         let remote = self.remote.read(cx);
         let on = settings.remote_enabled;
-        let mut col = div().flex().flex_col().gap_2().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(caption_info(
-                    "Browser access",
-                    "browser-info",
-                    "Run the show from a phone or tablet, show a stage screen in any \
-                     browser, or control Lucerna from other programs (the API). Devices \
-                     must be on the same network. Changing the show needs the PIN; \
-                     looking doesn't.",
-                ))
-                .child(
-                    choice(
-                        "remote-toggle".into(),
-                        if on { "On" } else { "Off" }.into(),
-                        on,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(title(
+                "Phones and browsers",
+                "Run the show from a phone, or show a stage screen in any browser on the same \
+                 network.",
+            ))
+            .child(
+                switch("remote-toggle", "Let them connect", on).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         this.settings.update(cx, |s, cx| {
                             s.update(
                                 |s| {
@@ -286,35 +552,41 @@ impl OperatorWindow {
                                 cx,
                             )
                         });
-                    })),
-                ),
-        );
+                    },
+                )),
+            );
         if let Some(error) = remote.error() {
             col = col.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(theme::gold_light())
+                    .text_color(theme::alert())
                     .child(error.to_string()),
             );
         }
         if let Some(addresses) = remote.addresses() {
             let main = addresses[0].clone();
+            let address = |a: String| {
+                let copy = a.clone();
+                div()
+                    .id(ElementId::Name(format!("copy-{a}").into()))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(theme::gold_light()))
+                    .tooltip(|_, cx| tooltip_view("Click to copy".into(), cx))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+                    })
+                    .child(a)
+            };
             col = col
-                .child(link_row("Remote", main.clone()))
-                .child(link_row("Stage", format!("{main}/stage")))
-                .child(link_row("API", format!("{main}/api")))
-                .child(
+                .child(labeled("Phone remote", address(main.clone())))
+                .child(labeled("Stage screen", address(format!("{main}/stage"))))
+                .child(labeled("For programs", address(format!("{main}/api"))))
+                .child(labeled(
+                    "PIN",
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .w(px(56.0))
-                                .text_size(px(12.0))
-                                .text_color(theme::mist())
-                                .child("PIN"),
-                        )
+                        .gap_3()
                         .child(
                             div()
                                 .font_weight(FontWeight::BOLD)
@@ -323,11 +595,10 @@ impl OperatorWindow {
                                 .child(settings.remote_pin.clone()),
                         )
                         .child(
-                            choice("remote-new-pin".into(), "New PIN".into(), false)
+                            push_button("remote-new-pin", None, "New PIN", false)
                                 .tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Make a new PIN. Phones that knew the old one will \
-                                         ask for the new one."
+                                        "Phones that knew the old one will ask for the new one."
                                             .into(),
                                         cx,
                                     )
@@ -338,111 +609,8 @@ impl OperatorWindow {
                                     });
                                 })),
                         ),
-                );
+                ));
         }
         col
     }
-
-    pub(crate) fn output_name_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
-        let Some(id) = self.renaming_output else {
-            return;
-        };
-        match event {
-            EditorEvent::Changed => {
-                let name = self.output_name_editor.read(cx).text().to_string();
-                self.outputs.update(cx, |o, cx| o.rename(id, &name, cx));
-            }
-            EditorEvent::Done | EditorEvent::Left => self.renaming_output = None,
-            EditorEvent::Entered => {}
-        }
-        cx.notify();
-    }
-}
-
-fn row(label: &'static str, content: Div) -> Div {
-    div()
-        .flex()
-        .gap_3()
-        .child(
-            div()
-                .w(px(56.0))
-                .flex_none()
-                .pt_1()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child(label),
-        )
-        .child(div().flex_1().min_w_0().child(content))
-}
-
-fn choice(id: ElementId, label: String, on: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .text_size(px(12.0))
-        .cursor_pointer()
-        .when(on, |d| {
-            d.bg(theme::soft_white())
-                .border_color(theme::soft_white())
-                .text_color(theme::midnight_navy())
-        })
-        .when(!on, |d| {
-            d.border_color(theme::line_strong())
-                .text_color(theme::mist())
-                .hover(|s| s.border_color(theme::mist()))
-        })
-        .child(label)
-}
-
-fn add_button(cx: &mut Context<OperatorWindow>) -> Stateful<Div> {
-    div()
-        .id("add-output")
-        .px_3()
-        .py(px(6.0))
-        .rounded_md()
-        .bg(theme::raised())
-        .border_1()
-        .border_color(theme::line_strong())
-        .text_size(px(12.0))
-        .cursor_pointer()
-        .hover(|s| s.border_color(theme::mist()))
-        .tooltip(|_, cx| {
-            tooltip_view(
-                "Add an output. It starts off, with no display, until you choose one.".into(),
-                cx,
-            )
-        })
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.outputs.update(cx, |o, cx| {
-                o.add(cx);
-            });
-        }))
-        .child("+ Output")
-}
-
-/// A labelled address the operator can read out or type on a phone.
-fn link_row(label: &'static str, address: String) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .w(px(56.0))
-                .flex_none()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child(label),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(13.0))
-                .text_color(theme::soft_white())
-                .child(address),
-        )
 }
