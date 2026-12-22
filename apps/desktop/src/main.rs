@@ -21,6 +21,7 @@ mod operator;
 mod output_window;
 mod outputs;
 mod outputs_screen;
+mod picture_watch;
 #[cfg(windows)]
 mod platform_windows;
 mod prepare;
@@ -97,6 +98,7 @@ fn main() {
         let live = cx.new(|_| Live::new(presentation.clone()));
         let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
         let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
+        picture_watch::start(document.clone(), cx);
         variables::load(&live, &settings, cx);
         let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
         let outputs = cx.new(|cx| {

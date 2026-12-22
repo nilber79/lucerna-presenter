@@ -361,10 +361,19 @@ impl OperatorWindow {
                             }
                         },
                     ))
+                    .child(text_button(
+                        "add-pictures",
+                        "+ From pictures\u{2026}",
+                        cx,
+                        |this, cx| this.add_picture_folder(cx),
+                    ))
                     .child(div().flex().items_center().child(info(
                         "add-info",
                         "Add a song or a presentation, then type or paste its words on the \
-                         right. New ones go into the library too, so you can use them again.",
+                         right. New ones go into the library too, so you can use them again. \
+                         \u{201c}From pictures\u{201d} makes a slide of each picture in a \
+                         folder (SLIDE1.png, SLIDE2.png\u{2026}); when a picture file changes, \
+                         its slide shows the new picture.",
                     ))),
             )
             .children(message.map(|m| {
@@ -373,6 +382,42 @@ impl OperatorWindow {
                     .text_color(theme::gold_light())
                     .child(m)
             }))
+    }
+
+    /// Asks for a folder and adds a presentation of its pictures.
+    fn add_picture_folder(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Make slides from the pictures in".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(folder) = paths.into_iter().next()
+            {
+                let pictures = crate::picture_watch::pictures_in(&folder);
+                let name = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Pictures".into());
+                let _ = this.update(cx, |this, cx| {
+                    let after = (!this.document.read(cx).presentation().items.is_empty())
+                        .then_some(this.selected_item);
+                    if pictures.is_empty() {
+                        return;
+                    }
+                    if let Some(at) = this
+                        .document
+                        .update(cx, |d, cx| d.add_picture_slides(after, name, pictures, cx))
+                    {
+                        this.selected_item = at;
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn item_editor(&self, cx: &mut Context<Self>) -> Stateful<Div> {

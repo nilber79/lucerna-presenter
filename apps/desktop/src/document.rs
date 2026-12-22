@@ -9,7 +9,10 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, Item, MediaRef, Presentation, Slide, Song, Template};
+use lucerna_core::{
+    Command, Cursor, Element, ElementKind, Item, MediaRef, Picture, PictureFit, Presentation, Rect,
+    Slide, Song, Template,
+};
 use lucerna_storage::{
     library::{self, Entry},
     recovery::{self, Recovered},
@@ -453,6 +456,43 @@ impl Document {
                 at,
                 Item::new(id, "New presentation", vec![Slide::text(1, "")]),
             );
+            added = Some(at);
+            Some(at)
+        });
+        added
+    }
+
+    /// Adds a presentation with a slide for each picture in `pictures`
+    /// (in that order), after item `after`, and returns where it went. The
+    /// pictures stay linked: a changed file shows its new look.
+    pub fn add_picture_slides(
+        &mut self,
+        after: Option<usize>,
+        name: String,
+        pictures: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        if pictures.is_empty() {
+            return None;
+        }
+        let at = after.map_or(self.presentation.items.len(), |i| {
+            (i + 1).min(self.presentation.items.len())
+        });
+        let id = self.next_item_id();
+        let slides = pictures
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let mut picture = Picture::new(path.to_string_lossy());
+                picture.fit = PictureFit::Fit;
+                let mut slide = Slide::text(i as u64 + 1, "");
+                slide.elements = vec![Element::new(ElementKind::Picture(picture), Rect::FULL)];
+                slide
+            })
+            .collect();
+        let mut added = None;
+        self.edit_items(cx, |p| {
+            p.items.insert(at, Item::new(id, name, slides));
             added = Some(at);
             Some(at)
         });
