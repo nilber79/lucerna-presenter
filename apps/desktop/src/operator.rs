@@ -81,6 +81,12 @@ pub struct OperatorWindow {
     pub(crate) step_menu_open: bool,
     /// The box for a variable's name or value.
     pub(crate) variable_editor: Entity<TextEditor>,
+    /// The slide editor, while a slide is being designed.
+    pub(crate) design: Option<crate::slide_editor::Design>,
+    /// The box for typing a text box's words on the slide editor's canvas.
+    pub(crate) design_words: Entity<TextEditor>,
+    /// The window's size when last drawn, for sizing the slide editor.
+    pub(crate) viewport: gpui::Size<gpui::Pixels>,
     /// Which variable's name or value is being typed, if any.
     pub(crate) editing_variable: Option<crate::variables_panel::VariableEdit>,
     pub(crate) media: Entity<Media>,
@@ -144,7 +150,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 17],
+    _observers: [Subscription; 18],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -175,6 +181,11 @@ pub struct Parts {
 }
 
 impl OperatorWindow {
+    /// Whether the Prepare screen is showing.
+    pub(crate) fn screen_is_prepare(&self) -> bool {
+        matches!(self.screen, Screen::Prepare)
+    }
+
     /// Creates the view, redrawing when live state or outputs change.
     pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
         let Parts {
@@ -206,6 +217,8 @@ impl OperatorWindow {
         let output_name_editor = cx.new(|cx| {
             TextEditor::single_line("", "Output name", cx).return_focus_to(focus.clone())
         });
+        let design_words =
+            cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
         let variable_editor =
             cx.new(|cx| TextEditor::single_line("", "Value", cx).return_focus_to(focus.clone()));
         let sequence_name_editor = cx.new(|cx| {
@@ -238,6 +251,9 @@ impl OperatorWindow {
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
+            cx.subscribe(&design_words, |this, _, event, cx| {
+                this.design_words_event(*event, cx)
+            }),
             cx.subscribe(&variable_editor, |this, _, event, cx| {
                 this.variable_event(*event, cx)
             }),
@@ -283,6 +299,9 @@ impl OperatorWindow {
             sequence_name_editor,
             step_menu_open: false,
             variable_editor,
+            design: None,
+            design_words,
+            viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             editing_variable: None,
             media,
             document,
@@ -537,6 +556,7 @@ impl OperatorWindow {
 impl Render for OperatorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&format!("{} \u{2014} Lucerna Presenter", self.title(cx)));
+        self.viewport = window.viewport_size();
         self.follow_live(cx);
         let body = if self.document.read(cx).is_closed() {
             self.start_screen(cx).into_any_element()
@@ -552,8 +572,8 @@ impl Render for OperatorWindow {
         if self.screen == Screen::Prepare {
             self.sync_editors(window, cx);
         }
-        div()
-            .track_focus(&self.focus)
+        let root = div().track_focus(&self.focus);
+        self.design_actions(root, cx)
             // A click anywhere but a text box gives the keyboard back to the
             // show keys. Text boxes stop the click before it gets here.
             .on_mouse_down(

@@ -192,7 +192,17 @@ impl OperatorWindow {
             } else {
                 self.order_editor(cx)
             })
-            .child(self.item_editor(cx))
+            .child(
+                if self
+                    .design
+                    .as_ref()
+                    .is_some_and(|d| d.cursor.item == self.selected_item)
+                {
+                    self.design_editor(cx)
+                } else {
+                    self.item_editor(cx)
+                },
+            )
     }
 
     fn order_editor(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -390,7 +400,9 @@ impl OperatorWindow {
              [Chorus]. Each line here is a line on the slide. A blank line inside a part \
              starts a new slide there."
         } else {
-            "Each line here is a line on the slide. A blank line starts the next slide."
+            "Each line here is a line on the slide. A blank line starts the next slide. \
+             These are each slide's first text box: click a slide on the right to design \
+             it, with more text boxes, pictures, shapes and colours."
         };
         let words = div()
             .flex_1()
@@ -680,6 +692,7 @@ impl OperatorWindow {
     fn slide_strip(&self, item: &Item, index: usize, cx: &mut Context<Self>) -> Div {
         let thumb = size(px(SMALL_THUMB), px(SMALL_THUMB / slide::ASPECT));
         let mut strip = div().flex().flex_wrap().gap_2();
+        let designable = item.song.is_none();
         for (slide_index, s) in item.slides.iter().enumerate() {
             let backdrop = self.slide_backdrop(s, cx);
             let cursor = Cursor::new(index, slide_index);
@@ -688,6 +701,19 @@ impl OperatorWindow {
                     .id(ElementId::Name(
                         format!("strip-{index}-{slide_index}").into(),
                     ))
+                    .when(designable, |d| {
+                        d.cursor_pointer()
+                            .hover(|d| d.border_color(theme::gold_light()))
+                            .tooltip(|_, cx| {
+                                crate::present::tooltip_view(
+                                    "Click to design this slide".into(),
+                                    cx,
+                                )
+                            })
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.open_design(cursor, cx)),
+                            )
+                    })
                     .p(px(2.0))
                     .rounded_md()
                     .border_1()

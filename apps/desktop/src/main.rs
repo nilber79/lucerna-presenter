@@ -31,6 +31,7 @@ mod sequences_panel;
 mod settings;
 mod shell;
 mod slide;
+mod slide_editor;
 mod sound_screen;
 mod text_edit;
 mod theme;
@@ -212,6 +213,7 @@ fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media
     // the focused element, so on a tie the later binding wins, and inside a
     // text box the box's keys must.
     text_edit::bind_keys(cx);
+    slide_editor::bind_keys(cx);
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
     let l = live.clone();

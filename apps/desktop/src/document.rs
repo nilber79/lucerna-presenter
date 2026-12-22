@@ -268,6 +268,19 @@ impl Document {
         });
     }
 
+    /// Replaces the slide at `cursor` with `slide` (the slide editor's
+    /// changes). Songs' slides are made from the song, so they are left
+    /// alone.
+    pub fn set_slide(&mut self, cursor: Cursor, slide: Slide, cx: &mut Context<Self>) {
+        self.edit(cx, |p| {
+            if song_mut(p, cursor.item).is_none()
+                && let Some(old) = slide_mut(p, cursor)
+            {
+                *old = slide;
+            }
+        });
+    }
+
     /// Puts `media` behind every slide of item `index` (for a song, as the
     /// song's background). Used before the show, from the media library.
     pub fn set_item_background(&mut self, index: usize, media: MediaRef, cx: &mut Context<Self>) {
