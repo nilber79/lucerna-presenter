@@ -8,7 +8,7 @@ use gpui::{Context, Entity, Task};
 use lucerna_core::{TimerKind, TimerRun, format_seconds};
 use lucerna_storage::settings::TimerSetting;
 
-use crate::settings::AppSettings;
+use crate::{session::TimerState, settings::AppSettings};
 
 /// How often running timers redraw.
 const TICK: Duration = Duration::from_millis(250);
@@ -162,6 +162,33 @@ impl Timers {
                 }
             })
             .collect()
+    }
+
+    /// Where every timer is, to go on from after a crash.
+    pub fn states(&self) -> Vec<TimerState> {
+        let now = self.now_ms();
+        self.timers
+            .iter()
+            .map(|t| TimerState {
+                id: t.id,
+                counted: t.run.counted(now),
+                running: t.run.running() && !matches!(t.run.kind(), TimerKind::Until(_)),
+                on_screen: t.on_screen,
+            })
+            .collect()
+    }
+
+    /// Goes on from `states`, `away` milliseconds later.
+    pub fn carry_on(&mut self, states: &[TimerState], away: i64, cx: &mut Context<Self>) {
+        let now = self.now_ms();
+        for state in states {
+            if let Some(t) = self.find(state.id) {
+                let away = if state.running { away } else { 0 };
+                t.run.carry_on(state.counted + away, state.running, now);
+                t.on_screen = state.on_screen;
+            }
+        }
+        cx.notify();
     }
 
     /// Whether any timer shows over the slides.

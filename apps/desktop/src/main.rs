@@ -42,6 +42,7 @@ mod remote;
 mod run_list;
 mod search;
 mod sequences;
+mod session;
 mod settings;
 mod shell;
 mod shortcuts;
@@ -54,6 +55,7 @@ mod timers;
 mod ui;
 mod usage;
 mod variables;
+mod watchdog;
 
 use gpui::{
     App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
@@ -94,12 +96,17 @@ actions!(
     ]
 );
 
-fn main() {
+fn main() -> std::process::ExitCode {
     // Chromium starts its helper processes by running this program again;
     // they must do their work and exit before any of the app starts.
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     if let Some(code) = lucerna_media::web::run_helper_process() {
         std::process::exit(code);
+    }
+    if watchdog::is_watcher()
+        && let Some(code) = watchdog::watch()
+    {
+        return code;
     }
     gpui_platform::application()
         .with_assets(icons::Assets)
@@ -157,6 +164,26 @@ fn main() {
             let own = settings.read(cx).get().clone();
             shortcuts::bind_all(&own, cx);
             on_keys(cx, &live, &media, &sequences);
+            watchdog::report(cx);
+            let parts = session::Parts {
+                live: live.clone(),
+                media: media.clone(),
+                outputs: outputs.clone(),
+                timers: timers.clone(),
+                document: document.clone(),
+            };
+            let back = watchdog::started_again() && session::put_back(&parts, cx);
+            if back {
+                sequences.update(cx, |s, cx| s.carry_on(cx));
+                document.update(cx, |d, cx| {
+                    d.tell(
+                        "Lucerna stopped working and started again. Everything is back as it was."
+                            .into(),
+                        cx,
+                    )
+                });
+            }
+            session::keep(parts, cx).detach();
 
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
             let options = WindowOptions {
@@ -185,9 +212,12 @@ fn main() {
                     }
                 });
                 let recovering = document.clone();
-                window.defer(cx, move |window, cx| {
-                    file_actions::offer_recovery(recovering, window, cx)
-                });
+                // Put back after a crash: the show is open already.
+                if !back {
+                    window.defer(cx, move |window, cx| {
+                        file_actions::offer_recovery(recovering, window, cx)
+                    });
+                }
                 let view = cx.new(|cx| {
                     OperatorWindow::new(
                         operator::Parts {
@@ -212,6 +242,7 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+    std::process::ExitCode::SUCCESS
 }
 
 /// What the show's keys do. They work in every window, so a click on an

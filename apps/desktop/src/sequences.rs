@@ -172,6 +172,17 @@ impl Sequences {
         cx.notify();
     }
 
+    /// After a crash: what is on the screens was there before, and the app
+    /// didn't just start, so neither runs anything.
+    pub fn carry_on(&mut self, cx: &mut Context<Self>) {
+        let snapshot = self.live.read(cx).snapshot();
+        self.shown = snapshot
+            .cursor
+            .map(|c| (snapshot.presentation.as_ref().map(|p| p.id.0), c));
+        self.shown_at = Instant::now();
+        self.last_seconds = Some(seconds_of_day());
+    }
+
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.watch(cx);
         self.advance(cx);
@@ -434,7 +445,7 @@ impl Sequences {
         }
 
         let now = jiff::Zoned::now();
-        let seconds = now.hour() as u32 * 3600 + now.minute() as u32 * 60 + now.second() as u32;
+        let seconds = seconds_of_day();
         let last = self.last_seconds.replace(seconds);
         let today = now.strftime("%Y-%m-%d").to_string();
         let weekday = now.weekday().to_monday_zero_offset() as u8;
@@ -510,6 +521,11 @@ impl Sequences {
             .update(cx, |s, cx| s.update(|s| s.sequences = list, cx));
         cx.notify();
     }
+}
+
+fn seconds_of_day() -> u32 {
+    let now = jiff::Zoned::now();
+    now.hour() as u32 * 3600 + now.minute() as u32 * 60 + now.second() as u32
 }
 
 /// Plays the playlist with this id: music on the music layer, videos and

@@ -99,6 +99,18 @@ impl Usage {
         }
         self.noted.push((item.name.clone(), Instant::now()));
         let now = jiff::Zoned::now();
+        // Also noted before Lucerna was started again.
+        let lately = now
+            .checked_sub(jiff::SignedDuration::from_secs(ONE_USE.as_secs() as i64))
+            .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_default();
+        if self
+            .uses
+            .iter()
+            .any(|u| u.name == item.name && format!("{} {}", u.date, u.time) >= lately)
+        {
+            return;
+        }
         let details = item
             .song
             .as_ref()

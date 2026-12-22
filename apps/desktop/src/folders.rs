@@ -17,6 +17,11 @@ pub fn settings_file() -> PathBuf {
     app_data().join("settings.json")
 }
 
+/// What is on the screens, while Lucerna runs.
+pub fn session_file() -> PathBuf {
+    app_data().join("session.json")
+}
+
 /// The usage log.
 pub fn usage_file() -> PathBuf {
     app_data().join("usage.jsonl")

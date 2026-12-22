@@ -71,11 +71,22 @@ impl TimerRun {
         self.banked_ms = 0;
     }
 
+    /// The milliseconds counted so far.
+    pub fn counted(&self, now_ms: i64) -> i64 {
+        self.banked_ms + self.started_ms.map_or(0, |started| now_ms - started)
+    }
+
+    /// Goes on from `counted_ms`, running or not.
+    pub fn carry_on(&mut self, counted_ms: i64, running: bool, now_ms: i64) {
+        self.banked_ms = counted_ms;
+        self.started_ms = running.then_some(now_ms);
+    }
+
     /// The seconds to show: what is left for a countdown (negative in
     /// overtime), what has passed for a count up. `now_ms` is the app's
     /// clock; `seconds_of_day` the local time, for countdowns to a time.
     pub fn seconds(&self, now_ms: i64, seconds_of_day: u32) -> i64 {
-        let counted_ms = self.banked_ms + self.started_ms.map_or(0, |started| now_ms - started);
+        let counted_ms = self.counted(now_ms);
         match self.kind {
             TimerKind::Countdown(total) => {
                 let left_ms = i64::from(total) * 1000 - counted_ms;
