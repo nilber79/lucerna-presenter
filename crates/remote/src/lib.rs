@@ -183,6 +183,7 @@ impl Server {
     /// Starts listening on every network interface at `port` (0 picks a
     /// free one). `pin` guards actions.
     pub fn start(port: u16, pin: &str) -> Result<Server, String> {
+        let any = port == 0;
         let server = tiny_http::Server::http(("0.0.0.0", port))
             .map_err(|e| format!("could not listen on port {port}: {e}"))?;
         let port = match server.server_addr() {
@@ -208,7 +209,8 @@ impl Server {
                 .map_err(|e| e.to_string())?
         };
         // Without the WebSocket, phones and the web requests still work.
-        let socket = socket::websocket(port.saturating_add(1), shared.clone(), send.clone())
+        let socket_port = if any { 0 } else { port.saturating_add(1) };
+        let socket = socket::websocket(socket_port, shared.clone(), send.clone())
             .map_err(|error| eprintln!("No WebSocket: {error}"))
             .ok();
         Ok(Server {

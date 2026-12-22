@@ -203,18 +203,8 @@ impl GstPlayer {
             None => source.link(&decode),
         }
         .map_err(fail)?;
-        // Screens on Windows come as pictures on the graphics card.
-        match gst::ElementFactory::make("d3d11download").build() {
-            Ok(download) => {
-                pipeline.add(&download).map_err(fail)?;
-                gst::Element::link_many([&download, &convert, sink.upcast_ref()]).map_err(fail)?;
-                connect_decoded(&decode, &download);
-            }
-            Err(_) => {
-                convert.link(&sink).map_err(fail)?;
-                connect_decoded(&decode, &convert);
-            }
-        }
+        convert.link(&sink).map_err(fail)?;
+        connect_decoded(&pipeline, &decode, &convert);
         let bus = pipeline
             .bus()
             .ok_or_else(|| OpenError("GStreamer pipeline has no bus".into()))?;
@@ -418,13 +408,39 @@ fn publish(shared: &Shared, sample: &gst::SampleRef) {
         .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
 }
 
-/// Sends the pictures `decode` makes to `next`.
-fn connect_decoded(decode: &gst::Element, next: &gst::Element) {
+/// Sends the pictures `decode` makes to `next`. Screens on Windows come as
+/// pictures on the graphics card, which are copied to memory on the way.
+/// Only those: the copier refuses some formats that cameras send.
+fn connect_decoded(pipeline: &gst::Pipeline, decode: &gst::Element, next: &gst::Element) {
+    let pipeline = pipeline.downgrade();
     let next = next.downgrade();
     decode.connect_pad_added(move |_, pad| {
-        if let Some(input) = next.upgrade().and_then(|n| n.static_pad("sink"))
-            && !input.is_linked()
-        {
+        let (Some(pipeline), Some(next)) = (pipeline.upgrade(), next.upgrade()) else {
+            return;
+        };
+        let Some(input) = next.static_pad("sink").filter(|i| !i.is_linked()) else {
+            return;
+        };
+        let on_card = pad
+            .current_caps()
+            .unwrap_or_else(|| pad.query_caps(None))
+            .features(0)
+            .is_some_and(|f| f.contains("memory:D3D11Memory"));
+        let input = if on_card {
+            let Ok(download) = gst::ElementFactory::make("d3d11download").build() else {
+                return;
+            };
+            if pipeline.add(&download).is_err()
+                || download.link(&next).is_err()
+                || download.sync_state_with_parent().is_err()
+            {
+                return;
+            }
+            download.static_pad("sink")
+        } else {
+            Some(input)
+        };
+        if let Some(input) = input {
             let _ = pad.link(&input);
         }
     });
@@ -982,6 +998,21 @@ mod tests {
             player.latest_frame().is_some_and(|f| f.width < 200)
         });
         assert_eq!(player.state(), PlayerState::Playing);
+    }
+
+    /// Pictures on the graphics card, as Windows screens send them, show too.
+    #[test]
+    fn a_source_on_the_graphics_card_shows() {
+        init().expect("GStreamer starts");
+        // Only Windows with a graphics card has this.
+        let Ok(source) = gst::parse::bin_from_description(
+            "videotestsrc is-live=true ! video/x-raw,format=BGRA ! d3d11upload",
+            true,
+        ) else {
+            return;
+        };
+        let player = GstPlayer::open_live(source.upcast(), None).expect("opens");
+        wait("pictures", || frames(&player) > 3);
     }
 
     /// A start and an end point play only that part, and the end is
