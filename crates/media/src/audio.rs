@@ -425,11 +425,14 @@ impl DeviceSink {
     }
 }
 
-/// Turns the operator's volume (0 to 1, as heard) into GStreamer's linear
+/// The most a fader gives: +10 dB, as heard (its cube is the gain).
+pub const MAX_VOLUME: f64 = 1.467_799_267_622_069_5;
+
+/// Turns the operator's volume (0 to 1 for 0 dB, as heard) into GStreamer's linear
 /// gain. Loudness is roughly the cube root of gain, the same curve mpv's
 /// volume uses, so both engines sound alike at the same setting.
 pub(crate) fn linear_gain(volume: f64) -> f64 {
-    volume.clamp(0.0, 1.0).powi(3)
+    volume.clamp(0.0, MAX_VOLUME).powi(3)
 }
 
 /// Restarts the pipeline's clock after the device that gave it went away.

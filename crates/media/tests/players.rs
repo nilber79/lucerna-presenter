@@ -10,9 +10,8 @@ const CLIP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/160x90-1s.mp
 
 fn clip(looping: bool) -> MediaRef {
     MediaRef {
-        path: CLIP.into(),
         looping,
-        trim_db: 0,
+        ..MediaRef::once(CLIP.into())
     }
 }
 

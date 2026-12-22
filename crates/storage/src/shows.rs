@@ -1,0 +1,255 @@
+//! The list of runs of show: every `.lucerna` file in a folder, read just
+//! enough to show its name, date, size and tags.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::{EXTENSION, StorageError};
+
+/// A run of show as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowEntry {
+    /// The file.
+    pub path: PathBuf,
+    /// Its name: the file's name without the extension.
+    pub name: String,
+    /// The day it is for, as "2026-12-27".
+    pub date: Option<String>,
+    /// The operator's words for finding it.
+    pub tags: Vec<String>,
+    /// What is in it: each row's name, and "song", "header", "action",
+    /// "playlist" or "slides".
+    pub rows: Vec<(String, &'static str)>,
+    /// When the file last changed, in seconds since 1970.
+    pub changed: u64,
+}
+
+impl ShowEntry {
+    /// Whether every word of `query` is in the name, date, tags or rows,
+    /// ignoring case. An empty query matches everything.
+    pub fn matches(&self, query: &str) -> bool {
+        let mut haystack = format!(
+            "{} {} {}",
+            self.name,
+            self.date.as_deref().unwrap_or_default(),
+            self.tags.join(" ")
+        );
+        for (name, _) in &self.rows {
+            haystack.push(' ');
+            haystack.push_str(name);
+        }
+        let haystack = haystack.to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| haystack.contains(word))
+    }
+
+    /// How many rows it has, headings aside.
+    pub fn size(&self) -> usize {
+        self.rows.iter().filter(|(_, k)| *k != "header").count()
+    }
+}
+
+#[derive(Deserialize)]
+struct Head {
+    presentation: HeadShow,
+}
+
+#[derive(Deserialize)]
+struct HeadShow {
+    #[serde(default)]
+    items: Vec<HeadItem>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct HeadItem {
+    name: String,
+    #[serde(default)]
+    song: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    row: Option<crate::format::RowData>,
+}
+
+/// Reads one file's entry; `None` if it isn't a readable run of show.
+pub fn read(path: &Path) -> Option<ShowEntry> {
+    let bytes = std::fs::read(path).ok()?;
+    let head: Head = serde_json::from_slice(&bytes).ok()?;
+    let changed = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    use crate::format::RowData;
+    Some(ShowEntry {
+        path: path.to_path_buf(),
+        name: path.file_stem()?.to_string_lossy().into_owned(),
+        date: head.presentation.date,
+        tags: head.presentation.tags,
+        rows: head
+            .presentation
+            .items
+            .into_iter()
+            .map(|i| {
+                let kind = match i.row {
+                    Some(RowData::Header) => "header",
+                    Some(RowData::Action(_)) => "action",
+                    Some(RowData::Playlist(_)) => "playlist",
+                    None if i.song.is_some() => "song",
+                    None => "slides",
+                };
+                (i.name, kind)
+            })
+            .collect(),
+        changed,
+    })
+}
+
+/// Every run of show in `folder`, and those of `others` (recent files kept
+/// elsewhere), the newest first.
+pub fn list(folder: &Path, others: &[PathBuf]) -> Vec<ShowEntry> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+        })
+        .collect();
+    for other in others {
+        if !paths.contains(other) {
+            paths.push(other.clone());
+        }
+    }
+    let mut entries: Vec<ShowEntry> = paths.iter().filter_map(|p| read(p)).collect();
+    entries.sort_by(|a, b| b.changed.cmp(&a.changed).then(a.name.cmp(&b.name)));
+    entries
+}
+
+/// `name` as a file name: without characters file systems refuse.
+pub fn file_stem(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').trim();
+    if cleaned.is_empty() {
+        "Run of show".into()
+    } else {
+        cleaned.into()
+    }
+}
+
+/// A path in `folder` for a run of show called `name` that no file has
+/// yet: "Sunday", "Sunday 2" and so on.
+pub fn free_path(folder: &Path, name: &str) -> PathBuf {
+    let stem = file_stem(name);
+    let mut path = folder.join(format!("{stem}.{EXTENSION}"));
+    let mut n = 2;
+    while path.exists() {
+        path = folder.join(format!("{stem} {n}.{EXTENSION}"));
+        n += 1;
+    }
+    path
+}
+
+/// Moves `path` into `bin` (Lucerna's own folder of deleted files), so a
+/// deleted run of show can still be found.
+pub fn discard(path: &Path, bin: &Path) -> Result<(), StorageError> {
+    std::fs::create_dir_all(bin).map_err(|e| StorageError::io(e, bin))?;
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let to = free_path(bin, &name);
+    if std::fs::rename(path, &to).is_err() {
+        std::fs::copy(path, &to).map_err(|e| StorageError::io(e, &to))?;
+        std::fs::remove_file(path).map_err(|e| StorageError::io(e, path))?;
+    }
+    Ok(())
+}
+
+/// Copies `path` into `folder` with the time in its name and keeps the
+/// newest `keep` copies of it.
+pub fn back_up(path: &Path, folder: &Path, stamp: &str, keep: usize) -> Result<(), StorageError> {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let folder = folder.join(file_stem(&stem));
+    std::fs::create_dir_all(&folder).map_err(|e| StorageError::io(e, &folder))?;
+    let to = folder.join(format!("{stem} {stamp}.{EXTENSION}"));
+    std::fs::copy(path, &to).map_err(|e| StorageError::io(e, &to))?;
+    let mut copies: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    copies.sort();
+    while copies.len() > keep {
+        let _ = std::fs::remove_file(copies.remove(0));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use lucerna_core::{Item, ItemKind, Presentation, Song, SongPart};
+
+    use super::*;
+
+    #[test]
+    fn lists_names_dates_and_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = free_path(dir.path(), "Sunday: 27");
+        assert!(path.ends_with("Sunday- 27.lucerna"));
+        let mut show = Presentation::new(
+            1,
+            "Sunday",
+            vec![
+                Item::row(1, "Worship", ItemKind::Header),
+                Item::song(2, "Holy", Song::new(vec![SongPart::new("Verse 1", "x")])),
+                Item::row(3, "Lights", ItemKind::Action(4)),
+            ],
+        );
+        show.date = Some("2026-12-27".into());
+        show.tags = vec!["Youth".into()];
+        crate::save(&path, &show).unwrap();
+        assert_eq!(crate::open(&path).unwrap(), show);
+        let list = list(dir.path(), std::slice::from_ref(&path));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].size(), 2);
+        assert_eq!(list[0].rows[0], ("Worship".to_string(), "header"));
+        assert!(list[0].matches("youth holy"));
+        assert!(!list[0].matches("easter"));
+        assert!(free_path(dir.path(), "Sunday: 27").ends_with("Sunday- 27 2.lucerna"));
+    }
+
+    #[test]
+    fn backups_keep_the_newest_and_deleted_files_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.lucerna");
+        crate::save(&path, &Presentation::new(1, "A", vec![])).unwrap();
+        let backups = dir.path().join("b");
+        for n in 0..5 {
+            back_up(&path, &backups, &format!("2026-01-0{n}"), 3).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(backups.join("A")).unwrap().count(), 3);
+        assert!(!backups.join("A").join("A 2026-01-01.lucerna").exists());
+        let bin = dir.path().join("bin");
+        discard(&path, &bin).unwrap();
+        assert!(!path.exists() && bin.join("A.lucerna").exists());
+    }
+}

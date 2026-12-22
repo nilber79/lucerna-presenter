@@ -24,9 +24,8 @@ pub fn clips_dir() -> PathBuf {
 
 fn clip(name: &str, looping: bool) -> MediaRef {
     MediaRef {
-        path: clips_dir().join(name).to_string_lossy().into_owned(),
         looping,
-        trim_db: 0,
+        ..MediaRef::once(clips_dir().join(name).to_string_lossy().into_owned())
     }
 }
 
@@ -34,11 +33,7 @@ fn clip(name: &str, looping: bool) -> MediaRef {
 /// needs no file or network.
 fn clock_page() -> MediaRef {
     let html = include_bytes!("../assets/web/clock.html");
-    MediaRef {
-        path: format!("data:text/html;base64,{}", base64(html)),
-        looping: true,
-        trim_db: 0,
-    }
+    MediaRef::looping(format!("data:text/html;base64,{}", base64(html)))
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -219,6 +214,7 @@ fn designed_slides(id: u64) -> Item {
             angle: 180.0,
         }),
         template: None,
+        cue: Default::default(),
     };
     let mut long = TextBox::plain(
         "These words are far too long for this small box, so they shrink until every \
@@ -248,6 +244,7 @@ fn designed_slides(id: u64) -> Item {
         background: None,
         fill: Some(Fill::Color(Color::rgb(0x1b, 0x3a, 0x2b))),
         template: None,
+        cue: Default::default(),
     };
     Item::new(id, "Designed slides", vec![first, second])
 }

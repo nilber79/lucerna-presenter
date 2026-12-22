@@ -8,7 +8,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use gpui::{Context, Entity, Task};
+use gpui::{AppContext, Context, Entity, Task};
 use lucerna_core::{
     Command, Cursor, Element, ElementKind, Item, MediaRef, Picture, PictureFit, Presentation, Rect,
     Slide, Song, Template,
@@ -16,13 +16,28 @@ use lucerna_core::{
 use lucerna_storage::{
     library::{self, Entry},
     recovery::{self, Recovered},
+    shows::{self, ShowEntry},
     templates,
 };
 
 use crate::{folders, live::Live, settings::AppSettings};
 
-/// How often unsaved changes are copied to the recovery folder.
-const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(30);
+/// How often the app looks for changes to save.
+const AUTOSAVE_INTERVAL: Duration = Duration::from_millis(1000);
+
+/// How many older copies of each run of show are kept.
+const BACKUPS: usize = 20;
+
+/// What is on the bench: one thing of the library, edited on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bench {
+    /// A song or presentation.
+    Presentation,
+    /// The template with this name.
+    Template(String),
+    /// The stage layout with this name.
+    Layout(String),
+}
 
 /// The open presentation and its file.
 pub struct Document {
@@ -34,10 +49,19 @@ pub struct Document {
     /// Counts edits, so autosave writes only when something changed.
     edits: u64,
     autosaved: u64,
+    /// The edits at the last look: saving waits until typing pauses.
+    seen: u64,
+    /// Whether this file's older version was put aside since it was opened.
+    backed_up: bool,
+    /// Every run of show, as last read from the folder.
+    shows: Vec<ShowEntry>,
     recovery_file: Option<PathBuf>,
     message: Option<String>,
     /// No presentation is open: the operator closed it.
     closed: bool,
+    /// It holds one thing from the library being edited on its own, not a
+    /// run of show: saving puts it back there.
+    bench: Option<Bench>,
     /// The library's presentations, as last read from its folder.
     library: Vec<Entry>,
     /// The library's templates, as last read from its folder.
@@ -56,7 +80,7 @@ impl Document {
         let autosave = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(AUTOSAVE_INTERVAL).await;
-                if this.update(cx, |this, _| this.autosave()).is_err() {
+                if this.update(cx, |this, cx| this.autosave(cx)).is_err() {
                     break;
                 }
             }
@@ -69,13 +93,67 @@ impl Document {
             dirty: false,
             edits: 0,
             autosaved: 0,
+            seen: 0,
+            backed_up: false,
+            shows: Vec::new(),
             recovery_file: None,
             message: None,
             closed: false,
+            bench: None,
             library: library::list(&folders::library()),
             templates: templates::list(&templates_folder()),
             _autosave: autosave,
         }
+    }
+
+    /// A document for editing one thing of the library, away from the
+    /// screens.
+    pub fn for_bench(settings: Entity<AppSettings>, cx: &mut Context<Self>) -> Self {
+        let empty = Presentation::new(new_id(), "Library", Vec::new());
+        let live = cx.new(|_| Live::new(empty.clone()));
+        let mut bench = Self::new(live, settings, empty, cx);
+        bench.bench = Some(Bench::Presentation);
+        bench.closed = true;
+        bench
+    }
+
+    /// Puts something on the bench.
+    pub fn take_up(&mut self, item: Item, bench: Bench, cx: &mut Context<Self>) {
+        self.flush(cx);
+        self.closed = false;
+        self.bench = Some(bench);
+        self.presentation = Presentation::new(new_id(), "Library", vec![item]);
+        self.reset_counts();
+        let _ = self.push_to_live(cx);
+        cx.notify();
+    }
+
+    /// Marks a new thing on the bench as not saved yet, so it is.
+    pub fn touch(&mut self, cx: &mut Context<Self>) {
+        self.dirty = true;
+        self.edits += 1;
+        self.flush(cx);
+    }
+
+    /// Takes over the templates another document listed.
+    pub fn set_templates(&mut self, templates: Vec<Template>) {
+        self.templates = templates;
+    }
+
+    /// What is on the bench, if this is it.
+    pub fn bench(&self) -> Option<&Bench> {
+        self.bench.as_ref()
+    }
+
+    /// The live state it edits: its own for the bench.
+    pub fn live(&self) -> &Entity<Live> {
+        &self.live
+    }
+
+    /// Tells the operator something, at the bottom of Present.
+    pub fn tell(&mut self, message: String, cx: &mut Context<Self>) {
+        self.message = Some(message);
+        cx.notify();
     }
 
     /// The presentation as edited.
@@ -98,31 +176,214 @@ impl Document {
         self.closed
     }
 
-    /// Ends the show: the screens clear and nothing is live.
-    pub fn end_show(&mut self, cx: &mut Context<Self>) {
-        self.live.update(cx, |live, cx| {
-            live.apply(Command::Blank(false), cx);
-            live.apply(Command::End, cx);
-        });
-    }
-
-    /// Closes the presentation, ending the show first if it is live. Asking
-    /// about unsaved changes is the caller's job (see `file_actions`).
+    /// Closes the run of show, saving it first. The screens clear.
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.flush(cx);
         let name = self.display_name();
         self.live.update(cx, |live, cx| {
             live.apply(Command::Blank(false), cx);
             live.apply(Command::End, cx);
             live.apply(Command::Unload, cx);
         });
-        self.drop_recovery();
         self.presentation = Presentation::new(new_id(), "Untitled", Vec::new());
         self.path = None;
+        self.reset_counts();
+        self.closed = true;
+        self.message = Some(format!("Closed {name}"));
+        cx.notify();
+    }
+
+    fn reset_counts(&mut self) {
         self.dirty = false;
         self.edits = 0;
         self.autosaved = 0;
-        self.closed = true;
-        self.message = Some(format!("Closed {name}"));
+        self.seen = 0;
+        self.backed_up = false;
+    }
+
+    /// Saves now if anything changed, giving a new run of show its file.
+    /// If that fails, a recovery copy is kept and the change stays marked.
+    pub fn flush(&mut self, cx: &mut Context<Self>) {
+        if self.closed || !self.dirty {
+            return;
+        }
+        if let Some(bench) = &self.bench {
+            if let Some(item) = self.presentation.items.first() {
+                let design = |name: &str| Template::from_slide(name, &item.slides[0]);
+                let saved = match bench {
+                    Bench::Presentation => library::save(&folders::library(), item).map(|_| ()),
+                    Bench::Template(name) => {
+                        templates::save(&templates_folder(), &design(name)).map(|_| ())
+                    }
+                    Bench::Layout(name) => crate::layouts::save(&design(name), cx),
+                };
+                match saved {
+                    Ok(()) => {
+                        self.dirty = false;
+                        self.autosaved = self.edits;
+                    }
+                    Err(error) => {
+                        self.message = Some(format!("Could not save to the library: {error}"));
+                    }
+                }
+            }
+            self.library = library::list(&folders::library());
+            self.templates = templates::list(&templates_folder());
+            cx.notify();
+            return;
+        }
+        let path = self.path.clone().unwrap_or_else(|| {
+            shows::free_path(&folders::presentations(), &self.presentation.name)
+        });
+        if !self.backed_up && path.exists() {
+            let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H%M%S").to_string();
+            if let Err(error) = shows::back_up(&path, &folders::backups(), &stamp, BACKUPS) {
+                eprintln!("Backup failed: {error}");
+            }
+            self.backed_up = true;
+        }
+        match lucerna_storage::save(&path, &self.presentation) {
+            Ok(()) => {
+                let new = self.path.is_none();
+                self.path = Some(path.clone());
+                self.dirty = false;
+                self.autosaved = self.edits;
+                self.drop_recovery();
+                if new {
+                    self.remember(&path, cx);
+                    self.reload_shows(cx);
+                }
+            }
+            Err(error) => {
+                self.message = Some(format!("Could not save: {error}"));
+                self.keep_recovery();
+            }
+        }
+        cx.notify();
+    }
+
+    /// Every run of show, as last read.
+    pub fn shows(&self) -> &[ShowEntry] {
+        &self.shows
+    }
+
+    /// Reads the runs of show again, without holding up the screen.
+    pub fn reload_shows(&mut self, cx: &mut Context<Self>) {
+        let recent = self.settings.read(cx).get().recent.clone();
+        let read = cx
+            .background_executor()
+            .spawn(async move { shows::list(&folders::presentations(), &recent) });
+        cx.spawn(async move |this, cx| {
+            let list = read.await;
+            let _ = this.update(cx, |this, cx| {
+                this.shows = list;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Gives the run of show in `path` a new name: its file is renamed.
+    pub fn rename_show(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) {
+        let stem = shows::file_stem(name);
+        if name.trim().is_empty() || path.file_stem().is_some_and(|s| s == stem.as_str()) {
+            return;
+        }
+        let open = self.path.as_deref() == Some(path);
+        if open {
+            self.flush(cx);
+        }
+        let to = shows::free_path(path.parent().unwrap_or(Path::new("")), &stem);
+        match std::fs::rename(path, &to) {
+            Ok(()) => {
+                if open {
+                    self.path = Some(to.clone());
+                    self.presentation.name = stem;
+                    let _ = self.push_to_live(cx);
+                }
+                let from = path.to_path_buf();
+                self.settings.update(cx, |s, cx| {
+                    s.update(
+                        |s| {
+                            for p in s.recent.iter_mut().filter(|p| **p == from) {
+                                *p = to.clone();
+                            }
+                        },
+                        cx,
+                    )
+                });
+            }
+            Err(error) => self.message = Some(format!("Could not rename it: {error}")),
+        }
+        self.reload_shows(cx);
+        cx.notify();
+    }
+
+    /// Changes something of the run of show in `path` (its date or tags),
+    /// whether or not it is the open one.
+    pub fn edit_show(
+        &mut self,
+        path: &Path,
+        change: impl FnOnce(&mut Presentation),
+        cx: &mut Context<Self>,
+    ) {
+        if self.path.as_deref() == Some(path) {
+            self.edit(cx, change);
+            self.flush(cx);
+        } else {
+            let result = lucerna_storage::open(path).and_then(|mut show| {
+                change(&mut show);
+                lucerna_storage::save(path, &show)
+            });
+            if let Err(error) = result {
+                self.message = Some(format!("Could not change it: {error}"));
+            }
+        }
+        self.reload_shows(cx);
+        cx.notify();
+    }
+
+    /// Makes a copy of the run of show in `path` and returns its file.
+    pub fn copy_show(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if self.path.as_deref() == Some(path) {
+            self.flush(cx);
+        }
+        let name = path.file_stem()?.to_string_lossy().into_owned();
+        let to = shows::free_path(
+            path.parent().unwrap_or(Path::new("")),
+            &format!("{name} copy"),
+        );
+        let result = lucerna_storage::open(path).and_then(|mut show| {
+            show.id = lucerna_core::PresentationId(new_id());
+            show.date = None;
+            lucerna_storage::save(&to, &show)
+        });
+        self.reload_shows(cx);
+        match result {
+            Ok(()) => Some(to),
+            Err(error) => {
+                self.message = Some(format!("Could not copy it: {error}"));
+                cx.notify();
+                None
+            }
+        }
+    }
+
+    /// Deletes the run of show in `path` (its file goes to Lucerna's
+    /// Deleted folder). The open one can't be deleted.
+    pub fn delete_show(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.path.as_deref() == Some(path) {
+            self.message = Some("That run of show is open. Open another one first.".into());
+        } else if let Err(error) = shows::discard(path, &folders::deleted()) {
+            self.message = Some(format!("Could not delete it: {error}"));
+        } else {
+            let gone = path.to_path_buf();
+            self.settings.update(cx, |s, cx| {
+                s.update(|s| s.recent.retain(|p| *p != gone), cx)
+            });
+            self.message = Some("Deleted. A copy is in Lucerna's Deleted folder.".into());
+        }
+        self.reload_shows(cx);
         cx.notify();
     }
 
@@ -147,29 +408,13 @@ impl Document {
         (folder, name)
     }
 
-    /// Whether a slide is live.
-    pub fn is_live(&self, cx: &gpui::App) -> bool {
-        self.live.read(cx).snapshot().is_live()
-    }
-
-    /// Whether another presentation may replace this one now.
-    pub fn can_switch(&self, cx: &gpui::App) -> Result<(), String> {
-        if self.live.read(cx).snapshot().is_live() {
-            Err("End the show before opening another run of show".into())
-        } else {
-            Ok(())
-        }
-    }
-
     /// Replaces the presentation with a new, untitled one.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        let presentation = Presentation::new(
-            new_id(),
-            "Untitled",
-            vec![Item::new(1, "New presentation", vec![Slide::text(1, "")])],
-        );
+        let presentation = Presentation::new(new_id(), "New run of show", Vec::new());
         if self.switch_to(presentation, None, cx).is_ok() {
-            self.message = Some("New run of show".into());
+            // It gets its file at once, so it is in every list.
+            self.dirty = true;
+            self.flush(cx);
         }
         cx.notify();
     }
@@ -180,7 +425,7 @@ impl Document {
             .map_err(|error| error.to_string())
             .and_then(|presentation| {
                 let missing = lucerna_storage::missing_media(&presentation);
-                let presentation = self.with_library_words(presentation);
+                let presentation = self.with_library_words(presentation, Some(path));
                 self.switch_to(presentation, Some(path.to_path_buf()), cx)?;
                 Ok(missing)
             });
@@ -188,7 +433,7 @@ impl Document {
             Ok(missing) => {
                 self.remember(path, cx);
                 if missing.is_empty() {
-                    format!("Opened {}", path.display())
+                    String::new()
                 } else {
                     format!(
                         "Opened, but {} media file(s) are missing: {}",
@@ -198,16 +443,15 @@ impl Document {
                 }
             }
             Err(error) => format!("Could not open {}: {error}", path.display()),
-        });
+        })
+        .filter(|m| !m.is_empty());
         cx.notify();
     }
 
     /// Saves to the current file, if there is one. Returns whether it saved.
     pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
-        match self.path.clone() {
-            Some(path) => self.save_to(&path, cx),
-            None => false,
-        }
+        self.flush(cx);
+        !self.dirty
     }
 
     /// The name to show: the file's name once saved, so the title matches
@@ -234,9 +478,11 @@ impl Document {
             Ok(()) => {
                 self.path = Some(path.clone());
                 self.dirty = false;
+                self.backed_up = false;
                 self.drop_recovery();
-                self.message = Some(format!("Saved {}", path.display()));
+                self.message = None;
                 self.remember(&path, cx);
+                self.reload_shows(cx);
                 true
             }
             Err(error) => {
@@ -260,7 +506,8 @@ impl Document {
             Ok(()) => {
                 self.dirty = true;
                 self.recovery_file = Some(file);
-                self.message = Some("Restored unsaved changes. Save to keep them.".into());
+                self.edits = 1;
+                self.message = Some("Restored unsaved changes.".into());
             }
             Err(error) => self.message = Some(error),
         }
@@ -280,17 +527,140 @@ impl Document {
         });
     }
 
-    /// Replaces the slide at `cursor` with `slide` (the slide editor's
-    /// changes). Songs' slides are made from the song, so they are left
-    /// alone.
+    /// Replaces the slide at `cursor` with `slide` as changed in the
+    /// designer. A song takes over its look for every slide and its words
+    /// for the part.
     pub fn set_slide(&mut self, cursor: Cursor, slide: Slide, cx: &mut Context<Self>) {
+        if song_mut(&mut self.presentation, cursor.item).is_some() {
+            self.edit_song(
+                cursor.item,
+                cx,
+                |song| {
+                    let before = song.clone();
+                    song.set_slide(cursor.slide, &slide);
+                    *song != before
+                },
+                Some,
+            );
+            return;
+        }
         self.edit(cx, |p| {
-            if song_mut(p, cursor.item).is_none()
-                && let Some(old) = slide_mut(p, cursor)
-            {
+            if let Some(old) = slide_mut(p, cursor) {
                 *old = slide;
             }
         });
+    }
+
+    /// Changes item `index`, keeping the live slide on the same number or
+    /// the last one left.
+    fn edit_item(&mut self, index: usize, cx: &mut Context<Self>, change: impl FnOnce(&mut Item)) {
+        let cursor = self.live.read(cx).snapshot().cursor;
+        let before = self.presentation.clone();
+        let Some(item) = self.presentation.items.get_mut(index) else {
+            return;
+        };
+        change(item);
+        let last = item.slides.len().saturating_sub(1);
+        let cursor = cursor.map(|c| {
+            if c.item == index {
+                Cursor::new(index, c.slide.min(last))
+            } else {
+                c
+            }
+        });
+        self.push_edit(before, cursor, cx);
+    }
+
+    /// Puts an earlier version of item `index` back.
+    pub fn set_item(&mut self, index: usize, item: Item, cx: &mut Context<Self>) {
+        self.edit_item(index, cx, |old| *old = item);
+    }
+
+    /// Adds a slide after the one at `at`: a copy of it, or an empty one
+    /// that looks the same.
+    pub fn add_slide(&mut self, at: Cursor, copy: bool, cx: &mut Context<Self>) {
+        self.edit_item(at.item, cx, |item| {
+            let Some(mut slide) = item.slides.get(at.slide).cloned() else {
+                return;
+            };
+            if !copy {
+                slide.stage_notes.clear();
+                slide.cue = lucerna_core::Cue::default();
+                slide.background = slide.background.filter(|b| b.looping);
+                for element in &mut slide.elements {
+                    let keeps = matches!(element.slot, Some(lucerna_core::Slot::Design));
+                    if let Some(text) = element.text_box_mut()
+                        && !keeps
+                    {
+                        text.runs.clear();
+                        text.tidy();
+                    }
+                }
+            }
+            item.slides.insert(at.slide + 1, slide);
+            number_slides(item);
+        });
+    }
+
+    /// Deletes a slide; the last one stays.
+    pub fn delete_slide(&mut self, at: Cursor, cx: &mut Context<Self>) {
+        self.edit_item(at.item, cx, |item| {
+            if item.slides.len() > 1 && at.slide < item.slides.len() {
+                item.slides.remove(at.slide);
+                number_slides(item);
+            }
+        });
+    }
+
+    /// Moves a slide within its presentation.
+    pub fn move_slide(&mut self, item: usize, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.edit_item(item, cx, |item| {
+            if from < item.slides.len() && to < item.slides.len() {
+                let slide = item.slides.remove(from);
+                item.slides.insert(to, slide);
+                number_slides(item);
+            }
+        });
+    }
+
+    /// Adds an empty verse to a song.
+    pub fn song_add_part(&mut self, item: usize, cx: &mut Context<Self>) {
+        self.edit_song(
+            item,
+            cx,
+            |song| {
+                let number = (1..)
+                    .find(|n| {
+                        let name = format!("Verse {n}");
+                        song.parts.iter().all(|p| p.name != name)
+                    })
+                    .unwrap_or(1);
+                song.parts
+                    .push(lucerna_core::SongPart::new(format!("Verse {number}"), ""));
+                song.arrangement.push(song.parts.len() - 1);
+                true
+            },
+            Some,
+        );
+    }
+
+    /// Changes a song's details or kept arrangements.
+    pub fn change_song(
+        &mut self,
+        item: usize,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Song),
+    ) {
+        self.edit_song(
+            item,
+            cx,
+            |song| {
+                let before = song.clone();
+                change(song);
+                *song != before
+            },
+            Some,
+        );
     }
 
     /// Puts `media` behind every slide of item `index` (for a song, as the
@@ -447,6 +817,25 @@ impl Document {
             Some(at)
         });
         added
+    }
+
+    /// Adds a row without slides (a heading, an action or a playlist), or
+    /// any ready-made item, after item `after`.
+    pub fn add_item(
+        &mut self,
+        after: Option<usize>,
+        mut item: Item,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let at = after.map_or(self.presentation.items.len(), |i| {
+            (i + 1).min(self.presentation.items.len())
+        });
+        item.id = lucerna_core::ItemId(self.next_item_id());
+        self.edit_items(cx, |p| {
+            p.items.insert(at, item);
+            Some(at)
+        });
+        at
     }
 
     /// Adds an item of plain text slides after item `after`.
@@ -627,14 +1016,8 @@ impl Document {
         cx.notify();
     }
 
-    /// Throws away the recovery copy; used when the operator chooses not to
-    /// keep unsaved changes on quit.
-    pub fn discard_changes(&mut self) {
-        self.dirty = false;
-        self.drop_recovery();
-    }
-
-    fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Presentation)) {
+    /// Changes the run of show; the live slide keeps its place.
+    pub fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Presentation)) {
         let before = self.presentation.clone();
         change(&mut self.presentation);
         if self.presentation == before {
@@ -666,24 +1049,40 @@ impl Document {
         path: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.can_switch(cx)?;
+        self.flush(cx);
+        // A failed save left a recovery copy: it stays for the next start.
+        let unsaved = self.dirty;
         let loaded = presentation.clone();
         self.live
             .update(cx, |live, cx| live.try_apply(Command::Load(loaded), cx))?;
-        self.drop_recovery();
+        if unsaved {
+            self.recovery_file = None;
+        } else {
+            self.drop_recovery();
+        }
         self.presentation = presentation;
         self.path = path;
         self.closed = false;
-        self.dirty = false;
-        self.edits = 0;
-        self.autosaved = 0;
+        self.reset_counts();
         Ok(())
     }
 
-    fn autosave(&mut self) {
+    /// Saves once a change has settled, so a word being typed isn't saved
+    /// letter by letter.
+    fn autosave(&mut self, cx: &mut Context<Self>) {
         if self.closed || !self.dirty || self.edits == self.autosaved {
             return;
         }
+        if self.edits != self.seen {
+            self.seen = self.edits;
+            return;
+        }
+        self.flush(cx);
+        // A failed save waits for the next change.
+        self.autosaved = self.edits;
+    }
+
+    fn keep_recovery(&mut self) {
         match recovery::autosave(
             &folders::recovery(),
             &self.presentation,
@@ -691,7 +1090,6 @@ impl Document {
         ) {
             Ok(file) => {
                 self.recovery_file = Some(file);
-                self.autosaved = self.edits;
             }
             Err(error) => eprintln!("Autosave failed: {error}"),
         }
@@ -713,6 +1111,13 @@ impl Document {
 
 fn song_mut(presentation: &mut Presentation, item: usize) -> Option<&mut Song> {
     presentation.items.get_mut(item)?.song.as_mut()
+}
+
+/// Numbers a presentation's slides from 1 again.
+fn number_slides(item: &mut Item) {
+    for (n, slide) in item.slides.iter_mut().enumerate() {
+        slide.id = lucerna_core::SlideId(n as u64 + 1);
+    }
 }
 
 fn slide_mut(presentation: &mut Presentation, cursor: Cursor) -> Option<&mut Slide> {
@@ -758,22 +1163,33 @@ impl Document {
             return;
         }
         self.templates = templates::list(&templates_folder());
+        self.edit(cx, |p| restyle(p, &template));
+    }
+
+    /// Gives a template another name, also in the open run of show.
+    pub fn rename_template(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let Some(mut template) = self.templates.iter().find(|t| t.name == from).cloned() else {
+            return;
+        };
+        if self.templates.iter().any(|t| t.name == to) {
+            self.message = Some(format!("There is already a template called {to}"));
+            cx.notify();
+            return;
+        }
+        template.name = to.to_string();
+        self.save_template(template.clone(), cx);
+        self.remove_template(from, cx);
         self.edit(cx, |p| {
             for item in &mut p.items {
-                if let Some(song) = item.song.as_mut() {
-                    if song
-                        .template
-                        .as_ref()
-                        .is_some_and(|t| t.name == template.name)
-                    {
-                        song.template = Some(template.clone());
-                        item.rebuild();
-                    }
-                    continue;
+                if let Some(song) = item.song.as_mut()
+                    && song.template.as_ref().is_some_and(|t| t.name == from)
+                {
+                    song.template = Some(template.clone());
+                    item.rebuild();
                 }
                 for slide in &mut item.slides {
-                    if slide.template.as_deref() == Some(template.name.as_str()) {
-                        *slide = template.apply(slide);
+                    if slide.template.as_deref() == Some(from) {
+                        slide.template = Some(to.to_string());
                     }
                 }
             }
@@ -890,7 +1306,11 @@ impl Document {
             Some(mut stored) => {
                 stored.name = item.name.clone();
                 stored.tags = item.tags.clone();
-                copy_words(&item, &mut stored);
+                if item.song.is_some() {
+                    copy_words(&item, &mut stored);
+                } else {
+                    stored.slides = item.slides.clone();
+                }
                 stored
             }
             None => item,
@@ -898,7 +1318,7 @@ impl Document {
         match library::save(&folder, &to_save) {
             Ok(_) => {
                 if new {
-                    self.message = Some(format!("Saved {} to the library", to_save.name));
+                    self.message = None;
                 }
             }
             Err(error) => {
@@ -906,6 +1326,78 @@ impl Document {
             }
         }
         self.library = library::list(&folder);
+        cx.notify();
+    }
+
+    /// Takes over what changed in the library, in every item of the open
+    /// run of show that came from it or, when `template` changed, is made
+    /// from that.
+    pub fn follow_library(&mut self, template: Option<&str>, cx: &mut Context<Self>) {
+        self.library = library::list(&folders::library());
+        self.templates = templates::list(&templates_folder());
+        let mut fresh = self.with_library_words(self.presentation.clone(), None);
+        if let Some(template) = self
+            .templates
+            .iter()
+            .find(|t| Some(t.name.as_str()) == template)
+        {
+            restyle(&mut fresh, template);
+        }
+        self.edit(cx, |p| *p = fresh);
+        cx.notify();
+    }
+
+    /// Deletes a presentation from the library; its file goes to Lucerna's
+    /// Deleted folder.
+    pub fn delete_from_library(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.message = Some(match shows::discard(path, &folders::deleted()) {
+            Ok(()) => "Deleted. A copy is in Lucerna\u{2019}s Deleted folder.".into(),
+            Err(error) => format!("Could not delete it: {error}"),
+        });
+        self.library = library::list(&folders::library());
+        cx.notify();
+    }
+
+    /// Every tag in the library and the runs of show, with how many use it.
+    pub fn all_tags(&self) -> Vec<(String, usize)> {
+        let mut tags = std::collections::BTreeMap::new();
+        for tag in self
+            .library
+            .iter()
+            .flat_map(|e| &e.tags)
+            .chain(self.shows.iter().flat_map(|s| &s.tags))
+        {
+            *tags.entry(tag.clone()).or_insert(0) += 1;
+        }
+        tags.into_iter().collect()
+    }
+
+    /// Renames a tag everywhere, or takes it off everything.
+    pub fn replace_tag(&mut self, tag: &str, new: Option<&str>, cx: &mut Context<Self>) {
+        let change = |tags: &[String]| {
+            let mut out: Vec<String> = Vec::new();
+            for t in tags {
+                let t = if t == tag { new } else { Some(t.as_str()) };
+                if let Some(t) = t
+                    && !t.is_empty()
+                    && !out.iter().any(|o| o == t)
+                {
+                    out.push(t.to_string());
+                }
+            }
+            out
+        };
+        for entry in self.library.clone() {
+            if entry.tags.iter().any(|t| t == tag) {
+                self.set_library_tags(&entry.path, &change(&entry.tags).join(","), cx);
+            }
+        }
+        for show in self.shows.clone() {
+            if show.tags.iter().any(|t| t == tag) {
+                let tags = change(&show.tags);
+                self.edit_show(&show.path, |p| p.tags = tags, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -975,7 +1467,14 @@ impl Document {
     }
 
     /// Brings library changes into an opened run of show.
-    fn with_library_words(&self, mut presentation: Presentation) -> Presentation {
+    /// `presentation` with each library song's words, and each library
+    /// presentation's slides where the library's are newer than `file`.
+    fn with_library_words(
+        &self,
+        mut presentation: Presentation,
+        file: Option<&Path>,
+    ) -> Presentation {
+        let changed = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let folder = folders::library();
         for item in &mut presentation.items {
             let Some(stored) = item
@@ -987,9 +1486,46 @@ impl Document {
             };
             item.name = stored.name.clone();
             item.tags = stored.tags.clone();
-            copy_words(&stored, item);
+            if item.song.is_some() {
+                copy_words(&stored, item);
+            } else if stored.song.is_none() {
+                let entry = self
+                    .library
+                    .iter()
+                    .find(|e| Some(e.library_id.as_str()) == item.library_id.as_deref());
+                let newer = match (entry, file) {
+                    (Some(entry), Some(file)) => changed(&entry.path) > changed(file),
+                    _ => true,
+                };
+                if newer {
+                    item.slides = stored.slides.clone();
+                }
+            }
         }
         presentation
+    }
+}
+
+/// Redoes everything in `p` made from `template` in its design as it is
+/// now.
+fn restyle(p: &mut Presentation, template: &Template) {
+    for item in &mut p.items {
+        if let Some(song) = item.song.as_mut() {
+            if song
+                .template
+                .as_ref()
+                .is_some_and(|t| t.name == template.name)
+            {
+                song.template = Some(template.clone());
+                item.rebuild();
+            }
+            continue;
+        }
+        for slide in &mut item.slides {
+            if slide.template.as_deref() == Some(template.name.as_str()) {
+                *slide = template.apply(slide);
+            }
+        }
     }
 }
 
@@ -1001,6 +1537,9 @@ fn copy_words(from: &Item, to: &mut Item) {
         (Some(from_song), Some(to_song)) => {
             to_song.set_text(&from_song.to_text());
             to_song.set_lines_per_slide(from_song.lines_per_slide);
+            to_song.details = from_song.details.clone();
+            to_song.template = from_song.template.clone();
+            to_song.extras = from_song.extras.clone();
             to.rebuild();
         }
         (None, None) => to.set_slides_text(&from.slides_text()),
@@ -1016,6 +1555,6 @@ fn new_id() -> u64 {
 }
 
 /// Where templates are kept: a Templates folder in the library.
-fn templates_folder() -> PathBuf {
+pub fn templates_folder() -> PathBuf {
     folders::library().join("Templates")
 }

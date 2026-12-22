@@ -34,8 +34,8 @@ impl Cursor {
 /// A request to change live state.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// Prepare a presentation. Refused while a presentation is live, so the
-    /// show on screen can't be swapped out by accident.
+    /// Prepare a presentation. While another is live, its slide stays on
+    /// the outputs (held) until a slide of the new one is shown.
     Load(Presentation),
     /// Replace the prepared presentation with an edited copy. Allowed while
     /// live, so an edit can reach the screen at once, as long as the live
@@ -46,6 +46,13 @@ pub enum Command {
     /// when an edit moves the live slide, for example a change to the live
     /// song's arrangement. Refused if the cursor isn't a slide of the copy.
     UpdateAt(Presentation, Cursor),
+    /// Put an overlay (a logo, a lower third, a message) over the slides,
+    /// replacing the one with its id.
+    ShowOverlay(Overlay),
+    /// Take one overlay off.
+    HideOverlay(u32),
+    /// Take every overlay off.
+    ClearOverlays,
     /// Remove the prepared presentation. Refused while live.
     Unload,
     /// Start showing the presentation, at the given slide or, if `None`, at
@@ -113,6 +120,8 @@ pub enum Event {
     BackgroundChanged,
     /// A variable changed.
     VariableChanged,
+    /// The overlay layer changed.
+    OverlaysChanged,
 }
 
 /// Why [`Engine::apply`] refused a command. A refused command changes nothing.
@@ -151,6 +160,27 @@ impl fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// Something shown over the slides: a logo, a lower third or a message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overlay {
+    /// A stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// What it shows. Its background and fill aren't used.
+    pub slide: Slide,
+}
+
+/// The slide left on the outputs after its run of show was switched for
+/// another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    /// The slide.
+    pub slide: Slide,
+    /// The name of the item it belongs to.
+    pub item_name: String,
+}
+
 /// An immutable copy of live state, cheap to clone and safe to hand to any
 /// window or output.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -176,6 +206,10 @@ pub struct LiveSnapshot {
     pub requested_background: Option<MediaRef>,
     /// Named values slides can show: `{name}` in their words.
     pub variables: std::collections::BTreeMap<String, String>,
+    /// A slide of an earlier presentation still on the outputs.
+    pub held: Option<Arc<Held>>,
+    /// What shows over the slides, the newest last.
+    pub overlays: Vec<Arc<Overlay>>,
 }
 
 impl LiveSnapshot {
@@ -186,13 +220,32 @@ impl LiveSnapshot {
 
     /// The live slide, if any, whether or not it is cleared or blanked.
     pub fn current_slide(&self) -> Option<&Slide> {
-        let cursor = self.cursor?;
+        let Some(cursor) = self.cursor else {
+            return self.held.as_ref().map(|h| &h.slide);
+        };
         self.presentation.as_ref()?.slide(cursor.item, cursor.slide)
+    }
+
+    /// Whether the audience has a slide in front of it (black aside).
+    pub fn shows_slide(&self) -> bool {
+        self.current_slide().is_some() && !self.slide_cleared
+    }
+
+    /// The name of the live item.
+    pub fn item_name(&self) -> Option<&str> {
+        match self.cursor {
+            Some(c) => Some(&self.presentation.as_ref()?.items.get(c.item)?.name),
+            None => self.held.as_ref().map(|h| h.item_name.as_str()),
+        }
     }
 
     /// The position `Next` would move to, if any.
     pub fn next_cursor(&self) -> Option<Cursor> {
-        next_cursor(self.presentation.as_ref()?, self.cursor?)
+        let presentation = self.presentation.as_ref()?;
+        match self.cursor {
+            Some(cursor) => next_cursor(presentation, cursor),
+            None => self.held.as_ref().and_then(|_| first_cursor(presentation)),
+        }
     }
 }
 
@@ -241,7 +294,14 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
     match command {
         Command::Load(presentation) => {
             if state.is_live() {
-                return Err(EngineError::Live);
+                state.held = match (state.slide_cleared, state.current_slide()) {
+                    (false, Some(slide)) => Some(Arc::new(Held {
+                        slide: slide.clone(),
+                        item_name: state.item_name().unwrap_or_default().to_string(),
+                    })),
+                    _ => None,
+                };
+                state.cursor = None;
             }
             state.presentation = Some(Arc::new(presentation));
             Ok(vec![Event::Loaded])
@@ -296,8 +356,11 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             }
             state.cursor = Some(cursor);
             state.slide_cleared = false;
+            state.held = None;
             Ok(vec![Event::WentLive(cursor)])
         }
+        Command::Next if state.held.is_some() => step(state, Command::GoLive(None)),
+        Command::Previous if state.held.is_some() => Ok(vec![]),
         Command::Next => {
             let (presentation, from) = live(state)?;
             match next_cursor(presentation, from) {
@@ -318,6 +381,9 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             move_to(state, to)
         }
         Command::ClearSlide => {
+            if state.held.take().is_some() {
+                return Ok(vec![Event::SlideCleared]);
+            }
             live(state)?;
             if state.slide_cleared {
                 return Ok(vec![]);
@@ -342,6 +408,13 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
                 events.push(Event::BackgroundChanged);
             }
             state.requested_background = None;
+            if !state.overlays.is_empty() {
+                state.overlays.clear();
+                events.push(Event::OverlaysChanged);
+            }
+            if state.held.take().is_some() {
+                events.push(Event::SlideCleared);
+            }
             if state.is_live() {
                 state.cursor = None;
                 state.slide_cleared = false;
@@ -356,6 +429,26 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             state.background = media;
             Ok(vec![Event::BackgroundChanged])
         }
+        Command::ShowOverlay(overlay) => {
+            state.overlays.retain(|o| o.id != overlay.id);
+            state.overlays.push(Arc::new(overlay));
+            Ok(vec![Event::OverlaysChanged])
+        }
+        Command::HideOverlay(id) => {
+            let before = state.overlays.len();
+            state.overlays.retain(|o| o.id != id);
+            Ok(if state.overlays.len() == before {
+                vec![]
+            } else {
+                vec![Event::OverlaysChanged]
+            })
+        }
+        Command::ClearOverlays => Ok(if state.overlays.is_empty() {
+            vec![]
+        } else {
+            state.overlays.clear();
+            vec![Event::OverlaysChanged]
+        }),
         Command::SetVariable(name, value) => {
             let name = name.trim().to_string();
             if name.is_empty() {
@@ -377,6 +470,13 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             let mut events = Vec::new();
             if state.background.take().is_some() {
                 events.push(Event::BackgroundChanged);
+            }
+            if !state.overlays.is_empty() {
+                state.overlays.clear();
+                events.push(Event::OverlaysChanged);
+            }
+            if state.held.take().is_some() {
+                events.push(Event::SlideCleared);
             }
             if state.is_live() && !state.slide_cleared {
                 state.slide_cleared = true;
@@ -719,18 +819,57 @@ mod tests {
     }
 
     #[test]
-    fn load_and_unload_are_refused_while_live() {
+    fn switching_while_live_keeps_the_slide_on_screen() {
         let mut engine = live_engine();
-        assert_eq!(
-            engine.apply(Command::Load(sample())),
-            Err(EngineError::Live)
+        let other = Presentation::new(
+            2,
+            "Other",
+            vec![Item::new(1, "Z", vec![Slide::text(1, "z1")])],
         );
+        engine.apply(Command::Load(other)).unwrap();
+        let snapshot = engine.snapshot();
+        assert!(!snapshot.is_live());
+        assert!(snapshot.shows_slide());
+        assert_eq!(
+            snapshot.current_slide().unwrap().elements[0]
+                .words()
+                .unwrap(),
+            "a1"
+        );
+        assert_eq!(snapshot.item_name(), Some("A"));
+        assert_eq!(snapshot.next_cursor(), Some(Cursor::new(0, 0)));
+        engine.apply(Command::Next).unwrap();
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.cursor, Some(Cursor::new(0, 0)));
+        assert!(snapshot.held.is_none());
         assert_eq!(engine.apply(Command::Unload), Err(EngineError::Live));
-        engine.apply(Command::End).unwrap();
-        assert_eq!(
-            engine.apply(Command::Unload).unwrap(),
-            vec![Event::Unloaded]
-        );
+    }
+
+    #[test]
+    fn a_held_slide_clears() {
+        let mut engine = live_engine();
+        engine.apply(Command::Load(sample())).unwrap();
+        engine.apply(Command::ClearSlide).unwrap();
+        assert!(!engine.snapshot().shows_slide());
+        assert_eq!(engine.apply(Command::ClearSlide), Err(EngineError::NotLive));
+    }
+
+    #[test]
+    fn overlays_stack_and_clear() {
+        let mut engine = Engine::new();
+        let overlay = |id: u32| Overlay {
+            id,
+            name: format!("O{id}"),
+            slide: Slide::text(1, "hi"),
+        };
+        for id in [1, 2, 1] {
+            engine.apply(Command::ShowOverlay(overlay(id))).unwrap();
+        }
+        let ids: Vec<u32> = engine.snapshot().overlays.iter().map(|o| o.id).collect();
+        assert_eq!(ids, [2, 1]);
+        engine.apply(Command::HideOverlay(2)).unwrap();
+        engine.apply(Command::ClearAll).unwrap();
+        assert!(engine.snapshot().overlays.is_empty());
     }
 
     #[test]

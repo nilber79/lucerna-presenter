@@ -1,98 +1,109 @@
-//! The right side of the Present screen: a row of clear buttons, and the
-//! operator's own stack of monitor boxes, each showing an output or the
-//! slide that's up next. The boxes are kept in the app settings.
+//! The right side of Present: the operator view (the operator's own
+//! arrangement of what each output shows), the clear bar, Back and Next,
+//! and the Timers, Actions and Messages tabs.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::Command;
 
 use crate::{
     docks::Dock,
+    icons::icon,
     layout_view,
-    operator::OperatorWindow,
+    library_screen::Section,
+    operator::{OperatorWindow, Screen},
     outputs::{OutputId, OutputInfo, Status},
-    present::{info, tooltip_view},
+    present::tooltip_view,
+    run_list::Ghost,
     slide, theme,
+    ui::{Field, SideTab, detail, float, icon_button, menu_row, push_button, tab, tab_row},
 };
 
-/// What a monitor box can show.
+/// What a box of the operator view shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     /// What an output shows now, video included.
     Output(OutputId),
-    /// The slide Enter shows next.
+    /// The slide shown next.
     Next,
-    /// A small mixer.
-    Mixer,
-    /// The timers.
-    Timers,
-    /// The sequences.
-    Sequences,
-    /// The variables.
-    Variables,
 }
 
-impl Source {
+/// One box of the operator view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ViewBox {
+    source: Source,
+    /// Half the width, so two sit side by side.
+    half: bool,
+}
+
+impl ViewBox {
     fn key(self) -> String {
-        match self {
+        let source = match self.source {
             Source::Output(id) => format!("output:{id}"),
             Source::Next => "next".into(),
-            Source::Mixer => "mixer".into(),
-            Source::Timers => "timers".into(),
-            Source::Sequences => "sequences".into(),
-            Source::Variables => "variables".into(),
+        };
+        if self.half {
+            format!("{source}|half")
+        } else {
+            source
         }
     }
 
     /// Reads a saved box. Older settings named roles ("audience", "stage"):
-    /// those become the first output with that role.
-    fn from_key(key: &str, outputs: &[OutputInfo]) -> Option<Source> {
-        if key == "next" {
-            return Some(Source::Next);
-        }
-        if key == "mixer" {
-            return Some(Source::Mixer);
-        }
-        if key == "timers" {
-            return Some(Source::Timers);
-        }
-        if key == "sequences" {
-            return Some(Source::Sequences);
-        }
-        if key == "variables" {
-            return Some(Source::Variables);
-        }
-        if let Some(id) = key.strip_prefix("output:") {
-            return id.parse().ok().map(Source::Output);
-        }
-        let slides = match key {
-            "audience" => true,
-            "stage" => false,
-            _ => return None,
+    /// those become the first output with that role. Boxes that aren't
+    /// pictures any more (the old mixer and timers boxes) are dropped.
+    fn from_key(key: &str, outputs: &[OutputInfo], cx: &gpui::App) -> Option<ViewBox> {
+        let (key, half) = match key.strip_suffix("|half") {
+            Some(key) => (key, true),
+            None => (key, false),
         };
-        outputs
-            .iter()
-            .find(|o| o.shows_slides() == slides)
-            .map(|o| Source::Output(o.id))
+        let source = if key == "next" {
+            Source::Next
+        } else if let Some(id) = key.strip_prefix("output:") {
+            Source::Output(id.parse().ok()?)
+        } else {
+            let slides = match key {
+                "audience" => true,
+                "stage" => false,
+                _ => return None,
+            };
+            Source::Output(outputs.iter().find(|o| o.shows_slides(cx) == slides)?.id)
+        };
+        Some(ViewBox { source, half })
     }
 }
 
-/// Which box's source list is open; `ADD` for the add-a-box list.
-pub const ADD: usize = usize::MAX;
+/// A box being dragged to a new place.
+#[derive(Debug, Clone, Copy)]
+struct BoxDrag(usize);
+
+/// The room between boxes.
+const GAP: f32 = 10.0;
 
 impl OperatorWindow {
-    pub(crate) fn live_side(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let outputs = self.outputs.read(cx).list();
-        let boxes: Vec<Source> = self
-            .settings
+    fn view_boxes(&self, outputs: &[OutputInfo], cx: &Context<Self>) -> Vec<ViewBox> {
+        self.settings
             .read(cx)
             .get()
             .monitor_boxes
             .iter()
-            .filter_map(|k| Source::from_key(k, &outputs))
-            .collect();
+            .filter_map(|k| ViewBox::from_key(k, outputs, cx))
+            .filter(|b| match b.source {
+                Source::Output(id) => outputs.iter().any(|o| o.id == id),
+                Source::Next => true,
+            })
+            .collect()
+    }
+
+    fn set_boxes(&mut self, boxes: Vec<ViewBox>, cx: &mut Context<Self>) {
+        let keys = boxes.into_iter().map(ViewBox::key).collect();
+        self.settings
+            .update(cx, |s, cx| s.update(|s| s.monitor_boxes = keys, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn live_side(&self, cx: &mut Context<Self>) -> Div {
         let error = self.live.read(cx).last_error().map(str::to_string);
-        let mut side = div()
-            .id("live-side")
+        div()
             .w(px(self.dock_width(Dock::PresentRight, cx)))
             .flex_none()
             .flex()
@@ -103,398 +114,694 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_l_1()
             .border_color(theme::line())
-            .overflow_y_scroll()
-            .child(self.clear_bar(cx));
-        let count = boxes.len();
-        for (index, source) in boxes.into_iter().enumerate() {
-            side = side.child(self.monitor_box(index, count, source, &outputs, cx));
-        }
-        side = side.child(self.add_box(cx));
-        if let Some(error) = error {
-            side = side.child(
+            .child(self.operator_view(cx))
+            .child(self.clear_bar(cx))
+            .child(self.step_buttons(cx))
+            .child(self.next_preview(cx))
+            .children(error.map(|e| {
                 div()
                     .text_size(px(12.0))
                     .text_color(theme::gold_light())
-                    .child(error),
-            );
+                    .child(e)
+            }))
+            .child(self.side_tabs(cx))
+    }
+
+    /// The operator's own arrangement of pictures of the outputs.
+    fn operator_view(&self, cx: &mut Context<Self>) -> Div {
+        let outputs = self.outputs.read(cx).list();
+        let boxes = self.view_boxes(&outputs, cx);
+        let arranging = self.ui.arranging;
+        let width = self.dock_width(Dock::PresentRight, cx) - 34.0;
+        let mut pictures = div().flex().flex_wrap().gap(px(GAP));
+        for (index, view) in boxes.iter().enumerate() {
+            let w = if view.half {
+                ((width - GAP) / 2.0).floor()
+            } else {
+                width
+            };
+            pictures = pictures.child(self.view_box(index, *view, w, &outputs, cx));
         }
-        side
-    }
-
-    /// One button per layer. A button is lit while its layer shows
-    /// something, and a click clears that layer. Each tooltip says exactly
-    /// what it clears.
-    fn clear_bar(&self, cx: &mut Context<Self>) -> Div {
-        let snapshot = self.live.read(cx).snapshot();
-        let background = snapshot.background.is_some();
-        let slide = snapshot.is_live() && !snapshot.slide_cleared;
-        let timers = self.timers.read(cx).any_on_screen();
-        let any = background || slide || timers || snapshot.blanked;
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::mist())
-                            .child("CLEAR"),
-                    )
-                    .child(info(
-                        "clear-info",
-                        "Each button is lit while its layer shows something on the outputs. Click a lit button to clear that layer.",
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(clear_button(
-                        "clear-background",
-                        "Background",
-                        "",
-                        background,
-                        background,
-                        "Clear background: stops the video, image or web page behind the slides. \
-                         The words stay. It stays cleared until a slide with another background \
-                         goes live.",
-                        cx,
-                        |this, cx| this.media.update(cx, |m, cx| m.clear_background(cx)),
-                    ))
-                    .child(clear_button(
-                        "clear-text",
-                        "Slide",
-                        "C",
-                        slide,
-                        slide,
-                        "Clear slide (C): takes the words off the outputs. The background keeps \
-                         playing. Click a slide or step to show words again.",
-                        cx,
-                        |this, cx| {
-                            this.live
-                                .update(cx, |l, cx| l.apply(Command::ClearSlide, cx))
-                        },
-                    ))
-                    .child(clear_button(
-                        "clear-overlay",
-                        "Overlay",
-                        "",
-                        false,
-                        false,
-                        "Clear overlays: takes logos and lower thirds off the outputs. Nothing to \
-                         clear: overlays aren't built yet.",
-                        cx,
-                        |_, _| {},
-                    ))
-                    .child(clear_button(
-                        "clear-audio",
-                        "Audio",
-                        "",
-                        false,
-                        false,
-                        "Clear audio: stops music and sounds played on their own. Nothing to \
-                         clear: audio files come later. A video's sound clears with Background.",
-                        cx,
-                        |_, _| {},
-                    ))
-                    .child(clear_button(
-                        "clear-timers",
-                        "Timers",
-                        "",
-                        timers,
-                        timers,
-                        "Clear timers: takes timers off the audience's screens. They keep \
-                         counting on stage screens and in the Timers box.",
-                        cx,
-                        |this, cx| this.timers.update(cx, |t, cx| t.clear_screen(cx)),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        clear_button(
-                            "clear-all",
-                            "Clear all",
-                            "",
-                            any,
-                            any,
-                            "Clear all: clears every layer (background, slide, overlays, audio and \
-                             timers) and ends black, so the outputs show nothing. Click a slide to \
-                             show it again.",
-                            cx,
-                            |this, cx| {
-                                this.timers.update(cx, |t, cx| t.clear_screen(cx));
-                                this.live
-                                    .update(cx, |l, cx| l.apply(Command::ClearAll, cx))
-                            },
-                        ),
-                    )
-                    .child(
-                        clear_button(
-                            "clear-black",
-                            "Black",
-                            "B",
-                            snapshot.blanked,
-                            true,
-                            "Black (B): turns the audience outputs black without clearing anything. \
-                             Video keeps running underneath so it comes back in step. Press again \
-                             to show the outputs.",
-                            cx,
-                            |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
-                        )
-                        .w(px(110.0))
-                        .flex_none(),
-                    ),
-            )
-    }
-
-    fn monitor_box(
-        &self,
-        index: usize,
-        count: usize,
-        source: Source,
-        outputs: &[OutputInfo],
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let width = self.dock_width(Dock::PresentRight, cx) - 36.0;
-        let area = size(px(width), px(width / slide::ASPECT));
-        let presentation = self.document.read(cx).presentation().clone();
-        let live = self.live.read(cx);
-        let snapshot = live.snapshot();
-        let preview = live.preview();
-        let cued = live.is_cued();
-        let output = match source {
-            Source::Output(id) => outputs.iter().find(|o| o.id == id).cloned(),
-            Source::Next
-            | Source::Mixer
-            | Source::Timers
-            | Source::Sequences
-            | Source::Variables => None,
-        };
-        let label = match (&source, &output) {
-            (Source::Next, _) => "Next slide".to_string(),
-            (Source::Mixer, _) => "Mixer".to_string(),
-            (Source::Timers, _) => "Timers".to_string(),
-            (Source::Sequences, _) => "Sequences".to_string(),
-            (Source::Variables, _) => "Variables".to_string(),
-            (_, Some(output)) => output.name.clone(),
-            (_, None) => "Removed output".to_string(),
-        };
-        let (detail, canvas) = match source {
-            Source::Output(_) => {
-                let detail = match &output {
-                    None => String::new(),
-                    Some(o) => match o.status {
-                        Status::Live(_) => "On".to_string(),
-                        Status::Off => "Off".to_string(),
-                        Status::Opening => "Opening".to_string(),
-                        Status::Lost => "Display lost".to_string(),
-                    },
-                };
-                (detail, self.output_canvas(output.as_ref(), area, cx))
-            }
-            Source::Mixer => (String::new(), self.mini_mixer(width, cx)),
-            Source::Timers => (String::new(), self.timers_panel(width, cx)),
-            Source::Sequences => (String::new(), self.sequences_panel(width, cx)),
-            Source::Variables => (String::new(), self.variables_panel(width, cx)),
-            Source::Next => {
-                let slide = preview.and_then(|c| presentation.slide(c.item, c.slide));
-                let detail = match preview {
-                    Some(c) if cued => {
-                        format!(
-                            "Cued \u{00b7} {}",
-                            crate::present::describe_slide(&presentation, c)
-                        )
-                    }
-                    Some(c) => crate::present::describe_slide(&presentation, c),
-                    None => "Nothing after this slide".into(),
-                };
-                let canvas = match slide {
-                    Some(s) => slide::canvas(&s.elements, s.fill, area),
-                    None => slide::canvas(&[], None, area),
-                };
-                (detail, canvas)
-            }
-        };
-        let menu_open = self.box_menu == Some(index);
-        let live_now = snapshot.is_live();
-        let frame_color = match (&source, &output) {
-            (Source::Next, _) => theme::preview_blue(),
-            (_, Some(o)) if live_now && o.shows_slides() => theme::warm_gold(),
-            _ => theme::line(),
-        };
-        let title_color = match (&source, &output) {
-            (Source::Next, _) => theme::preview_blue(),
-            (_, Some(o)) if o.shows_slides() => theme::warm_gold(),
-            _ => theme::mist(),
-        };
+        let nothing = boxes.is_empty();
         let mut title = div()
             .relative()
             .flex()
             .items_center()
-            .gap_2()
+            .justify_between()
+            .child(crate::ui::heading("Operator view"))
             .child(
-                div()
-                    .id(ElementId::Name(format!("box-source-{index}").into()))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(title_color)
-                    .cursor_pointer()
-                    .tooltip(|_, cx| tooltip_view("Choose what this box shows".into(), cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.box_menu = if this.box_menu == Some(index) {
-                            None
-                        } else {
-                            Some(index)
+                icon_button(
+                    "arrange-view",
+                    if arranging {
+                        "check"
+                    } else {
+                        "layout-dashboard"
+                    },
+                    if arranging {
+                        "Done arranging"
+                    } else {
+                        "Arrange: choose which outputs show here, their size and order"
+                    },
+                    arranging,
+                    true,
+                )
+                .size(px(28.0))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ui.arranging = !this.ui.arranging;
+                    this.box_menu = None;
+                    cx.notify();
+                })),
+            );
+        if arranging {
+            title = title.child(
+                div().absolute().right(px(36.0)).child(
+                    icon_button(
+                        "add-view",
+                        "plus",
+                        "Add an output or the next slide",
+                        false,
+                        true,
+                    )
+                    .size(px(28.0))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.box_menu = match this.box_menu {
+                            None => Some(0),
+                            Some(_) => None,
                         };
                         cx.notify();
-                    }))
-                    .child(label)
-                    .child(div().text_size(px(10.0)).child("\u{25be}")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .text_color(theme::mist())
-                    .child(detail),
-            )
-            .child(box_tool(
-                ElementId::Name(format!("box-up-{index}").into()),
-                "\u{25b2}",
-                index > 0,
-                "Move this box up",
-                cx,
-                move |this, cx| this.move_box(index, index - 1, cx),
-            ))
-            .child(box_tool(
-                ElementId::Name(format!("box-down-{index}").into()),
-                "\u{25bc}",
-                index + 1 < count,
-                "Move this box down",
-                cx,
-                move |this, cx| this.move_box(index, index + 1, cx),
-            ))
-            .child(box_tool(
-                ElementId::Name(format!("box-remove-{index}").into()),
-                "\u{00d7}",
-                true,
-                "Remove this box from the panel",
-                cx,
-                move |this, cx| {
-                    this.settings.update(cx, |s, cx| {
-                        s.update(
-                            |s| {
-                                if index < s.monitor_boxes.len() {
-                                    s.monitor_boxes.remove(index);
-                                }
-                            },
-                            cx,
-                        )
-                    })
-                },
-            ));
-        if menu_open {
-            title = title.child(
-                gpui::deferred(source_menu(outputs, cx, move |this, picked, cx| {
-                    this.settings.update(cx, |s, cx| {
-                        s.update(
-                            |s| {
-                                if let Some(slot) = s.monitor_boxes.get_mut(index) {
-                                    *slot = picked.key();
-                                }
-                            },
-                            cx,
-                        )
-                    });
-                }))
-                .with_priority(1),
+                    })),
+                ),
             );
         }
+        if self.box_menu.is_some() {
+            title = title.child(gpui::deferred(self.add_box_menu(&outputs, cx)).with_priority(1));
+        }
         div()
+            .flex_shrink_1()
+            .min_h(px(120.0))
+            .max_h(px(f32::from(self.viewport.height) * 0.56))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(title.flex_none())
+            .child(
+                div()
+                    .id("operator-view")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(pictures)
+                    .when(nothing, |d| {
+                        d.child(detail(
+                            "Nothing here yet. Click the button above to add your outputs.",
+                        ))
+                    }),
+            )
+    }
+
+    fn add_box_menu(&self, outputs: &[OutputInfo], cx: &mut Context<Self>) -> Div {
+        let mut menu = float().top(px(32.0)).right_0().w(px(230.0)).p_1();
+        let choices = outputs
+            .iter()
+            .map(|o| (Source::Output(o.id), "monitor", o.name.clone()))
+            .chain([(Source::Next, "skip-forward", "Next slide".to_string())]);
+        for (n, (source, picture, name)) in choices.enumerate() {
+            menu = menu.child(menu_row(format!("view-add-{n}"), picture, name).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    let outputs = this.outputs.read(cx).list();
+                    let mut boxes = this.view_boxes(&outputs, cx);
+                    let half = !boxes.is_empty();
+                    boxes.push(ViewBox { source, half });
+                    this.box_menu = None;
+                    this.set_boxes(boxes, cx);
+                }),
+            ));
+        }
+        menu
+    }
+
+    fn view_box(
+        &self,
+        index: usize,
+        view: ViewBox,
+        width: f32,
+        outputs: &[OutputInfo],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let inner = width - 4.0;
+        let area = size(px(inner), px(inner / slide::ASPECT));
+        let snapshot = self.live.read(cx).snapshot();
+        let output = match view.source {
+            Source::Output(id) => outputs.iter().find(|o| o.id == id),
+            Source::Next => None,
+        };
+        let (name, state, frame, canvas) = match view.source {
+            Source::Output(_) => {
+                let state = match output.map(|o| &o.status) {
+                    Some(Status::Live(_)) => "",
+                    Some(Status::Opening) => "Opening",
+                    Some(Status::Lost) => "Display lost",
+                    _ => "Off",
+                };
+                let live = state.is_empty() && snapshot.shows_slide();
+                (
+                    output.map(|o| o.name.clone()).unwrap_or_default(),
+                    state,
+                    if live && output.is_some_and(|o| o.shows_slides(cx)) {
+                        theme::warm_gold()
+                    } else {
+                        theme::line_strong()
+                    },
+                    self.output_canvas(output, area, cx),
+                )
+            }
+            Source::Next => (
+                "Next slide".to_string(),
+                "",
+                theme::line_strong(),
+                self.next_canvas(area, cx),
+            ),
+        };
+        let arranging = self.ui.arranging;
+        let ghost = name.clone();
+        let mut card = div()
+            .id(ElementId::Name(format!("view-{index}").into()))
+            .w(px(width))
             .flex_none()
             .flex()
             .flex_col()
             .gap_1()
-            .child(title)
             .child(
                 div()
                     .flex_none()
                     .p(px(2.0))
                     .rounded_md()
-                    .bg(frame_color)
+                    .bg(frame)
                     .child(canvas),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(12.0))
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(div().text_color(theme::mist()).child(state)),
+            );
+        if arranging {
+            card = card
+                .relative()
+                .cursor_grab()
+                .on_drag(BoxDrag(index), move |_, _, _, cx| {
+                    let name = ghost.clone();
+                    cx.new(|_| Ghost(name))
+                })
+                .drag_over::<BoxDrag>(|s, _, _, _| s.bg(theme::selected()))
+                .on_drop(cx.listener(move |this, drag: &BoxDrag, _, cx| {
+                    let outputs = this.outputs.read(cx).list();
+                    let mut boxes = this.view_boxes(&outputs, cx);
+                    if drag.0 < boxes.len() {
+                        let moved = boxes.remove(drag.0);
+                        boxes.insert(index.min(boxes.len()), moved);
+                        this.set_boxes(boxes, cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(6.0))
+                        .right(px(6.0))
+                        .flex()
+                        .rounded_md()
+                        .bg(theme::raised())
+                        .child(
+                            icon_button(
+                                format!("view-size-{index}"),
+                                if view.half { "maximize" } else { "columns-2" },
+                                if view.half {
+                                    "Full width"
+                                } else {
+                                    "Half width"
+                                },
+                                false,
+                                true,
+                            )
+                            .size(px(28.0))
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let outputs = this.outputs.read(cx).list();
+                                    let mut boxes = this.view_boxes(&outputs, cx);
+                                    if let Some(b) = boxes.get_mut(index) {
+                                        b.half = !b.half;
+                                    }
+                                    this.set_boxes(boxes, cx);
+                                },
+                            )),
+                        )
+                        .child(
+                            icon_button(
+                                format!("view-remove-{index}"),
+                                "x",
+                                "Take it out of the operator view. The output stays as it is.",
+                                false,
+                                true,
+                            )
+                            .size(px(28.0))
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let outputs = this.outputs.read(cx).list();
+                                    let mut boxes = this.view_boxes(&outputs, cx);
+                                    if index < boxes.len() {
+                                        boxes.remove(index);
+                                    }
+                                    this.set_boxes(boxes, cx);
+                                },
+                            )),
+                        ),
+                );
+        }
+        card
+    }
+
+    fn next_canvas(&self, area: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Div {
+        let presentation = self.document.read(cx).presentation().clone();
+        let next = self
+            .live
+            .read(cx)
+            .preview()
+            .and_then(|c| presentation.slide(c.item, c.slide));
+        match next {
+            Some(s) => {
+                let backdrop = self.slide_backdrop(s, cx);
+                slide::canvas_with_video(&s.elements, s.fill, backdrop, area)
+            }
+            None => slide::canvas(&[], None, area),
+        }
+    }
+
+    /// One lit icon per layer that shows something; a click clears it.
+    fn clear_bar(&self, cx: &mut Context<Self>) -> Div {
+        let snapshot = self.live.read(cx).snapshot();
+        let background = snapshot.background.is_some();
+        let slide = snapshot.shows_slide();
+        let overlays = !snapshot.overlays.is_empty();
+        let timers = self.timers.read(cx).any_on_screen();
+        let music = self.music.read(cx).active();
+        let any = background || slide || overlays || timers || music || snapshot.blanked;
+        div()
+            .flex_none()
+            .flex()
+            .gap(px(5.0))
+            .child(clear_button(
+                "clear-background",
+                "image",
+                "Clear the background (video, picture or web page). The words stay.",
+                background,
+                cx,
+                |this, cx| this.media.update(cx, |m, cx| m.clear_background(cx)),
+            ))
+            .child(clear_button(
+                "clear-slide",
+                "type",
+                "Clear the slide (C). The background keeps playing.",
+                slide,
+                cx,
+                |this, cx| {
+                    this.live
+                        .update(cx, |l, cx| l.apply(Command::ClearSlide, cx))
+                },
+            ))
+            .child(clear_button(
+                "clear-overlays",
+                "layers",
+                "Clear messages and logos",
+                overlays,
+                cx,
+                |this, cx| {
+                    this.live
+                        .update(cx, |l, cx| l.apply(Command::ClearOverlays, cx))
+                },
+            ))
+            .child(clear_button(
+                "clear-music",
+                "music",
+                "Stop the music",
+                music,
+                cx,
+                |_, _| {},
+            ))
+            .child(clear_button(
+                "clear-timers",
+                "timer",
+                "Take timers off the audience\u{2019}s screens. They keep counting on stage.",
+                timers,
+                cx,
+                |this, cx| this.timers.update(cx, |t, cx| t.clear_screen(cx)),
+            ))
+            .child(clear_button(
+                "black",
+                "monitor-off",
+                "Black (B): turns the screens black without clearing anything. Press again to \
+                 bring them back.",
+                snapshot.blanked,
+                cx,
+                |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
+            ))
+            .child(
+                div()
+                    .id("clear-all")
+                    .flex_1()
+                    .min_w(px(66.0))
+                    .h(px(38.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::line_strong())
+                    .bg(theme::raised())
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .when(!any, |d| d.text_color(theme::slate()))
+                    .when(any, |d| {
+                        d.cursor_pointer().hover(|s| s.border_color(theme::mist()))
+                    })
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                            "Clear everything: background, slide, messages, music and timers"
+                                .into(),
+                            cx,
+                        )
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_all(cx)))
+                    .child("Clear all"),
             )
     }
 
-    fn add_box(&self, cx: &mut Context<Self>) -> Div {
-        let open = self.box_menu == Some(ADD);
-        let mut holder = div().relative().flex_none().child(
-            div()
-                .id("box-add")
-                .py_2()
-                .flex()
-                .justify_center()
-                .rounded_md()
-                .border_1()
-                .border_dashed()
-                .border_color(theme::line_strong())
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .cursor_pointer()
-                .hover(|s| {
-                    s.border_color(theme::mist())
-                        .text_color(theme::soft_white())
-                })
-                .tooltip(|_, cx| {
-                    tooltip_view(
-                        "Add a box showing an output or the next slide. You can add the same \
-                         one twice."
-                            .into(),
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.box_menu = if this.box_menu == Some(ADD) {
-                        None
-                    } else {
-                        Some(ADD)
-                    };
-                    cx.notify();
-                }))
-                .child("+ Add box"),
-        );
-        if open {
-            holder = holder.child(
-                gpui::deferred(source_menu(
-                    &self.outputs.read(cx).list(),
-                    cx,
-                    |this, picked, cx| {
-                        this.settings.update(cx, |s, cx| {
-                            s.update(|s| s.monitor_boxes.push(picked.key()), cx)
-                        });
-                    },
-                ))
-                .with_priority(1),
-            );
-        }
-        holder
+    pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
+        self.timers.update(cx, |t, cx| t.clear_screen(cx));
+        self.media.update(cx, |m, cx| m.clear_background(cx));
+        self.live.update(cx, |l, cx| l.apply(Command::ClearAll, cx));
+        cx.notify();
     }
 
-    /// What an output with `role` shows now, drawn `area` big.
+    fn step_buttons(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .gap_2()
+            .child(
+                push_button("step-back", None, "Back", false)
+                    .h(px(42.0))
+                    .w(px(100.0))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.live.update(cx, |l, cx| l.apply(Command::Previous, cx))
+                    })),
+            )
+            .child(
+                push_button("step-next", None, "Next slide", true)
+                    .h(px(42.0))
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.live.update(cx, |l, cx| l.take(cx));
+                    })),
+            )
+    }
+
+    /// The slide that comes next, small, with its name.
+    fn next_preview(&self, cx: &mut Context<Self>) -> Div {
+        let presentation = self.document.read(cx).presentation().clone();
+        let next = self.live.read(cx).preview();
+        let words = next.map_or("Nothing after this slide".to_string(), |c| {
+            crate::present::describe_slide(&presentation, c)
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                self.next_canvas(size(px(104.0), px(104.0 / slide::ASPECT)), cx)
+                    .flex_none()
+                    .rounded_sm(),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(crate::ui::heading("Next"))
+                    .child(div().text_size(px(13.0)).child(words)),
+            )
+    }
+
+    fn side_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.ui.side_tab;
+        let mut tabs = tab_row();
+        for (which, picture, name) in [
+            (SideTab::Timers, "timer", "Timers"),
+            (SideTab::Actions, "zap", "Actions"),
+            (SideTab::Messages, "message-square", "Messages"),
+        ] {
+            tabs = tabs.child(
+                tab(format!("side-{name}"), Some(picture), name, chosen == which).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.ui.side_tab = which;
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+        let (list, section) = match chosen {
+            SideTab::Timers => (self.timer_rows(cx), Section::Timers),
+            SideTab::Actions => (self.action_rows(cx), Section::Actions),
+            SideTab::Messages => (self.message_rows(cx), Section::Messages),
+        };
+        div()
+            .flex_1()
+            .min_h(px(130.0))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(tabs)
+            .child(
+                div()
+                    .id("side-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list)
+                    .child(
+                        div()
+                            .id("side-setup")
+                            .py_2()
+                            .text_size(px(12.0))
+                            .text_color(theme::mist())
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(theme::soft_white()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.ui.section = section;
+                                this.screen = Screen::Library;
+                                cx.notify();
+                            }))
+                            .child("Set these up in Library\u{2026}"),
+                    ),
+            )
+    }
+
+    fn timer_rows(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col();
+        for timer in self.timers.read(cx).list() {
+            let id = timer.id;
+            let on = timer.on_screen;
+            list = list.child(
+                side_row(
+                    timer.name.clone(),
+                    timer.text.clone(),
+                    timer.running,
+                    timer.overtime,
+                )
+                .child(
+                    icon_button(
+                        format!("timer-reset-{id}"),
+                        "skip-back",
+                        "Back to the start",
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.timers.update(cx, |t, cx| t.reset(id, cx))
+                    })),
+                )
+                .child(
+                    icon_button(
+                        format!("timer-screen-{id}"),
+                        "monitor",
+                        if on {
+                            "On the audience\u{2019}s screens. Click to take it off."
+                        } else {
+                            "Show it to the audience too. Stage screens always show it."
+                        },
+                        on,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.timers.update(cx, |t, cx| t.toggle_screen(id, cx))
+                    })),
+                )
+                .child(
+                    icon_button(
+                        format!("timer-run-{id}"),
+                        if timer.running { "pause" } else { "play" },
+                        if timer.running { "Pause" } else { "Start" },
+                        timer.running,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
+                    })),
+                ),
+            );
+        }
+        list
+    }
+
+    fn action_rows(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col();
+        let sequences = self.sequences.read(cx);
+        let rows: Vec<_> = sequences
+            .list()
+            .iter()
+            .map(|s| {
+                let state = match (sequences.run_of(s.id), sequences.wait_left_ms(s.id)) {
+                    (Some(_), Some(left)) => format!("Waiting {} s", left / 1000 + 1),
+                    (Some(run), None) => {
+                        if run.state() == lucerna_core::RunState::WaitingForGo {
+                            "Waiting for you: click to go on".into()
+                        } else {
+                            "Running".into()
+                        }
+                    }
+                    (None, _) => match sequences.outcome(s.id) {
+                        Some(outcome) => outcome.to_string(),
+                        None if s.steps.len() == 1 => "1 step".into(),
+                        None => format!("{} steps", s.steps.len()),
+                    },
+                };
+                let held = sequences
+                    .run_of(s.id)
+                    .is_some_and(|r| r.state() == lucerna_core::RunState::WaitingForGo);
+                (
+                    s.id,
+                    s.name.clone(),
+                    state,
+                    sequences.run_of(s.id).is_some(),
+                    held,
+                )
+            })
+            .collect();
+        if rows.is_empty() {
+            return list.child(detail("No actions yet.").py_2());
+        }
+        for (id, name, state, running, held) in rows {
+            list = list.child(
+                side_row(name, state, running, false)
+                    .when(running, |d| {
+                        d.child(
+                            icon_button(format!("action-stop-{id}"), "square", "Stop", false, true)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.sequences.update(cx, |s, cx| s.stop(id, cx))
+                                })),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            format!("action-run-{id}"),
+                            "play",
+                            if held { "Go on" } else { "Run" },
+                            held,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sequences
+                                .update(cx, |s, cx| if held { s.go(id, cx) } else { s.run(id, cx) })
+                        })),
+                    ),
+            );
+        }
+        list
+    }
+
+    fn message_rows(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col();
+        let messages = self.settings.read(cx).get().messages.clone();
+        let shown: Vec<u32> = self
+            .live
+            .read(cx)
+            .snapshot()
+            .overlays
+            .iter()
+            .map(|o| o.id)
+            .collect();
+        if messages.is_empty() {
+            return list.child(detail("No messages yet.").py_2());
+        }
+        for message in messages {
+            let id = message.id;
+            let on = shown.contains(&id);
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(theme::line())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(message.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .text_size(px(12.0))
+                                    .text_color(theme::mist())
+                                    .child(self.field(
+                                        Field::MessageText(id),
+                                        &message.text,
+                                        "Type the message",
+                                        cx,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        icon_button(
+                            format!("message-{id}"),
+                            if on { "eye-off" } else { "eye" },
+                            if on { "Take it off" } else { "Show it" },
+                            on,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if on {
+                                this.live
+                                    .update(cx, |l, cx| l.apply(Command::HideOverlay(id), cx));
+                            } else {
+                                crate::messages::show(&this.live, &this.settings, id, cx);
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            );
+        }
+        list
+    }
+
     /// A small copy of what `output` shows, drawn from its layout at the
     /// shape of its resolution.
     pub(crate) fn output_canvas(
@@ -504,9 +811,11 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let snapshot = self.live.read(cx).snapshot();
-        let layout = lucerna_core::layout(
+        let layout = crate::layouts::find(
             output.map_or(lucerna_core::DEFAULT_LAYOUT, |o| o.layout.as_str()),
+            cx,
         );
+        let outputs = self.outputs.read(cx).layouts(cx);
         let backdrop = if snapshot.blanked {
             None
         } else {
@@ -527,115 +836,69 @@ impl OperatorWindow {
                     snapshot: &snapshot,
                     backdrop,
                     timers: &timers,
+                    outputs: &outputs,
                 },
                 screen,
             ))
     }
-
-    fn move_box(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, cx| {
-            s.update(
-                |s| {
-                    if from < s.monitor_boxes.len() && to < s.monitor_boxes.len() {
-                        s.monitor_boxes.swap(from, to);
-                    }
-                },
-                cx,
-            )
-        });
-    }
 }
 
-/// The list of sources, as a menu below its button.
-fn source_menu(
-    outputs: &[OutputInfo],
-    cx: &mut Context<OperatorWindow>,
-    pick: impl Fn(&mut OperatorWindow, Source, &mut Context<OperatorWindow>) + Clone + 'static,
-) -> Stateful<Div> {
-    let mut menu = div()
-        .id("box-menu")
-        .absolute()
-        .top(px(36.0))
-        .left_0()
-        .w(px(200.0))
+/// A row of the Timers and Actions tabs: name, state, then its buttons.
+fn side_row(name: String, state: String, lit: bool, late: bool) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
         .py_1()
-        .rounded_md()
-        .bg(theme::raised())
-        .border_1()
-        .border_color(theme::line_strong())
-        .shadow_lg()
-        .occlude();
-    let sources = outputs
-        .iter()
-        .map(|o| {
-            (
-                Source::Output(o.id),
-                format!(
-                    "{} ({})",
-                    o.name,
-                    lucerna_core::layout(&o.layout).name.to_lowercase()
-                ),
-            )
-        })
-        .chain([
-            (Source::Next, "Next slide".to_string()),
-            (Source::Mixer, "Mixer".to_string()),
-            (Source::Timers, "Timers".to_string()),
-            (Source::Sequences, "Sequences".to_string()),
-            (Source::Variables, "Variables".to_string()),
-        ]);
-    for (source, label) in sources {
-        let pick = pick.clone();
-        menu = menu.child(
+        .border_b_1()
+        .border_color(theme::line())
+        .child(
             div()
-                .id(ElementId::Name(format!("box-menu-{}", source.key()).into()))
-                .px_3()
-                .py_1()
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::line()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.box_menu = None;
-                    pick(this, source, cx);
-                    cx.notify();
-                }))
-                .child(label),
-        );
-    }
-    menu
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .text_color(if late {
+                            theme::alert()
+                        } else if lit {
+                            theme::warm_gold()
+                        } else {
+                            theme::mist()
+                        })
+                        .child(state),
+                ),
+        )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn clear_button(
     id: &'static str,
-    label: &'static str,
-    key: &'static str,
-    on: bool,
-    enabled: bool,
+    picture: &'static str,
     tip: &'static str,
+    on: bool,
     cx: &mut Context<OperatorWindow>,
     run: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
 ) -> Stateful<Div> {
+    // Black is a switch, so it works while it is off too.
+    let enabled = on || id == "black";
     div()
         .id(id)
-        .flex_1()
-        .h(px(42.0))
+        .size(px(38.0))
+        .flex_none()
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
         .rounded_md()
         .border_1()
-        .text_size(px(11.5))
-        .font_weight(FontWeight::SEMIBOLD)
+        .border_color(if on {
+            theme::warm_gold()
+        } else {
+            theme::line_strong()
+        })
+        .when(on, |d| d.bg(theme::warm_gold()))
         .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
-        .when(on, |d| {
-            d.bg(theme::warm_gold())
-                .border_color(theme::warm_gold())
-                .text_color(theme::midnight_navy())
-        })
-        .when(!on, |d| {
-            d.bg(theme::raised()).border_color(theme::line_strong())
-        })
         .when(enabled, |d| {
             d.cursor_pointer()
                 .hover(|s| s.border_color(theme::mist()))
@@ -644,39 +907,15 @@ fn clear_button(
                     cx.notify();
                 }))
         })
-        .when(!enabled, |d| d.text_color(theme::slate()))
-        .child(label)
-        .children((!key.is_empty()).then(|| {
-            div()
-                .text_size(px(10.0))
-                .font_weight(FontWeight::NORMAL)
-                .opacity(0.7)
-                .child(key)
-        }))
-}
-
-fn box_tool(
-    id: ElementId,
-    label: &'static str,
-    enabled: bool,
-    tip: &'static str,
-    cx: &mut Context<OperatorWindow>,
-    run: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px_1()
-        .text_size(px(11.0))
-        .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
-        .when(enabled, |d| {
-            d.text_color(theme::mist())
-                .cursor_pointer()
-                .hover(|s| s.text_color(theme::soft_white()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    run(this, cx);
-                    cx.notify();
-                }))
-        })
-        .when(!enabled, |d| d.text_color(theme::line_strong()))
-        .child(label)
+        .child(icon(
+            picture,
+            18.0,
+            if on {
+                theme::ink()
+            } else if enabled {
+                theme::mist()
+            } else {
+                theme::slate()
+            },
+        ))
 }

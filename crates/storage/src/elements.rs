@@ -2,8 +2,8 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat,
-    Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
+    BoxContent, Color, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect,
+    Run, RunFormat, Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,64 @@ pub struct ElementData {
     /// placeholder it is; missing for the slide's own elements.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<SlotData>,
+    /// On a stage layout: what the box shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceData>,
+}
+
+/// What a box of a stage layout shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourceData {
+    /// Its kind, such as "next_text".
+    pub kind: String,
+    /// The text box, timer or output it names, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub which: Option<u32>,
+}
+
+impl SourceData {
+    fn from_core(content: &BoxContent) -> Self {
+        let (kind, which) = match content {
+            BoxContent::Slide => ("slide", None),
+            BoxContent::CurrentSlide => ("current_slide", None),
+            BoxContent::NextSlide => ("next_slide", None),
+            BoxContent::CurrentText { text_box } => ("current_text", text_box.map(|n| n as u32)),
+            BoxContent::NextText { text_box } => ("next_text", text_box.map(|n| n as u32)),
+            BoxContent::Notes => ("notes", None),
+            BoxContent::Clock => ("clock", None),
+            BoxContent::ItemName => ("item_name", None),
+            BoxContent::AudienceStatus => ("audience_status", None),
+            BoxContent::Timers => ("timers", None),
+            BoxContent::ScreenTimers => ("screen_timers", None),
+            BoxContent::Timer(id) => ("timer", Some(*id)),
+            BoxContent::OutputCopy(id) => ("output", Some(*id)),
+        };
+        SourceData {
+            kind: kind.into(),
+            which,
+        }
+    }
+
+    /// `None` for a kind a newer version added.
+    fn into_core(self) -> Option<BoxContent> {
+        let text_box = self.which.map(|n| n as usize);
+        Some(match self.kind.as_str() {
+            "slide" => BoxContent::Slide,
+            "current_slide" => BoxContent::CurrentSlide,
+            "next_slide" => BoxContent::NextSlide,
+            "current_text" => BoxContent::CurrentText { text_box },
+            "next_text" => BoxContent::NextText { text_box },
+            "notes" => BoxContent::Notes,
+            "clock" => BoxContent::Clock,
+            "item_name" => BoxContent::ItemName,
+            "audience_status" => BoxContent::AudienceStatus,
+            "timers" => BoxContent::Timers,
+            "screen_timers" => BoxContent::ScreenTimers,
+            "timer" => BoxContent::Timer(self.which?),
+            "output" => BoxContent::OutputCopy(self.which?),
+            _ => return None,
+        })
+    }
 }
 
 /// What an element is to a template.
@@ -131,6 +189,36 @@ pub struct RunData {
     /// Underlined.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
+}
+
+impl RunData {
+    /// Words as stored.
+    pub fn from_core(run: &Run) -> Self {
+        RunData {
+            text: run.text.clone(),
+            font: run.format.font.clone(),
+            size: run.format.size,
+            color: run.format.color.map(Color::to_hex),
+            bold: run.format.bold,
+            italic: run.format.italic,
+            underline: run.format.underline,
+        }
+    }
+
+    /// Words the app uses.
+    pub fn into_core(self) -> Run {
+        Run {
+            text: self.text,
+            format: RunFormat {
+                font: self.font,
+                size: self.size,
+                color: self.color.as_deref().and_then(Color::from_hex),
+                bold: self.bold,
+                italic: self.italic,
+                underline: self.underline,
+            },
+        }
+    }
 }
 
 /// A text box's look as stored; missing fields take the defaults.
@@ -341,20 +429,7 @@ impl ElementData {
                 let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
                 KindData::Text {
                     text: text.text(),
-                    runs: formatted.then(|| {
-                        text.runs
-                            .iter()
-                            .map(|r| RunData {
-                                text: r.text.clone(),
-                                font: r.format.font.clone(),
-                                size: r.format.size,
-                                color: r.format.color.map(Color::to_hex),
-                                bold: r.format.bold,
-                                italic: r.format.italic,
-                                underline: r.format.underline,
-                            })
-                            .collect()
-                    }),
+                    runs: formatted.then(|| text.runs.iter().map(RunData::from_core).collect()),
                     style: TextStyleData::from(&text.style),
                 }
             }
@@ -393,6 +468,7 @@ impl ElementData {
                 Slot::Design => SlotData::Design,
                 Slot::Placeholder(name) => SlotData::Placeholder(name.clone()),
             }),
+            source: element.source.as_ref().map(SourceData::from_core),
         }
     }
 
@@ -403,20 +479,7 @@ impl ElementData {
             KindData::Text { text, runs, style } => {
                 let mut text_box = TextBox {
                     runs: match runs {
-                        Some(runs) => runs
-                            .into_iter()
-                            .map(|r| Run {
-                                text: r.text,
-                                format: RunFormat {
-                                    font: r.font,
-                                    size: r.size,
-                                    color: r.color.as_deref().and_then(Color::from_hex),
-                                    bold: r.bold,
-                                    italic: r.italic,
-                                    underline: r.underline,
-                                },
-                            })
-                            .collect(),
+                        Some(runs) => runs.into_iter().map(RunData::into_core).collect(),
                         None => vec![Run::plain(text)],
                     },
                     style: style.into(),
@@ -472,6 +535,7 @@ impl ElementData {
                 SlotData::Design => Slot::Design,
                 SlotData::Placeholder(name) => Slot::Placeholder(name),
             }),
+            source: self.source.and_then(SourceData::into_core),
         }
     }
 }
@@ -536,6 +600,7 @@ mod tests {
         shape.locked = true;
         shape.group = Some(2);
         shape.slot = Some(Slot::Placeholder("Words".into()));
+        shape.source = Some(BoxContent::NextText { text_box: Some(1) });
         let elements = vec![
             Element::new(ElementKind::Text(words), Rect::FULL),
             Element::new(ElementKind::Picture(picture), Rect::FULL),

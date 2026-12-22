@@ -6,18 +6,27 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod actions_screen;
+mod background_bar;
 mod demo;
+mod design_pages;
+mod designer;
 mod docks;
 mod document;
 mod file_actions;
 mod folders;
 mod fonts;
+mod icons;
 mod layout_view;
+mod layouts;
+mod library_lists;
+mod library_screen;
 mod live;
-mod loop_controls;
 mod media;
 mod media_library;
+mod messages;
 mod monitors;
+mod music;
 mod operator;
 mod output_window;
 mod outputs;
@@ -28,8 +37,8 @@ mod platform_windows;
 mod prepare;
 mod present;
 mod remote;
+mod run_list;
 mod sequences;
-mod sequences_panel;
 mod settings;
 mod shell;
 mod slide;
@@ -38,9 +47,8 @@ mod sound_screen;
 mod text_edit;
 mod theme;
 mod timers;
-mod timers_panel;
+mod ui;
 mod variables;
-mod variables_panel;
 
 use gpui::{
     App, Bounds, KeyBinding, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions,
@@ -88,100 +96,112 @@ fn main() {
     if let Some(code) = lucerna_media::web::run_helper_process() {
         std::process::exit(code);
     }
-    gpui_platform::application().run(|cx: &mut App| {
-        if let Err(error) = fonts::load(cx) {
-            eprintln!("Could not load the bundled fonts, using the system font: {error}");
-        }
-        cx.set_quit_mode(QuitMode::Explicit);
+    gpui_platform::application()
+        .with_assets(icons::Assets)
+        .run(|cx: &mut App| {
+            if let Err(error) = fonts::load(cx) {
+                eprintln!("Could not load the bundled fonts, using the system font: {error}");
+            }
+            cx.set_quit_mode(QuitMode::Explicit);
 
-        let settings = cx.new(|_| AppSettings::load());
-        let presentation = demo::presentation();
-        let live = cx.new(|_| Live::new(presentation.clone()));
-        let document = cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
-        let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
-        picture_watch::start(document.clone(), cx);
-        variables::load(&live, &settings, cx);
-        let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
-        let outputs = cx.new(|cx| {
-            Outputs::new(
-                live.clone(),
-                media.clone(),
-                settings.clone(),
-                timers.clone(),
-                cx,
-            )
-        });
-        let sequences = cx.new(|cx| {
-            sequences::Sequences::new(
-                live.clone(),
-                media.clone(),
-                timers.clone(),
-                settings.clone(),
-                cx,
-            )
-        });
-        let remote = cx.new(|cx| {
-            remote::Remote::new(
-                live.clone(),
-                media.clone(),
-                settings.clone(),
-                timers.clone(),
-                cx,
-            )
-        });
-        bind_keys(cx, &live, &media);
-
-        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Lucerna Presenter".into()),
-                ..Default::default()
-            }),
-            window_min_size: Some(size(px(960.0), px(600.0))),
-            app_id: Some("lucerna-presenter".into()),
-            ..Default::default()
-        };
-        let operator_live = live.clone();
-        let operator_outputs = outputs.clone();
-        let operator_media = media.clone();
-        cx.open_window(options, move |window, cx| {
-            let closing = document.clone();
-            window.on_window_should_close(cx, move |window, cx| {
-                if closing.read(cx).dirty() {
-                    file_actions::confirm_then(closing.clone(), window, cx, |cx| cx.quit());
-                    false
-                } else {
-                    cx.quit();
-                    true
-                }
+            layouts::load(cx);
+            let settings = cx.new(|_| AppSettings::load());
+            let presentation = demo::presentation();
+            let live = cx.new(|_| Live::new(presentation.clone()));
+            let document =
+                cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
+            let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
+            picture_watch::start(document.clone(), cx);
+            variables::load(&live, &settings, cx);
+            let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
+            let outputs = cx.new(|cx| {
+                Outputs::new(
+                    live.clone(),
+                    media.clone(),
+                    settings.clone(),
+                    timers.clone(),
+                    cx,
+                )
             });
-            let recovering = document.clone();
-            window.defer(cx, move |window, cx| {
-                file_actions::offer_recovery(recovering, window, cx)
-            });
-            let view = cx.new(|cx| {
-                OperatorWindow::new(
-                    operator::Parts {
-                        live: operator_live,
-                        outputs: operator_outputs,
-                        media: operator_media,
-                        document,
-                        settings,
-                        remote,
-                        timers,
-                        sequences,
+            let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
+            let sequences = cx.new(|cx| {
+                sequences::Sequences::new(
+                    sequences::Doers {
+                        live: live.clone(),
+                        media: media.clone(),
+                        timers: timers.clone(),
+                        settings: settings.clone(),
+                        music: music.clone(),
+                        outputs: outputs.clone(),
+                        document: document.clone(),
                     },
                     cx,
                 )
             });
-            let focus = view.read(cx).focus.clone();
-            window.focus(&focus, cx);
-            view
-        })
-        .detach();
-        cx.activate(true);
-    });
+            let remote = cx.new(|cx| {
+                remote::Remote::new(
+                    live.clone(),
+                    media.clone(),
+                    settings.clone(),
+                    timers.clone(),
+                    cx,
+                )
+            });
+            bind_keys(cx, &live, &media);
+
+            let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Lucerna Presenter".into()),
+                    ..Default::default()
+                }),
+                window_min_size: Some(size(px(960.0), px(600.0))),
+                app_id: Some("lucerna-presenter".into()),
+                ..Default::default()
+            };
+            let operator_live = live.clone();
+            let operator_outputs = outputs.clone();
+            let operator_media = media.clone();
+            cx.open_window(options, move |window, cx| {
+                let closing = document.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    closing.update(cx, |d, cx| d.flush(cx));
+                    if closing.read(cx).dirty() {
+                        file_actions::save_then(closing.clone(), window, cx, |cx| cx.quit());
+                        false
+                    } else {
+                        cx.quit();
+                        true
+                    }
+                });
+                let recovering = document.clone();
+                window.defer(cx, move |window, cx| {
+                    file_actions::offer_recovery(recovering, window, cx)
+                });
+                let view = cx.new(|cx| {
+                    OperatorWindow::new(
+                        operator::Parts {
+                            live: operator_live,
+                            outputs: operator_outputs,
+                            media: operator_media,
+                            document,
+                            settings,
+                            remote,
+                            timers,
+                            sequences,
+                            music,
+                        },
+                        cx,
+                    )
+                });
+                let focus = view.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                view
+            })
+            .detach();
+            cx.activate(true);
+        });
 }
 
 /// The modifier for file shortcuts: Command on macOS, Ctrl elsewhere.

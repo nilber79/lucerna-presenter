@@ -389,7 +389,7 @@ fn common_suffix(a: &str, b: &str) -> usize {
 }
 
 /// How a picture fills its box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PictureFit {
     /// Covers the whole box; edges may be cut off.
     #[default]

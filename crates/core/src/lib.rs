@@ -25,15 +25,18 @@ pub use design::{
     Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, Shape,
     ShapeKind, TextBox, TextStyle, VAlign,
 };
-pub use engine::{Command, Cursor, Engine, EngineError, Event, LiveSnapshot};
-pub use layout::{BoxContent, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
+pub use engine::{Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot, Overlay};
+pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
-    Element, ElementKind, Item, ItemId, MediaRef, Presentation, PresentationId, Rect, Slide,
-    SlideId,
+    AtEnd, Cue, Element, ElementKind, Item, ItemId, ItemKind, MediaRef, Presentation,
+    PresentationId, Rect, Slide, SlideId,
 };
 pub use playlist::Playlist;
-pub use projection::{AudienceView, StageSlide, StageView, fill};
-pub use sequence::{RunState, Sequence, SequenceRun, Step, may_run_alone};
-pub use song::{ParsedSong, Song, SongPart, SongSlide, parts_from_text};
-pub use template::{Slot, Template, WORDS, main_text};
+pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};
+pub use sequence::{EVERY_DAY, RunState, Sequence, SequenceRun, Step, Trigger, may_run_alone};
+pub use song::{
+    Credits, NamedArrangement, ParsedSong, PartExtra, Song, SongDetails, SongPart, SongSlide,
+    parts_from_text,
+};
+pub use template::{CREDITS, Slot, Template, WORDS, main_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};

@@ -18,7 +18,8 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme;
+use crate::{slide::CaretRow, theme};
+use lucerna_core::TextBox;
 
 actions!(
     text_edit,
@@ -97,6 +98,8 @@ pub enum EditorEvent {
     /// The keyboard goes back to the screen (see
     /// [`TextEditor::return_focus_to`]).
     Done,
+    /// Enter in a one-line box, before its [`EditorEvent::Done`].
+    Entered,
     /// The box lost the keyboard, for whatever reason.
     Left,
 }
@@ -123,6 +126,14 @@ pub struct TextEditor {
     /// The x the cursor keeps when moving up and down past short lines.
     goal_x: Option<Pixels>,
     drawn: Option<Drawn>,
+    /// The text box of a slide whose words are typed right on it, and the
+    /// slide's height: the slide draws the words, this only the cursor and
+    /// the selection.
+    on_slide: Option<(TextBox, f32)>,
+    /// Where the slide drew the words.
+    rows: Vec<CaretRow>,
+    /// A click that started the typing, to put the cursor there.
+    first_click: Option<Point<Pixels>>,
     /// Where the keyboard goes on Escape.
     return_focus: Option<FocusHandle>,
     _blur: Option<Subscription>,
@@ -160,6 +171,9 @@ impl TextEditor {
             is_selecting: false,
             goal_x: None,
             drawn: None,
+            on_slide: None,
+            rows: Vec::new(),
+            first_click: None,
             return_focus: None,
             _blur: None,
         }
@@ -191,13 +205,32 @@ impl TextEditor {
         cx.notify();
     }
 
-    /// Whether the box has the keyboard.
+    /// Types on a slide: `text` is the box as the slide shows it, on a slide
+    /// `slide_h` pixels tall.
+    pub fn set_on_slide(&mut self, text: TextBox, slide_h: f32) {
+        self.on_slide = Some((text, slide_h));
+    }
+
+    /// Puts the cursor where the click that started the typing was, or
+    /// selects everything.
+    pub fn begin_at(&mut self, click: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        self.first_click = click;
+        self.selected_range = if click.is_some() {
+            0..0
+        } else {
+            0..self.content.len()
+        };
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
     /// The selected bytes of [`TextEditor::text`]; empty when only the
     /// cursor is there.
     pub fn selection(&self) -> Range<usize> {
         self.selected_range.clone()
     }
 
+    /// Whether the box has the keyboard.
     pub fn is_focused(&self, window: &Window) -> bool {
         self.focus_handle.is_focused(window)
     }
@@ -351,6 +384,7 @@ impl TextEditor {
         if self.multiline {
             self.replace_text_in_range(None, "\n", window, cx);
         } else {
+            cx.emit(EditorEvent::Entered);
             self.finish(window, cx);
         }
     }
@@ -442,6 +476,10 @@ impl TextEditor {
 
     /// Where `offset` is drawn, relative to the box's text area.
     fn point_for_offset(&self, offset: usize) -> Option<Point<Pixels>> {
+        if self.on_slide.is_some() {
+            let (row, x) = self.slide_place(offset)?;
+            return Some(point(px(x), px(self.rows[row].top)));
+        }
         let drawn = self.drawn.as_ref()?;
         let index = drawn
             .lines
@@ -453,19 +491,51 @@ impl TextEditor {
         Some(point(at.x, *top + at.y))
     }
 
+    /// The row and x of `offset` on the slide.
+    fn slide_place(&self, offset: usize) -> Option<(usize, f32)> {
+        self.rows.iter().enumerate().rev().find_map(|(n, row)| {
+            let first = row.stops.first()?;
+            (first.0 <= offset).then(|| {
+                let at = row.stops.iter().rev().find(|s| s.0 <= offset);
+                (n, at.map_or(first.1, |s| s.1))
+            })
+        })
+    }
+
+    /// The offset nearest `x` in a row on the slide.
+    fn slide_offset(&self, row: usize, x: f32) -> usize {
+        self.rows
+            .get(row)
+            .and_then(|r| {
+                r.stops
+                    .iter()
+                    .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+            })
+            .map_or(self.content.len(), |s| s.0)
+    }
+
     /// The offset nearest a point in window coordinates.
     fn offset_for_point(&self, position: Point<Pixels>) -> usize {
         let Some(drawn) = self.drawn.as_ref() else {
             return self.content.len();
         };
         let local = position - drawn.bounds.origin;
-        if local.y < px(0.) {
+        if local.y < px(0.) && self.on_slide.is_none() {
             return 0;
         }
         self.offset_for_local(local)
     }
 
     fn offset_for_local(&self, local: Point<Pixels>) -> usize {
+        if self.on_slide.is_some() {
+            let y = f32::from(local.y);
+            let row = self
+                .rows
+                .iter()
+                .position(|r| y < r.top + r.height)
+                .unwrap_or(self.rows.len().saturating_sub(1));
+            return self.slide_offset(row, f32::from(local.x));
+        }
         let Some(drawn) = self.drawn.as_ref() else {
             return self.content.len();
         };
@@ -485,6 +555,17 @@ impl TextEditor {
     /// The offset one row up (`-1`) or down (`1`) from the cursor.
     fn vertical(&mut self, direction: i32) -> usize {
         let cursor = self.cursor_offset();
+        if self.on_slide.is_some() {
+            let Some((row, at)) = self.slide_place(cursor) else {
+                return cursor;
+            };
+            let x = f32::from(*self.goal_x.get_or_insert(px(at)));
+            return match row.checked_add_signed(direction as isize) {
+                None => 0,
+                Some(row) if row >= self.rows.len() => self.content.len(),
+                Some(row) => self.slide_offset(row, x),
+            };
+        }
         let (Some(at), Some(line_height)) = (
             self.point_for_offset(cursor),
             self.drawn.as_ref().map(|d| d.line_height),
@@ -681,6 +762,52 @@ impl EntityInputHandler for TextEditor {
     }
 }
 
+impl TextEditor {
+    /// The selection and the cursor on a slide.
+    fn slide_marks(&self, bounds: Bounds<Pixels>, line_height: Pixels) -> Prepaint {
+        let selected = &self.selected_range;
+        let spot = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+        let mut selection = Vec::new();
+        if !selected.is_empty() {
+            for (n, row) in self.rows.iter().enumerate() {
+                let Some(first) = row.stops.first() else {
+                    continue;
+                };
+                // A row ends where the next one starts.
+                let end = self
+                    .rows
+                    .get(n + 1)
+                    .and_then(|r| r.stops.first())
+                    .map_or(self.content.len(), |s| s.0);
+                if selected.end <= first.0 || selected.start >= end.max(first.0 + 1) {
+                    continue;
+                }
+                let inside = |s: &&(usize, f32)| s.0 >= selected.start && s.0 <= selected.end;
+                let from = row.stops.iter().find(inside).map_or(first.1, |s| s.1);
+                let to = row.stops.iter().rev().find(inside).map_or(from, |s| s.1);
+                selection.push(Bounds::from_corners(
+                    spot(from, row.top),
+                    spot(to.max(from + 3.0), row.top + row.height),
+                ));
+            }
+        }
+        let cursor = selected
+            .is_empty()
+            .then(|| self.slide_place(self.cursor_offset()))
+            .flatten()
+            .map(|(row, x)| {
+                let row = &self.rows[row];
+                Bounds::from_corners(spot(x - 1.0, row.top), spot(x + 1.0, row.top + row.height))
+            });
+        Prepaint {
+            lines: Vec::new(),
+            selection,
+            cursor,
+            line_height,
+        }
+    }
+}
+
 /// Draws a text box's text, selection and cursor.
 struct TextElement {
     editor: Entity<TextEditor>,
@@ -767,6 +894,10 @@ impl Element for TextElement {
         let multiline = editor.multiline;
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        if editor.on_slide.is_some() {
+            style.size.height = relative(1.).into();
+            return (window.request_layout(style, [], cx), ());
+        }
         if !multiline {
             style.size.height = window.line_height().into();
             return (window.request_layout(style, [], cx), ());
@@ -795,6 +926,22 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let line_height = window.line_height();
+        if let Some((text, slide_h)) = self.editor.read(cx).on_slide.clone() {
+            let rows = crate::slide::caret_rows(&text, bounds.size, slide_h, window);
+            return self.editor.update(cx, |editor, _| {
+                editor.rows = rows;
+                editor.drawn = Some(Drawn {
+                    bounds,
+                    line_height,
+                    lines: Vec::new(),
+                });
+                if let Some(click) = editor.first_click.take() {
+                    let at = editor.offset_for_point(click);
+                    editor.selected_range = at..at;
+                }
+                editor.slide_marks(bounds, line_height)
+            });
+        }
         let (lines, kept, empty) = {
             let editor = self.editor.read(cx);
             let empty = editor.content.is_empty();
@@ -929,7 +1076,8 @@ impl Render for TextEditor {
             }));
         }
         let focused = self.focus_handle.is_focused(window);
-        div()
+        let on_slide = self.on_slide.is_some();
+        let base = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
@@ -957,7 +1105,17 @@ impl Render for TextEditor {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .w_full()
+            .text_color(theme::soft_white())
+            .font_family(theme::FONT)
+            .text_size(px(15.))
+            .line_height(px(22.))
+            .child(TextElement {
+                editor: cx.entity(),
+            });
+        if on_slide {
+            return base.size_full();
+        }
+        base.w_full()
             .px_3()
             .py_2()
             .rounded_md()
@@ -968,12 +1126,5 @@ impl Render for TextEditor {
                 theme::line_strong()
             })
             .bg(theme::midnight_navy())
-            .text_color(theme::soft_white())
-            .font_family(theme::FONT)
-            .text_size(px(15.))
-            .line_height(px(22.))
-            .child(TextElement {
-                editor: cx.entity(),
-            })
     }
 }

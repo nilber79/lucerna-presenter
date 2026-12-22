@@ -1,6 +1,5 @@
-//! The Media screen: a library of video files in folders the operator
-//! picks, with stills, to put behind a presentation before the show (the
-//! usual way) or to play at once.
+//! The Library's media: the videos, pictures and sound files in the folders
+//! the operator picks, with stills.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -15,10 +14,11 @@ use gpui::{
 };
 use image::{Frame, RgbaImage};
 use lucerna_core::MediaRef;
+use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
-use crate::{operator::OperatorWindow, present::caption, theme};
+use crate::{operator::OperatorWindow, present::caption, theme, ui::push_button};
 
-/// File types the library lists: videos, then still images.
+/// File types the library lists besides sound: videos, then pictures.
 const MEDIA_EXTENSIONS: [&str; 18] = [
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts", "jpg", "jpeg", "png",
     "gif", "bmp", "webp", "tif", "tiff",
@@ -108,7 +108,7 @@ impl MediaLibrary {
     fn files(&mut self, folder: &Path) -> Vec<PathBuf> {
         self.files
             .entry(folder.to_path_buf())
-            .or_insert_with(|| list_videos(folder))
+            .or_insert_with(|| list_media(folder))
             .clone()
     }
 
@@ -185,7 +185,7 @@ impl MediaLibrary {
 impl OperatorWindow {
     /// Prepare's media picker: the library's folders and files, to drag
     /// onto a slide.
-    pub(crate) fn media_picker(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(crate) fn media_picker(&self, hint: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let library = self.media_library.clone();
         let folder_index = library.read(cx).folder.min(folders.len().saturating_sub(1));
@@ -251,7 +251,7 @@ impl OperatorWindow {
                             .h(px(PICK_WIDTH * 9.0 / 16.0))
                             .object_fit(ObjectFit::Contain),
                     ),
-                    None => d.child("\u{2026}"),
+                    None => d.child(waiting(path)),
                 });
             grid = grid.child(
                 div()
@@ -280,12 +280,12 @@ impl OperatorWindow {
             div()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
-                .child("No media folders yet. Add one on the Media screen.")
+                .child("No media folders yet. Add one in Library, Media.")
         } else if files.is_empty() {
             div()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
-                .child("No videos or images in this folder.")
+                .child("No videos, pictures or sound files in this folder.")
         } else {
             grid
         };
@@ -294,19 +294,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(caption("Media"))
-                    .child(crate::present::info(
-                        "picker-info",
-                        "Drag a video or image onto a slide. It starts there and keeps playing \
-                         behind the slides after it until another background replaces it or the \
-                         Background layer is cleared. On a song it becomes the song's background.",
-                    )),
-            )
+            .child(crate::ui::detail(hint))
             .child(chips)
             .child(body)
     }
@@ -317,6 +305,9 @@ impl OperatorWindow {
 type StillPixels = (u32, u32, Vec<u8>, Option<Duration>);
 
 fn make_still(path: &Path) -> Option<StillPixels> {
+    if is_sound(path) {
+        return None;
+    }
     if crate::media::is_image(&path.to_string_lossy()) {
         let picture = image::open(path).ok()?;
         let small = picture.thumbnail(STILL_WIDTH, STILL_WIDTH).to_rgba8();
@@ -331,8 +322,8 @@ fn make_still(path: &Path) -> Option<StillPixels> {
     Some((t.width, t.height, t.bgra, t.duration))
 }
 
-/// The video and image files directly in `folder`, by name.
-pub(crate) fn list_videos(folder: &Path) -> Vec<PathBuf> {
+/// The video, picture and sound files directly in `folder`, by name.
+pub(crate) fn list_media(folder: &Path) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -343,10 +334,24 @@ pub(crate) fn list_videos(folder: &Path) -> Vec<PathBuf> {
             p.extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| MEDIA_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+                || crate::music::is_audio(&p.to_string_lossy())
         })
         .collect();
     files.sort_by_key(|p| file_name(p).to_lowercase());
     files
+}
+
+fn is_sound(path: &Path) -> bool {
+    crate::music::is_audio(&path.to_string_lossy())
+}
+
+/// What stands where a still will be, or what sound files show.
+fn waiting(path: &Path) -> gpui::AnyElement {
+    if is_sound(path) {
+        crate::icons::icon("music", 28.0, theme::mist()).into_any_element()
+    } else {
+        "\u{2026}".into_any_element()
+    }
 }
 
 fn file_name(path: &Path) -> String {
@@ -388,13 +393,6 @@ impl OperatorWindow {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .flex_none()
-                            .px_5()
-                            .pt_4()
-                            .child(self.loop_controls(folder.clone(), cx)),
-                    )
                     .child(self.media_grid(folder.as_deref(), &files, cx))
                     .child(self.media_actions(cx)),
             )
@@ -562,8 +560,8 @@ impl OperatorWindow {
                             .h(px(CARD_WIDTH * 9.0 / 16.0))
                             .object_fit(ObjectFit::Contain),
                     ),
-                    None if failed => d.child("No picture"),
-                    None => d.child("\u{2026}"),
+                    None if failed && !is_sound(path) => d.child("No picture"),
+                    None => d.child(waiting(path)),
                 });
             grid = grid.child(
                 div()
@@ -623,14 +621,50 @@ impl OperatorWindow {
             .overflow_y_scroll()
             .child(
                 div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(header),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(18.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(header),
+                    )
+                    .children(folder.filter(|_| !files.is_empty()).map(|folder| {
+                        let name = folder_name(folder);
+                        let (play, list) = (files.to_vec(), files.to_vec());
+                        let list_name = name.clone();
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                push_button("folder-play", Some("play"), "Play this folder", false)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.play_media_folder(name.clone(), play.clone(), cx)
+                                    })),
+                            )
+                            .child(
+                                push_button(
+                                    "folder-playlist",
+                                    Some("list-video"),
+                                    "New playlist from it",
+                                    false,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.new_playlist(list_name.clone(), list.clone(), cx);
+                                    },
+                                )),
+                            )
+                    })),
             )
             .children((folder.is_some() && files.is_empty()).then(|| {
                 div()
                     .text_color(theme::mist())
-                    .child("No videos or images in this folder.")
+                    .child("No videos, pictures or sound files in this folder.")
             }))
             .child(grid)
             .child(
@@ -645,6 +679,30 @@ impl OperatorWindow {
                     .child(caption("Playback tests"))
                     .child(self.video(cx)),
             )
+    }
+
+    /// Plays a folder in the background, or as music if it holds only
+    /// sound files.
+    fn play_media_folder(&mut self, name: String, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let (sound, pictures): (Vec<_>, Vec<_>) = files.into_iter().partition(|p| is_sound(p));
+        if pictures.is_empty() {
+            let playlist = PlaylistSetting {
+                name,
+                items: sound
+                    .into_iter()
+                    .map(|path| PlaylistItem {
+                        path,
+                        seconds: None,
+                    })
+                    .collect(),
+                ..PlaylistSetting::default()
+            };
+            self.music.update(cx, |m, cx| m.play_list(&playlist, cx));
+        } else {
+            self.media
+                .update(cx, |m, cx| m.play_folder(name, pictures, cx));
+        }
+        cx.notify();
     }
 
     /// What to do with the chosen file: put it behind the selected
@@ -680,9 +738,8 @@ impl OperatorWindow {
             );
         };
         let media = MediaRef {
-            path: path.to_string_lossy().into_owned(),
             looping,
-            trim_db: 0,
+            ..MediaRef::once(path.to_string_lossy().into_owned())
         };
         let name = file_name(&path);
         let mut bar = bar.child(
@@ -693,6 +750,16 @@ impl OperatorWindow {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name),
         );
+        if is_sound(&path) {
+            return bar.child(
+                push_button("sound-play-now", Some("play"), "Play now", true).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        let path = path.to_string_lossy().into_owned();
+                        this.music.update(cx, |m, cx| m.play_file(&path, cx));
+                    }),
+                ),
+            );
+        }
         bar = bar.child(
             div()
                 .id("media-loop")

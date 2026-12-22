@@ -18,6 +18,8 @@ struct Timer {
     name: String,
     run: TimerRun,
     on_screen: bool,
+    /// Whether it had passed its end when last looked at.
+    over: bool,
 }
 
 /// A timer as screens show it.
@@ -43,6 +45,8 @@ pub struct TimerView {
 pub struct Timers {
     settings: Entity<AppSettings>,
     timers: Vec<Timer>,
+    /// Countdowns that reached their end since last asked.
+    ended: Vec<u32>,
     clock: Instant,
     _tick: Task<()>,
 }
@@ -68,12 +72,14 @@ impl Timers {
                 name: t.name,
                 run: TimerRun::new(kind_of(&t.kind, t.seconds)),
                 on_screen: false,
+                over: true,
             })
             .collect();
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update(cx, |this, cx| {
+                    this.look_for_ends();
                     if this.timers.iter().any(|t| t.run.running()) {
                         cx.notify();
                     }
@@ -86,9 +92,51 @@ impl Timers {
         Self {
             settings,
             timers,
+            ended: Vec::new(),
             clock: Instant::now(),
             _tick: tick,
         }
+    }
+
+    /// Notes countdowns that have just reached zero.
+    fn look_for_ends(&mut self) {
+        let now = self.now_ms();
+        let day = seconds_of_day();
+        for t in &mut self.timers {
+            let counts = t.run.running() || matches!(t.run.kind(), TimerKind::Until(_));
+            let over = !matches!(t.run.kind(), TimerKind::CountUp) && t.run.seconds(now, day) <= 0;
+            // Counting down now, and over since the last look. A timer is
+            // "over" until it has been seen above zero, so one that starts
+            // past its end doesn't count.
+            if over && !t.over && counts {
+                self.ended.push(t.id);
+            }
+            t.over = over;
+        }
+    }
+
+    /// Countdowns that ended since the last call.
+    pub fn take_ended(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.ended)
+    }
+
+    /// Gives a timer another name.
+    pub fn rename(&mut self, id: u32, name: &str, cx: &mut Context<Self>) {
+        if let Some(t) = self.find(id)
+            && !name.is_empty()
+        {
+            t.name = name.to_string();
+        }
+        self.save(cx);
+    }
+
+    /// Sets what a timer counts.
+    pub fn set_kind(&mut self, id: u32, kind: TimerKind, cx: &mut Context<Self>) {
+        if let Some(t) = self.find(id) {
+            t.run.set_kind(kind);
+            t.over = true;
+        }
+        self.save(cx);
     }
 
     fn now_ms(&self) -> i64 {
@@ -213,15 +261,17 @@ impl Timers {
     }
 
     /// Adds a five-minute countdown.
-    pub fn add(&mut self, cx: &mut Context<Self>) {
+    pub fn add(&mut self, cx: &mut Context<Self>) -> u32 {
         let id = self.timers.iter().map(|t| t.id).max().unwrap_or(0) + 1;
         self.timers.push(Timer {
             id,
             name: format!("Timer {id}"),
             run: TimerRun::new(TimerKind::Countdown(300)),
             on_screen: false,
+            over: true,
         });
         self.save(cx);
+        id
     }
 
     /// Removes a timer.

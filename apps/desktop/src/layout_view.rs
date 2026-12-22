@@ -3,7 +3,7 @@
 //! the preview is what the display shows.
 
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
-use lucerna_core::{AudienceView, BoxContent, Layout, LiveSnapshot, StageView};
+use lucerna_core::{AudienceView, BoxContent, Layout, LiveSnapshot, Slide, StageView};
 
 use crate::{slide, slide::Backdrop, theme, timers::TimerView};
 
@@ -16,6 +16,8 @@ pub struct Inputs<'a> {
     pub backdrop: Option<Backdrop>,
     /// The timers.
     pub timers: &'a [TimerView],
+    /// Every output with its layout, for boxes that copy one.
+    pub outputs: &'a [(u32, Layout)],
 }
 
 /// The size, within `area`, of a screen with the shape of `resolution`
@@ -38,6 +40,9 @@ pub fn screen_size(area: Size<Pixels>, resolution: Option<(u32, u32)>) -> Size<P
 pub fn draw(layout: &Layout, inputs: Inputs<'_>, screen: Size<Pixels>) -> Div {
     let width = f32::from(screen.width);
     let height = f32::from(screen.height);
+    if let Some(design) = &layout.design {
+        return draw_design(design, &inputs, screen);
+    }
     let mut root = div()
         .relative()
         .flex_none()
@@ -70,6 +75,85 @@ pub fn draw(layout: &Layout, inputs: Inputs<'_>, screen: Size<Pixels>) -> Div {
     root
 }
 
+/// A layout the operator made: each box shows its own words or picture, or
+/// its source in the box's own look.
+fn draw_design(design: &Slide, inputs: &Inputs<'_>, screen: Size<Pixels>) -> Div {
+    let width = f32::from(screen.width);
+    let height = f32::from(screen.height);
+    let mut root = slide::canvas(&[], design.fill, screen).font_family(theme::FONT);
+    for element in design.elements.iter().filter(|e| !e.hidden) {
+        let words = match &element.source {
+            None => {
+                let filled = lucerna_core::fill_elements(
+                    std::slice::from_ref(element),
+                    &inputs.snapshot.variables,
+                );
+                root = root.children(filled.iter().map(|e| slide::draw(e, width, height)));
+                continue;
+            }
+            Some(source) if source.is_picture() => {
+                let r = element.bounds;
+                let area = size(px(r.width * width), px(r.height * height));
+                root = root.child(
+                    div()
+                        .absolute()
+                        .left(px(r.x * width))
+                        .top(px(r.y * height))
+                        .w(area.width)
+                        .h(area.height)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(content(source, inputs, area, height)),
+                );
+                continue;
+            }
+            Some(source) => source_words(source, inputs),
+        };
+        let late = matches!(element.source, Some(BoxContent::Timer(id))
+            if inputs.timers.iter().any(|t| t.id == id && t.overtime));
+        let mut shown = element.clone();
+        if let Some(text) = shown.text_box_mut() {
+            let mut run = text
+                .runs
+                .first()
+                .cloned()
+                .unwrap_or_else(|| lucerna_core::Run::plain(""));
+            run.text = words;
+            text.runs = vec![run];
+            if late {
+                text.style.color = lucerna_core::Color::rgb(235, 87, 87);
+            }
+        }
+        root = root.child(slide::draw(&shown, width, height));
+    }
+    root
+}
+
+/// What a box shows as words.
+pub(crate) fn source_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
+    match source {
+        BoxContent::Clock => jiff::Zoned::now().strftime("%-I:%M:%S").to_string(),
+        BoxContent::Timer(id) => inputs
+            .timers
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| t.text.clone())
+            .unwrap_or_default(),
+        BoxContent::Timers | BoxContent::ScreenTimers => inputs
+            .timers
+            .iter()
+            .filter(|t| match source {
+                BoxContent::Timers => t.running,
+                _ => t.on_screen,
+            })
+            .map(|t| format!("{} {}", t.name, t.text))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        other => other.text(inputs.snapshot).unwrap_or_default(),
+    }
+}
+
 fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen: f32) -> Div {
     let snapshot = inputs.snapshot;
     match content {
@@ -78,13 +162,37 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             if view.blanked {
                 return div().size_full().bg(theme::output_black());
             }
-            slide::canvas_with_video(
-                &view.elements,
-                view.fill,
-                inputs.backdrop.clone(),
+            let fitted = slide::fit(area);
+            slide::canvas_with_video(&view.elements, view.fill, inputs.backdrop.clone(), fitted)
+                // Messages and logos lie over the slide.
+                .children(snapshot.overlays.iter().map(|overlay| {
+                    let elements =
+                        lucerna_core::fill_elements(&overlay.slide.elements, &snapshot.variables);
+                    div().absolute().size_full().children(
+                        elements.iter().filter(|e| !e.hidden).map(|e| {
+                            slide::draw(e, f32::from(fitted.width), f32::from(fitted.height))
+                        }),
+                    )
+                }))
+        }
+        BoxContent::OutputCopy(id) => {
+            let Some((_, layout)) = inputs.outputs.iter().find(|(o, _)| o == id) else {
+                return div();
+            };
+            draw(
+                layout,
+                Inputs {
+                    snapshot,
+                    backdrop: inputs.backdrop.clone(),
+                    timers: inputs.timers,
+                    // A copy of a copy stops there, so two outputs that
+                    // copy each other don't go on forever.
+                    outputs: &[],
+                },
                 slide::fit(area),
             )
         }
+        BoxContent::Timer(_) => words(&source_words(content, inputs), area, screen, Style::Clock),
         BoxContent::CurrentSlide | BoxContent::NextSlide => {
             let view = StageView::from_snapshot(snapshot);
             let pick = if matches!(content, BoxContent::CurrentSlide) {

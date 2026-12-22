@@ -3,15 +3,17 @@
 //! presentation is open.
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, SharedString, Window, div, img,
-    prelude::*, px,
+    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Window, div, img, prelude::*, px,
 };
+use lucerna_storage::shows::ShowEntry;
 
 use crate::{
-    CloseFile, NewFile, OpenFile, SaveFile, SaveFileAs, file_actions,
+    icons::icon,
     operator::{OperatorWindow, Screen},
     outputs::Status,
+    present::tooltip_view,
     theme,
+    ui::{Field, Popover, detail, float, heading, push_button, search_box},
 };
 
 /// Height of the top bar.
@@ -21,60 +23,59 @@ impl OperatorWindow {
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let document = self.document.read(cx);
         let closed = document.is_closed();
-        let (name, state, state_color) = if closed {
-            (
-                "Nothing open".to_string(),
-                "Open or start one".to_string(),
-                theme::mist(),
-            )
-        } else if document.dirty() {
-            (
-                document.display_name(),
-                "Unsaved changes".to_string(),
-                theme::gold_light(),
-            )
-        } else if document.path().is_some() {
-            (document.display_name(), "Saved".to_string(), theme::mist())
+        let name = if closed {
+            "Nothing open".to_string()
         } else {
-            (
-                document.display_name(),
-                "Not saved yet".to_string(),
-                theme::mist(),
-            )
+            document.display_name()
         };
-        let menu_open = self.menu_open;
+        let (state, state_color) = if closed {
+            ("", theme::mist())
+        } else if document.dirty() {
+            ("Saving\u{2026}", theme::gold_light())
+        } else {
+            ("Saved", theme::mist())
+        };
+        let open = self.ui.popover == Some(Popover::Switcher);
         let name_button = div()
-            .id("presentation-menu")
+            .id("show-switcher")
+            .h(px(38.0))
+            .w(px(236.0))
+            .flex_none()
             .flex()
             .items_center()
             .gap_2()
-            .px_2()
-            .py_1()
+            .px_3()
             .rounded_md()
+            .border_1()
+            .border_color(if open {
+                theme::preview_blue()
+            } else {
+                theme::line_strong()
+            })
+            .bg(theme::raised())
             .cursor_pointer()
-            .when(menu_open, |d| d.bg(theme::line()))
-            .hover(|s| s.bg(theme::line()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.menu_open = !this.menu_open;
-                cx.notify();
-            }))
+            .hover(|s| s.border_color(theme::mist()))
+            .tooltip(|_, cx| {
+                tooltip_view(
+                    format!("Switch to another run of show ({})", shortcut("O")),
+                    cx,
+                )
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))
+            .child(icon("list-video", 18.0, theme::mist()))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(state_color)
-                            .child(state),
-                    ),
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
             )
-            .child(div().text_color(theme::mist()).child("\u{25be}"));
+            .child(icon("chevron-down", 16.0, theme::mist()));
 
         let mut tabs = div().flex().gap_1().ml_3();
         for screen in Screen::ALL {
-            let active = self.screen == screen && !closed;
+            let active = self.screen == screen;
             tabs = tabs.child(
                 div()
                     .id(ElementId::Name(format!("tab-{}", screen.label()).into()))
@@ -83,7 +84,7 @@ impl OperatorWindow {
                     .rounded_md()
                     .cursor_pointer()
                     .when(active, |d| {
-                        d.bg(theme::line())
+                        d.bg(theme::selected())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::soft_white())
                     })
@@ -92,8 +93,13 @@ impl OperatorWindow {
                             .hover(|s| s.text_color(theme::soft_white()))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.finish_typing(cx);
+                        // The show takes over what was changed in the library.
+                        if screen == Screen::Present {
+                            this.leave_bench(cx);
+                        }
                         this.screen = screen;
-                        this.menu_open = false;
+                        this.ui.popover = None;
                         cx.notify();
                     }))
                     .child(screen.label()),
@@ -109,7 +115,7 @@ impl OperatorWindow {
             let tip = match (&output.status, has_display) {
                 (_, false) => format!(
                     "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
-                    lucerna_core::layout(&output.layout).name.to_lowercase()
+                    crate::layouts::find(&output.layout, cx).name.to_lowercase()
                 ),
                 (Status::Off, true) => {
                     format!("Click to turn {name} on. Right-click for output settings.")
@@ -117,7 +123,7 @@ impl OperatorWindow {
                 _ => format!("Click to turn {name} off. Right-click for output settings."),
             };
             let (on, text) = match output.status {
-                Status::Off => (false, format!("{name} off")),
+                Status::Off => (false, name.clone()),
                 Status::Opening => (false, format!("{name} opening")),
                 Status::Live(_) => (true, name.clone()),
                 Status::Lost => (false, format!("{name} lost")),
@@ -132,7 +138,11 @@ impl OperatorWindow {
                     .py_1()
                     .rounded_full()
                     .border_1()
-                    .border_color(theme::line_strong())
+                    .border_color(if on {
+                        theme::warm_gold()
+                    } else {
+                        theme::line_strong()
+                    })
                     .cursor_pointer()
                     .text_size(px(12.0))
                     .text_color(if on {
@@ -184,17 +194,17 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(img(self.logo.clone()).size(px(22.0)))
-                    .child(
-                        div()
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Lucerna"),
-                    ),
+                    .child(img(self.logo.clone()).size(px(28.0))),
             )
             .child(name_button)
-            .children((!closed).then_some(tabs))
+            .child(tabs)
             .child(div().flex_1())
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(state_color)
+                    .child(state),
+            )
             .child(pills)
             .child(
                 div()
@@ -204,290 +214,246 @@ impl OperatorWindow {
             )
     }
 
-    /// The presentation menu, drawn over the window with a backdrop that
-    /// closes it when clicked.
-    pub(crate) fn presentation_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let closed = self.document.read(cx).is_closed();
-        let shortcut = |key: &'static str| -> String {
-            if cfg!(target_os = "macos") {
-                format!("\u{2318}{key}")
-            } else {
-                format!("Ctrl+{key}")
-            }
+    /// Opens the run-of-show switcher with the keyboard in its search box.
+    pub(crate) fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_popover(Popover::Switcher, cx);
+        if self.ui.popover == Some(Popover::Switcher) {
+            self.document.update(cx, |d, cx| d.reload_shows(cx));
+            self.show_search.update(cx, |e, cx| e.set_text("", cx));
+            let handle = self.show_search.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Opens the run of show in `path`. What is on the screens stays there
+    /// until a slide of the new one is shown.
+    pub(crate) fn open_show(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.ui.popover = None;
+        self.design = None;
+        self.selected_item = 0;
+        if self.document.read(cx).path() != Some(path) || self.document.read(cx).is_closed() {
+            self.document.update(cx, |d, cx| d.open(path, cx));
+        }
+        cx.notify();
+    }
+
+    /// Starts a new run of show and goes to Prepare with its name ready to
+    /// type.
+    pub(crate) fn new_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui.popover = None;
+        self.design = None;
+        self.selected_item = 0;
+        self.document.update(cx, |d, cx| d.start_new(cx));
+        self.screen = Screen::Prepare;
+        let (path, name) = {
+            let d = self.document.read(cx);
+            (d.path().map(|p| p.to_path_buf()), d.display_name())
         };
-        let item =
-            |id: &'static str,
-             label: &'static str,
-             keys: String,
-             enabled: bool,
-             run: fn(&mut OperatorWindow, &mut Window, &mut Context<OperatorWindow>)| {
-                div()
-                    .id(id)
-                    .flex()
-                    .justify_between()
-                    .gap_6()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .hover(|s| s.bg(theme::line()))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.menu_open = false;
-                                run(this, window, cx);
-                                cx.notify();
-                            }))
-                    })
-                    .when(!enabled, |d| d.text_color(theme::slate()))
-                    .child(label)
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme::mist())
-                            .child(keys),
-                    )
-            };
-        let mut menu = div()
-            .absolute()
-            .top(px(BAR_HEIGHT - 4.0))
-            .left(px(120.0))
-            .w(px(280.0))
-            .p_1()
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .bg(theme::raised())
-            .border_1()
-            .border_color(theme::line_strong())
-            .shadow_lg()
-            .occlude()
-            .child(item(
-                "menu-new",
-                "New run of show",
-                shortcut("N"),
-                true,
-                |_, w, cx| w.dispatch_action(Box::new(NewFile), cx),
-            ))
-            .child(item(
-                "menu-open",
-                "Open\u{2026}",
-                shortcut("O"),
-                true,
-                |_, w, cx| w.dispatch_action(Box::new(OpenFile), cx),
-            ));
-        let recent: Vec<_> = self
-            .settings
+        if let Some(path) = path {
+            self.edit_field(Field::ShowName(path), &name, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The runs of show the switcher lists: the next ones by date, then the
+    /// ones changed last.
+    pub(crate) fn switcher_shows(&self, cx: &Context<Self>) -> [(&'static str, Vec<ShowEntry>); 2] {
+        let query = self.show_search.read(cx).text().to_string();
+        let today = today();
+        let found: Vec<ShowEntry> = self
+            .document
             .read(cx)
-            .get()
-            .recent
+            .shows()
             .iter()
-            .take(5)
+            .filter(|s| s.matches(&query))
             .cloned()
             .collect();
-        if !recent.is_empty() {
-            menu = menu.child(menu_label("Open recent"));
-            for (index, path) in recent.into_iter().enumerate() {
-                let label = file_label(&path);
-                let doc = self.document.clone();
-                menu = menu.child(
+        let mut coming: Vec<ShowEntry> = found
+            .iter()
+            .filter(|s| s.date.as_deref().is_some_and(|d| d >= today.as_str()))
+            .cloned()
+            .collect();
+        coming.sort_by(|a, b| a.date.cmp(&b.date));
+        coming.truncate(4);
+        let recent: Vec<ShowEntry> = found
+            .into_iter()
+            .filter(|s| !coming.iter().any(|c| c.path == s.path))
+            .take(6)
+            .collect();
+        [("Coming up", coming), ("Recent", recent)]
+    }
+
+    /// The switcher: find a run of show and open it.
+    pub(crate) fn switcher(&self, cx: &mut Context<Self>) -> Div {
+        let query = self.show_search.read(cx).text().to_string();
+        let open = self.document.read(cx).path().map(|p| p.to_path_buf());
+        let groups = self.switcher_shows(cx);
+        let mut list = div()
+            .id("switcher-list")
+            .flex()
+            .flex_col()
+            .max_h(px((f32::from(self.viewport.height) - 220.0).max(160.0)))
+            .overflow_y_scroll();
+        let nothing = groups.iter().all(|(_, shows)| shows.is_empty());
+        for (title, entries) in groups {
+            if entries.is_empty() {
+                continue;
+            }
+            list = list.child(heading(title).px_2().pt_3().pb_1());
+            for entry in entries {
+                let is_open = open.as_deref() == Some(entry.path.as_path());
+                let path = entry.path.clone();
+                let mut under = entry.date.as_deref().map(show_date).unwrap_or_default();
+                if is_open {
+                    under = "Open now".into();
+                } else if under.is_empty() {
+                    under = format!("Changed {}", changed_on(entry.changed));
+                }
+                list = list.child(
                     div()
-                        .id(ElementId::Name(format!("menu-recent-{index}").into()))
-                        .px_3()
-                        .py(px(6.0))
+                        .id(ElementId::Name(
+                            format!("switch-{}", entry.path.display()).into(),
+                        ))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_2()
+                        .py_2()
                         .rounded_md()
                         .cursor_pointer()
-                        .text_color(theme::mist())
-                        .hover(|s| s.bg(theme::line()).text_color(theme::soft_white()))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.menu_open = false;
-                            file_actions::open_recent(doc.clone(), path.clone(), window, cx);
-                        }))
-                        .child(label),
+                        .when(is_open, |d| d.bg(theme::selected()))
+                        .when(!is_open, |d| d.hover(|s| s.bg(theme::line())))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_show(&path, cx)))
+                        .child(icon("calendar", 18.0, theme::mist()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(entry.name.clone()),
+                                )
+                                .child(detail(under)),
+                        ),
                 );
             }
         }
-        menu = menu
-            .child(rule())
-            .child(item(
-                "menu-save",
-                "Save",
-                shortcut("S"),
-                !closed,
-                |_, w, cx| w.dispatch_action(Box::new(SaveFile), cx),
-            ))
-            .child(item(
-                "menu-save-as",
-                "Save as\u{2026}",
-                shortcut("Shift+S"),
-                !closed,
-                |_, w, cx| w.dispatch_action(Box::new(SaveFileAs), cx),
-            ))
-            .child(rule())
-            .child(item(
-                "menu-close",
-                "Close run of show",
-                shortcut("W"),
-                !closed,
-                |_, w, cx| w.dispatch_action(Box::new(CloseFile), cx),
-            ));
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .child(
-                div()
-                    .id("menu-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.menu_open = false;
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .child(menu)
-            .into_any_element()
-    }
-
-    /// What the window shows with no presentation open.
-    pub(crate) fn start_screen(&self, cx: &mut Context<Self>) -> Div {
-        let recent: Vec<_> = self
-            .settings
-            .read(cx)
-            .get()
-            .recent
-            .iter()
-            .take(8)
-            .cloned()
-            .collect();
-        let message = self.document.read(cx).message().map(str::to_string);
-        let mut list = div().flex().flex_col().gap_1();
-        for (index, path) in recent.iter().enumerate() {
-            let doc = self.document.clone();
-            let path = path.clone();
-            let label = file_label(&path);
-            let folder = path
-                .parent()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
+        if nothing {
             list = list.child(
-                div()
-                    .id(ElementId::Name(format!("start-recent-{index}").into()))
-                    .flex()
-                    .justify_between()
-                    .gap_4()
-                    .p_3()
-                    .rounded_md()
-                    .bg(theme::deep_navy())
-                    .border_1()
-                    .border_color(theme::line())
-                    .cursor_pointer()
-                    .hover(|s| s.border_color(theme::preview_blue()))
-                    .on_click(cx.listener(move |_, _, window, cx| {
-                        file_actions::open_recent(doc.clone(), path.clone(), window, cx);
-                    }))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(label))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(theme::mist())
-                            .child(folder),
-                    ),
+                detail(if query.trim().is_empty() {
+                    "No saved runs of show yet."
+                } else {
+                    "No run of show matches."
+                })
+                .p_3(),
             );
         }
-        div().flex_1().flex().items_center().justify_center().p_10().child(
-            div()
-                .w(px(560.0))
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(
-                    div()
-                        .text_size(px(24.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("No run of show open"),
-                )
-                .child(div().text_color(theme::mist()).child(
-                    "The audience and stage screens are black. Open a run of show or start a new one.",
-                ))
-                .children(message.map(|m| {
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme::mist())
-                        .child(m)
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(big_button("start-new", "New run of show", true, cx, |_, w, cx| {
-                            w.dispatch_action(Box::new(NewFile), cx)
-                        }))
-                        .child(big_button("start-open", "Open\u{2026}", false, cx, |_, w, cx| {
-                            w.dispatch_action(Box::new(OpenFile), cx)
-                        })),
-                )
-                .children((!recent.is_empty()).then(|| menu_label("Recent")))
-                .child(list),
-        )
+        float()
+            .top(px(BAR_HEIGHT + 4.0))
+            .left(px(52.0))
+            .w(px(400.0))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(search_box(&self.show_search))
+            .child(list)
+            .child(
+                div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(theme::line_strong())
+                    .flex()
+                    .gap_2()
+                    .child(
+                        push_button("switch-new", Some("plus"), "New", false)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
+                    )
+                    .child(
+                        push_button("switch-all", None, "See all in Library", false)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.ui.popover = None;
+                                this.ui.section = crate::library_screen::Section::Shows;
+                                this.screen = Screen::Library;
+                                cx.notify();
+                            })),
+                    ),
+            )
+    }
+
+    /// What Present and Prepare show with no run of show open.
+    pub(crate) fn start_screen(&self, cx: &mut Context<Self>) -> Div {
+        let message = self.document.read(cx).message().map(str::to_string);
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .child(
+                div()
+                    .text_size(px(22.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("No run of show is open"),
+            )
+            .children(message.map(detail))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        push_button("start-switch", Some("list-video"), "Open\u{2026}", true)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_switcher(window, cx)),
+                            ),
+                    )
+                    .child(
+                        push_button("start-new", Some("plus"), "New run of show", false)
+                            .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
+                    ),
+            )
     }
 }
 
-/// A large button for the start screen and the Present screen.
-pub(crate) fn big_button(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    primary: bool,
-    cx: &mut Context<OperatorWindow>,
-    run: fn(&mut OperatorWindow, &mut Window, &mut Context<OperatorWindow>),
-) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(44.0))
-        .px_5()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .font_weight(FontWeight::SEMIBOLD)
-        .cursor_pointer()
-        .when(primary, |d| {
-            d.bg(theme::soft_white())
-                .text_color(theme::midnight_navy())
-                .hover(|s| s.bg(theme::mist()))
+/// A file shortcut as this system writes it: "⌘O" or "Ctrl+O".
+pub(crate) fn shortcut(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("\u{2318}{key}")
+    } else {
+        format!("Ctrl+{key}")
+    }
+}
+
+/// Today as "2026-12-27".
+pub(crate) fn today() -> String {
+    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
+}
+
+/// "2026-12-27" as "Sun, Dec 27", with the year when it isn't this one.
+pub(crate) fn show_date(date: &str) -> String {
+    let Ok(day) = date.parse::<jiff::civil::Date>() else {
+        return date.to_string();
+    };
+    let format = if day.year() == jiff::Zoned::now().year() {
+        "%a, %b %-d"
+    } else {
+        "%a, %b %-d, %Y"
+    };
+    day.strftime(format).to_string()
+}
+
+/// A file's change time as "Dec 24".
+pub(crate) fn changed_on(seconds: u64) -> String {
+    jiff::Timestamp::from_second(seconds as i64)
+        .map(|t| {
+            t.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%b %-d")
+                .to_string()
         })
-        .when(!primary, |d| {
-            d.bg(theme::raised())
-                .border_1()
-                .border_color(theme::line_strong())
-                .hover(|s| s.border_color(theme::mist()))
-        })
-        .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
-        .child(label.into())
-}
-
-fn menu_label(text: &'static str) -> Div {
-    div()
-        .px_3()
-        .pt_2()
-        .pb_1()
-        .text_size(px(11.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::mist())
-        .child(text.to_uppercase())
-}
-
-fn rule() -> Div {
-    div().h(px(1.0)).my_1().bg(theme::line_strong())
-}
-
-fn file_label(path: &std::path::Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+        .unwrap_or_default()
 }

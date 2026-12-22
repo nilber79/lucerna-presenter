@@ -6,7 +6,9 @@
 //! arrangement or the lines per slide makes the item's slides again with
 //! [`Song::slides`].
 
-use crate::model::{MediaRef, Slide};
+use crate::design::{Run, RunFormat};
+use crate::model::{Cue, Element, MediaRef, Rect, Slide};
+use crate::template::{CREDITS, Slot, Template, WORDS, main_text};
 
 /// One named part of a song, such as "Verse 1" or "Chorus".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +73,75 @@ pub struct SongSlide {
     pub within: usize,
 }
 
+/// Where a song's credits show.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Credits {
+    /// Nowhere.
+    #[default]
+    Hidden,
+    /// At the bottom of the first slide.
+    First,
+    /// At the bottom of the last slide.
+    Last,
+}
+
+/// Who wrote a song, and what a license report needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SongDetails {
+    /// Who wrote it.
+    pub author: String,
+    /// The copyright line.
+    pub copyright: String,
+    /// The CCLI song number.
+    pub ccli: String,
+    /// The key it is sung in.
+    pub key: String,
+    /// Where the credits show.
+    pub credits: Credits,
+}
+
+impl SongDetails {
+    /// The credits as shown on a slide.
+    pub fn line(&self) -> String {
+        let mut parts = Vec::new();
+        for text in [self.author.trim(), self.copyright.trim()] {
+            if !text.is_empty() {
+                parts.push(text.to_string());
+            }
+        }
+        if !self.ccli.trim().is_empty() {
+            parts.push(format!("CCLI Song #{}", self.ccli.trim()));
+        }
+        parts.join("  \u{00b7}  ")
+    }
+}
+
+/// An arrangement kept under a name, such as "Short" or "Easter".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedArrangement {
+    /// Its name.
+    pub name: String,
+    /// The parts in order, as indexes into [`Song::parts`].
+    pub order: Vec<usize>,
+}
+
+/// Notes and cues for one slide of a part. They show every time the part
+/// is sung.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartExtra {
+    /// The part's name.
+    pub part: String,
+    /// Which slide of the part, from 0.
+    pub within: usize,
+    /// Notes for the stage.
+    pub notes: String,
+    /// What happens when the slide goes on screen.
+    pub cue: Cue,
+    /// The slide's words where some look different from the rest, such as
+    /// one in bold. Used while the words are still the same.
+    pub words: Vec<Run>,
+}
+
 /// A song's words and arrangement.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Song {
@@ -86,6 +157,12 @@ pub struct Song {
     /// The design every slide of the song is made in, if any: the words
     /// go into its "Words" placeholder (or its first text placeholder).
     pub template: Option<crate::template::Template>,
+    /// Author, copyright and so on.
+    pub details: SongDetails,
+    /// Arrangements kept to switch to.
+    pub arrangements: Vec<NamedArrangement>,
+    /// Notes and cues on single slides.
+    pub extras: Vec<PartExtra>,
 }
 
 impl Song {
@@ -103,7 +180,82 @@ impl Song {
             lines_per_slide: 2,
             background: None,
             template: None,
+            details: SongDetails::default(),
+            arrangements: Vec::new(),
+            extras: Vec::new(),
         }
+    }
+
+    /// Keeps the present order under `name`, replacing one of that name.
+    pub fn keep_arrangement(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let order = self.arrangement.clone();
+        match self.arrangements.iter_mut().find(|a| a.name == name) {
+            Some(kept) => kept.order = order,
+            None => self.arrangements.push(NamedArrangement {
+                name: name.to_string(),
+                order,
+            }),
+        }
+    }
+
+    /// Switches to a kept arrangement. Returns whether there is one.
+    pub fn use_arrangement(&mut self, name: &str) -> bool {
+        let Some(kept) = self.arrangements.iter().find(|a| a.name == name) else {
+            return false;
+        };
+        self.arrangement = kept.order.clone();
+        self.tidy();
+        true
+    }
+
+    /// The name of the kept arrangement in use, if it is one.
+    pub fn arrangement_name(&self) -> Option<&str> {
+        self.arrangements
+            .iter()
+            .find(|a| a.order == self.arrangement)
+            .map(|a| a.name.as_str())
+    }
+
+    /// Changes the notes and cue of the slide at `index`, on every repeat
+    /// of its part.
+    pub fn edit_extra(&mut self, index: usize, change: impl FnOnce(&mut PartExtra)) {
+        let Some(at) = self.layout().get(index).copied() else {
+            return;
+        };
+        let name = self.parts[at.part].name.clone();
+        let found = self
+            .extras
+            .iter()
+            .position(|e| e.part == name && e.within == at.within);
+        let slot = found.unwrap_or_else(|| {
+            self.extras.push(PartExtra {
+                part: name,
+                within: at.within,
+                ..PartExtra::default()
+            });
+            self.extras.len() - 1
+        });
+        change(&mut self.extras[slot]);
+        self.extras
+            .retain(|e| !e.notes.is_empty() || !e.cue.is_empty() || !e.words.is_empty());
+    }
+
+    /// Moves kept arrangements onto new parts by part name.
+    fn rename_kept(&mut self, old: &[SongPart]) {
+        let parts = &self.parts;
+        for kept in &mut self.arrangements {
+            kept.order = kept
+                .order
+                .iter()
+                .filter_map(|&i| old.get(i))
+                .filter_map(|p| parts.iter().position(|n| n.name == p.name))
+                .collect();
+        }
+        self.arrangements.retain(|a| !a.order.is_empty());
     }
 
     /// Returns the song with this arrangement. Entries that name no part are
@@ -175,6 +327,11 @@ impl Song {
             .filter(|(new, old)| new.name != old.name)
             .count();
         if parts.len() == self.parts.len() && renamed <= 1 {
+            for (new, old) in parts.iter().zip(&self.parts) {
+                for extra in self.extras.iter_mut().filter(|e| e.part == old.name) {
+                    extra.part = new.name.clone();
+                }
+            }
             self.parts = parts;
             return true;
         }
@@ -193,8 +350,9 @@ impl Song {
                 arrangement.push(index);
             }
         }
-        self.parts = parts;
+        let old = std::mem::replace(&mut self.parts, parts);
         self.arrangement = arrangement;
+        self.rename_kept(&old);
         self.tidy();
         true
     }
@@ -228,7 +386,7 @@ impl Song {
     pub fn slides(&self) -> Vec<Slide> {
         let mut slides = Vec::new();
         for &part in &self.arrangement {
-            for text in self.part_slides(part) {
+            for (within, text) in self.part_slides(part).into_iter().enumerate() {
                 let id = slides.len() as u64 + 1;
                 let mut slide = Slide::text(id, text);
                 slide.background = self.background.clone();
@@ -239,10 +397,132 @@ impl Song {
                         slide.background = self.background.clone();
                     }
                 }
+                let name = &self.parts[part].name;
+                if let Some(extra) = self
+                    .extras
+                    .iter()
+                    .find(|e| &e.part == name && e.within == within)
+                {
+                    slide.stage_notes = extra.notes.clone();
+                    slide.cue = extra.cue.clone();
+                    if let Some(words) =
+                        main_text(&slide).and_then(|i| slide.elements[i].text_box_mut())
+                    {
+                        let marked: String = extra.words.iter().map(|r| r.text.as_str()).collect();
+                        if marked == words.text() && !extra.words.is_empty() {
+                            words.runs = extra.words.clone();
+                        }
+                    }
+                }
                 slides.push(slide);
             }
         }
+        let shown = match self.details.credits {
+            Credits::Hidden => None,
+            Credits::First => Some(0),
+            Credits::Last => slides.len().checked_sub(1),
+        };
+        let line = self.details.line();
+        for (index, slide) in slides.iter_mut().enumerate() {
+            let here = shown == Some(index) && !line.is_empty();
+            let place = slide.elements.iter().position(is_credits);
+            match (place, here) {
+                (Some(at), true) => {
+                    if let Some(text) = slide.elements[at].text_box_mut() {
+                        text.set_text(&line);
+                    }
+                }
+                (Some(at), false) => {
+                    slide.elements.remove(at);
+                }
+                (None, true) => slide.elements.push(credits_line(&line)),
+                (None, false) => {}
+            }
+        }
         slides
+    }
+
+    /// Takes over slide `index` as changed in the designer. Its look becomes
+    /// the look of the whole song; its words, notes and cue change its part,
+    /// so they change wherever the part is sung.
+    pub fn set_slide(&mut self, index: usize, slide: &Slide) {
+        let before = self.slides();
+        let (Some(old), Some(at)) = (before.get(index), self.layout().get(index).copied()) else {
+            return;
+        };
+        let words_of = |s: &Slide| main_text(s).and_then(|i| s.elements[i].text_box().cloned());
+        let (was, now) = (words_of(old), words_of(slide));
+        self.edit_extra(index, |extra| {
+            extra.notes = slide.stage_notes.clone();
+            extra.cue = slide.cue.clone();
+            if let Some(now) = &now {
+                let plain = now.runs.iter().all(|r| r.format == RunFormat::default());
+                extra.words = if plain { Vec::new() } else { now.runs.clone() };
+            }
+        });
+        if old.background != slide.background {
+            self.background = slide.background.clone();
+        }
+        let design = song_design(slide);
+        if design != song_design(old) {
+            let mut slide = design;
+            let kept = self.template.as_ref().and_then(|t| {
+                let had = !old.elements.iter().any(is_credits);
+                had.then(|| t.slide.elements.iter().find(|e| is_credits(e)).cloned())?
+            });
+            slide.elements.extend(kept);
+            slide.background = self
+                .template
+                .as_ref()
+                .and_then(|t| t.slide.background.clone())
+                .filter(|_| self.background.is_none() && old.background == slide.background);
+            let name = self.template.as_ref().map_or("", |t| t.name.as_str());
+            self.template = Some(Template::from_slide(name, &slide));
+        }
+        if let Some(now) = now
+            && was.is_none_or(|w| w.text() != now.text())
+        {
+            self.set_slide_words(at.part, at.within, &now.text());
+        }
+    }
+
+    /// Replaces the words of one slide of a part. A blank line in `text`
+    /// starts another slide; no words at all take the slide away.
+    fn set_slide_words(&mut self, part: usize, within: usize, text: &str) {
+        let per = usize::from(self.lines_per_slide.clamp(Self::MIN_LINES, Self::MAX_LINES));
+        let Some(part) = self.parts.get_mut(part) else {
+            return;
+        };
+        let mut number = 0;
+        let mut found = false;
+        let mut groups: Vec<String> = Vec::new();
+        for group in part.text.split("\n\n") {
+            let lines: Vec<&str> = group
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            let mut chunks: Vec<String> = Vec::new();
+            for chunk in lines.chunks(per) {
+                if number == within {
+                    found = true;
+                    let new = tidy_words(text);
+                    if !new.is_empty() {
+                        chunks.push(new);
+                    }
+                } else {
+                    chunks.push(chunk.join("\n"));
+                }
+                number += 1;
+            }
+            if !chunks.is_empty() {
+                groups.push(chunks.join("\n"));
+            }
+        }
+        if !found {
+            groups.push(tidy_words(text));
+        }
+        part.text = tidy_words(&groups.join("\n\n"));
     }
 
     /// Puts `part` into the arrangement at position `at` (clamped to the
@@ -285,6 +565,50 @@ impl Song {
             self.arrangement = (0..count).collect();
         }
     }
+}
+
+/// Whether an element shows the song's credits.
+fn is_credits(element: &Element) -> bool {
+    element.slot == Some(Slot::Placeholder(CREDITS.into()))
+}
+
+/// The credits as a song without its own place for them shows them.
+fn credits_line(words: &str) -> Element {
+    let mut line = Element::text(
+        words,
+        Rect {
+            x: 0.05,
+            y: 0.92,
+            width: 0.9,
+            height: 0.05,
+        },
+    );
+    if let Some(text) = line.text_box_mut() {
+        text.style.size = 0.025;
+        text.style.bold = false;
+    }
+    line.slot = Some(Slot::Placeholder(CREDITS.into()));
+    line
+}
+
+/// Only what a slide looks like: without the words of its placeholders, its
+/// notes or its cue. Its main text box is the "Words" placeholder.
+fn song_design(slide: &Slide) -> Slide {
+    let mut out = slide.clone();
+    if let Some(words) = main_text(&out) {
+        out.elements[words].slot = Some(Slot::Placeholder(WORDS.into()));
+    }
+    for element in &mut out.elements {
+        if let Some(Slot::Placeholder(name)) = element.slot.clone()
+            && let Some(text) = element.text_box_mut()
+        {
+            text.runs = vec![Run::plain(name)];
+        }
+    }
+    out.stage_notes.clear();
+    out.cue = Cue::default();
+    out.template = None;
+    out
 }
 
 /// A song read from plain text, such as words copied from a web page or a
@@ -495,6 +819,51 @@ pub fn moved_index(index: usize, from: usize, to: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_designed_slide_changes_its_part_and_the_whole_look() {
+        let mut song = Song::new(vec![
+            SongPart::new("Verse 1", "One\nTwo\nThree\nFour"),
+            SongPart::new("Chorus", "Sing"),
+        ])
+        .with_arrangement(vec![0, 1, 1]);
+        song.details.author = "Someone".into();
+        song.details.credits = Credits::Last;
+        let mut slide = song.slides()[1].clone();
+        let words = slide.elements[0].text_box_mut().unwrap();
+        words.set_text("Three\nFour!");
+        words.style.size = 0.1;
+        slide.stage_notes = "Softly".into();
+        song.set_slide(1, &slide);
+        assert_eq!(song.parts[0].text, "One\nTwo\nThree\nFour!");
+        let slides = song.slides();
+        assert_eq!(slides.len(), 4);
+        assert_eq!(slides[1].stage_notes, "Softly");
+        assert!(
+            slides
+                .iter()
+                .all(|s| s.elements[0].text_box().unwrap().style.size == 0.1)
+        );
+        // Moving the credits on the last slide keeps them there only.
+        assert_eq!(slides[3].elements.len(), 2);
+        let mut last = slides[3].clone();
+        last.elements[1].bounds.y = 0.5;
+        song.set_slide(3, &last);
+        let slides = song.slides();
+        assert_eq!(slides[3].elements[1].bounds.y, 0.5);
+        assert_eq!(slides[3].elements[1].words().as_deref(), Some("Someone"));
+        assert_eq!(slides[0].elements.len(), 1);
+        // A look change on another slide keeps the credits' place.
+        let mut first = slides[0].clone();
+        first.elements[0].bounds.x = 0.1;
+        song.set_slide(0, &first);
+        assert_eq!(song.slides()[3].elements[1].bounds.y, 0.5);
+        // No words takes the slide away.
+        let mut first = song.slides()[0].clone();
+        first.elements[0].text_box_mut().unwrap().set_text("");
+        song.set_slide(0, &first);
+        assert_eq!(song.parts[0].text, "Three\nFour!");
+    }
 
     fn song() -> Song {
         Song::new(vec![

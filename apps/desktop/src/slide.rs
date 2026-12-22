@@ -32,7 +32,18 @@ pub fn fit(area: Size<Pixels>) -> Size<Pixels> {
 
 /// What fills a slide behind its elements.
 #[derive(Clone)]
-pub enum Backdrop {
+pub struct Backdrop {
+    /// The picture itself.
+    pub picture: BackdropPicture,
+    /// How it fills the slide.
+    pub fit: PictureFit,
+    /// How much darker it shows, in percent.
+    pub dim: u8,
+}
+
+/// Where a backdrop's picture comes from.
+#[derive(Clone)]
+pub enum BackdropPicture {
     /// The newest frame of a video or web page.
     Frame(Arc<RenderImage>),
     /// A still image file.
@@ -71,17 +82,29 @@ pub fn canvas_with_video(
         )),
     };
     base.children(backdrop.map(|backdrop| {
-        let source = match backdrop {
-            Backdrop::Frame(frame) => ImageSource::Render(frame),
-            Backdrop::Image(path) => ImageSource::from(path),
+        let source = match backdrop.picture {
+            BackdropPicture::Frame(frame) => ImageSource::Render(frame),
+            BackdropPicture::Image(path) => ImageSource::from(path),
         };
-        img(source)
+        let shade = f32::from(backdrop.dim) / 100.0;
+        div()
             .absolute()
             .top_0()
             .left_0()
-            .w(px(width))
-            .h(px(height))
-            .object_fit(ObjectFit::Cover)
+            .size_full()
+            .child(
+                img(source)
+                    .absolute()
+                    .w(px(width))
+                    .h(px(height))
+                    .object_fit(object_fit(backdrop.fit)),
+            )
+            .children((backdrop.dim > 0).then(|| {
+                div()
+                    .absolute()
+                    .size_full()
+                    .bg(gpui::hsla(0.0, 0.0, 0.0, shade))
+            }))
     }))
     .children(
         elements
@@ -89,6 +112,14 @@ pub fn canvas_with_video(
             .filter(|e| !e.hidden)
             .map(|element| draw(element, width, height)),
     )
+}
+
+fn object_fit(fit: PictureFit) -> ObjectFit {
+    match fit {
+        PictureFit::Fill => ObjectFit::Cover,
+        PictureFit::Fit => ObjectFit::Contain,
+        PictureFit::Stretch => ObjectFit::Fill,
+    }
 }
 
 /// A core color for GPUI.
@@ -102,7 +133,8 @@ pub fn hsla(c: Color) -> Hsla {
     .into()
 }
 
-fn draw(element: &Element, width: f32, height: f32) -> Div {
+/// One element on a slide of this size.
+pub fn draw(element: &Element, width: f32, height: f32) -> Div {
     let b = element.bounds;
     let frame = div()
         .absolute()
@@ -149,11 +181,7 @@ fn draw_picture(frame: Div, picture: &Picture, w: f32, h: f32, slide_h: f32) -> 
                 .top(px(-crop.y * inner_h))
                 .w(px(inner_w))
                 .h(px(inner_h))
-                .object_fit(match picture.fit {
-                    PictureFit::Fill => ObjectFit::Cover,
-                    PictureFit::Fit => ObjectFit::Contain,
-                    PictureFit::Stretch => ObjectFit::Fill,
-                }),
+                .object_fit(object_fit(picture.fit)),
         )
 }
 
@@ -235,6 +263,8 @@ struct LineRuns {
     sizes: Vec<f32>,
     /// The size of an empty line.
     size: f32,
+    /// How many bytes of `text` are its bullet or number.
+    marker: usize,
 }
 
 /// A line of a text box shaped at the box's width.
@@ -258,25 +288,35 @@ struct MixedRow {
     width: f32,
     /// Each piece and how far from the row's left edge it starts.
     pieces: Vec<(f32, gpui::ShapedLine)>,
+    /// Where each piece starts in the line's words.
+    offsets: Vec<usize>,
 }
 
 /// The smallest a box's words shrink to fit: a fifth of their size.
 const SMALLEST_SHRINK: f32 = 0.2;
 
-/// Draws a text box: rows are as tall as their largest words, wrap at the
-/// box's width, and shrink together when they don't fit and the box
+/// A text box's lines, shaped and placed in the box.
+struct Laid {
+    lines: Vec<LineRuns>,
+    shaped: Vec<ShapedRows>,
+    /// How much the words shrank to fit.
+    scale: f32,
+    /// The room kept free at the box's edges.
+    pad: f32,
+    width: f32,
+    room: f32,
+    /// Where the first row starts, from the box's top.
+    top: f32,
+}
+
+/// Lays out a text box: rows are as tall as their largest words, wrap at
+/// the box's width, and shrink together when they don't fit and the box
 /// asks for that.
-fn paint_text(
-    text: &TextBox,
-    bounds: Bounds<Pixels>,
-    slide_h: f32,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Window) -> Laid {
     let style = &text.style;
     let pad = slide_h * 0.02;
-    let width = (f32::from(bounds.size.width) - pad * 2.0).max(1.0);
-    let room = (f32::from(bounds.size.height) - pad * 2.0).max(1.0);
+    let width = (f32::from(box_size.width) - pad * 2.0).max(1.0);
+    let room = (f32::from(box_size.height) - pad * 2.0).max(1.0);
     let lines = line_runs(text, None);
     let mut scale = 1.0;
     let mut shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
@@ -291,13 +331,153 @@ fn paint_text(
         }
     }
     let used: f32 = shaped.iter().map(|line| line.height).sum();
-    let top = f32::from(bounds.origin.y)
-        + pad
+    let top = pad
         + match style.valign {
             VAlign::Top => 0.0,
             VAlign::Middle => (room - used) / 2.0,
             VAlign::Bottom => room - used,
         };
+    Laid {
+        lines,
+        shaped,
+        scale,
+        pad,
+        width,
+        room,
+        top,
+    }
+}
+
+/// Where the cursor can stand in one row of a text box, from the box's top
+/// left corner.
+pub struct CaretRow {
+    /// The row's top.
+    pub top: f32,
+    /// Its height.
+    pub height: f32,
+    /// Places between letters: the byte in the box's words and how far
+    /// from the left.
+    pub stops: Vec<(usize, f32)>,
+}
+
+/// The rows of a text box as [`draw`] shows them, for typing in place.
+pub fn caret_rows(
+    text: &TextBox,
+    box_size: Size<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+) -> Vec<CaretRow> {
+    let laid = lay_out(text, box_size, slide_h, window);
+    let share = match text.style.align {
+        HAlign::Left => 0.0,
+        HAlign::Center => 0.5,
+        HAlign::Right => 1.0,
+    };
+    let left = |row_width: f32| laid.pad + (laid.width - row_width) * share;
+    let mut out = Vec::new();
+    let mut top = laid.top;
+    // Where the line starts in the box's words.
+    let mut start = 0;
+    for (line, shaped) in laid.lines.iter().zip(&laid.shaped) {
+        let len = line.text.len() - line.marker;
+        let stop = |i: usize| (i >= line.marker).then(|| start + i - line.marker);
+        let letters = || {
+            line.text
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain([line.text.len()])
+        };
+        match &shaped.rows {
+            Rows::Even(height, wrapped) => {
+                let height = f32::from(*height);
+                let Some(words) = wrapped.first() else {
+                    out.push(CaretRow {
+                        top,
+                        height,
+                        stops: vec![(start, left(0.0))],
+                    });
+                    top += shaped.height;
+                    start += len + 1;
+                    continue;
+                };
+                let x = |i: usize| f32::from(words.unwrapped_layout.x_for_index(i));
+                let mut breaks: Vec<usize> = words
+                    .wrap_boundaries()
+                    .iter()
+                    .map(|b| words.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index)
+                    .collect();
+                breaks.push(line.text.len());
+                let mut from = 0;
+                for (n, to) in breaks.iter().copied().enumerate() {
+                    let last = n + 1 == breaks.len();
+                    let edge = left(x(to) - x(from));
+                    out.push(CaretRow {
+                        top: top + n as f32 * height,
+                        height,
+                        stops: letters()
+                            .filter(|i| *i >= from && (*i < to || (last && *i == to)))
+                            .filter_map(|i| Some((stop(i)?, edge + x(i) - x(from))))
+                            .collect(),
+                    });
+                    from = to;
+                }
+            }
+            Rows::Mixed(rows) => {
+                let mut row_top = top;
+                for (n, row) in rows.iter().enumerate() {
+                    let edge = left(row.width);
+                    let last = n + 1 == rows.len();
+                    let mut stops = Vec::new();
+                    for (k, (at, piece)) in row.pieces.iter().enumerate() {
+                        let from = row.offsets[k];
+                        let ends = last && k + 1 == row.pieces.len();
+                        for i in letters().filter(|i| {
+                            *i >= from
+                                && (*i < from + piece.len() || (ends && *i == from + piece.len()))
+                        }) {
+                            if let Some(offset) = stop(i) {
+                                stops.push((
+                                    offset,
+                                    edge + at + f32::from(piece.x_for_index(i - from)),
+                                ));
+                            }
+                        }
+                    }
+                    out.push(CaretRow {
+                        top: row_top,
+                        height: row.height,
+                        stops,
+                    });
+                    row_top += row.height;
+                }
+            }
+        }
+        top += shaped.height;
+        start += len + 1;
+    }
+    out.retain(|row| !row.stops.is_empty());
+    out
+}
+
+/// Draws a text box.
+fn paint_text(
+    text: &TextBox,
+    bounds: Bounds<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let style = &text.style;
+    let Laid {
+        shaped,
+        scale,
+        pad,
+        width,
+        room,
+        top,
+        ..
+    } = lay_out(text, bounds.size, slide_h, window);
+    let top = f32::from(bounds.origin.y) + top;
     let align = match style.align {
         HAlign::Left => TextAlign::Left,
         HAlign::Center => TextAlign::Center,
@@ -441,13 +621,16 @@ fn shape_mixed(
         height: 0.0,
         width: 0.0,
         pieces: Vec::new(),
+        offsets: Vec::new(),
     };
     // Where the next word starts, after the spaces before it.
     let mut x = 0.0;
     for word in words(&line.text) {
         let mut pieces = Vec::new();
+        let mut offsets = Vec::new();
         let (mut word_w, mut inked, mut tallest) = (0.0_f32, 0.0_f32, 0.0_f32);
         for (range, index) in split_by_runs(word, &line.runs) {
+            offsets.push(range.start);
             let text = &line.text[range];
             let font_size = (line.sizes[index] * unit).max(1.0);
             let run = TextRun {
@@ -483,10 +666,12 @@ fn shape_mixed(
                     height: 0.0,
                     width: 0.0,
                     pieces: Vec::new(),
+                    offsets: Vec::new(),
                 },
             ));
             x = 0.0;
         }
+        row.offsets.extend(offsets);
         row.pieces
             .extend(pieces.into_iter().map(|(at, piece)| (x + at, piece)));
         row.height = row.height.max(tallest);
@@ -548,6 +733,7 @@ fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
                 runs: Vec::new(),
                 sizes: Vec::new(),
                 size: style.size,
+                marker: 0,
             };
             if runs.is_empty() {
                 return out;
@@ -561,6 +747,7 @@ fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
                 }
             };
             if let Some(marker) = marker {
+                out.marker = marker.len();
                 push_run(&mut out, &marker, &runs[0], text, color);
             }
             for run in &runs {

@@ -1,0 +1,533 @@
+//! The run of show as a list of rows: songs, presentations, videos,
+//! playlists and actions under their headings. Present and Prepare show the
+//! same list; rows drag to a new place in both.
+
+use gpui::{Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px};
+use lucerna_core::{Cursor, Item, ItemKind, MediaRef, Song, SongPart};
+
+use crate::{
+    icons::icon,
+    operator::{OperatorWindow, Screen},
+    present::tooltip_view,
+    theme,
+    ui::{Field, Popover, detail, float, heading, icon_button, menu_row, search_box},
+};
+
+/// A row being dragged to a new place.
+#[derive(Debug, Clone, Copy)]
+pub struct RowDrag {
+    from: usize,
+}
+
+/// A library presentation being dragged into the run of show.
+#[derive(Debug, Clone)]
+pub struct LibraryDrag {
+    pub path: std::path::PathBuf,
+}
+
+/// What follows the pointer while something is dragged.
+pub(crate) struct Ghost(pub String);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(theme::preview_blue())
+            .text_color(theme::midnight_navy())
+            .font_family(theme::FONT)
+            .text_size(px(13.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(self.0.clone())
+    }
+}
+
+/// The icon for a row.
+pub(crate) fn row_icon(item: &Item) -> &'static str {
+    match item.kind_name() {
+        "Song" => "music",
+        "Video" => "video",
+        "Action" => "zap",
+        "Playlist" => "list-video",
+        "Heading" => "heading",
+        _ => "file-text",
+    }
+}
+
+impl OperatorWindow {
+    /// What a row says under its name.
+    fn row_detail(&self, item: &Item, cx: &Context<Self>) -> String {
+        match item.kind {
+            ItemKind::Header => String::new(),
+            ItemKind::Action(id) => {
+                let sequences = self.sequences.read(cx);
+                match sequences.list().iter().find(|s| s.id == id) {
+                    None => "Action was deleted".into(),
+                    Some(s) => match sequences.run_of(id) {
+                        Some(_) => "Action, running".into(),
+                        None if s.steps.len() == 1 => "Action, 1 step".into(),
+                        None => format!("Action, {} steps", s.steps.len()),
+                    },
+                }
+            }
+            ItemKind::Playlist(_) => "Playlist".into(),
+            ItemKind::Slides if item.is_video() => "Video".into(),
+            ItemKind::Slides if item.slides.len() == 1 => "1 slide".into(),
+            ItemKind::Slides => format!("{} slides", item.slides.len()),
+        }
+    }
+
+    /// The list. In Prepare rows can also be removed and headings renamed.
+    pub(crate) fn run_list(&self, preparing: bool, cx: &mut Context<Self>) -> Div {
+        let presentation = self.document.read(cx).presentation().clone();
+        let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+        let mut list = div().flex().flex_col().gap(px(2.0)).px_2();
+        for (index, item) in presentation.items.iter().enumerate() {
+            list = list.child(self.run_row(index, item, live_item == Some(index), preparing, cx));
+        }
+        if presentation.items.is_empty() {
+            list = list.child(detail("Empty. Use + to add songs and more.").px_2().py_2());
+        }
+        // Dropping below the last row puts it at the end.
+        let end = presentation.items.len();
+        list.child(
+            div()
+                .id("rows-end")
+                .h(px(40.0))
+                .rounded_md()
+                .drag_over::<RowDrag>(|s, _, _, _| s.bg(theme::line()))
+                .drag_over::<LibraryDrag>(|s, _, _, _| s.bg(theme::line()))
+                .on_drop(cx.listener(move |this, drag: &RowDrag, _, cx| {
+                    this.move_row(drag.from, end.saturating_sub(1), cx)
+                }))
+                .on_drop(cx.listener(move |this, drag: &LibraryDrag, _, cx| {
+                    this.add_library_row(&drag.path, end.checked_sub(1), cx)
+                })),
+        )
+    }
+
+    fn move_row(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.document.update(cx, |d, cx| d.move_item(from, to, cx));
+        self.selected_item = to;
+        self.design = None;
+        cx.notify();
+    }
+
+    /// Adds a library presentation after row `after`.
+    pub(crate) fn add_library_row(
+        &mut self,
+        path: &std::path::Path,
+        after: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(at) = self
+            .document
+            .update(cx, |d, cx| d.add_from_library(after, path, cx))
+        {
+            self.selected_item = at;
+            self.design = None;
+        }
+        cx.notify();
+    }
+
+    fn run_row(
+        &self,
+        index: usize,
+        item: &Item,
+        is_live: bool,
+        preparing: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let selected = index == self.selected_item && !(preparing && self.benching);
+        let header = item.kind == ItemKind::Header;
+        let ghost = item.name.clone();
+        let group = format!("row-{index}");
+        let grip =
+            div()
+                .flex_none()
+                .cursor_grab()
+                .child(icon("grip-vertical", 14.0, theme::slate()));
+        let row = div()
+            .id(ElementId::Name(format!("order-{index}").into()))
+            .group(group.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .on_drag(RowDrag { from: index }, move |_, _, _, cx| {
+                let label = ghost.clone();
+                cx.new(|_| Ghost(label))
+            })
+            .drag_over::<RowDrag>(|s, _, _, _| s.border_color(theme::preview_blue()))
+            .drag_over::<LibraryDrag>(|s, _, _, _| s.border_color(theme::preview_blue()))
+            .on_drop(
+                cx.listener(move |this, drag: &RowDrag, _, cx| this.move_row(drag.from, index, cx)),
+            )
+            .on_drop(cx.listener(move |this, drag: &LibraryDrag, _, cx| {
+                this.add_library_row(&drag.path, Some(index), cx)
+            }));
+        let remove = preparing.then(|| {
+            div()
+                .invisible()
+                .group_hover(group.clone(), |s| s.visible())
+                .child(
+                    icon_button(
+                        format!("row-remove-{index}"),
+                        "x",
+                        if is_live {
+                            "This is live. Move off it before removing it."
+                        } else {
+                            "Remove from the run of show"
+                        },
+                        false,
+                        !is_live,
+                    )
+                    .size(px(26.0))
+                    .when(!is_live, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.design = None;
+                            this.document.update(cx, |d, cx| d.remove_item(index, cx));
+                        }))
+                    }),
+                )
+        });
+        if header {
+            return row
+                .pt_3()
+                .pb_1()
+                .child(
+                    div()
+                        .invisible()
+                        .group_hover(group, |s| s.visible())
+                        .child(grip),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::mist())
+                        .child(self.field(Field::RowName(index), &item.name, "Heading", cx)),
+                )
+                .children(remove);
+        }
+        let run = match item.kind {
+            ItemKind::Action(_) | ItemKind::Playlist(_) => Some(
+                icon_button(format!("row-run-{index}"), "play", "Run", false, true)
+                    .size(px(28.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.selected_item = index;
+                        this.run_row_now(index, cx);
+                    })),
+            ),
+            _ => None,
+        };
+        row.py(px(6.0))
+            .cursor_pointer()
+            .when(is_live, |d| d.border_color(theme::warm_gold()))
+            .when(selected, |d| d.bg(theme::selected()))
+            .when(!selected, |d| d.hover(|s| s.bg(theme::raised())))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.leave_bench(cx);
+                this.selected_item = index;
+                this.add_part_open = false;
+                this.design = None;
+                this.live.update(cx, |live, cx| {
+                    if !live.snapshot().is_live() {
+                        live.cue(Cursor::new(index, 0), cx);
+                    }
+                });
+                cx.notify();
+            }))
+            .child(grip)
+            .child(icon(
+                row_icon(item),
+                18.0,
+                if is_live {
+                    theme::warm_gold()
+                } else {
+                    theme::mist()
+                },
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(item.name.clone()),
+                    )
+                    .child(detail(self.row_detail(item, cx)).truncate()),
+            )
+            .children(run)
+            .children(remove)
+    }
+
+    /// Runs an action row or plays a playlist row.
+    pub(crate) fn run_row_now(&mut self, index: usize, cx: &mut Context<Self>) {
+        let kind = self
+            .document
+            .read(cx)
+            .presentation()
+            .items
+            .get(index)
+            .map(|i| i.kind);
+        if let Some(ItemKind::Action(id)) = kind {
+            self.sequences.update(cx, |s, cx| s.run(id, cx));
+        }
+        if let Some(ItemKind::Playlist(id)) = kind {
+            self.play_playlist(id, cx);
+        }
+        cx.notify();
+    }
+
+    /// The heading of the list with its + button.
+    pub(crate) fn run_list_title(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .px_4()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(heading("Run of show"))
+            .child(
+                icon_button(
+                    "add-row",
+                    "plus",
+                    "Add to the run of show, below the selected row",
+                    self.ui.popover == Some(Popover::AddRow),
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_popover(Popover::AddRow, cx);
+                    this.document.update(cx, |d, cx| d.reload_library(cx));
+                    this.show_search.update(cx, |e, cx| e.set_text("", cx));
+                    let handle = gpui::Focusable::focus_handle(this.show_search.read(cx), cx);
+                    window.focus(&handle, cx);
+                })),
+            )
+    }
+
+    /// Adds `item` below the selected row and selects it.
+    pub(crate) fn add_row(&mut self, item: Item, cx: &mut Context<Self>) -> usize {
+        let after = self.after_selected(cx);
+        let at = self
+            .document
+            .update(cx, |d, cx| d.add_item(after, item, cx));
+        self.ui.popover = None;
+        self.design = None;
+        self.selected_item = at;
+        cx.notify();
+        at
+    }
+
+    pub(crate) fn after_selected(&self, cx: &Context<Self>) -> Option<usize> {
+        (!self.document.read(cx).presentation().items.is_empty()).then_some(self.selected_item)
+    }
+
+    /// Adds a new song or presentation, puts it in the library, and opens
+    /// it in Prepare.
+    pub(crate) fn add_new(&mut self, song: bool, cx: &mut Context<Self>) {
+        let after = self.after_selected(cx);
+        let at = self.document.update(cx, |d, cx| {
+            if song {
+                let song = Song::new(vec![SongPart::new("Verse 1", "")]);
+                d.add_song(after, "New song".into(), song, cx)
+            } else {
+                d.add_slides(after, cx)
+            }
+        });
+        if let Some(at) = at {
+            self.selected_item = at;
+            self.document.update(cx, |d, cx| d.save_to_library(at, cx));
+        }
+        self.design = None;
+        self.ui.popover = None;
+        self.screen = Screen::Prepare;
+        cx.notify();
+    }
+
+    /// Asks for a video and adds it as a row of its own.
+    fn add_video_row(&mut self, cx: &mut Context<Self>) {
+        self.ui.popover = None;
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add videos".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                let _ = this.update(cx, |this, cx| {
+                    for path in paths {
+                        let item = video_item(&path);
+                        this.add_row(item, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What can be added: library presentations, then new things.
+    pub(crate) fn add_row_menu(&self, cx: &mut Context<Self>) -> Div {
+        let query = self.show_search.read(cx).text().to_string();
+        let mut found = div()
+            .id("add-found")
+            .flex()
+            .flex_col()
+            .max_h(px(260.0))
+            .overflow_y_scroll();
+        let entries: Vec<_> = self
+            .document
+            .read(cx)
+            .library()
+            .iter()
+            .filter(|e| e.matches(&query))
+            .take(40)
+            .cloned()
+            .collect();
+        if entries.is_empty() {
+            found = found.child(detail("Nothing in the library matches.").px_3().py_2());
+        }
+        for entry in entries {
+            let path = entry.path.clone();
+            found = found.child(
+                menu_row(
+                    format!("add-lib-{}", entry.path.display()),
+                    if entry.kind == "Song" {
+                        "music"
+                    } else {
+                        "file-text"
+                    },
+                    entry.name.clone(),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let after = this.after_selected(cx);
+                    this.ui.popover = None;
+                    this.add_library_row(&path, after, cx);
+                })),
+            );
+        }
+        let actions: Vec<(u32, String)> = self
+            .sequences
+            .read(cx)
+            .list()
+            .iter()
+            .filter(|s| s.name.to_lowercase().contains(&query.to_lowercase()))
+            .map(|s| (s.id, s.name.clone()))
+            .collect();
+        if !actions.is_empty() {
+            found = found.child(heading("Actions").px_3().pt_2());
+        }
+        for (id, name) in actions {
+            found = found.child(
+                menu_row(format!("add-action-{id}"), "zap", name.clone()).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.add_row(Item::row(0, name.clone(), ItemKind::Action(id)), cx);
+                    },
+                )),
+            );
+        }
+        let playlists: Vec<(u32, String)> = self
+            .settings
+            .read(cx)
+            .get()
+            .playlists
+            .iter()
+            .filter(|p| p.name.to_lowercase().contains(&query.to_lowercase()))
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        if !playlists.is_empty() {
+            found = found.child(heading("Playlists").px_3().pt_2());
+        }
+        for (id, name) in playlists {
+            found = found.child(
+                menu_row(format!("add-playlist-{id}"), "list-video", name.clone()).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.add_row(Item::row(0, name.clone(), ItemKind::Playlist(id)), cx);
+                    }),
+                ),
+            );
+        }
+        let left = match self.screen {
+            Screen::Present => self.dock_width(crate::docks::Dock::PresentLeft, cx),
+            _ => self.dock_width(crate::docks::Dock::PrepareLeft, cx),
+        };
+        float()
+            .top(px(96.0))
+            .left(px((left - 60.0).max(20.0)))
+            .w(px(340.0))
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().p_1().child(search_box(&self.show_search)))
+            .child(found)
+            .child(div().h(px(1.0)).my_1().bg(theme::line_strong()))
+            .child(
+                menu_row("add-new-song", "music", "New song")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_new(true, cx))),
+            )
+            .child(
+                menu_row("add-new-slides", "file-text", "New presentation")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_new(false, cx))),
+            )
+            .child(
+                menu_row("add-video", "video", "Video file\u{2026}")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_video_row(cx))),
+            )
+            .child(
+                menu_row(
+                    "add-pictures",
+                    "image",
+                    "Slides from a folder of pictures\u{2026}",
+                )
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        "Makes a slide of each picture (SLIDE1.png, SLIDE2.png\u{2026}). When \
+                             a picture file changes, its slide shows the new picture."
+                            .into(),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ui.popover = None;
+                    this.add_picture_folder(cx);
+                })),
+            )
+            .child(
+                menu_row("add-heading", "heading", "Heading").on_click(cx.listener(
+                    |this, _, window, cx| {
+                        let at = this.add_row(Item::row(0, "Heading", ItemKind::Header), cx);
+                        this.edit_field(Field::RowName(at), "Heading", window, cx);
+                    },
+                )),
+            )
+    }
+}
+
+/// A row that is one video, played once.
+pub(crate) fn video_item(path: &std::path::Path) -> Item {
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Video".into());
+    let mut slide = lucerna_core::Slide::text(1, "");
+    slide.elements.clear();
+    slide.background = Some(MediaRef {
+        looping: false,
+        ..MediaRef::looping(path.to_string_lossy())
+    });
+    Item::new(0, name, vec![slide])
+}

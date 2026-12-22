@@ -1,0 +1,61 @@
+//! The interface's icons: Lucide (ISC license, see
+//! `assets/icons/LICENSE.txt`), built into the app and drawn in the text
+//! color.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Hsla, Result, SharedString, Svg, prelude::*, px, svg};
+
+macro_rules! icons {
+    ($($name:literal)*) => {
+        /// Every bundled icon and its file.
+        const ICONS: &[(&str, &[u8])] = &[
+            $(($name, include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
+        ];
+    };
+}
+
+icons! {
+    "align-center" "align-center-horizontal" "align-center-vertical"
+    "align-end-horizontal" "align-end-vertical" "align-horizontal-space-around"
+    "align-left" "align-right" "align-start-horizontal" "align-start-vertical"
+    "align-vertical-space-around" "arrow-down" "arrow-up" "blend" "bold" "book-open"
+    "bring-to-front" "calendar" "camera" "check" "chevron-down" "chevron-left"
+    "chevron-right" "chevron-up" "circle" "clock" "columns-2" "copy" "crop" "download"
+    "ellipsis" "external-link" "eye" "eye-off" "file-text" "folder" "folder-open" "globe"
+    "grip-vertical" "group" "heading" "headphones" "history" "image" "import" "info"
+    "italic" "keyboard" "layers" "layout-dashboard" "layout-grid" "list" "list-ordered"
+    "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "minus"
+    "monitor" "monitor-off" "music" "palette" "pause" "pencil" "play" "plus"
+    "presentation" "redo-2" "refresh-cw" "repeat" "save" "search" "send-to-back"
+    "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"
+    "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
+    "trash-2" "triangle-alert" "type" "underline" "undo-2" "ungroup" "upload" "variable"
+    "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap"
+}
+
+/// Serves the bundled icons to GPUI as "icons/<name>".
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(path
+            .strip_prefix("icons/")
+            .and_then(|name| ICONS.iter().find(|(n, _)| *n == name))
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, _: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS.iter().map(|(n, _)| SharedString::from(*n)).collect())
+    }
+}
+
+/// The icon called `name`, `size` pixels square.
+pub fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
+    debug_assert!(ICONS.iter().any(|(n, _)| *n == name), "no icon {name}");
+    svg()
+        .path(SharedString::from(format!("icons/{name}")))
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
+}

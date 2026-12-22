@@ -11,6 +11,7 @@ pub struct Playlist {
     order: Vec<usize>,
     position: usize,
     shuffle: bool,
+    repeat: bool,
     seed: u64,
 }
 
@@ -22,12 +23,36 @@ impl Playlist {
             files,
             position: 0,
             shuffle,
+            repeat: true,
             seed: seed | 1,
         };
         if shuffle {
             playlist.shuffle_order(None);
         }
         playlist
+    }
+
+    /// Sets whether it starts over after the last file.
+    pub fn set_repeat(&mut self, repeat: bool) {
+        self.repeat = repeat;
+    }
+
+    /// Whether it starts over after the last file.
+    pub fn repeats(&self) -> bool {
+        self.repeat
+    }
+
+    /// Moves to the file before, or stays at the first.
+    pub fn back(&mut self) -> Option<&str> {
+        self.position = self.position.saturating_sub(1);
+        self.current()
+    }
+
+    /// The file after this one, if the round has one.
+    pub fn upcoming(&self) -> Option<&str> {
+        self.order
+            .get(self.position + 1)
+            .map(|&i| self.files[i].as_str())
     }
 
     /// How many files it plays.
@@ -59,9 +84,12 @@ impl Playlist {
 
     /// Moves to the next file, starting a new round after the last one (a
     /// new shuffle that doesn't start with the file just played), and
-    /// returns it.
+    /// returns it. Without repeat, there is nothing after the last file.
     pub fn advance(&mut self) -> Option<&str> {
         if self.files.is_empty() {
+            return None;
+        }
+        if !self.repeat && self.position + 1 >= self.order.len() {
             return None;
         }
         self.position += 1;
@@ -179,5 +207,17 @@ mod tests {
         assert_eq!(empty.advance(), None);
         let mut one = Playlist::new(files(1), true, 3);
         assert_eq!(one.advance(), Some("f0"));
+    }
+
+    #[test]
+    fn without_repeat_it_stops_at_the_end() {
+        let mut list = Playlist::new(files(2), false, 1);
+        list.set_repeat(false);
+        assert_eq!(list.upcoming(), Some("f1"));
+        assert_eq!(list.advance(), Some("f1"));
+        assert_eq!(list.advance(), None);
+        assert_eq!(list.current(), Some("f1"));
+        assert_eq!(list.back(), Some("f0"));
+        assert_eq!(list.back(), Some("f0"));
     }
 }

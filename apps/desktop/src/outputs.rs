@@ -15,7 +15,7 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use lucerna_storage::settings::OutputSetting;
+use lucerna_storage::settings::{LookOutput, LookSetting, OutputSetting};
 
 use crate::{
     live::Live, media::Media, output_window::OutputWindow, settings::AppSettings, timers::Timers,
@@ -26,7 +26,7 @@ use crate::{
 pub type OutputId = u32;
 
 /// Where an output is in its lifecycle.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Status {
     /// Not showing.
     Off,
@@ -100,8 +100,8 @@ pub struct OutputInfo {
 
 impl OutputInfo {
     /// Whether its layout shows the slides with their backgrounds.
-    pub fn shows_slides(&self) -> bool {
-        lucerna_core::layout(&self.layout)
+    pub fn shows_slides(&self, cx: &App) -> bool {
+        crate::layouts::find(&self.layout, cx)
             .boxes
             .iter()
             .any(|b| b.content == lucerna_core::BoxContent::Slide)
@@ -369,6 +369,41 @@ impl Outputs {
 
     fn find_mut(&mut self, id: OutputId) -> Option<&mut Output> {
         self.outputs.iter_mut().find(|o| o.id == id)
+    }
+
+    /// Every output's id and layout, for boxes that copy another output.
+    pub fn layouts(&self, cx: &App) -> Vec<(OutputId, lucerna_core::Layout)> {
+        self.outputs
+            .iter()
+            .map(|o| (o.id, crate::layouts::find(&o.layout, cx)))
+            .collect()
+    }
+
+    /// How the outputs are set now, to keep as a look.
+    pub fn current_look(&self) -> Vec<LookOutput> {
+        self.list()
+            .into_iter()
+            .map(|o| LookOutput {
+                id: o.id,
+                on: o.status != Status::Off,
+                layout: o.layout,
+            })
+            .collect()
+    }
+
+    /// Puts the outputs in a saved look.
+    pub fn use_look(&mut self, look: &LookSetting, cx: &mut Context<Self>) {
+        for wanted in &look.outputs {
+            let Some(now) = self.list().into_iter().find(|o| o.id == wanted.id) else {
+                continue;
+            };
+            if now.layout != wanted.layout {
+                self.set_layout(wanted.id, &wanted.layout, cx);
+            }
+            if (now.status != Status::Off) != wanted.on && now.target.is_some() {
+                self.toggle(wanted.id, cx);
+            }
+        }
     }
 
     /// Opens an output if it is off, closes it otherwise.

@@ -118,7 +118,7 @@ impl OperatorWindow {
         };
 
         let mut layouts = div().flex().flex_wrap().gap_1();
-        for layout in lucerna_core::builtin_layouts() {
+        for layout in crate::layouts::all(cx) {
             let on = output.layout == layout.id;
             let purpose = layout.purpose.to_string();
             layouts = layouts.child(
@@ -130,7 +130,7 @@ impl OperatorWindow {
                 .tooltip(move |_, cx| tooltip_view(purpose.clone(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.outputs
-                        .update(cx, |o, cx| o.set_layout(id, layout.id, cx));
+                        .update(cx, |o, cx| o.set_layout(id, &layout.id, cx));
                 })),
             );
         }
@@ -353,6 +353,7 @@ impl OperatorWindow {
                 self.outputs.update(cx, |o, cx| o.rename(id, &name, cx));
             }
             EditorEvent::Done | EditorEvent::Left => self.renaming_output = None,
+            EditorEvent::Entered => {}
         }
         cx.notify();
     }

@@ -125,15 +125,38 @@ impl GstPlayer {
                 let audio = DeviceSink::new(output.device.as_deref())?;
                 Self::open_with(media, output, audio)
             }
-            AudioRoute::Mixer(mixer) => Self::open_into(media, mixer),
+            AudioRoute::Mixer(mixer) => {
+                Self::open_into(media, mixer, SourceKind::Video, Trim::new(media.trim_db))
+            }
         }
     }
 
-    /// Plays with the sound going into the mixer's Video strip.
-    fn open_into(media: &MediaRef, mixer: &Mixer) -> Result<Self, OpenError> {
+    /// Plays a sound file on the Music strip, faded down to `fade`.
+    pub fn open_audio(path: &str, route: &AudioRoute, fade: f64) -> Result<Self, OpenError> {
+        init()?;
+        let media = MediaRef::once(path);
+        match route {
+            AudioRoute::Device(output) => {
+                let audio = DeviceSink::new(output.device.as_deref())?;
+                Self::open_with(&media, output, audio)
+            }
+            AudioRoute::Mixer(mixer) => {
+                let trim = Trim::new(0);
+                trim.set_fade(fade);
+                Self::open_into(&media, mixer, SourceKind::Audio, trim)
+            }
+        }
+    }
+
+    /// Plays with the sound going into the mixer, on `kind`'s strip.
+    fn open_into(
+        media: &MediaRef,
+        mixer: &Mixer,
+        kind: SourceKind,
+        trim: Trim,
+    ) -> Result<Self, OpenError> {
         let (rate, channels) = mixer::input_format();
-        let trim = Trim::new(media.trim_db);
-        let input = mixer.connect(SourceKind::Video, rate, channels, &trim)?;
+        let input = mixer.connect(kind, rate, channels, &trim)?;
         let sink = mixer::player_sink(input)?;
         Self::build(media, AudioPath::Mixer(mixer.clone(), trim), sink)?.start(media)
     }
@@ -150,8 +173,15 @@ impl GstPlayer {
     }
 
     fn start(self, media: &MediaRef) -> Result<Self, OpenError> {
+        // A start point needs the file opened (paused) first; the bus
+        // thread jumps there and plays.
+        let first = if media.start_ms > 0 {
+            gst::State::Paused
+        } else {
+            gst::State::Playing
+        };
         self.pipeline
-            .set_state(gst::State::Playing)
+            .set_state(first)
             .map_err(|_| OpenError(format!("GStreamer could not play {}", media.path)))?;
         Ok(self)
     }
@@ -201,7 +231,12 @@ impl GstPlayer {
             .ok_or_else(|| OpenError("GStreamer pipeline has no bus".into()))?;
         let bus_shared = shared.clone();
         let bus_pipeline = pipeline.downgrade();
-        let looping = media.looping;
+        let range = Range {
+            looping: media.looping,
+            start: gst::ClockTime::from_mseconds(u64::from(media.start_ms)),
+            end: (media.end_ms > media.start_ms)
+                .then(|| gst::ClockTime::from_mseconds(u64::from(media.end_ms))),
+        };
         let bus_thread = std::thread::Builder::new()
             .name("gst-bus".into())
             .spawn({
@@ -216,7 +251,7 @@ impl GstPlayer {
                         &bus_shared,
                         device.as_deref(),
                         sync.as_ref(),
-                        looping,
+                        range,
                     )
                 }
             })
@@ -308,13 +343,21 @@ fn resume_after_device_loss(pipeline: &gst::Element) {
     }
 }
 
+/// Which part of the file plays, and whether it starts over.
+#[derive(Clone, Copy)]
+struct Range {
+    looping: bool,
+    start: gst::ClockTime,
+    end: Option<gst::ClockTime>,
+}
+
 fn watch_bus(
     bus: &gst::Bus,
     pipeline: &gst::glib::WeakRef<gst::Element>,
     shared: &Shared,
     audio: Option<&DeviceSink>,
     sync: Option<&Mixer>,
-    looping: bool,
+    range: Range,
 ) {
     use gst::MessageView;
     // When the audio device fails, other elements report errors too (the
@@ -325,6 +368,7 @@ fn watch_bus(
     let mut pending_error: Option<(Instant, String)> = None;
     let mut recovered_at: Option<Instant> = None;
     let mut offset = None;
+    let mut started = range.start == gst::ClockTime::ZERO;
     while !shared.stop.load(Ordering::SeqCst) {
         // Sound through the mixer reaches the device this much later (it
         // changes with the device); show each frame that much later too.
@@ -347,7 +391,26 @@ fn watch_bus(
             )));
             pending_error = None;
         }
-        let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) else {
+        if let Some(end) = range.end
+            && started
+            && shared.state() == PlayerState::Playing
+            && let Some(pipeline) = pipeline.upgrade()
+            && pipeline
+                .query_position::<gst::ClockTime>()
+                .is_some_and(|at| at >= end)
+        {
+            if range.looping {
+                let _ = pipeline.seek_simple(
+                    gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+                    range.start,
+                );
+            } else {
+                let _ = pipeline.set_state(gst::State::Paused);
+                shared.set_state(PlayerState::Ended);
+            }
+        }
+        let poll = if range.end.is_some() { 15 } else { 100 };
+        let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(poll)) else {
             continue;
         };
         match message.view() {
@@ -366,11 +429,11 @@ fn watch_bus(
                 pending_error.get_or_insert_with(|| (Instant::now(), error.error().to_string()));
             }
             MessageView::Eos(_) => {
-                if looping {
+                if range.looping {
                     if let Some(pipeline) = pipeline.upgrade() {
                         let _ = pipeline.seek_simple(
                             gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
-                            gst::ClockTime::ZERO,
+                            range.start,
                         );
                     }
                 } else {
@@ -396,6 +459,18 @@ fn watch_bus(
                         }
                         _ => {}
                     }
+                }
+            }
+            // Opened and waiting at the start of the file: jump to the
+            // start point, then play.
+            MessageView::AsyncDone(_) if !started => {
+                started = true;
+                if let Some(pipeline) = pipeline.upgrade() {
+                    let _ = pipeline.seek_simple(
+                        gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+                        range.start,
+                    );
+                    let _ = pipeline.set_state(gst::State::Playing);
                 }
             }
             // The audio device moved and its clock went with it.
@@ -436,6 +511,37 @@ impl Player for GstPlayer {
         if let Err(error) = audio.switch(output.device.as_deref()) {
             self.shared
                 .set_state(PlayerState::Failed(error.to_string()));
+        }
+    }
+
+    fn position(&self) -> Option<Duration> {
+        self.pipeline
+            .query_position::<gst::ClockTime>()
+            .map(|t| Duration::from_nanos(t.nseconds()))
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        self.pipeline
+            .query_duration::<gst::ClockTime>()
+            .map(|t| Duration::from_nanos(t.nseconds()))
+    }
+
+    fn seek(&self, position: Duration) {
+        let _ = self.pipeline.seek_simple(
+            gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+            gst::ClockTime::from_nseconds(position.as_nanos() as u64),
+        );
+        // A video that had ended plays on from there.
+        if self.shared.state() == PlayerState::Ended {
+            self.shared.set_state(PlayerState::Loading);
+            let _ = self.pipeline.set_state(gst::State::Playing);
+            self.shared.set_state(PlayerState::Playing);
+        }
+    }
+
+    fn set_fade(&self, level: f64) {
+        if let AudioPath::Mixer(_, trim) = &self.audio {
+            trim.set_fade(level);
         }
     }
 
@@ -528,11 +634,7 @@ mod tests {
     #[test]
     fn sound_moves_to_another_device_while_playing() {
         init().expect("GStreamer starts");
-        let media = MediaRef {
-            path: CLIP.into(),
-            looping: true,
-            trim_db: 0,
-        };
+        let media = MediaRef::looping(CLIP);
         let first = fake_sink("first");
         let audio = DeviceSink::for_test(first.clone()).expect("audio output");
         let output = AudioOutput {
@@ -583,11 +685,7 @@ mod tests {
     #[test]
     fn video_keeps_playing_when_the_audio_device_fails() {
         init().expect("GStreamer starts");
-        let media = MediaRef {
-            path: CLIP.into(),
-            looping: true,
-            trim_db: 0,
-        };
+        let media = MediaRef::looping(CLIP);
         let failing = gst_app::AppSink::builder().sync(true).build();
         let received = Arc::new(AtomicU64::new(0));
         let count = received.clone();
@@ -623,11 +721,7 @@ mod tests {
         init().expect("GStreamer starts");
         let device = DeviceSink::for_test(fake_sink("mixer-device")).expect("device");
         let mixer = Mixer::start_with(device, &AudioOutput::default()).expect("mixer starts");
-        let media = MediaRef {
-            path: CLIP.into(),
-            looping: true,
-            trim_db: 0,
-        };
+        let media = MediaRef::looping(CLIP);
         let player = GstPlayer::open(&media, &AudioRoute::Mixer(mixer.clone())).expect("opens");
         wait("first frames", || frames(&player) > 5);
         wait("sound on the Video strip", || {
@@ -679,11 +773,7 @@ mod tests {
         init().expect("GStreamer starts");
         let device = DeviceSink::for_test(fake_sink("sends-device")).expect("device");
         let mixer = Mixer::start_with(device, &AudioOutput::default()).expect("mixer starts");
-        let media = MediaRef {
-            path: CLIP.into(),
-            looping: true,
-            trim_db: 0,
-        };
+        let media = MediaRef::looping(CLIP);
         let player = GstPlayer::open(&media, &AudioRoute::Mixer(mixer.clone())).expect("opens");
         wait("sound on Main", || {
             mixer.peak(Meter::Mix(0)).is_some_and(|db| db > -40.0)
@@ -716,9 +806,9 @@ mod tests {
         let device = DeviceSink::for_test(fake_sink("trim-device")).expect("device");
         let mixer = Mixer::start_with(device, &AudioOutput::default()).expect("mixer starts");
         let media = MediaRef {
-            path: CLIP.into(),
             looping: true,
             trim_db: -6,
+            ..MediaRef::once(CLIP)
         };
         let player = GstPlayer::open(&media, &AudioRoute::Mixer(mixer.clone())).expect("opens");
         let AudioPath::Mixer(_, trim) = &player.audio else {
@@ -753,5 +843,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         most
+    }
+
+    /// A start and an end point play only that part, and the end is
+    /// reported.
+    #[test]
+    fn a_part_of_a_file_plays_and_ends() {
+        let media = MediaRef {
+            start_ms: 400,
+            end_ms: 700,
+            ..MediaRef::once(CLIP)
+        };
+        init().expect("GStreamer starts");
+        let player = GstPlayer::open_with(
+            &media,
+            &AudioOutput::default(),
+            DeviceSink::for_test(fake_sink("part")).expect("sink"),
+        )
+        .expect("opens");
+        let started = Instant::now();
+        wait("end", || player.state() == PlayerState::Ended);
+        assert!(player.position().unwrap() >= Duration::from_millis(690));
+        assert!(started.elapsed() < Duration::from_millis(2500));
+        assert!(player.duration().unwrap() >= Duration::from_millis(900));
     }
 }

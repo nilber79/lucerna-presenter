@@ -24,7 +24,7 @@ mod mixer;
 pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};
 
 #[cfg(feature = "gstreamer")]
-pub use audio::output_devices;
+pub use audio::{MAX_VOLUME, output_devices};
 #[cfg(feature = "gstreamer")]
 mod thumbnail;
 #[cfg(feature = "gstreamer")]
@@ -205,6 +205,19 @@ pub trait Player: Send {
     fn audio_device_missing(&self) -> bool {
         false
     }
+    /// Where it is in the file, if known.
+    fn position(&self) -> Option<Duration> {
+        None
+    }
+    /// How long the file is, if known.
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
+    /// Jumps to `position`.
+    fn seek(&self, _position: Duration) {}
+    /// Turns this item down for a fade: 1 is as set, 0 silent. Only sound
+    /// that goes through the mixer fades.
+    fn set_fade(&self, _level: f64) {}
     /// Sets this item's own sound level (its trim, in dB) while playing.
     /// Only sound that goes through the mixer has a trim; other players
     /// ignore it.
@@ -222,6 +235,13 @@ impl fmt::Display for OpenError {
 }
 
 impl std::error::Error for OpenError {}
+
+/// Opens a sound file and starts playing it on the mixer's Music strip,
+/// faded down to `fade`.
+#[cfg(feature = "gstreamer")]
+pub fn open_audio(path: &str, route: &AudioRoute, fade: f64) -> Result<Box<dyn Player>, OpenError> {
+    gst::GstPlayer::open_audio(path, route, fade).map(|p| Box::new(p) as Box<dyn Player>)
+}
 
 /// Opens `media` and starts playing it: web pages through Chromium,
 /// anything else with `backend`.

@@ -76,8 +76,12 @@ impl Render for OutputWindow {
         else {
             return div().size_full().bg(theme::output_black());
         };
-        let layout = lucerna_core::layout(&output.layout);
-        let shows_slides = layout.boxes.iter().any(|b| b.content == BoxContent::Slide);
+        let layout = crate::layouts::find(&output.layout, cx);
+        let outputs = self.outputs.read(cx).layouts(cx);
+        let shows_slides = layout
+            .boxes
+            .iter()
+            .any(|b| matches!(b.content, BoxContent::Slide | BoxContent::OutputCopy(_)));
         let (backdrop, animating, overlay) = self.media.update(cx, |media, cx| {
             if !shows_slides {
                 return (None, false, None);
@@ -112,6 +116,7 @@ impl Render for OutputWindow {
                     snapshot: &snapshot,
                     backdrop,
                     timers: &timers,
+                    outputs: &outputs,
                 },
                 size(screen.width, screen.height),
             ));

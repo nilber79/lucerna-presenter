@@ -7,7 +7,8 @@
 
 use std::fmt;
 
-use crate::design::{Fill, Picture, Shape, TextBox};
+use crate::design::{Fill, Picture, PictureFit, Shape, TextBox};
+use crate::layout::BoxContent;
 use crate::song::Song;
 use crate::template::{Slot, main_text};
 
@@ -78,6 +79,9 @@ pub struct Element {
     /// What it is to a template: design, or a placeholder for the slide's
     /// own words or picture. `None` for an element of the slide's own.
     pub slot: Option<Slot>,
+    /// On a stage layout: what the box shows instead of its own words, such
+    /// as the next slide's.
+    pub source: Option<BoxContent>,
 }
 
 /// The kinds of things a slide can hold.
@@ -101,6 +105,7 @@ impl Element {
             hidden: false,
             group: None,
             slot: None,
+            source: None,
         }
     }
 
@@ -118,12 +123,32 @@ impl Element {
     }
 
     /// The text box, if it is one.
+    pub fn text_box(&self) -> Option<&TextBox> {
+        match &self.kind {
+            ElementKind::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Its text box to change, if it is one.
     pub fn text_box_mut(&mut self) -> Option<&mut TextBox> {
         match &mut self.kind {
             ElementKind::Text(text) => Some(text),
             _ => None,
         }
     }
+}
+
+/// What a video does at its end when it doesn't loop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum AtEnd {
+    /// Its last picture stays.
+    #[default]
+    Hold,
+    /// The next slide goes on screen.
+    Next,
+    /// The background clears.
+    Clear,
 }
 
 /// A video file shown behind a slide's elements. Core only names the file;
@@ -137,6 +162,16 @@ pub struct MediaRef {
     /// This item's own sound level, in whole dB, on top of its strip's
     /// fader: negative for a video mixed too loud. 0 leaves it as it is.
     pub trim_db: i32,
+    /// Where it starts, in milliseconds.
+    pub start_ms: u32,
+    /// Where it ends, in milliseconds; 0 is the file's own end.
+    pub end_ms: u32,
+    /// What happens at the end when it doesn't loop.
+    pub at_end: AtEnd,
+    /// How it fills the screen.
+    pub fit: PictureFit,
+    /// How much darker it shows, 0 to 90 percent, so words stand out.
+    pub dim: u8,
 }
 
 impl MediaRef {
@@ -148,16 +183,32 @@ impl MediaRef {
     /// A video that loops, as backgrounds usually do.
     pub fn looping(path: impl Into<String>) -> Self {
         MediaRef {
-            path: path.into(),
             looping: true,
+            ..MediaRef::once(path)
+        }
+    }
+
+    /// A video that plays once.
+    pub fn once(path: impl Into<String>) -> Self {
+        MediaRef {
+            path: path.into(),
+            looping: false,
             trim_db: 0,
+            start_ms: 0,
+            end_ms: 0,
+            at_end: AtEnd::Hold,
+            fit: PictureFit::Fill,
+            dim: 0,
         }
     }
 
     /// Whether `other` plays the same thing the same way, whatever its
     /// trim: a trim change doesn't need the media opened again.
     pub fn same_source(&self, other: &MediaRef) -> bool {
-        self.path == other.path && self.looping == other.looping
+        self.path == other.path
+            && self.looping == other.looping
+            && self.start_ms == other.start_ms
+            && self.end_ms == other.end_ms
     }
 
     /// Returns the reference with its trim set, kept within
@@ -165,6 +216,24 @@ impl MediaRef {
     pub fn with_trim(mut self, trim_db: i32) -> Self {
         self.trim_db = trim_db.clamp(Self::TRIM_MIN_DB, Self::TRIM_MAX_DB);
         self
+    }
+}
+
+/// What happens by itself when a slide goes on screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cue {
+    /// An action (by id) to run.
+    pub action: Option<u32>,
+    /// Go to the next slide after this many seconds.
+    pub next_after: Option<u32>,
+    /// A sound file to play.
+    pub audio: Option<String>,
+}
+
+impl Cue {
+    /// Whether nothing happens.
+    pub fn is_empty(&self) -> bool {
+        *self == Cue::default()
     }
 }
 
@@ -183,6 +252,8 @@ pub struct Slide {
     pub fill: Option<Fill>,
     /// The name of the template the slide was made from, if any.
     pub template: Option<String>,
+    /// What happens by itself when the slide goes on screen.
+    pub cue: Cue,
 }
 
 impl Slide {
@@ -195,6 +266,7 @@ impl Slide {
             background: None,
             fill: None,
             template: None,
+            cue: Cue::default(),
         }
     }
 
@@ -209,6 +281,20 @@ impl Slide {
         self.stage_notes = notes.into();
         self
     }
+}
+
+/// What a row of the run of show is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ItemKind {
+    /// Something with slides: a song or a presentation.
+    #[default]
+    Slides,
+    /// A heading over the rows below it, such as "Worship".
+    Header,
+    /// A cue: runs the action with this id.
+    Action(u32),
+    /// Plays the playlist with this id.
+    Playlist(u32),
 }
 
 /// An entry in a presentation's running order.
@@ -229,6 +315,8 @@ pub struct Item {
     /// The operator's words for finding it again, such as "Christmas" or
     /// "Announcement".
     pub tags: Vec<String>,
+    /// What the row is. Only `Slides` rows have slides.
+    pub kind: ItemKind,
 }
 
 impl Item {
@@ -241,6 +329,15 @@ impl Item {
             song: None,
             library_id: None,
             tags: Vec::new(),
+            kind: ItemKind::Slides,
+        }
+    }
+
+    /// Creates a row without slides: a heading, an action or a playlist.
+    pub fn row(id: u64, name: impl Into<String>, kind: ItemKind) -> Self {
+        Item {
+            kind,
+            ..Item::new(id, name, Vec::new())
         }
     }
 
@@ -253,6 +350,7 @@ impl Item {
             song: Some(song),
             library_id: None,
             tags: Vec::new(),
+            kind: ItemKind::Slides,
         }
     }
 
@@ -264,14 +362,24 @@ impl Item {
         }
     }
 
-    /// What kind of presentation this is, for the operator: "Song" or
-    /// "Presentation".
-    pub fn kind(&self) -> &'static str {
-        if self.song.is_some() {
-            "Song"
-        } else {
-            "Presentation"
+    /// What kind of row this is, for the operator: "Song",
+    /// "Presentation", "Video", "Heading", "Action" or "Playlist".
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            ItemKind::Header => "Heading",
+            ItemKind::Action(_) => "Action",
+            ItemKind::Playlist(_) => "Playlist",
+            ItemKind::Slides if self.song.is_some() => "Song",
+            ItemKind::Slides if self.is_video() => "Video",
+            ItemKind::Slides => "Presentation",
         }
+    }
+
+    /// Whether this is one video and nothing else.
+    pub fn is_video(&self) -> bool {
+        matches!(&self.slides[..], [slide]
+            if slide.elements.is_empty()
+                && slide.background.as_ref().is_some_and(|b| !b.looping))
     }
 
     /// The words of a text item's slides for the words editor: each slide's
@@ -363,6 +471,10 @@ pub struct Presentation {
     pub name: String,
     /// Items in running order.
     pub items: Vec<Item>,
+    /// The day it is for, as "2026-12-27".
+    pub date: Option<String>,
+    /// The operator's words for finding it again.
+    pub tags: Vec<String>,
 }
 
 impl Presentation {
@@ -372,6 +484,8 @@ impl Presentation {
             id: PresentationId(id),
             name: name.into(),
             items,
+            date: None,
+            tags: Vec::new(),
         }
     }
 

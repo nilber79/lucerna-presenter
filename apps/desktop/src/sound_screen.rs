@@ -15,6 +15,7 @@ use crate::{
     operator::{OperatorWindow, action_button, note, small_label},
     present::tooltip_view,
     theme,
+    ui::{float, push_button},
 };
 
 /// The fader's travel, top to bottom.
@@ -34,15 +35,16 @@ pub(crate) enum Channel {
 
 impl Channel {
     /// A number for this strip, for element ids and the fader being dragged.
-    fn number(self) -> usize {
+    pub(crate) fn number(self) -> usize {
         match self {
             Channel::Source(SourceKind::Video) => 0,
             Channel::Source(SourceKind::Web) => 1,
-            Channel::Mix(index) => 2 + index,
+            Channel::Source(SourceKind::Audio) => 2,
+            Channel::Mix(index) => 3 + index,
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Channel::Source(kind) => kind.label(),
             Channel::Mix(index) => mix_name(index),
@@ -50,9 +52,10 @@ impl Channel {
     }
 
     /// Fader position (0–1) and mute.
-    fn level(self, s: &Settings) -> (f64, bool) {
+    pub(crate) fn level(self, s: &Settings) -> (f64, bool) {
         match self {
             Channel::Source(SourceKind::Video) => (s.strips.video.volume, s.strips.video.muted),
+            Channel::Source(SourceKind::Audio) => (s.strips.audio.volume, s.strips.audio.muted),
             Channel::Source(SourceKind::Web) => (s.strips.web.volume, s.strips.web.muted),
             Channel::Mix(0) => (s.volume, s.muted),
             Channel::Mix(index) => {
@@ -65,6 +68,7 @@ impl Channel {
     fn set_volume(self, s: &mut Settings, volume: f64) {
         match self {
             Channel::Source(SourceKind::Video) => s.strips.video.volume = volume,
+            Channel::Source(SourceKind::Audio) => s.strips.audio.volume = volume,
             Channel::Source(SourceKind::Web) => s.strips.web.volume = volume,
             Channel::Mix(0) => s.volume = volume,
             Channel::Mix(index) => s.mix_mut(index - 1).volume = volume,
@@ -74,13 +78,14 @@ impl Channel {
     fn toggle_mute(self, s: &mut Settings) {
         match self {
             Channel::Source(SourceKind::Video) => s.strips.video.muted ^= true,
+            Channel::Source(SourceKind::Audio) => s.strips.audio.muted ^= true,
             Channel::Source(SourceKind::Web) => s.strips.web.muted ^= true,
             Channel::Mix(0) => s.muted ^= true,
             Channel::Mix(index) => s.mix_mut(index - 1).muted ^= true,
         }
     }
 
-    fn meter(self) -> Meter {
+    pub(crate) fn meter(self) -> Meter {
         match self {
             Channel::Source(kind) => Meter::Strip(kind),
             Channel::Mix(index) => Meter::Mix(index),
@@ -189,11 +194,6 @@ impl OperatorWindow {
     ) -> Div {
         let number = channel.number();
         let (volume, muted) = channel.level(settings);
-        let peak = self
-            .media
-            .read(cx)
-            .mixer()
-            .and_then(|m| m.peak(channel.meter()));
         let enabled = match channel {
             Channel::Mix(index) if index > 0 => settings.mix(index - 1).enabled,
             _ => true,
@@ -232,6 +232,7 @@ impl OperatorWindow {
                         .text_color(theme::mist())
                         .child(match kind {
                             SourceKind::Video => "Videos on slides",
+                            SourceKind::Audio => "Playlists and sounds",
                             SourceKind::Web => "Pages on slides",
                         }),
                 );
@@ -267,56 +268,14 @@ impl OperatorWindow {
         }
 
         strip = strip
-            .child(
-                div()
-                    .id(ElementId::Name(format!("fader-zone-{number}").into()))
-                    .relative()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    .tooltip(|_, cx| {
-                        tooltip_view(
-                            "Drag up or down to set the level. Double-click for 0 dB.".into(),
-                            cx,
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(meter(peak))
-                            .child(self.fader(channel, volume)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(if muted {
-                                theme::slate()
-                            } else {
-                                theme::soft_white()
-                            })
-                            .child(level_label(volume)),
-                    )
-                    .child(self.grab_area(channel, volume)),
-            )
-            .child(desk_button(
-                ElementId::Name(format!("mute-{number}").into()),
-                if muted { "Muted" } else { "Mute" },
-                muted,
-                &if muted {
-                    format!("Let {} be heard again", channel.name())
-                } else {
-                    format!("Silence {} without moving its fader", channel.name())
-                },
-                self.on_settings(move |s| channel.toggle_mute(s)),
-            ));
+            .child(self.fader_zone(channel, volume, muted, cx))
+            .child(self.mute_button(channel, muted));
 
         match channel {
             Channel::Source(kind) => {
                 let level = match kind {
                     SourceKind::Video => &settings.strips.video,
+                    SourceKind::Audio => &settings.strips.audio,
                     SourceKind::Web => &settings.strips.web,
                 };
                 let mut sends = div().flex().gap_1();
@@ -343,6 +302,7 @@ impl OperatorWindow {
                             self.on_settings(move |s| {
                                 let strip = match kind {
                                     SourceKind::Video => &mut s.strips.video,
+                                    SourceKind::Audio => &mut s.strips.audio,
                                     SourceKind::Web => &mut s.strips.web,
                                 };
                                 strip.set_send(index, !on);
@@ -387,8 +347,8 @@ impl OperatorWindow {
     fn fader(&self, channel: Channel, volume: f64) -> Div {
         let number = channel.number();
         let travel = FADER_HEIGHT - KNOB;
-        let knob_top = (1.0 - volume.clamp(0.0, 1.0)) as f32 * travel;
-        let fill = volume.clamp(0.0, 1.0) as f32 * travel;
+        let fill = position(volume) as f32 * travel;
+        let knob_top = travel - fill;
         let dragging = self.fader_drag.get().is_some_and(|g| g.strip == number);
 
         div()
@@ -416,16 +376,31 @@ impl OperatorWindow {
                     .rounded_sm()
                     .bg(theme::slate()),
             )
-            // The 0 dB mark: the top of the travel.
-            .child(
+            // The scale: +10, 0, -10, -30 and -60 dB.
+            .children(MARKS.iter().map(|(at, name)| {
+                let top = KNOB / 2.0 + (1.0 - *at as f32) * travel;
                 div()
                     .absolute()
                     .left(px(6.0))
-                    .top(px(KNOB / 2.0))
+                    .top(px(top))
                     .w(px(18.0))
                     .h(px(1.0))
-                    .bg(theme::line_strong()),
-            )
+                    .bg(if *name == "0" {
+                        theme::mist()
+                    } else {
+                        theme::line_strong()
+                    })
+            }))
+            .children(MARKS.iter().map(|(at, name)| {
+                div()
+                    .absolute()
+                    .left(px(33.0))
+                    .top(px(KNOB / 2.0 + (1.0 - *at as f32) * travel - 7.0))
+                    .text_size(px(10.0))
+                    .text_color(theme::slate())
+                    .whitespace_nowrap()
+                    .child(*name)
+            }))
             // The knob.
             .child(
                 div()
@@ -817,20 +792,74 @@ impl Grab {
     /// The fader position with the pointer at `y`.
     fn value_at(self, y: f32) -> f64 {
         let moved = f64::from((self.start_y - y) / (FADER_HEIGHT - KNOB));
-        ((self.start + moved).clamp(0.0, 1.0) * 100.0).round() / 100.0
+        volume_at((position(self.start) + moved).clamp(0.0, 1.0))
     }
 }
 
-/// The level a fader position gives: the mixer's gain is the position
-/// cubed, so 0 dB at the top and about −18 dB half way.
+/// Marks beside a fader: the place on its travel and the level there.
+const MARKS: [(f64, &str); 5] = [
+    (1.0, "+10"),
+    (0.75, "0"),
+    (0.5, "\u{2212}10"),
+    (0.25, "\u{2212}30"),
+    (0.0625, "\u{2212}60"),
+];
+
+/// Where a fader sits for a volume, from 0 (bottom) to 1 (top). The scale
+/// is the usual one on mixing desks: most of the travel covers the levels
+/// used most, with 0 dB at three quarters and +10 dB at the top.
+fn position(volume: f64) -> f64 {
+    if volume <= 0.0 {
+        return 0.0;
+    }
+    let db = 60.0 * volume.log10();
+    let at = if db >= -10.0 {
+        (db + 30.0) / 40.0
+    } else if db >= -30.0 {
+        (db + 50.0) / 80.0
+    } else if db >= -60.0 {
+        (db + 70.0) / 160.0
+    } else {
+        (db + 90.0) / 480.0
+    };
+    at.clamp(0.0, 1.0)
+}
+
+/// The volume (as heard, 1 is 0 dB) for a fader's place on its travel, in
+/// steps of a tenth of a dB.
+fn volume_at(position: f64) -> f64 {
+    if position <= 0.0 {
+        return 0.0;
+    }
+    let db = if position >= 0.5 {
+        40.0 * position - 30.0
+    } else if position >= 0.25 {
+        80.0 * position - 50.0
+    } else if position >= 0.0625 {
+        160.0 * position - 70.0
+    } else {
+        480.0 * position - 90.0
+    };
+    10f64.powf((db * 10.0).round() / 600.0)
+}
+
+/// A volume in dB, as the operator reads it.
 fn level_label(volume: f64) -> String {
     if volume <= 0.0 {
-        return "−∞ dB".into();
+        return "\u{2212}\u{221e} dB".into();
     }
-    let db = (60.0 * volume.log10()).round() as i32;
-    match db {
-        0 => "0 dB".into(),
-        db => format!("−{} dB", -db),
+    let db = 60.0 * volume.log10();
+    let shown = if db.abs() < 10.0 {
+        (db * 10.0).round() / 10.0
+    } else {
+        db.round()
+    };
+    if shown == 0.0 {
+        "0 dB".into()
+    } else if shown > 0.0 {
+        format!("+{shown} dB")
+    } else {
+        format!("\u{2212}{} dB", -shown)
     }
 }
 
@@ -865,132 +894,146 @@ fn meter(peak: Option<f64>) -> Div {
 }
 
 impl OperatorWindow {
-    /// A small mixer for the Present screen's right panel: one row per
-    /// strip with its meter, level, a step down and up, and mute. The full
-    /// desk is on the Sound screen.
-    pub(crate) fn mini_mixer(&self, width: f32, cx: &mut Context<Self>) -> Div {
+    /// A strip without its routing: name, meter, fader, level and mute.
+    fn small_strip(&self, channel: Channel, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
-        let mixer = self.media.read(cx).mixer().cloned();
-        let mut channels: Vec<Channel> = SourceKind::ALL.into_iter().map(Channel::Source).collect();
-        channels.push(Channel::Mix(0));
-        for index in 1..MIXES {
-            if settings.mix(index - 1).enabled {
-                channels.push(Channel::Mix(index));
-            }
-        }
-        let mut rows = div()
-            .w(px(width))
+        let (volume, muted) = channel.level(&settings);
+        div()
+            .w(px(92.0))
+            .flex_none()
+            .p_2()
             .flex()
             .flex_col()
-            .gap_1()
-            .p_2()
+            .items_center()
+            .gap_2()
             .rounded_md()
-            .bg(theme::deep_navy());
-        for channel in channels {
-            let (volume, muted) = channel.level(&settings);
-            let peak = mixer.as_ref().and_then(|m| m.peak(channel.meter()));
-            let number = channel.number();
-            let step = move |delta: f64| {
-                move |s: &mut Settings| {
-                    let (volume, _) = channel.level(s);
-                    let next = ((volume + delta).clamp(0.0, 1.0) * 100.0).round() / 100.0;
-                    channel.set_volume(s, next);
-                }
-            };
-            rows = rows.child(
+            .border_1()
+            .border_color(theme::line())
+            .bg(theme::deep_navy())
+            .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .w(px(76.0))
-                            .flex_none()
-                            .truncate()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(channel.name()),
-                    )
-                    .child(div().flex_1().child(level_bar(peak, volume, muted)))
-                    .child(
-                        div()
-                            .w(px(52.0))
-                            .flex_none()
-                            .text_size(px(11.0))
-                            .text_color(if muted { theme::slate() } else { theme::mist() })
-                            .child(level_label(volume)),
-                    )
-                    .child(div().w(px(26.0)).flex_none().child(desk_button(
-                        ElementId::Name(format!("mini-down-{number}").into()),
-                        "\u{2212}",
-                        false,
-                        &format!("Turn {} down a little", channel.name()),
-                        self.on_settings(step(-0.05)),
-                    )))
-                    .child(div().w(px(26.0)).flex_none().child(desk_button(
-                        ElementId::Name(format!("mini-up-{number}").into()),
-                        "+",
-                        false,
-                        &format!("Turn {} up a little", channel.name()),
-                        self.on_settings(step(0.05)),
-                    )))
-                    .child(div().w(px(28.0)).flex_none().child(desk_button(
-                        ElementId::Name(format!("mini-mute-{number}").into()),
-                        "M",
-                        muted,
-                        &if muted {
-                            format!("{} is muted. Click to hear it again", channel.name())
-                        } else {
-                            format!("Silence {} without moving its fader", channel.name())
-                        },
-                        self.on_settings(move |s| channel.toggle_mute(s)),
-                    ))),
-            );
-        }
-        rows
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(13.0))
+                    .child(channel.name()),
+            )
+            .child(self.fader_zone(channel, volume, muted, cx))
+            .child(self.mute_button(channel, muted))
     }
-}
 
-/// A flat meter with a tick where the fader sits.
-fn level_bar(peak: Option<f64>, volume: f64, muted: bool) -> Div {
-    let peak = peak.unwrap_or(f64::NEG_INFINITY);
-    let fill = ((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
-    let color = if peak > -6.0 {
-        gpui::hsla(0.0, 0.75, 0.55, 1.0)
-    } else if peak > -18.0 {
-        theme::warm_gold()
-    } else {
-        theme::meter_green()
-    };
-    div()
-        .relative()
-        .h(px(10.0))
-        .w_full()
-        .rounded_sm()
-        .bg(theme::midnight_navy())
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .h_full()
-                .w(gpui::relative(fill))
-                .rounded_sm()
-                .bg(color),
+    /// One strip's fader, over its meter at the bottom of Present.
+    pub(crate) fn fader_popover(&self, channel: Channel, cx: &mut Context<Self>) -> Div {
+        // Meters sit in a row from the right: the speaker button, then one
+        // meter each.
+        let from_right = 3usize.saturating_sub(match channel {
+            Channel::Source(kind) => SourceKind::ALL.iter().position(|k| *k == kind).unwrap_or(0),
+            Channel::Mix(_) => 3,
+        });
+        float()
+            .bottom(px(58.0))
+            .right(px(62.0 + from_right as f32 * crate::present::METER_STEP))
+            .p_2()
+            .child(self.small_strip(channel, cx))
+    }
+
+    /// Every strip in small, as on the Sound screen.
+    pub(crate) fn mixer_popover(&self, cx: &mut Context<Self>) -> Div {
+        let settings = self.settings.read(cx).get().clone();
+        let mut strips = div().flex().gap_2();
+        for kind in SourceKind::ALL {
+            strips = strips.child(self.small_strip(Channel::Source(kind), cx));
+        }
+        strips = strips.child(div().w(px(1.0)).bg(theme::line_strong()));
+        for index in 0..MIXES {
+            if index == 0 || settings.mix(index - 1).enabled {
+                strips = strips.child(self.small_strip(Channel::Mix(index), cx));
+            }
+        }
+        float()
+            .bottom(px(58.0))
+            .right(px(12.0))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(strips)
+            .child(
+                push_button(
+                    "open-sound",
+                    Some("sliders-horizontal"),
+                    "Open Sound screen",
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ui.popover = None;
+                    this.screen = crate::operator::Screen::Sound;
+                    cx.notify();
+                })),
+            )
+    }
+
+    /// The part of a strip that is dragged: meter, fader and level.
+    fn fader_zone(
+        &self,
+        channel: Channel,
+        volume: f64,
+        muted: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let peak = self
+            .media
+            .read(cx)
+            .mixer()
+            .and_then(|m| m.peak(channel.meter()));
+        div()
+            .id(ElementId::Name(
+                format!("fader-zone-{}", channel.number()).into(),
+            ))
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .tooltip(|_, cx| {
+                tooltip_view(
+                    "Drag up or down to set the level. Double-click for 0 dB.".into(),
+                    cx,
+                )
+            })
+            .child(
+                div()
+                    .pr(px(20.0))
+                    .flex()
+                    .gap_2()
+                    .child(meter(peak))
+                    .child(self.fader(channel, volume)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(if muted {
+                        theme::slate()
+                    } else {
+                        theme::soft_white()
+                    })
+                    .child(level_label(volume)),
+            )
+            .child(self.grab_area(channel, volume))
+    }
+
+    fn mute_button(&self, channel: Channel, muted: bool) -> Stateful<Div> {
+        desk_button(
+            ElementId::Name(format!("mute-{}", channel.number()).into()),
+            if muted { "Muted" } else { "Mute" },
+            muted,
+            &if muted {
+                format!("Let {} be heard again", channel.name())
+            } else {
+                format!("Silence {} without moving its fader", channel.name())
+            },
+            self.on_settings(move |s| channel.toggle_mute(s)),
         )
-        .child(
-            div()
-                .absolute()
-                .top(px(-2.0))
-                .left(gpui::relative(volume as f32))
-                .w(px(2.0))
-                .h(px(14.0))
-                .bg(if muted {
-                    theme::slate()
-                } else {
-                    theme::soft_white()
-                }),
-        )
+    }
 }
 
 fn group(title: &'static str, strips: Div) -> Div {
@@ -1164,8 +1207,20 @@ mod tests {
     #[test]
     fn levels_read_in_db() {
         assert_eq!(level_label(1.0), "0 dB");
-        assert_eq!(level_label(0.0), "−∞ dB");
-        assert_eq!(level_label(0.5), "−18 dB");
+        assert_eq!(level_label(0.0), "\u{2212}\u{221e} dB");
+        assert_eq!(level_label(0.5), "\u{2212}18 dB");
+        assert_eq!(level_label(lucerna_media::MAX_VOLUME), "+10 dB");
+    }
+
+    #[test]
+    fn the_fader_scale_is_a_mixing_desks() {
+        for (at, db) in [(1.0, 10.0), (0.75, 0.0), (0.5, -10.0), (0.25, -30.0)] {
+            let volume = volume_at(at);
+            assert!((60.0 * volume.log10() - db).abs() < 0.01, "{at}");
+            assert!((position(volume) - at).abs() < 0.001, "{at}");
+        }
+        assert_eq!(volume_at(0.0), 0.0);
+        assert_eq!(position(0.0), 0.0);
     }
 
     #[test]
@@ -1173,11 +1228,12 @@ mod tests {
         let grab = Grab {
             strip: 0,
             start_y: 300.0,
-            start: 0.5,
+            start: 1.0,
         };
-        assert_eq!(grab.value_at(300.0), 0.5);
-        assert!(grab.value_at(300.0 - (FADER_HEIGHT - KNOB) / 4.0) > 0.74);
-        assert_eq!(grab.value_at(0.0), 1.0);
+        assert_eq!(grab.value_at(300.0), 1.0);
+        let quarter = (FADER_HEIGHT - KNOB) / 4.0;
+        assert_eq!(level_label(grab.value_at(300.0 + quarter)), "\u{2212}10 dB");
+        assert_eq!(level_label(grab.value_at(0.0)), "+10 dB");
         assert_eq!(grab.value_at(900.0), 0.0);
     }
 

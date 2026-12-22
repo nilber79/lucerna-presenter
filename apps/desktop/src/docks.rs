@@ -38,7 +38,7 @@ impl Dock {
     fn limits(self) -> (f32, f32) {
         match self {
             Dock::PresentLeft => (180.0, 520.0),
-            Dock::PresentRight => (330.0, 720.0),
+            Dock::PresentRight => (366.0, 900.0),
             Dock::PrepareLeft => (300.0, 640.0),
         }
     }

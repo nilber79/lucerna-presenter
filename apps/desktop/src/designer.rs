@@ -1,0 +1,2141 @@
+//! The designer's screen: the toolbar over the slide, the strip of slides
+//! under it, and the panel with the layers, the settings of what is
+//! selected, and what happens when the slide starts. Songs, presentations,
+//! templates and stage layouts all use it.
+
+use gpui::{
+    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, Render, SharedString, Stateful,
+    Window, div, prelude::*, px, size,
+};
+use lucerna_core::{
+    AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, MediaRef,
+    Picture, PictureFit, Rect, RunFormat, Shape, ShapeKind, Slide, Slot, TextBox, TextStyle,
+    VAlign, WORDS,
+};
+
+use crate::{
+    document::Bench,
+    icons::icon,
+    media_library::MediaDrag,
+    operator::OperatorWindow,
+    present::tooltip_view,
+    slide,
+    slide_editor::{Align, HexTarget, align, space_evenly, zoom_crop},
+    theme,
+    ui::{Choice, Field, choice, detail, heading, icon_button, stepper, switch},
+};
+
+/// Width of the panel on the right.
+pub(crate) const PANEL: f32 = 262.0;
+/// Height of a slide in the strip.
+const STRIP: f32 = 60.0;
+
+/// Colors offered everywhere, from grays to brights, eight in a row.
+const COLORS: [(u8, u8, u8); 40] = [
+    (0xff, 0xff, 0xff),
+    (0xe0, 0xe4, 0xea),
+    (0xb4, 0xbc, 0xc8),
+    (0x8a, 0x94, 0xa3),
+    (0x5e, 0x68, 0x78),
+    (0x38, 0x40, 0x4c),
+    (0x1a, 0x1f, 0x27),
+    (0x00, 0x00, 0x00),
+    (0xff, 0x5a, 0x5a),
+    (0xff, 0x9f, 0x43),
+    (0xff, 0xd6, 0x4a),
+    (0x6d, 0xd4, 0x7e),
+    (0x4e, 0xcd, 0xc4),
+    (0x5a, 0xa9, 0xff),
+    (0x9b, 0x8c, 0xff),
+    (0xf2, 0x7e, 0xc4),
+    (0xd6, 0x30, 0x31),
+    (0xf5, 0xa6, 0x23),
+    (0xe1, 0xb1, 0x2c),
+    (0x2e, 0x8b, 0x57),
+    (0x15, 0x8f, 0x8a),
+    (0x1f, 0x5f, 0xa8),
+    (0x5b, 0x4b, 0xc4),
+    (0xb8, 0x3b, 0x8a),
+    (0x8b, 0x1e, 0x2d),
+    (0x9c, 0x52, 0x10),
+    (0x7a, 0x62, 0x12),
+    (0x1b, 0x5e, 0x3a),
+    (0x0d, 0x56, 0x5a),
+    (0x12, 0x3c, 0x70),
+    (0x35, 0x2a, 0x80),
+    (0x6d, 0x1f, 0x55),
+    (0x4a, 0x0f, 0x18),
+    (0x54, 0x2b, 0x07),
+    (0x40, 0x33, 0x08),
+    (0x0e, 0x33, 0x1f),
+    (0x07, 0x2f, 0x33),
+    (0x07, 0x16, 0x29),
+    (0x1b, 0x15, 0x46),
+    (0x3a, 0x0f, 0x2d),
+];
+
+/// Two-color blends to start from.
+const BLENDS: [((u8, u8, u8), (u8, u8, u8)); 8] = [
+    ((0x1c, 0x2f, 0x5c), (0x0a, 0x0c, 0x18)),
+    ((0xf5, 0xa6, 0x23), (0x8b, 0x1e, 0x2d)),
+    ((0x2e, 0x8b, 0x57), (0x0b, 0x24, 0x1a)),
+    ((0x3a, 0x4a, 0x5e), (0x0a, 0x0a, 0x0a)),
+    ((0x5b, 0x4b, 0xc4), (0x1b, 0x15, 0x46)),
+    ((0x4e, 0xcd, 0xc4), (0x12, 0x3c, 0x70)),
+    ((0xf2, 0x7e, 0xc4), (0x35, 0x2a, 0x80)),
+    ((0xff, 0xff, 0xff), (0xb4, 0xbc, 0xc8)),
+];
+
+/// Text sizes offered, for a slide 1080 tall.
+const SIZES: [u32; 16] = [
+    24, 32, 40, 48, 56, 64, 72, 80, 96, 110, 128, 150, 180, 220, 260, 320,
+];
+
+/// A slide of the strip being dragged to a new place.
+#[derive(Clone, Copy)]
+struct SlideDrag(usize);
+
+/// A layer being dragged to another place in the list.
+#[derive(Debug, Clone, Copy)]
+struct LayerDrag(usize);
+
+/// What follows the pointer while something is dragged.
+struct Ghost(String);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .max_w(px(220.0))
+            .truncate()
+            .rounded_sm()
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::preview_blue())
+            .font_family(theme::FONT)
+            .text_size(px(12.0))
+            .text_color(theme::soft_white())
+            .child(self.0.clone())
+    }
+}
+
+fn rgb((r, g, b): (u8, u8, u8)) -> Color {
+    Color::rgb(r, g, b)
+}
+
+fn pct(value: f32) -> String {
+    format!("{:.0}%", value * 100.0)
+}
+
+fn key(name: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("\u{2318}{name}")
+    } else {
+        format!("Ctrl+{name}")
+    }
+}
+
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// What a box of a stage layout shows, for the operator.
+fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::App) -> String {
+    match source {
+        None => "Your own words".into(),
+        Some(BoxContent::Slide) => "What the audience sees".into(),
+        Some(BoxContent::CurrentSlide) => "The live slide".into(),
+        Some(BoxContent::NextSlide) => "The next slide".into(),
+        Some(BoxContent::CurrentText { text_box: None }) => "Live words".into(),
+        Some(BoxContent::CurrentText {
+            text_box: Some(at), ..
+        }) => format!("Live words, text box {}", at + 1),
+        Some(BoxContent::NextText { text_box: None }) => "Next words".into(),
+        Some(BoxContent::NextText {
+            text_box: Some(at), ..
+        }) => format!("Next words, text box {}", at + 1),
+        Some(BoxContent::Notes) => "Slide notes".into(),
+        Some(BoxContent::Clock) => "Clock".into(),
+        Some(BoxContent::ItemName) => "Name and slide number".into(),
+        Some(BoxContent::AudienceStatus) => "Whether the screens are clear".into(),
+        Some(BoxContent::Timers) => "All running timers".into(),
+        Some(BoxContent::ScreenTimers) => "Timers on screen".into(),
+        Some(BoxContent::Timer(id)) => this
+            .timers
+            .read(cx)
+            .list()
+            .iter()
+            .find(|t| t.id == *id)
+            .map_or("A deleted timer".into(), |t| format!("Timer: {}", t.name)),
+        Some(BoxContent::OutputCopy(id)) => this
+            .outputs
+            .read(cx)
+            .list()
+            .iter()
+            .find(|o| o.id == *id)
+            .map_or("A deleted output".into(), |o| format!("Output: {}", o.name)),
+    }
+}
+
+/// A line of the panel: what it is, then its control.
+fn line(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .min_h(px(32.0))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child(label.into()),
+        )
+        .child(control)
+}
+
+fn part() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .px_4()
+        .py_3()
+        .border_t_1()
+        .border_color(theme::line())
+}
+
+/// A line between groups of tools.
+fn divider() -> Div {
+    div()
+        .w(px(1.0))
+        .h(px(26.0))
+        .mx_1()
+        .flex_none()
+        .bg(theme::line_strong())
+}
+
+/// A tool that adds something: an icon over its name.
+fn add_tool(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .gap(px(2.0))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .text_size(px(11.0))
+        .hover(|s| s.bg(theme::line()))
+        .child(icon(icon_name, 18.0, theme::soft_white()))
+        .child(label)
+}
+
+impl OperatorWindow {
+    /// Whether a stage layout is being designed.
+    fn designing_layout(&self, cx: &gpui::App) -> bool {
+        self.benching && matches!(self.work().read(cx).bench(), Some(Bench::Layout(_)))
+    }
+
+    /// Whether one design is being edited, without a strip of slides.
+    pub(crate) fn designing_one(&self, cx: &gpui::App) -> bool {
+        self.benching
+            && matches!(
+                self.work().read(cx).bench(),
+                Some(Bench::Layout(_) | Bench::Template(_))
+            )
+    }
+
+    /// The designer: toolbar, slide, strip, panel and status line.
+    pub(crate) fn designer(&self, cx: &mut Context<Self>) -> Div {
+        let (Some(design), Some(slide)) = (self.design.as_ref(), self.typed_slide(cx)) else {
+            return div().p_4().child(detail("No slides yet."));
+        };
+        let one = self.designing_one(cx);
+        let left = if one {
+            0.0
+        } else {
+            self.dock_width(crate::docks::Dock::PrepareLeft, cx)
+        };
+        let room_w = f32::from(self.viewport.width) - left - PANEL - 64.0;
+        // The top bar, header, toolbar, strip and status line.
+        let taken = 52.0 + 52.0 + 54.0 + 30.0 + if one { 0.0 } else { STRIP + 48.0 };
+        let room_h = f32::from(self.viewport.height) - taken - 40.0;
+        let canvas = slide::fit(size(px(room_w.max(240.0)), px(room_h.max(135.0))));
+        let zoom = f32::from(canvas.height) / 1080.0;
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.ribbon(&slide, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(theme::output_black())
+                                    .child(self.design_canvas(&slide, canvas, cx)),
+                            )
+                            .children((!one).then(|| self.filmstrip(design.cursor, cx))),
+                    )
+                    .child(self.panel(&slide, cx)),
+            )
+            .child(self.status_line(&slide, zoom, cx))
+    }
+
+    // The toolbar.
+
+    fn ribbon(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
+        let design = self.design.as_ref().expect("open");
+        let selected = design.selected.and_then(|i| s.elements.get(i));
+        let text = selected.and_then(Element::text_box).cloned();
+        let has_text = text.is_some();
+        let look = text
+            .as_ref()
+            .map(|t| self.chosen_look(t, cx))
+            .unwrap_or_default();
+        let style = text.map(|t| t.style).unwrap_or_default();
+        let picked = self.picked(cx);
+        let some = !picked.is_empty();
+        let groups: Vec<_> = picked.iter().map(|i| s.elements[*i].group).collect();
+        let grouped =
+            groups.first().is_some_and(Option::is_some) && groups.iter().all(|g| *g == groups[0]);
+        let flag = |id: &'static str,
+                    icon_name: &'static str,
+                    tip: String,
+                    on: bool,
+                    run: fn(&mut Self, &mut Context<Self>),
+                    cx: &mut Context<Self>| {
+            icon_button(id, icon_name, tip, on && has_text, has_text).when(has_text, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
+            })
+        };
+        let bold = flag(
+            "text-bold",
+            "bold",
+            format!("Bold ({})", key("B")),
+            look.bold,
+            Self::toggle_bold,
+            cx,
+        );
+        let italic = flag(
+            "text-italic",
+            "italic",
+            format!("Italic ({})", key("I")),
+            look.italic,
+            Self::toggle_italic,
+            cx,
+        );
+        let underline = flag(
+            "text-underline",
+            "underline",
+            format!("Underline ({})", key("U")),
+            look.underline,
+            Self::toggle_underline,
+            cx,
+        );
+        let mut aligns = div().flex();
+        for (at, name, tip) in [
+            (HAlign::Left, "align-left", "Align left"),
+            (HAlign::Center, "align-center", "Center"),
+            (HAlign::Right, "align-right", "Align right"),
+        ] {
+            aligns =
+                aligns.child(
+                    icon_button(
+                        format!("text-{name}"),
+                        name,
+                        tip,
+                        has_text && style.align == at,
+                        has_text,
+                    )
+                    .when(has_text, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_text(cx, |t| t.style.align = at)
+                        }))
+                    }),
+                );
+        }
+        let up_down = [
+            (VAlign::Top, "Top"),
+            (VAlign::Middle, "Middle"),
+            (VAlign::Bottom, "Bottom"),
+        ]
+        .into_iter()
+        .map(|(at, name)| {
+            choice(name, move |this: &mut Self, _, cx| {
+                this.edit_text(cx, |t| t.style.valign = at)
+            })
+        })
+        .collect();
+        let lists = [
+            (ListKind::None, "No list"),
+            (ListKind::Bullets, "Bullets"),
+            (ListKind::Numbers, "Numbers"),
+        ]
+        .into_iter()
+        .map(|(kind, name)| {
+            choice(name, move |this: &mut Self, _, cx| {
+                this.edit_text(cx, |t| t.style.list = kind)
+            })
+        })
+        .collect();
+        let lined: Vec<Choice> = [
+            (Align::Left, "Left edges"),
+            (Align::Center, "Centers"),
+            (Align::Right, "Right edges"),
+            (Align::Top, "Top edges"),
+            (Align::Middle, "Middles"),
+            (Align::Bottom, "Bottom edges"),
+        ]
+        .into_iter()
+        .map(|(how, name)| {
+            choice(name, move |this: &mut Self, _, cx| {
+                this.arrange(cx, |rects| align(rects, how))
+            })
+        })
+        .collect();
+        let spread: Vec<Choice> = vec![
+            choice("Horizontally", |this: &mut Self, _, cx| {
+                this.arrange(cx, |rects| space_evenly(rects, true))
+            }),
+            choice("Vertically", |this: &mut Self, _, cx| {
+                this.arrange(cx, |rects| space_evenly(rects, false))
+            }),
+        ];
+        let shapes = [
+            (ShapeKind::Rectangle, "Rectangle"),
+            (ShapeKind::RoundedRectangle, "Rounded rectangle"),
+            (ShapeKind::Ellipse, "Ellipse"),
+            (ShapeKind::Line, "Line"),
+        ]
+        .into_iter()
+        .map(|(kind, name)| choice(name, move |this: &mut Self, _, cx| this.add_shape(kind, cx)))
+        .collect();
+        div()
+            .flex()
+            .flex_none()
+            .min_h(px(54.0))
+            .flex_wrap()
+            .items_center()
+            .gap(px(2.0))
+            .px_3()
+            .py_1()
+            .bg(theme::deep_navy())
+            .border_b_1()
+            .border_color(theme::line())
+            // Tools don't take the keyboard from words being typed.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .child(
+                icon_button(
+                    "undo",
+                    "undo-2",
+                    format!("Undo ({})", key("Z")),
+                    false,
+                    !design.undo.is_empty(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
+            )
+            .child(
+                icon_button(
+                    "redo",
+                    "redo-2",
+                    format!("Redo ({})", key("Y")),
+                    false,
+                    !design.redo.is_empty(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
+            )
+            .child(divider())
+            .child(add_tool("add-text", "type", "Text").on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.commit_typing(cx);
+                    this.add_element(
+                        ElementKind::Text(TextBox::plain("New words")),
+                        Rect {
+                            x: 0.2,
+                            y: 0.4,
+                            width: 0.6,
+                            height: 0.2,
+                        },
+                        cx,
+                    );
+                    if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
+                        this.edit_words(at, None, window, cx);
+                    }
+                },
+            )))
+            .child(
+                add_tool("add-picture", "image", "Picture")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_picture(cx))),
+            )
+            .child(self.menu_under(
+                "shapes",
+                add_tool("add-shape", "square", "Shape"),
+                shapes,
+                cx,
+            ))
+            .child(divider())
+            .child(self.font_menu(&look, has_text, cx))
+            .child(self.size_menu(&look, has_text, cx))
+            .child(bold)
+            .child(italic)
+            .child(underline)
+            .child(self.color_button(
+                "words-color",
+                HexTarget::Words,
+                has_text.then_some(look.color),
+                Some("Text color"),
+                cx,
+            ))
+            .child(divider())
+            .child(aligns)
+            .child(self.menu_under(
+                "text-up-down",
+                icon_button(
+                    "text-up-down-button",
+                    "align-center-horizontal",
+                    "Top, middle or bottom of its box",
+                    false,
+                    has_text,
+                ),
+                up_down,
+                cx,
+            ))
+            .child(self.menu_under(
+                "text-list",
+                icon_button(
+                    "text-list-button",
+                    "list",
+                    "Bullets or numbers",
+                    has_text && style.list != ListKind::None,
+                    has_text,
+                ),
+                lists,
+                cx,
+            ))
+            .child(divider())
+            .child(self.menu_under(
+                "align-things",
+                icon_button(
+                    "align-button",
+                    "align-start-vertical",
+                    if picked.len() > 1 {
+                        "Align to each other"
+                    } else {
+                        "Align to the slide"
+                    },
+                    false,
+                    some,
+                ),
+                if some { lined } else { Vec::new() },
+                cx,
+            ))
+            .child(self.menu_under(
+                "distribute-things",
+                icon_button(
+                    "distribute-button",
+                    "align-horizontal-space-around",
+                    if picked.len() < 3 {
+                        "Distribute: select three or more things first"
+                    } else {
+                        "Distribute"
+                    },
+                    false,
+                    picked.len() >= 3,
+                ),
+                if picked.len() >= 3 {
+                    spread
+                } else {
+                    Vec::new()
+                },
+                cx,
+            ))
+            .child(
+                icon_button("to-front", "bring-to-front", "Bring to front", false, some)
+                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, true, cx))),
+            )
+            .child(
+                icon_button("to-back", "send-to-back", "Send to back", false, some)
+                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx))),
+            )
+            .child(if grouped {
+                icon_button("ungroup", "ungroup", "Ungroup", true, true)
+                    .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
+            } else {
+                icon_button(
+                    "group",
+                    "group",
+                    if picked.len() < 2 {
+                        "Group: select two or more things first (Shift+click)"
+                    } else {
+                        "Group"
+                    },
+                    false,
+                    picked.len() >= 2,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
+            })
+    }
+
+    /// A button that opens a list under it.
+    fn menu_under(
+        &self,
+        id: &'static str,
+        button: Stateful<Div>,
+        choices: Vec<Choice>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut list = div()
+            .id(ElementId::Name(format!("list-{id}").into()))
+            .min_w(px(150.0))
+            .max_h(px(360.0))
+            .overflow_y_scroll();
+        let usable = !choices.is_empty();
+        for (n, (label, pick)) in choices.into_iter().enumerate() {
+            list = list.child(
+                div()
+                    .id(n)
+                    .px_2()
+                    .py(px(6.0))
+                    .rounded_sm()
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::line()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.ui.menu = None;
+                        pick(this, window, cx);
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+        self.drop_under(id, button, usable, list.into_any_element(), cx)
+    }
+
+    /// A button that opens `content` under it.
+    fn drop_under(
+        &self,
+        id: &'static str,
+        button: Stateful<Div>,
+        usable: bool,
+        content: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = usable && self.ui.menu.as_deref() == Some(id);
+        let button = button.when(usable, |d| {
+            d.on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_menu(id, cx);
+            }))
+        });
+        let mut holder = div().flex().flex_col().flex_none().child(button);
+        if open {
+            holder = holder.child(
+                gpui::deferred(
+                    gpui::anchored().snap_to_window_with_margin(px(8.0)).child(
+                        div()
+                            .mt_1()
+                            .p_1()
+                            .rounded_md()
+                            .bg(theme::raised())
+                            .border_1()
+                            .border_color(theme::line_strong())
+                            .shadow_lg()
+                            .occlude()
+                            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                                // The color's code is typed in a box
+                                // inside; a click there isn't outside.
+                                this.close_menu(cx)
+                            }))
+                            .child(content),
+                    ),
+                )
+                .with_priority(2),
+            );
+        }
+        holder
+    }
+
+    fn font_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
+        const APP_FONT: &str = "Inter";
+        let shown = look.font.clone().unwrap_or_else(|| APP_FONT.into());
+        if !usable {
+            return div().w(px(128.0)).opacity(0.4).child(self.dropdown(
+                "no-font",
+                "Font",
+                128.0,
+                Vec::new(),
+                cx,
+            ));
+        }
+        let choices = std::iter::once(APP_FONT.to_string())
+            .chain(self.font_names.iter().filter(|n| *n != APP_FONT).cloned())
+            .map(|name| {
+                let font = (name != APP_FONT).then(|| name.clone());
+                choice(name, move |this: &mut Self, _, cx| {
+                    let (whole, part) = (font.clone(), font.clone());
+                    this.format_words(
+                        cx,
+                        move |s| s.font = whole,
+                        move |f, _| f.font = part.clone(),
+                    );
+                })
+            })
+            .collect();
+        div()
+            .mr_1()
+            .child(self.dropdown("font", shown, 128.0, choices, cx))
+    }
+
+    fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
+        if !usable {
+            return div()
+                .opacity(0.4)
+                .child(self.dropdown("no-size", "", 68.0, Vec::new(), cx));
+        }
+        let choices = SIZES
+            .into_iter()
+            .map(|size| {
+                choice(size.to_string(), move |this: &mut Self, _, cx| {
+                    this.set_text_size(size as f32, cx)
+                })
+            })
+            .collect();
+        div().mr_1().child(self.dropdown(
+            "text-size",
+            format!("{:.0}", look.size * 1080.0),
+            68.0,
+            choices,
+            cx,
+        ))
+    }
+
+    pub(crate) fn set_text_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        let size = (size / 1080.0).clamp(0.008, 1.0);
+        self.format_words(cx, |s| s.size = size, |f, _| f.size = Some(size));
+    }
+
+    fn look_now(&self, cx: &gpui::App) -> Option<TextStyle> {
+        let at = self.design.as_ref()?.selected?;
+        let slide = self.typed_slide(cx)?;
+        Some(self.chosen_look(slide.elements.get(at)?.text_box()?, cx))
+    }
+
+    pub(crate) fn toggle_bold(&mut self, cx: &mut Context<Self>) {
+        let on = !self.look_now(cx).unwrap_or_default().bold;
+        self.format_words(cx, |s| s.bold = on, |f, _| f.bold = Some(on));
+    }
+
+    pub(crate) fn toggle_italic(&mut self, cx: &mut Context<Self>) {
+        let on = !self.look_now(cx).unwrap_or_default().italic;
+        self.format_words(cx, |s| s.italic = on, |f, _| f.italic = Some(on));
+    }
+
+    pub(crate) fn toggle_underline(&mut self, cx: &mut Context<Self>) {
+        let on = !self.look_now(cx).unwrap_or_default().underline;
+        self.format_words(cx, |s| s.underline = on, |f, _| f.underline = Some(on));
+    }
+
+    fn add_shape(&mut self, kind: ShapeKind, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let (bounds, color) = if kind == ShapeKind::Line {
+            (
+                Rect {
+                    x: 0.3,
+                    y: 0.49,
+                    width: 0.4,
+                    height: 0.02,
+                },
+                Color::WHITE,
+            )
+        } else {
+            (
+                Rect {
+                    x: 0.3,
+                    y: 0.3,
+                    width: 0.4,
+                    height: 0.4,
+                },
+                Color::rgb(0x1f, 0x5f, 0xa8),
+            )
+        };
+        self.add_element(ElementKind::Shape(Shape::filled(kind, color)), bounds, cx);
+    }
+
+    /// A button showing a color, with the colors to choose from under it.
+    fn color_button(
+        &self,
+        id: &'static str,
+        target: HexTarget,
+        current: Option<Color>,
+        tip: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let usable = tip.is_none() || current.is_some();
+        let shown = current.unwrap_or(Color {
+            a: 0,
+            ..Color::BLACK
+        });
+        let button = if let Some(tip) = tip {
+            div()
+                .id(id)
+                .size(px(34.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(1.0))
+                .rounded_md()
+                .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
+                .when(usable, |d| {
+                    d.cursor_pointer().hover(|s| s.bg(theme::line()))
+                })
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .line_height(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .when(!usable, |d| d.text_color(theme::slate()))
+                        .child("A"),
+                )
+                .child(
+                    div()
+                        .w(px(18.0))
+                        .h(px(4.0))
+                        .rounded_sm()
+                        .bg(slide::hsla(shown)),
+                )
+        } else {
+            div()
+                .id(id)
+                .h(px(30.0))
+                .w(px(120.0))
+                .px_2()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme::line_strong())
+                .bg(theme::raised())
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme::mist()))
+                .text_size(px(12.0))
+                .child(
+                    div()
+                        .size(px(16.0))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(theme::mist())
+                        .bg(slide::hsla(shown)),
+                )
+                .child(match current {
+                    Some(c) => c.to_hex(),
+                    None => "None".into(),
+                })
+        };
+        let mut grid = div().w(px(232.0)).p_1().flex().flex_wrap().gap(px(4.0));
+        for (n, color) in COLORS.into_iter().map(rgb).enumerate() {
+            let on = current == Some(color);
+            grid = grid.child(
+                div()
+                    .id(n)
+                    .size(px(24.0))
+                    .rounded_sm()
+                    .border_2()
+                    .border_color(if on {
+                        theme::preview_blue()
+                    } else {
+                        theme::line_strong()
+                    })
+                    .bg(slide::hsla(color))
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(theme::soft_white()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ui.menu = None;
+                        this.apply_color(target, Some(color), cx);
+                    })),
+            );
+        }
+        let none = matches!(
+            target,
+            HexTarget::Slide | HexTarget::ShapeInside | HexTarget::ShapeEdge
+        );
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(grid)
+            .child(
+                div()
+                    .px_1()
+                    .pb_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(12.0))
+                    .child(div().text_color(theme::mist()).child("Code"))
+                    .child(self.field(
+                        Field::ColorCode(target),
+                        &current.map(Color::to_hex).unwrap_or_default(),
+                        "#ffffff",
+                        cx,
+                    ))
+                    .child(div().flex_1())
+                    .children(none.then(|| {
+                        crate::ui::pill(format!("{id}-none"), "No color", current.is_none())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.ui.menu = None;
+                                this.apply_color(target, None, cx);
+                            }))
+                    })),
+            )
+            .into_any_element();
+        self.drop_under(id, button, usable, content, cx)
+    }
+
+    // The strip of slides.
+
+    fn filmstrip(&self, at: Cursor, cx: &mut Context<Self>) -> Div {
+        let Some(item) = self.design_item(cx) else {
+            return div();
+        };
+        let song = item.song.is_some();
+        let thumb = size(px(STRIP * slide::ASPECT), px(STRIP));
+        let mut row = div()
+            .id("slide-strip")
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .overflow_x_scroll();
+        for (n, s) in item.slides.iter().enumerate() {
+            let backdrop = self.slide_backdrop(s, cx);
+            let cursor = Cursor::new(at.item, n);
+            let on = n == at.slide;
+            let label = if song {
+                item.slide_label(n)
+            } else {
+                String::new()
+            };
+            let ghost = format!("Slide {}", n + 1);
+            row = row.child(
+                div()
+                    .id(ElementId::Name(format!("strip-{n}").into()))
+                    .flex()
+                    .flex_none()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commit_typing(cx);
+                        this.open_design(cursor, cx);
+                    }))
+                    .drag_over::<MediaDrag>(|s, _, _, _| s.opacity(0.6))
+                    .on_drop(cx.listener(move |this, drag: &MediaDrag, _, cx| {
+                        this.open_design(cursor, cx);
+                        this.drop_media(&drag.path, false, cx);
+                    }))
+                    .when(!song, |d| {
+                        d.on_drag(SlideDrag(n), move |_, _, _, cx| {
+                            let ghost = ghost.clone();
+                            cx.new(|_| Ghost(ghost))
+                        })
+                        .drag_over::<SlideDrag>(|s, _, _, _| s.opacity(0.6))
+                        .on_drop(cx.listener(
+                            move |this, drag: &SlideDrag, _, cx| {
+                                let from = drag.0;
+                                let item = at.item;
+                                this.undoable(cx, |d, cx| d.move_slide(item, from, n, cx));
+                                this.open_design(cursor, cx);
+                            },
+                        ))
+                    })
+                    .child(
+                        div()
+                            .p(px(2.0))
+                            .rounded_md()
+                            .border_2()
+                            .border_color(if on {
+                                theme::preview_blue()
+                            } else {
+                                gpui::transparent_black()
+                            })
+                            .child(
+                                slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
+                                    .rounded_sm(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px_1()
+                            .w(px(STRIP * slide::ASPECT))
+                            .flex()
+                            .gap_1()
+                            .text_size(px(11.0))
+                            .child(format!("{}", n + 1))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(theme::part_color(&label))
+                                    .child(label),
+                            )
+                            .child(crate::present::cue_marks(&s.cue)),
+                    ),
+            );
+        }
+        let tools = if song {
+            div().child(
+                icon_button("strip-add", "plus", "Add a part", false, true).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let count = this.design_item(cx).map_or(0, |i| i.slides.len());
+                        this.undoable(cx, |d, cx| d.song_add_part(at.item, cx));
+                        this.open_design(Cursor::new(at.item, count), cx);
+                    },
+                )),
+            )
+        } else {
+            let many = item.slides.len() > 1;
+            div()
+                .child(
+                    icon_button(
+                        "strip-add",
+                        "plus",
+                        "Add a slide after this one",
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commit_typing(cx);
+                        this.undoable(cx, |d, cx| d.add_slide(at, false, cx));
+                        this.open_design(Cursor::new(at.item, at.slide + 1), cx);
+                    })),
+                )
+                .child(
+                    icon_button("strip-copy", "copy", "Duplicate this slide", false, true)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.commit_typing(cx);
+                            this.undoable(cx, |d, cx| d.add_slide(at, true, cx));
+                            this.open_design(Cursor::new(at.item, at.slide + 1), cx);
+                        })),
+                )
+                .child(
+                    icon_button("strip-delete", "trash-2", "Delete this slide", false, many).when(
+                        many,
+                        |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                this.undoable(cx, |d, cx| d.delete_slide(at, cx));
+                                let last = this.design_item(cx).map_or(1, |i| i.slides.len()) - 1;
+                                this.open_design(Cursor::new(at.item, at.slide.min(last)), cx);
+                            }))
+                        },
+                    ),
+                )
+        };
+        div()
+            .h(px(STRIP + 48.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .bg(theme::deep_navy())
+            .border_t_1()
+            .border_color(theme::line())
+            .child(row)
+            .child(
+                tools
+                    .flex()
+                    .flex_none()
+                    .px_2()
+                    .border_l_1()
+                    .border_color(theme::line()),
+            )
+    }
+
+    /// What the operator can do now, and the snapping switch.
+    fn status_line(&self, s: &Slide, zoom: f32, cx: &mut Context<Self>) -> Div {
+        let design = self.design.as_ref().expect("open");
+        let one = design.selected.and_then(|i| s.elements.get(i));
+        let hint = if design.editing_words.is_some() {
+            if self.chosen_words(cx).is_some() {
+                "Typing: the toolbar changes the selected words. Esc selects the whole box."
+            } else {
+                "Typing: select words to change only them. Esc selects the whole box."
+            }
+        } else if design.chosen.is_some() {
+            "The toolbar changes the selected words. Esc selects the whole box."
+        } else {
+            match one {
+                Some(e) if e.locked => "This layer is locked. Unlock it in the list to move it.",
+                Some(e) if e.words().is_some() && e.source.is_none() => {
+                    "The toolbar changes the whole box. Click in it to type, drag to move it."
+                }
+                Some(_) => {
+                    "Drag to move it, or a corner to resize it. Arrow keys move it a little."
+                }
+                None => "Click something on the slide to change it. Click in a text box to type.",
+            }
+        };
+        let snapping = !self.no_snapping;
+        div()
+            .h(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_4()
+            .px_4()
+            .bg(theme::deep_navy())
+            .border_t_1()
+            .border_color(theme::line())
+            .child(detail(hint).flex_1().min_w_0().truncate())
+            .child(
+                div()
+                    .id("snapping")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                            "Things stick to the slide's middle and edges and to each other while \
+                             you drag. Hold Alt to do the opposite for one drag."
+                                .into(),
+                            cx,
+                        )
+                    })
+                    .text_size(px(12.0))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.no_snapping = !this.no_snapping;
+                        cx.notify();
+                    }))
+                    .child(icon(
+                        "magnet",
+                        14.0,
+                        if snapping {
+                            theme::warm_gold()
+                        } else {
+                            theme::slate()
+                        },
+                    ))
+                    .child(if snapping {
+                        "Snapping on"
+                    } else {
+                        "Snapping off"
+                    }),
+            )
+            .child(detail(pct(zoom)).flex_none())
+    }
+
+    // The panel.
+
+    fn panel(&self, s: &Slide, cx: &mut Context<Self>) -> Stateful<Div> {
+        let design = self.design.as_ref().expect("open");
+        let picked = self.picked(cx);
+        let mut panel = div()
+            .id("design-panel")
+            .w(px(PANEL))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(theme::deep_navy())
+            .border_l_1()
+            .border_color(theme::line())
+            .overflow_y_scroll()
+            .child(self.layers(s, &picked, cx));
+        let selected = design
+            .selected
+            .filter(|_| picked.len() < 2)
+            .and_then(|i| s.elements.get(i));
+        panel = if picked.len() > 1 {
+            panel.child(
+                part()
+                    .child(heading(format!("{} things selected", picked.len())))
+                    .child(detail(
+                        "Use the toolbar to align, distribute or group them. Drag any of them to \
+                         move them all.",
+                    )),
+            )
+        } else if let Some(element) = selected {
+            panel.child(self.element_settings(element, cx))
+        } else {
+            panel.child(self.background_settings(s, cx))
+        };
+        if !self.designing_one(cx) {
+            panel = panel
+                .child(self.slide_start(s, cx))
+                .child(self.slide_notes(cx));
+        }
+        panel
+    }
+
+    /// Everything on the slide, the front one first, with the background at
+    /// the bottom. Click to select, drag to change what is in front.
+    fn layers(&self, s: &Slide, picked: &[usize], cx: &mut Context<Self>) -> Div {
+        let row = |id: String, on: bool| {
+            div()
+                .id(ElementId::Name(id.clone().into()))
+                .group(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(30.0))
+                .px_1()
+                .rounded_md()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .text_size(px(13.0))
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme::selected()))
+                .when(!on, |d| d.hover(|d| d.bg(theme::raised())))
+        };
+        let small = |id: String, icon_name: &'static str, tip: &'static str, strong: bool| {
+            div()
+                .id(ElementId::Name(id.into()))
+                .size(px(24.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .hover(|s| s.bg(theme::line()))
+                .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
+                .child(icon(
+                    icon_name,
+                    15.0,
+                    if strong {
+                        theme::soft_white()
+                    } else {
+                        theme::slate()
+                    },
+                ))
+        };
+        let layout = self.designing_layout(cx);
+        let mut list = div().flex().flex_col().gap(px(2.0));
+        for (i, e) in s.elements.iter().enumerate().rev() {
+            let (icon_name, name) = match &e.kind {
+                _ if layout && e.source.is_some() => {
+                    ("monitor", source_name(e.source.as_ref(), self, cx))
+                }
+                ElementKind::Text(t) => {
+                    let words: String = t.text().replace('\n', " ").chars().take(40).collect();
+                    let name = match &e.slot {
+                        Some(Slot::Placeholder(name)) => name.clone(),
+                        _ if words.trim().is_empty() => "Empty text box".to_string(),
+                        _ => words,
+                    };
+                    ("type", name)
+                }
+                ElementKind::Picture(p) => ("image", file_name(&p.path)),
+                ElementKind::Shape(shape) => match shape.kind {
+                    ShapeKind::Rectangle => ("square", "Rectangle".to_string()),
+                    ShapeKind::RoundedRectangle => ("square", "Rounded rectangle".to_string()),
+                    ShapeKind::Ellipse => ("circle", "Ellipse".to_string()),
+                    ShapeKind::Line => ("slash", "Line".to_string()),
+                },
+            };
+            let ghost = name.clone();
+            let id = format!("layer-{i}");
+            let locked = e.locked;
+            list = list.child(
+                row(id.clone(), picked.contains(&i))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commit_typing(cx);
+                        this.select(Some(i), cx)
+                    }))
+                    .on_drag(LayerDrag(i), move |_, _, _, cx| {
+                        let ghost = ghost.clone();
+                        cx.new(|_| Ghost(ghost))
+                    })
+                    .drag_over::<LayerDrag>(|d, _, _, _| d.border_color(theme::preview_blue()))
+                    .on_drop(cx.listener(move |this, drag: &LayerDrag, _, cx| {
+                        this.move_layer(drag.0, i, cx)
+                    }))
+                    .child(
+                        div()
+                            .cursor_grab()
+                            .child(icon("grip-vertical", 14.0, theme::slate())),
+                    )
+                    .child(icon(icon_name, 15.0, theme::mist()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(e.hidden, |d| d.text_color(theme::slate()))
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .when(!locked, |d| d.invisible().group_hover(id, |s| s.visible()))
+                            .child(
+                                small(
+                                    format!("layer-lock-{i}"),
+                                    if locked { "lock" } else { "lock-open" },
+                                    if locked {
+                                        "Locked: click to unlock"
+                                    } else {
+                                        "Lock it in place"
+                                    },
+                                    locked,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.design_edit(cx, |s, _| {
+                                            s.elements[i].locked = !s.elements[i].locked
+                                        })
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(
+                        small(
+                            format!("layer-eye-{i}"),
+                            if e.hidden { "eye-off" } else { "eye" },
+                            if e.hidden { "Show it" } else { "Hide it" },
+                            !e.hidden,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.design_edit(cx, |s, _| {
+                                s.elements[i].hidden = !s.elements[i].hidden
+                            })
+                        })),
+                    ),
+            );
+        }
+        let (icon_name, name) = match (&s.background, s.fill) {
+            (Some(media), _) if crate::media::is_image(&media.path) => {
+                ("image", format!("Background: {}", file_name(&media.path)))
+            }
+            (Some(media), _) => ("video", format!("Background: {}", file_name(&media.path))),
+            (None, Some(Fill::Gradient { .. })) => ("palette", "Background: blend".into()),
+            (None, Some(Fill::Color(_))) => ("palette", "Background: color".into()),
+            (None, None) => ("palette", "Background: black".into()),
+        };
+        list = list.child(
+            row("layer-background".into(), picked.is_empty())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.commit_typing(cx);
+                    this.select(None, cx)
+                }))
+                .drag_over::<MediaDrag>(|d, _, _, _| d.border_color(theme::preview_blue()))
+                .on_drop(cx.listener(|this, drag: &MediaDrag, _, cx| {
+                    this.drop_media(&drag.path, true, cx)
+                }))
+                .child(div().w(px(14.0)))
+                .child(icon(icon_name, 15.0, theme::mist()))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .children(s.background.is_some().then(|| {
+                    small(
+                        "background-remove".into(),
+                        "x",
+                        "Take the video or picture away",
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.design_edit(cx, |s, _| s.background = None)
+                    }))
+                })),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .child(heading("Layers"))
+            .child(list)
+    }
+
+    fn element_settings(&self, e: &Element, cx: &mut Context<Self>) -> Div {
+        let layout = self.designing_layout(cx);
+        let title = match &e.kind {
+            ElementKind::Text(_) => "Text box",
+            ElementKind::Picture(_) => "Picture",
+            ElementKind::Shape(_) => "Shape",
+        };
+        let mut panel = part().child(
+            div()
+                .flex()
+                .items_center()
+                .child(heading(title).flex_1())
+                .child(
+                    icon_button(
+                        "duplicate",
+                        "copy",
+                        format!("Duplicate ({})", key("D")),
+                        false,
+                        true,
+                    )
+                    .size(px(28.0))
+                    .on_click(cx.listener(|this, _, _, cx| this.duplicate_selected(cx))),
+                )
+                .child(
+                    icon_button("delete", "trash-2", "Delete (Del)", false, true)
+                        .size(px(28.0))
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
+                ),
+        );
+        if layout && e.text_box().is_some() {
+            panel = panel.child(line(
+                "Shows",
+                self.dropdown(
+                    "box-source",
+                    source_name(e.source.as_ref(), self, cx),
+                    168.0,
+                    self.source_choices(cx),
+                    cx,
+                ),
+            ));
+        } else if !layout {
+            panel = panel.children(self.placeholder_line(e, cx));
+        }
+        panel = match &e.kind {
+            ElementKind::Text(text) if !e.source.as_ref().is_some_and(BoxContent::is_picture) => {
+                self.text_settings(panel, text, cx)
+            }
+            ElementKind::Text(_) => panel,
+            ElementKind::Picture(p) => self.picture_settings(panel, p, cx),
+            ElementKind::Shape(shape) => self.shape_settings(panel, shape, cx),
+        };
+        let b = e.bounds;
+        let place = |label: &'static str, which: u8, value: f32, cx: &mut Context<Self>| {
+            div()
+                .w(px(104.0))
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(13.0))
+                .child(
+                    div()
+                        .w(px(40.0))
+                        .text_size(px(12.0))
+                        .text_color(theme::mist())
+                        .child(label),
+                )
+                .child(self.field(
+                    Field::Place(which),
+                    &format!("{:.1}%", value * 100.0),
+                    "0%",
+                    cx,
+                ))
+        };
+        panel.child(
+            div()
+                .pt_1()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(place("Left", 0, b.x, cx))
+                .child(place("Top", 1, b.y, cx))
+                .child(place("Width", 2, b.width, cx))
+                .child(place("Height", 3, b.height, cx)),
+        )
+    }
+
+    /// What a box of a stage layout can show.
+    fn source_choices(&self, cx: &mut Context<Self>) -> Vec<Choice> {
+        let mut sources = vec![
+            None,
+            Some(BoxContent::CurrentText { text_box: None }),
+            Some(BoxContent::NextText { text_box: None }),
+            Some(BoxContent::CurrentSlide),
+            Some(BoxContent::NextSlide),
+            Some(BoxContent::Slide),
+            Some(BoxContent::Notes),
+            Some(BoxContent::ItemName),
+            Some(BoxContent::AudienceStatus),
+            Some(BoxContent::Clock),
+            Some(BoxContent::Timers),
+        ];
+        sources.extend(
+            self.timers
+                .read(cx)
+                .list()
+                .iter()
+                .map(|t| Some(BoxContent::Timer(t.id))),
+        );
+        sources.extend(
+            self.outputs
+                .read(cx)
+                .list()
+                .iter()
+                .map(|o| Some(BoxContent::OutputCopy(o.id))),
+        );
+        for n in 0..4 {
+            sources.push(Some(BoxContent::CurrentText { text_box: Some(n) }));
+        }
+        for n in 0..4 {
+            sources.push(Some(BoxContent::NextText { text_box: Some(n) }));
+        }
+        sources
+            .into_iter()
+            .map(|source| {
+                let name = source_name(source.as_ref(), self, cx);
+                choice(name, move |this: &mut Self, _, cx| {
+                    let source = source.clone();
+                    this.edit_selected(cx, |e| e.source = source)
+                })
+            })
+            .collect()
+    }
+
+    /// Whether the box is a placeholder, and which.
+    fn placeholder_line(&self, e: &Element, cx: &mut Context<Self>) -> Option<Div> {
+        let names: &[&'static str] = match &e.kind {
+            ElementKind::Text(_) => &[WORDS, "Title", "Reference", lucerna_core::CREDITS],
+            ElementKind::Picture(_) => &["Picture"],
+            ElementKind::Shape(_) => return None,
+        };
+        let now = match &e.slot {
+            Some(Slot::Placeholder(name)) => name.clone(),
+            _ => "Not one".to_string(),
+        };
+        let mut choices = vec![choice("Not one", |this: &mut Self, _, cx| {
+            this.edit_selected(cx, |e| e.slot = None)
+        })];
+        for name in names {
+            choices.push(choice(*name, move |this: &mut Self, _, cx| {
+                this.edit_selected(cx, |e| e.slot = Some(Slot::Placeholder((*name).into())))
+            }));
+        }
+        Some(
+            div()
+                .id("placeholder-line")
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        "In a template, a placeholder is a box each slide fills with its own \
+                         words or picture. Everything else looks the same on every slide."
+                            .into(),
+                        cx,
+                    )
+                })
+                .child(line(
+                    "Placeholder",
+                    self.dropdown("placeholder", now, 128.0, choices, cx),
+                ))
+                .into_any_element(),
+        )
+        .map(|e| div().child(e))
+    }
+
+    fn text_settings(&self, panel: Div, text: &TextBox, cx: &mut Context<Self>) -> Div {
+        let st = &text.style;
+        let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
+        panel
+            .child(
+                switch("text-shadow", "Shadow", st.shadow).on_click(cx.listener(
+                    |this, _, _, cx| this.edit_text(cx, |t| t.style.shadow = !t.style.shadow),
+                )),
+            )
+            .child(
+                switch("text-shrink", "Shrink text to fit", st.shrink_to_fit).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.edit_text(cx, |t| t.style.shrink_to_fit = !t.style.shrink_to_fit)
+                    }),
+                ),
+            )
+            .child(line(
+                "Line spacing",
+                stepper(
+                    "line-spacing",
+                    format!("{:.2}", st.line_spacing),
+                    cx,
+                    |this, by, cx| {
+                        this.edit_text(cx, |t| {
+                            t.style.line_spacing =
+                                (t.style.line_spacing + by as f32 * 0.05).clamp(0.6, 3.0)
+                        })
+                    },
+                ),
+            ))
+            .children(formatted.then(|| {
+                crate::ui::push_button("text-plain", None, "Make all words look the same", false)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit_text(cx, |t| {
+                            for run in &mut t.runs {
+                                run.format = RunFormat::default();
+                            }
+                            t.tidy();
+                        })
+                    }))
+            }))
+    }
+
+    fn picture_settings(&self, panel: Div, p: &Picture, cx: &mut Context<Self>) -> Div {
+        let zoom = 1.0 / p.crop.width.max(0.01);
+        let path = p.path.clone();
+        panel
+            .child(line(
+                "Fit",
+                self.dropdown(
+                    "picture-fit",
+                    fit_name(p.fit),
+                    128.0,
+                    fit_choices(|this, fit, cx| this.edit_picture(cx, |p| p.fit = fit)),
+                    cx,
+                ),
+            ))
+            .child(line(
+                "Opacity",
+                stepper("picture-opacity", pct(p.opacity), cx, |this, by, cx| {
+                    this.edit_picture(cx, |p| {
+                        p.opacity = (p.opacity + by as f32 * 0.05).clamp(0.0, 1.0)
+                    })
+                }),
+            ))
+            .child(line(
+                "Round corners",
+                stepper(
+                    "picture-corners",
+                    format!("{:.0}", p.corner_radius * 100.0),
+                    cx,
+                    |this, by, cx| {
+                        this.edit_picture(cx, |p| {
+                            p.corner_radius = (p.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Zoom in",
+                stepper(
+                    "picture-zoom",
+                    format!("{zoom:.1}\u{00d7}"),
+                    cx,
+                    |this, by, cx| this.edit_picture(cx, |p| zoom_crop(p, 1.1_f32.powi(by))),
+                ),
+            ))
+            .child(
+                crate::ui::push_button("picture-behind", None, "Make it the background", false)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let path = path.clone();
+                        this.design_edit(cx, |s, at| {
+                            if let Some(at) = at {
+                                s.elements.remove(at);
+                            }
+                            s.background = Some(MediaRef::looping(path));
+                        });
+                        this.select(None, cx);
+                    })),
+            )
+    }
+
+    fn shape_settings(&self, panel: Div, s: &Shape, cx: &mut Context<Self>) -> Div {
+        let is_line = s.kind == ShapeKind::Line;
+        panel
+            .children((!is_line).then(|| {
+                line(
+                    "Inside",
+                    self.color_button("shape-inside", HexTarget::ShapeInside, s.fill, None, cx),
+                )
+            }))
+            .child(line(
+                if is_line { "Color" } else { "Edge" },
+                self.color_button("shape-edge", HexTarget::ShapeEdge, s.border, None, cx),
+            ))
+            .child(line(
+                if is_line { "Thickness" } else { "Edge width" },
+                stepper(
+                    "shape-width",
+                    format!("{:.1}", s.border_width * 100.0),
+                    cx,
+                    |this, by, cx| {
+                        this.edit_shape(cx, |s| {
+                            s.border_width = (s.border_width + by as f32 * 0.001).clamp(0.001, 0.2)
+                        })
+                    },
+                ),
+            ))
+            .children((s.kind == ShapeKind::RoundedRectangle).then(|| {
+                line(
+                    "Round corners",
+                    stepper(
+                        "shape-corners",
+                        format!("{:.0}", s.corner_radius * 100.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_shape(cx, |s| {
+                                s.corner_radius =
+                                    (s.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
+                            })
+                        },
+                    ),
+                )
+            }))
+            .child(line(
+                "Opacity",
+                stepper("shape-opacity", pct(s.opacity), cx, |this, by, cx| {
+                    this.edit_shape(cx, |s| {
+                        s.opacity = (s.opacity + by as f32 * 0.05).clamp(0.0, 1.0)
+                    })
+                }),
+            ))
+    }
+
+    /// What is behind everything: a color or blend, and a video or picture.
+    fn background_settings(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
+        let color = match s.fill {
+            Some(Fill::Color(c)) => Some(c),
+            _ => None,
+        };
+        let mut blends = div().flex().flex_wrap().gap_1();
+        for (n, (from, to)) in BLENDS.into_iter().enumerate() {
+            let (from, to) = (rgb(from), rgb(to));
+            blends = blends.child(
+                div()
+                    .id(ElementId::Name(format!("blend-{n}").into()))
+                    .w(px(52.0))
+                    .h(px(28.0))
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(theme::line_strong())
+                    .hover(|s| s.border_color(theme::soft_white()))
+                    .bg(gpui::linear_gradient(
+                        180.0,
+                        gpui::linear_color_stop(slide::hsla(from), 0.0),
+                        gpui::linear_color_stop(slide::hsla(to), 1.0),
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.design_edit(cx, |s, _| {
+                            s.fill = Some(Fill::Gradient {
+                                from,
+                                to,
+                                angle: 180.0,
+                            })
+                        })
+                    })),
+            );
+        }
+        let mut panel = part().child(heading("Background"));
+        if self.design_item(cx).is_some_and(|i| i.song.is_some()) {
+            panel = panel.child(detail("The same behind the whole song."));
+        }
+        panel = panel
+            .child(line(
+                "Color",
+                self.color_button("slide-color", HexTarget::Slide, color, None, cx),
+            ))
+            .child(line("Blend", div()))
+            .child(blends);
+        if let Some(Fill::Gradient { from, to, angle }) = s.fill {
+            panel = panel
+                .child(line(
+                    "From",
+                    self.color_button("blend-from", HexTarget::BlendFrom, Some(from), None, cx),
+                ))
+                .child(line(
+                    "To",
+                    self.color_button("blend-to", HexTarget::BlendTo, Some(to), None, cx),
+                ))
+                .child(line(
+                    "Direction",
+                    stepper(
+                        "blend-angle",
+                        format!("{angle:.0}\u{00b0}"),
+                        cx,
+                        |this, by, cx| {
+                            this.design_edit(cx, |s, _| {
+                                if let Some(Fill::Gradient { angle, .. }) = &mut s.fill {
+                                    *angle = (*angle + by as f32 * 15.0).rem_euclid(360.0);
+                                }
+                            })
+                        },
+                    ),
+                ));
+        }
+        if self.designing_layout(cx) {
+            return panel;
+        }
+        match &s.background {
+            None => panel.child(
+                crate::ui::push_button(
+                    "background-choose",
+                    Some("image"),
+                    "Video or picture\u{2026}",
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.choose_background(cx))),
+            ),
+            Some(media) => self.media_settings(panel, media, cx),
+        }
+    }
+
+    /// How a slide's video or picture plays.
+    fn media_settings(&self, panel: Div, media: &MediaRef, cx: &mut Context<Self>) -> Div {
+        let image = crate::media::is_image(&media.path);
+        let set = |this: &mut Self, cx: &mut Context<Self>, change: &dyn Fn(&mut MediaRef)| {
+            this.design_edit(cx, |s, _| {
+                if let Some(media) = &mut s.background {
+                    change(media);
+                }
+            })
+        };
+        let time = |ms: u32| {
+            if ms == 0 {
+                String::new()
+            } else {
+                crate::background_bar::clock(std::time::Duration::from_millis(u64::from(ms)))
+            }
+        };
+        let mut panel = panel
+            .child(
+                div()
+                    .pt_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(13.0))
+                    .child(icon(
+                        if image { "image" } else { "video" },
+                        15.0,
+                        theme::mist(),
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(file_name(&media.path)),
+                    )
+                    .child(
+                        icon_button(
+                            "background-other",
+                            "folder-open",
+                            "Choose another file",
+                            false,
+                            true,
+                        )
+                        .size(px(28.0))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_background(cx))),
+                    ),
+            )
+            .child(line(
+                "Fit",
+                self.dropdown(
+                    "media-fit",
+                    fit_name(media.fit),
+                    128.0,
+                    fit_choices(move |this, fit, cx| set(this, cx, &|m| m.fit = fit)),
+                    cx,
+                ),
+            ))
+            .child(line(
+                "Darken",
+                stepper(
+                    "media-dim",
+                    format!("{}%", media.dim),
+                    cx,
+                    move |this, by, cx| {
+                        set(this, cx, &|m| {
+                            m.dim = (i32::from(m.dim) + by * 5).clamp(0, 90) as u8
+                        })
+                    },
+                ),
+            ));
+        if image {
+            return panel;
+        }
+        let at_end = |end: AtEnd| match end {
+            AtEnd::Hold => "Keep the last picture",
+            AtEnd::Next => "Go to the next slide",
+            AtEnd::Clear => "Clear it",
+        };
+        panel = panel.child(switch("media-loop", "Loop", media.looping).on_click(
+            cx.listener(move |this, _, _, cx| set(this, cx, &|m| m.looping = !m.looping)),
+        ));
+        if !media.looping {
+            panel = panel.child(line(
+                "At the end",
+                self.dropdown(
+                    "media-end",
+                    at_end(media.at_end),
+                    158.0,
+                    [AtEnd::Hold, AtEnd::Next, AtEnd::Clear]
+                        .into_iter()
+                        .map(|end| {
+                            choice(at_end(end), move |this: &mut Self, _, cx| {
+                                set(this, cx, &|m| m.at_end = end)
+                            })
+                        })
+                        .collect(),
+                    cx,
+                ),
+            ));
+        }
+        panel
+            .child(line(
+                "Start at",
+                self.field(Field::MediaTime(false), &time(media.start_ms), "0:00", cx),
+            ))
+            .child(line(
+                "End at",
+                self.field(Field::MediaTime(true), &time(media.end_ms), "Its end", cx),
+            ))
+            .child(line(
+                "Sound level",
+                stepper(
+                    "media-trim",
+                    format!("{:+} dB", media.trim_db),
+                    cx,
+                    move |this, by, cx| {
+                        set(this, cx, &|m| {
+                            m.trim_db =
+                                (m.trim_db + by).clamp(MediaRef::TRIM_MIN_DB, MediaRef::TRIM_MAX_DB)
+                        })
+                    },
+                ),
+            ))
+    }
+
+    /// What happens by itself when the slide goes on screen.
+    fn slide_start(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
+        let list = self.sequences.read(cx).list();
+        let action = match s.cue.action {
+            None => "None".to_string(),
+            Some(id) => list
+                .iter()
+                .find(|a| a.id == id)
+                .map_or("A deleted action".into(), |a| a.name.clone()),
+        };
+        let mut actions = vec![choice("None", |this: &mut Self, _, cx| {
+            this.design_edit(cx, |s, _| s.cue.action = None)
+        })];
+        actions.extend(list.iter().map(|a| {
+            let id = a.id;
+            choice(a.name.clone(), move |this: &mut Self, _, cx| {
+                this.design_edit(cx, |s, _| s.cue.action = Some(id))
+            })
+        }));
+        let sound = s.cue.audio.clone();
+        part()
+            .child(heading("When this slide starts"))
+            .child(line(
+                "Run action",
+                self.dropdown("slide-action", action, 148.0, actions, cx),
+            ))
+            .child(line(
+                "Next slide after",
+                stepper(
+                    "slide-next",
+                    s.cue
+                        .next_after
+                        .map_or("Off".to_string(), |n| format!("{n} s")),
+                    cx,
+                    |this, by, cx| {
+                        this.design_edit(cx, |s, _| {
+                            let now = s.cue.next_after.unwrap_or(0) as i32;
+                            let next = (now + by).clamp(0, 3600) as u32;
+                            s.cue.next_after = (next > 0).then_some(next);
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Play sound",
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .child(
+                        crate::ui::push_button(
+                            "slide-sound",
+                            Some("music"),
+                            sound.as_deref().map_or("Choose\u{2026}".to_string(), |p| {
+                                file_name(p).chars().take(12).collect()
+                            }),
+                            false,
+                        )
+                        .h(px(30.0))
+                        .text_size(px(12.0))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_sound(cx))),
+                    )
+                    .children(sound.is_some().then(|| {
+                        icon_button("slide-sound-remove", "x", "No sound", false, true)
+                            .size(px(28.0))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.design_edit(cx, |s, _| s.cue.audio = None)
+                            }))
+                    })),
+            ))
+    }
+
+    fn slide_notes(&self, _: &mut Context<Self>) -> Div {
+        part()
+            .child(heading("Notes for the stage"))
+            .child(self.notes_editor.clone())
+    }
+
+    /// Puts the notes box on the slide.
+    pub(crate) fn commit_notes(&mut self, cx: &mut Context<Self>) {
+        let Some((cursor, item)) = self.notes_of else {
+            return;
+        };
+        let same = self.design.as_ref().is_some_and(|d| d.cursor == cursor)
+            && self.design_item(cx).is_some_and(|i| i.id == item);
+        if same {
+            let notes = self.notes_editor.read(cx).text().to_string();
+            self.design_edit(cx, |s, _| s.stage_notes = notes);
+        }
+    }
+
+    /// A file dropped on the slide: a video goes behind it, a sound plays
+    /// with it, a picture becomes a layer, or the background if dropped on
+    /// that.
+    pub(crate) fn drop_media(
+        &mut self,
+        path: &std::path::Path,
+        behind: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let path = path.to_string_lossy().into_owned();
+        self.commit_typing(cx);
+        if crate::music::is_audio(&path) {
+            self.design_edit(cx, |s, _| s.cue.audio = Some(path));
+        } else if crate::media::is_image(&path) && !behind {
+            self.add_element(
+                ElementKind::Picture(Picture {
+                    fit: PictureFit::Fit,
+                    ..Picture::new(path)
+                }),
+                Rect {
+                    x: 0.25,
+                    y: 0.25,
+                    width: 0.5,
+                    height: 0.5,
+                },
+                cx,
+            );
+        } else {
+            self.design_edit(cx, |s, _| s.background = Some(MediaRef::looping(path)));
+            self.select(None, cx);
+        }
+    }
+
+    fn choose_background(&mut self, cx: &mut Context<Self>) {
+        self.choose_file("Put behind the slide", cx, |this, path, cx| {
+            this.design_edit(cx, |s, _| s.background = Some(MediaRef::looping(path)))
+        });
+    }
+
+    fn choose_sound(&mut self, cx: &mut Context<Self>) {
+        self.choose_file("Play with the slide", cx, |this, path, cx| {
+            this.design_edit(cx, |s, _| s.cue.audio = Some(path))
+        });
+    }
+
+    /// Asks for one file.
+    fn choose_file(
+        &mut self,
+        prompt: &'static str,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let path = path.to_string_lossy().into_owned();
+                let _ = this.update(cx, |this, cx| then(this, path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Takes a value typed in the designer.
+    pub(crate) fn design_field_typed(&mut self, field: Field, text: &str, cx: &mut Context<Self>) {
+        match field {
+            Field::ColorCode(target) => {
+                if let Some(color) = Color::from_hex(text) {
+                    self.apply_color(target, Some(color), cx);
+                }
+                self.ui.menu = None;
+            }
+            Field::Place(which) => {
+                let Ok(value) = text.trim_end_matches('%').trim().parse::<f32>() else {
+                    return;
+                };
+                let value = value / 100.0;
+                self.edit_selected(cx, |e| match which {
+                    0 => e.bounds.x = value,
+                    1 => e.bounds.y = value,
+                    2 => e.bounds.width = value.max(0.01),
+                    _ => e.bounds.height = value.max(0.01),
+                });
+            }
+            Field::MediaTime(end) => {
+                let ms = if text.is_empty() {
+                    Some(0)
+                } else {
+                    crate::library_lists::parse_seconds(text).map(|s| (s * 1000.0) as u32)
+                };
+                if let Some(ms) = ms {
+                    self.design_edit(cx, |s, _| {
+                        if let Some(media) = &mut s.background {
+                            *(if end {
+                                &mut media.end_ms
+                            } else {
+                                &mut media.start_ms
+                            }) = ms;
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn fit_name(fit: PictureFit) -> &'static str {
+    match fit {
+        PictureFit::Fill => "Fill",
+        PictureFit::Fit => "Show it all",
+        PictureFit::Stretch => "Stretch",
+    }
+}
+
+fn fit_choices(
+    set: impl Fn(&mut OperatorWindow, PictureFit, &mut Context<OperatorWindow>) + Copy + 'static,
+) -> Vec<Choice> {
+    [PictureFit::Fill, PictureFit::Fit, PictureFit::Stretch]
+        .into_iter()
+        .map(|fit| choice(fit_name(fit), move |this, _, cx| set(this, fit, cx)))
+        .collect()
+}

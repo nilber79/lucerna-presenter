@@ -20,8 +20,20 @@ pub enum Step {
         /// The slide in the item.
         slide: usize,
     },
+    /// Show a slide of the row with this name in whichever run of show is
+    /// open, so one action works every week.
+    ShowRow {
+        /// The row's name.
+        row: String,
+        /// The slide, from 0.
+        slide: usize,
+    },
+    /// Open the run of show in this file.
+    OpenShow(String),
     /// The next slide.
     Next,
+    /// The slide before.
+    Previous,
     /// Take the words off the screens.
     ClearSlide,
     /// Clear the background layer.
@@ -34,10 +46,44 @@ pub enum Step {
     StartLoop(String),
     /// Stop the media loop.
     StopLoop,
+    /// Play a video, picture or web page on the background layer.
+    PlayBackground(String),
+    /// Play a playlist (by id): music on the music layer, anything else on
+    /// the background layer.
+    PlayPlaylist(u32),
+    /// Pause the background, or carry on.
+    PauseBackground,
+    /// Play a sound file once.
+    PlaySound(String),
+    /// Pause the music, or carry on.
+    PauseMusic,
+    /// The next song.
+    NextSong,
+    /// Fade the music out and stop it.
+    StopMusic,
+    /// Move a fader ("video", "music", "web" or "main") to this many dB;
+    /// -60 is silent.
+    SetFader(String, i32),
+    /// Mute a strip, or unmute it.
+    Mute(String, bool),
     /// Start a timer (by id) from the beginning.
     StartTimer(u32),
+    /// Pause a timer, or carry on.
+    PauseTimer(u32),
+    /// Set a timer back to its start.
+    ResetTimer(u32),
     /// Show a timer to the audience, or take it off.
     TimerOnScreen(u32, bool),
+    /// Show a message (by id).
+    ShowMessage(u32),
+    /// Take every message off.
+    HideMessages,
+    /// Turn an output (by id) on or off.
+    OutputOn(u32, bool),
+    /// Put the outputs in a saved look (by id).
+    UseLook(u32),
+    /// Run another action (by id).
+    RunAction(u32),
     /// Set a variable (name, value).
     SetVariable(String, String),
     /// Hold the next steps for this many seconds.
@@ -54,6 +100,55 @@ impl Step {
     }
 }
 
+/// Something that runs a sequence by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trigger {
+    /// A time of day.
+    At {
+        /// Seconds after midnight.
+        seconds: u32,
+        /// The days it runs, a bit each from Monday (1) to Sunday (64).
+        days: u8,
+        /// Only on this date ("2026-12-24"), whatever the days say.
+        date: Option<String>,
+    },
+    /// A timer (by id) reaches its end.
+    TimerEnds(u32),
+    /// A playlist (by id) reaches its end.
+    PlaylistEnds(u32),
+    /// The video in this file reaches its end.
+    VideoEnds(String),
+    /// Lucerna starts.
+    AppStarts,
+}
+
+/// Every day of the week, for [`Trigger::At`].
+pub const EVERY_DAY: u8 = 0b111_1111;
+
+impl Trigger {
+    /// Whether a time trigger's moment lies after `from` and up to `to`
+    /// (seconds after midnight) on a day of the week (0 is Monday) and
+    /// date.
+    pub fn due(&self, from: u32, to: u32, weekday: u8, today: &str) -> bool {
+        match self {
+            Trigger::At {
+                seconds,
+                days,
+                date,
+            } => {
+                let day = match date {
+                    Some(date) => date == today,
+                    None => days & (1 << weekday) != 0,
+                };
+                // Past midnight the clock starts over.
+                let from = if to < from { None } else { Some(from) };
+                day && *seconds <= to && from.is_none_or(|f| *seconds > f)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// A named list of steps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sequence {
@@ -65,6 +160,8 @@ pub struct Sequence {
     pub in_order: bool,
     /// The steps.
     pub steps: Vec<Step>,
+    /// What runs it besides a click.
+    pub triggers: Vec<Trigger>,
 }
 
 /// Where a running sequence is.
@@ -172,6 +269,7 @@ mod tests {
                 Step::WaitForGo,
                 Step::StartTimer(1),
             ],
+            triggers: Vec::new(),
         }
     }
 
@@ -214,5 +312,26 @@ mod tests {
         // Waits are never run alone.
         assert!(!may_run_alone(&free, 2));
         assert!(!may_run_alone(&free, 9));
+    }
+
+    #[test]
+    fn a_time_trigger_is_due_once_on_its_days() {
+        let sunday = Trigger::At {
+            seconds: 36_000,
+            days: 0b100_0000,
+            date: None,
+        };
+        assert!(sunday.due(35_999, 36_000, 6, "2026-12-27"));
+        assert!(!sunday.due(36_000, 36_001, 6, "2026-12-27"));
+        assert!(!sunday.due(35_999, 36_000, 5, "2026-12-26"));
+        let eve = Trigger::At {
+            seconds: 0,
+            days: 0,
+            date: Some("2026-12-24".into()),
+        };
+        // Just past midnight, though the last look was the day before.
+        assert!(eve.due(86_399, 1, 3, "2026-12-24"));
+        assert!(!eve.due(86_399, 1, 4, "2026-12-25"));
+        assert!(!Trigger::AppStarts.due(0, 86_000, 0, "2026-12-24"));
     }
 }

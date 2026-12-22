@@ -22,6 +22,16 @@ pub fn recovery() -> PathBuf {
     app_data().join("recovery")
 }
 
+/// Older versions of runs of show.
+pub fn backups() -> PathBuf {
+    app_data().join("Backups")
+}
+
+/// Deleted runs of show.
+pub fn deleted() -> PathBuf {
+    app_data().join("Deleted")
+}
+
 /// Where new presentations are saved by default: `Documents\Lucerna
 /// Presenter`. Created on first use.
 pub fn presentations() -> PathBuf {

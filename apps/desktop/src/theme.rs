@@ -67,6 +67,11 @@ pub fn raised() -> Hsla {
     rgb(0x12294A).into()
 }
 
+/// The chosen row, tab or tool.
+pub fn selected() -> Hsla {
+    rgb(0x25447A).into()
+}
+
 /// The slide lined up in Preview, and selections that aren't live. Blue
 /// against live gold, and lighter, so the two are told apart without
 /// color vision.
@@ -77,4 +82,28 @@ pub fn preview_blue() -> Hsla {
 /// Meters below −18 dB.
 pub fn meter_green() -> Hsla {
     rgb(0x4FBF8A).into()
+}
+
+/// Overtime, clipping and other things that need attention.
+pub fn alert() -> Hsla {
+    rgb(0xF0675F).into()
+}
+
+/// The color a song part's name is shown in, by the kind of part.
+pub fn part_color(name: &str) -> Hsla {
+    let name = name.to_lowercase();
+    let color = if name.starts_with("pre") {
+        0xE58FB8
+    } else if name.starts_with("chorus") || name.starts_with("refrain") {
+        0xF08A7B
+    } else if name.starts_with("bridge") {
+        0xB59BF2
+    } else if name.starts_with("verse") {
+        0x7FB2FF
+    } else if name.starts_with("tag") || name.starts_with("ending") || name.starts_with("outro") {
+        0x6FD0B0
+    } else {
+        0xB8C2D0
+    };
+    rgb(color).into()
 }

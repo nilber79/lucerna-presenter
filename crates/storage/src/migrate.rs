@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::StorageError;
 
 /// The file version this build writes and the newest it reads.
-pub const CURRENT_VERSION: u64 = 2;
+pub const CURRENT_VERSION: u64 = 3;
 
 /// A migration from version `from` to `from + 1`.
 pub(crate) struct Migration {
@@ -16,22 +16,31 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, oldest first.
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
-    from: 1,
-    run: designed_slides,
-}];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        from: 1,
+        run: designed_slides,
+    },
+    Migration {
+        from: 2,
+        run: rows_and_cues,
+    },
+];
 
 /// Steps from older library file versions.
-pub(crate) const LIBRARY_MIGRATIONS: &[Migration] = &[Migration {
-    from: 1,
-    run: designed_slides,
-}];
+pub(crate) const LIBRARY_MIGRATIONS: &[Migration] = MIGRATIONS;
 
 /// Version 2 added pictures, shapes, formatted words and slide fills.
 /// Every new field has a default that matches how version 1 looked, so a
 /// version 1 file needs no change; the version goes up so older builds
 /// refuse files that hold the new kinds instead of dropping them.
 fn designed_slides(value: Value) -> Result<Value, String> {
+    Ok(value)
+}
+
+/// Version 3 added headings, action and playlist rows, cues on slides,
+/// song details and kept arrangements. All of them default to "none".
+fn rows_and_cues(value: Value) -> Result<Value, String> {
     Ok(value)
 }
 

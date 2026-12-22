@@ -20,6 +20,9 @@ pub enum Slot {
 /// words editor edits, when a template has it.
 pub const WORDS: &str = "Words";
 
+/// The placeholder a song's credits go into, on the slide that shows them.
+pub const CREDITS: &str = "Credits";
+
 /// A named slide design.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template {
@@ -152,6 +155,7 @@ impl Template {
                 .or_else(|| slide.background.clone()),
             fill: self.slide.fill,
             template: Some(self.name.clone()),
+            cue: slide.cue.clone(),
         }
     }
 }
@@ -227,6 +231,7 @@ mod tests {
             background: None,
             fill: Some(crate::design::Fill::Color(Color::BLACK)),
             template: None,
+            cue: Default::default(),
         };
         Template::from_slide("Announcement", &slide)
     }

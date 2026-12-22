@@ -1,186 +1,67 @@
-//! New, Open, Save and Save as…, with the "save changes?" question before
-//! unsaved work would be lost.
-
-use std::path::PathBuf;
+//! Opening files, "Save as…", and what happens when the app closes.
+//! Changes save by themselves (see `Document::flush`).
 
 use gpui::{App, Entity, PathPromptOptions, PromptLevel, Window};
 use lucerna_storage::recovery;
 
 use crate::{document::Document, folders};
 
-type Then = Box<dyn FnOnce(&mut App)>;
-
-/// Starts an untitled presentation.
-pub fn new_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
-    switch_then(
-        document,
-        window,
-        cx,
-        "End show and start a new one",
-        |doc, cx| {
-            doc.update(cx, |d, cx| d.start_new(cx));
-        },
-    );
-}
-
-/// Asks for a presentation file and opens it.
-pub fn open_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
-    // Ask for the file first, so nothing ends if the operator cancels.
+/// Asks for a run of show's file and opens it.
+pub fn open_presentation(document: Entity<Document>, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
         multiple: false,
         prompt: Some("Open run of show".into()),
     });
-    let handle = window.window_handle();
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = paths.await
             && let Some(path) = paths.into_iter().next()
         {
-            let _ = handle.update(cx, |_, window, cx| open_recent(document, path, window, cx));
+            document.update(cx, |d, cx| d.open(&path, cx));
         }
     })
     .detach();
 }
 
-/// Opens a presentation from the recent list.
-pub fn open_recent(document: Entity<Document>, path: PathBuf, window: &mut Window, cx: &mut App) {
-    switch_then(document, window, cx, "End show and open", move |doc, cx| {
-        doc.update(cx, |d, cx| d.open(&path, cx));
-    });
-}
-
-/// Replaces the run of show with another one. While a slide is live it
-/// asks first, since the screens clear; then, as always, it asks about
-/// unsaved changes. The show ends only once both are answered.
-fn switch_then(
-    document: Entity<Document>,
-    window: &mut Window,
-    cx: &mut App,
-    end_label: &'static str,
-    then: impl FnOnce(&Entity<Document>, &mut App) + 'static,
-) {
-    let doc = document.clone();
-    let switch = move |window: &mut Window, cx: &mut App| {
-        let doc2 = doc.clone();
-        confirm_then(doc.clone(), window, cx, move |cx| {
-            doc2.update(cx, |d, cx| d.end_show(cx));
-            then(&doc2, cx);
-        });
-    };
-    if !document.read(cx).is_live(cx) {
-        switch(window, cx);
-        return;
-    }
-    let answer = window.prompt(
-        PromptLevel::Warning,
-        "End the show and switch?",
-        Some("A slide is live. Switching clears the audience and stage screens."),
-        &[end_label, "Cancel"],
-        cx,
-    );
-    let handle = window.window_handle();
-    cx.spawn(async move |cx| {
-        if matches!(answer.await, Ok(0)) {
-            let _ = handle.update(cx, |_, window, cx| switch(window, cx));
-        }
-    })
-    .detach();
-}
-
-/// Closes the presentation, asking first if the show is live and, as
-/// always, about unsaved changes.
-pub fn close_presentation(document: Entity<Document>, window: &mut Window, cx: &mut App) {
-    if document.read(cx).is_closed() {
-        return;
-    }
-    let live = document.read(cx).is_live(cx);
-    let doc = document.clone();
-    let close = move |window: &mut Window, cx: &mut App| {
-        let doc2 = doc.clone();
-        confirm_then(doc.clone(), window, cx, move |cx| {
-            doc2.update(cx, |d, cx| d.close(cx));
-        });
-    };
-    if !live {
-        close(window, cx);
-        return;
-    }
-    let answer = window.prompt(
-        PromptLevel::Warning,
-        "End the show and close?",
-        Some("A slide is live. Closing clears the audience and stage screens."),
-        &["End show and close", "Cancel"],
-        cx,
-    );
-    let handle = window.window_handle();
-    cx.spawn(async move |cx| {
-        if matches!(answer.await, Ok(0)) {
-            let _ = handle.update(cx, |_, window, cx| close(window, cx));
-        }
-    })
-    .detach();
-}
-
-/// Saves to the current file, or asks where if there is none.
-pub fn save(document: Entity<Document>, cx: &mut App) {
-    if document.read(cx).path().is_some() {
-        document.update(cx, |d, cx| d.save(cx));
-    } else {
-        save_as(document, cx, None);
-    }
-}
-
-/// Asks where to save, then saves and runs `then` if it worked.
-pub fn save_as(document: Entity<Document>, cx: &mut App, then: Option<Then>) {
+/// Asks where to save the run of show, then saves it there.
+pub fn save_as(document: Entity<Document>, cx: &mut App) {
     let (folder, name) = document.read(cx).save_as_start();
     let path = cx.prompt_for_new_path(&folder, Some(&name));
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(path))) = path.await {
-            let saved = document.update(cx, |d, cx| d.save_to(&path, cx));
-            if saved && let Some(then) = then {
-                cx.update(then);
-            }
+            document.update(cx, |d, cx| d.save_to(&path, cx));
         }
     })
     .detach();
 }
 
-/// Runs `then` at once if there are no unsaved changes; otherwise asks
-/// whether to save them first. Cancel runs nothing.
-pub fn confirm_then(
+/// Saves and runs `then`. If saving fails, asks before losing anything.
+pub fn save_then(
     document: Entity<Document>,
     window: &mut Window,
     cx: &mut App,
     then: impl FnOnce(&mut App) + 'static,
 ) {
+    document.update(cx, |d, cx| d.flush(cx));
     if !document.read(cx).dirty() {
         then(cx);
         return;
     }
-    let name = document.read(cx).presentation().name.clone();
+    let why = document.read(cx).message().unwrap_or_default().to_string();
     let answer = window.prompt(
         PromptLevel::Warning,
-        &format!("Save changes to \u{201c}{name}\u{201d}?"),
-        Some("Your changes will be lost if you don't save them."),
-        &["Save", "Don't save", "Cancel"],
+        "The run of show could not be saved",
+        Some(&format!(
+            "{why} A recovery copy is offered the next time Lucerna starts."
+        )),
+        &["Close anyway", "Cancel"],
         cx,
     );
-    cx.spawn(async move |cx| match answer.await {
-        Ok(0) => cx.update(|cx| {
-            if document.read(cx).path().is_some() {
-                if document.update(cx, |d, cx| d.save(cx)) {
-                    then(cx);
-                }
-            } else {
-                save_as(document, cx, Some(Box::new(then)));
-            }
-        }),
-        Ok(1) => cx.update(|cx| {
-            document.update(cx, |d, _| d.discard_changes());
-            then(cx);
-        }),
-        _ => {}
+    cx.spawn(async move |cx| {
+        if matches!(answer.await, Ok(0)) {
+            cx.update(then);
+        }
     })
     .detach();
 }

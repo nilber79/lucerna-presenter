@@ -1,0 +1,590 @@
+//! The Library's templates and stage layouts, and opening things of the
+//! library in the designer without a run of show.
+
+use gpui::{Context, Div, ElementId, Entity, FontWeight, Stateful, div, prelude::*, px, size};
+use lucerna_core::{Cursor, Item, Layout, Slide, Song, SongPart, Template};
+
+use crate::{
+    document::{Bench, Document},
+    layout_view,
+    library_screen::{labeled, page, side},
+    operator::{OperatorWindow, Screen},
+    slide, theme,
+    ui::{Field, choice, detail, icon_button, push_button, search_box},
+};
+
+/// Width of a card in the galleries.
+const CARD: f32 = 230.0;
+
+impl OperatorWindow {
+    /// The document Prepare works on: the run of show, or the bench.
+    pub(crate) fn work(&self) -> &Entity<Document> {
+        if self.benching {
+            &self.bench
+        } else {
+            &self.document
+        }
+    }
+
+    /// The item Prepare works on.
+    pub(crate) fn work_item(&self) -> usize {
+        if self.benching { 0 } else { self.selected_item }
+    }
+
+    /// Opens one thing of the library in Prepare.
+    pub(crate) fn put_on_bench(&mut self, item: Item, bench: Bench, cx: &mut Context<Self>) {
+        self.leave_bench(cx);
+        let song = item.song.is_some();
+        self.bench.update(cx, |b, cx| b.take_up(item, bench, cx));
+        self.benching = true;
+        self.design = None;
+        self.editing_item = None;
+        self.words_mode = song;
+        self.ui.popover = None;
+        self.screen = Screen::Prepare;
+        self.open_design(Cursor::new(0, 0), cx);
+    }
+
+    /// Saves what is on the bench and goes back to the run of show, which
+    /// takes over what changed.
+    pub(crate) fn leave_bench(&mut self, cx: &mut Context<Self>) {
+        if !self.benching {
+            return;
+        }
+        self.finish_typing(cx);
+        self.bench.update(cx, |b, cx| b.flush(cx));
+        self.benching = false;
+        self.design = None;
+        self.editing_item = None;
+        let template = match self.bench.read(cx).bench() {
+            Some(Bench::Template(name)) => Some(name.clone()),
+            _ => None,
+        };
+        self.document
+            .update(cx, |d, cx| d.follow_library(template.as_deref(), cx));
+        cx.notify();
+    }
+
+    /// Opens a library song or presentation to edit it.
+    pub(crate) fn edit_library(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        match lucerna_storage::library::open(path) {
+            Ok(item) => self.put_on_bench(item, Bench::Presentation, cx),
+            Err(error) => self.document.update(cx, |d, cx| {
+                d.tell(format!("Could not open that presentation: {error}"), cx)
+            }),
+        }
+    }
+
+    /// Starts a new song or presentation in the library and opens it.
+    pub(crate) fn new_library_item(&mut self, song: bool, cx: &mut Context<Self>) {
+        let mut item = if song {
+            Item::song(1, "New song", Song::new(vec![SongPart::new("Verse 1", "")]))
+        } else {
+            Item::new(1, "New presentation", vec![Slide::text(1, "")])
+        };
+        item.library_id = Some(format!("{:016x}", crate::media::seed()));
+        self.put_on_bench(item, Bench::Presentation, cx);
+        self.bench.update(cx, |b, cx| b.touch(cx));
+    }
+
+    pub(crate) fn edit_template(&mut self, name: &str, cx: &mut Context<Self>) {
+        let found = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .find(|t| t.name == name)
+            .cloned();
+        if let Some(template) = found {
+            let item = Item::new(1, name, vec![template.slide]);
+            self.put_on_bench(item, Bench::Template(name.to_string()), cx);
+        }
+    }
+
+    pub(crate) fn edit_layout(&mut self, name: &str, cx: &mut Context<Self>) {
+        let found = crate::layouts::custom(cx)
+            .iter()
+            .find(|t| t.name == name)
+            .cloned();
+        if let Some(layout) = found {
+            let item = Item::new(1, name, vec![layout.slide]);
+            self.put_on_bench(item, Bench::Layout(name.to_string()), cx);
+        }
+    }
+
+    /// Saves a new template (a copy of `slide`, or a plain one) and picks
+    /// it.
+    fn new_template(&mut self, name: &str, slide: Option<Slide>, cx: &mut Context<Self>) {
+        let taken: Vec<String> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .map(|t| t.name.to_lowercase())
+            .collect();
+        let name = free(name, |n| taken.contains(&n.to_lowercase()));
+        let slide = slide.unwrap_or_else(|| {
+            let mut slide = Slide::text(1, "Words go here");
+            slide.elements[0].slot =
+                Some(lucerna_core::Slot::Placeholder(lucerna_core::WORDS.into()));
+            slide
+        });
+        self.document.update(cx, |d, cx| {
+            d.save_template(Template::from_slide(name.clone(), &slide), cx)
+        });
+        self.ui.picked_name = Some(name);
+        cx.notify();
+    }
+
+    pub(crate) fn templates_section(&self, cx: &mut Context<Self>) -> Div {
+        let query = self.show_search.read(cx).text().to_lowercase();
+        let templates: Vec<Template> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .filter(|t| t.name.to_lowercase().contains(query.trim()))
+            .cloned()
+            .collect();
+        let picked = templates
+            .iter()
+            .find(|t| Some(&t.name) == self.ui.picked_name.as_ref())
+            .or(templates.first())
+            .cloned();
+        let thumb = size(px(CARD), px(CARD / slide::ASPECT));
+        let mut grid = div().flex().flex_wrap().gap_4();
+        if templates.is_empty() {
+            grid = grid.child(detail(
+                "No templates yet. Make one here, or save any slide as one while you design it.",
+            ));
+        }
+        for template in &templates {
+            let name = template.name.clone();
+            let on = picked.as_ref().is_some_and(|p| p.name == name);
+            let backdrop = self.slide_backdrop(&template.slide, cx);
+            grid = grid.child(
+                card(format!("template-{name}"), &name, on)
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                        this.ui.picked_name = Some(name.clone());
+                        if e.click_count() >= 2 {
+                            this.edit_template(&name, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .child(slide::canvas_with_video(
+                        &template.slide.elements,
+                        template.slide.fill,
+                        backdrop,
+                        thumb,
+                    )),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .child(
+                div()
+                    .id("templates")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_5()
+                    .overflow_y_scroll()
+                    .child(
+                        page(
+                            "Templates",
+                            "A design for slides. A Placeholder is a box each slide fills with \
+                             its own words or picture; everything else is the same on every \
+                             slide. Change a template and all its slides change.",
+                        )
+                        .child(search_box(&self.show_search))
+                        .child(
+                            push_button("template-new", Some("plus"), "New template", true)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.new_template("New template", None, cx);
+                                    if let Some(name) = this.ui.picked_name.clone() {
+                                        this.edit_template(&name, cx);
+                                    }
+                                })),
+                        ),
+                    )
+                    .child(grid),
+            )
+            .children(picked.map(|t| self.template_side(t, cx)))
+    }
+
+    fn template_side(&self, template: Template, cx: &mut Context<Self>) -> Stateful<Div> {
+        let name = template.name.clone();
+        let document = self.document.read(cx);
+        let presentation = document.presentation();
+        // The picked row's first slide shows the template with real words.
+        let sample = presentation
+            .items
+            .get(self.selected_item)
+            .and_then(|i| i.slides.first())
+            .cloned();
+        let used: usize = presentation
+            .items
+            .iter()
+            .filter(|i| match &i.song {
+                Some(song) => song.template.as_ref().is_some_and(|t| t.name == name),
+                None => i.slides.iter().any(|s| s.template.as_ref() == Some(&name)),
+            })
+            .count();
+        let shown = sample.map(|s| template.apply(&s));
+        let width = 290.0;
+        let (edit, copy, delete) = (name.clone(), template.clone(), name.clone());
+        side("template-side", 330.0)
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .child(self.field(Field::TemplateName(name.clone()), &name, "Name", cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        push_button("template-edit", Some("pencil"), "Edit", true).on_click(
+                            cx.listener(move |this, _, _, cx| this.edit_template(&edit, cx)),
+                        ),
+                    )
+                    .child(
+                        push_button("template-copy", Some("copy"), "Make a copy", false).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.new_template(
+                                    &format!("{} copy", copy.name),
+                                    Some(copy.slide.clone()),
+                                    cx,
+                                )
+                            }),
+                        ),
+                    )
+                    .child(
+                        icon_button(
+                            "template-delete",
+                            "trash-2",
+                            "Delete it. Slides made from it keep their look.",
+                            false,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.document
+                                .update(cx, |d, cx| d.remove_template(&delete, cx));
+                            this.ui.picked_name = None;
+                        })),
+                    ),
+            )
+            .children(shown.map(|s| {
+                let backdrop = self.slide_backdrop(&s, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(slide::canvas_with_video(
+                        &s.elements,
+                        s.fill,
+                        backdrop,
+                        size(px(width), px(width / slide::ASPECT)),
+                    ))
+                    .child(detail("With the words of the selected row"))
+            }))
+            .child(labeled(
+                "Placeholders",
+                detail(match template.placeholders().join(", ") {
+                    p if p.is_empty() => "None".to_string(),
+                    p => p,
+                }),
+            ))
+            .child(labeled(
+                "Used by",
+                detail(match used {
+                    0 => "Nothing in this run of show".into(),
+                    1 => "1 item in this run of show".to_string(),
+                    n => format!("{n} items in this run of show"),
+                }),
+            ))
+    }
+
+    /// `layout` as it looks now, at this width.
+    pub(crate) fn layout_picture(
+        &self,
+        layout: &Layout,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let snapshot = self.live.read(cx).snapshot();
+        let backdrop = self.media.update(cx, |m, cx| m.backdrop(cx));
+        let timers = self.timers.read(cx).list();
+        let outputs = self.outputs.read(cx).layouts(cx);
+        layout_view::draw(
+            layout,
+            layout_view::Inputs {
+                snapshot: &snapshot,
+                backdrop,
+                timers: &timers,
+                outputs: &outputs,
+            },
+            size(px(width), px(width / slide::ASPECT)),
+        )
+    }
+
+    /// Makes a layout of the operator's own from another one and opens it.
+    pub(crate) fn copy_layout(&mut self, from: &Layout, cx: &mut Context<Self>) {
+        let name = if from.design.is_some() {
+            format!("{} copy", from.name)
+        } else {
+            format!("My {}", from.name.to_lowercase())
+        };
+        let name = crate::layouts::free_name(&name, cx);
+        let made = Template {
+            name: name.clone(),
+            slide: from.to_design(),
+        };
+        if let Err(error) = crate::layouts::save(&made, cx) {
+            self.document.update(cx, |d, cx| {
+                d.tell(format!("Could not save the layout: {error}"), cx)
+            });
+            return;
+        }
+        self.ui.picked_name = Some(name.clone());
+        self.edit_layout(&name, cx);
+    }
+
+    pub(crate) fn layouts_section(&self, cx: &mut Context<Self>) -> Div {
+        let layouts = crate::layouts::all(cx);
+        let picked = layouts
+            .iter()
+            .find(|l| Some(&l.id) == self.ui.picked_name.as_ref())
+            .or_else(|| {
+                layouts
+                    .iter()
+                    .find(|l| l.design.is_some() && Some(&l.name) == self.ui.picked_name.as_ref())
+            })
+            .or(layouts.first())
+            .cloned();
+        let mut grid = div().flex().flex_wrap().gap_4();
+        for layout in &layouts {
+            let id = layout.id.clone();
+            let on = picked.as_ref().is_some_and(|p| p.id == id);
+            let open = layout.design.is_some().then(|| layout.name.clone());
+            grid = grid.child(
+                card(format!("layout-{id}"), &layout.name, on)
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                        this.ui.picked_name = Some(id.clone());
+                        if e.click_count() >= 2
+                            && let Some(name) = &open
+                        {
+                            this.edit_layout(name, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .child(self.layout_picture(layout, CARD, cx)),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .child(
+                div()
+                    .id("layouts")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_5()
+                    .overflow_y_scroll()
+                    .child(
+                        page(
+                            "Stage layouts",
+                            "What a screen shows. Design one like a slide: each box can show the \
+                             current or next words, a picture of a slide, another output, a \
+                             timer, the clock, or your own words. Then choose it for an output.",
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            push_button("layout-new", Some("plus"), "New layout", true).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let empty = Layout::custom(
+                                        "New layout",
+                                        &Layout::to_design(&lucerna_core::layout("stage-words")),
+                                    );
+                                    let mut start = empty;
+                                    start.design = None;
+                                    start.name = "layout".into();
+                                    this.copy_layout(&start, cx);
+                                }),
+                            ),
+                        ),
+                    )
+                    .child(grid),
+            )
+            .children(picked.map(|l| self.layout_side(l, cx)))
+    }
+
+    fn layout_side(&self, layout: Layout, cx: &mut Context<Self>) -> Stateful<Div> {
+        let own = layout.design.is_some();
+        let name = layout.name.clone();
+        let outputs = self.outputs.read(cx).list();
+        let used: Vec<String> = outputs
+            .iter()
+            .filter(|o| o.layout == layout.id)
+            .map(|o| o.name.clone())
+            .collect();
+        let id = layout.id.clone();
+        let choices = outputs
+            .iter()
+            .filter(|o| o.layout != layout.id)
+            .map(|o| {
+                let (output, id) = (o.id, id.clone());
+                choice(o.name.clone(), move |this: &mut Self, _, cx| {
+                    this.outputs
+                        .update(cx, |o, cx| o.set_layout(output, &id, cx))
+                })
+            })
+            .collect();
+        let (edit, delete, copy) = (name.clone(), name.clone(), layout.clone());
+        let title = if own {
+            div()
+                .flex()
+                .child(self.field(Field::LayoutName(name.clone()), &name, "Name", cx))
+        } else {
+            div().child(name.clone())
+        };
+        side("layout-side", 330.0)
+            .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
+            .children((!own).then(|| {
+                detail(format!(
+                    "{} It comes with Lucerna: make a copy to change it.",
+                    layout.purpose
+                ))
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(own.then(|| {
+                        push_button("layout-edit", Some("pencil"), "Edit", true).on_click(
+                            cx.listener(move |this, _, _, cx| this.edit_layout(&edit, cx)),
+                        )
+                    }))
+                    .child(
+                        push_button("layout-copy", Some("copy"), "Make a copy", !own).on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_layout(&copy, cx)),
+                        ),
+                    )
+                    .children(own.then(|| {
+                        icon_button("layout-delete", "trash-2", "Delete it", false, true).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let _ = crate::layouts::remove(&delete, cx);
+                                this.ui.picked_name = None;
+                                cx.notify();
+                            }),
+                        )
+                    })),
+            )
+            .child(self.layout_picture(&layout, 290.0, cx))
+            .child(labeled(
+                "Used on",
+                detail(if used.is_empty() {
+                    "No output yet".into()
+                } else {
+                    used.join(", ")
+                }),
+            ))
+            .child(self.dropdown("layout-use", "Use it on\u{2026}", 200.0, choices, cx))
+    }
+
+    /// Gives a template or layout another name, everywhere it is used.
+    pub(crate) fn rename_design(&mut self, field: &Field, to: &str, cx: &mut Context<Self>) {
+        if to.is_empty() {
+            return;
+        }
+        match field {
+            Field::TemplateName(from) if from != to => {
+                self.document
+                    .update(cx, |d, cx| d.rename_template(from, to, cx));
+                self.settings.update(cx, |s, cx| {
+                    s.update(
+                        |s| {
+                            for m in &mut s.messages {
+                                if m.template.as_ref() == Some(from) {
+                                    m.template = Some(to.to_string());
+                                }
+                            }
+                        },
+                        cx,
+                    )
+                });
+                self.ui.picked_name = Some(to.to_string());
+            }
+            Field::LayoutName(from) if from != to => {
+                let to = crate::layouts::free_name(to, cx);
+                let old = crate::layouts::custom(cx)
+                    .iter()
+                    .find(|t| &t.name == from)
+                    .cloned();
+                let Some(mut layout) = old else { return };
+                let old_id = format!("{}{from}", lucerna_core::CUSTOM);
+                layout.name = to.clone();
+                if crate::layouts::save(&layout, cx).is_ok() {
+                    let _ = crate::layouts::remove(from, cx);
+                }
+                let new_id = format!("{}{to}", lucerna_core::CUSTOM);
+                self.outputs.update(cx, |o, cx| {
+                    for output in o.list() {
+                        if output.layout == old_id {
+                            o.set_layout(output.id, &new_id, cx);
+                        }
+                    }
+                });
+                self.ui.picked_name = Some(new_id);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+}
+
+pub(crate) fn free(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2..)
+        .map(|n| format!("{name} {n}"))
+        .find(|n| !taken(n))
+        .unwrap_or_default()
+}
+
+fn card(id: String, name: &str, on: bool) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .flex()
+        .flex_col_reverse()
+        .gap_2()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(if on {
+            theme::preview_blue()
+        } else {
+            theme::line()
+        })
+        .bg(theme::deep_navy())
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme::mist()))
+        .child(
+            div()
+                .w(px(CARD))
+                .truncate()
+                .text_size(px(13.0))
+                .child(name.to_string()),
+        )
+}

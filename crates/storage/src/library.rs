@@ -159,7 +159,7 @@ pub fn list(folder: &Path) -> Vec<Entry> {
                 path,
                 library_id,
                 name: item.name.clone(),
-                kind: item.kind(),
+                kind: item.kind_name(),
                 tags: item.tags.clone(),
                 first_line,
             })

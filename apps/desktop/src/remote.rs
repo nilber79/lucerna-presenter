@@ -132,12 +132,10 @@ impl Remote {
                 .filter(|t| t.running)
                 .map(|t| (t.name, t.text, t.overtime))
                 .collect(),
-            media_loop: media.loop_status().map(|s| {
-                format!(
-                    "Looping {} \u{00b7} {} of {} \u{00b7} {}",
-                    s.folder, s.position, s.count, s.file
-                )
-            }),
+            media_loop: media
+                .background_status(cx)
+                .and_then(|s| s.playlist)
+                .map(|p| format!("{}, {} of {}", p.name, p.position, p.count)),
         };
         // Browsers redraw only when the version changes, so it changes only
         // when something they show does.

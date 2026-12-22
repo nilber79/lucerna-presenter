@@ -42,7 +42,8 @@ pub struct Settings {
     /// Folders the media library shows, in the operator's order.
     pub media_folders: Vec<PathBuf>,
     /// The boxes down the right of the Present screen, top to bottom, by
-    /// what each shows: "output:<id>" or "next".
+    /// what each shows: "output:<id>" or "next", with "|half" for a box
+    /// that takes half the width.
     pub monitor_boxes: Vec<String>,
     /// The outputs, in the operator's order. Empty until first set up:
     /// then the app makes an audience and a stage output.
@@ -62,8 +63,14 @@ pub struct Settings {
     pub timers: Vec<TimerSetting>,
     /// The operator's sequences, in order.
     pub sequences: Vec<SequenceSetting>,
+    /// Saved looks of the outputs.
+    pub looks: Vec<LookSetting>,
     /// Variables, by name.
     pub variables: Vec<VariableSetting>,
+    /// Playlists of music, videos and pictures.
+    pub playlists: Vec<PlaylistSetting>,
+    /// Messages the operator can show over the slides.
+    pub messages: Vec<MessageSetting>,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
@@ -85,13 +92,53 @@ pub struct SequenceSetting {
     /// The steps.
     #[serde(default)]
     pub steps: Vec<StepSetting>,
+    /// What runs it besides a click.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<TriggerSetting>,
+}
+
+/// Something that runs an action by itself: "time" (`a` seconds after
+/// midnight, `b` the days as bits, `text` a date), "timer" or "playlist"
+/// (`a` its id), "video" (`text` its file) or "start".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TriggerSetting {
+    /// What it waits for.
+    pub kind: String,
+    /// First number, if any.
+    pub a: u64,
+    /// Second number, if any.
+    pub b: u64,
+    /// Text, if any.
+    pub text: String,
+}
+
+/// A look: how the outputs are set, kept under a name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LookSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// Each output's state.
+    pub outputs: Vec<LookOutput>,
+}
+
+/// One output of a look.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LookOutput {
+    /// The output's id.
+    pub id: u32,
+    /// Whether it is on.
+    pub on: bool,
+    /// The layout it shows.
+    pub layout: String,
 }
 
 /// One step of a sequence. `kind` names it ("show_slide", "next",
-/// "clear_slide", "clear_background", "clear_all", "black", "start_loop",
-/// "stop_loop", "start_timer", "timer_on_screen", "set_variable", "wait",
-/// "wait_for_go");
-/// `a`, `b` and `text` hold what it needs (item and slide, seconds, timer
+/// "wait" and so on; the app's `sequences.rs` lists them all). `a`, `b` and `text` hold what it needs (item and slide, seconds, timer
 /// id, on or off as 1 or 0, a folder).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepSetting {
@@ -118,6 +165,66 @@ pub struct VariableSetting {
     pub name: String,
     /// Its value.
     pub value: String,
+}
+
+/// A playlist: files from any folder, played one after another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// What it plays, in order.
+    pub items: Vec<PlaylistItem>,
+    /// How long each picture stays up, in seconds.
+    pub picture_seconds: u32,
+    /// How long one song fades into the next, in seconds.
+    pub fade_seconds: u32,
+    /// Starts over after the last item.
+    pub repeat: bool,
+    /// Plays in a random order.
+    pub shuffle: bool,
+}
+
+impl Default for PlaylistSetting {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            items: Vec::new(),
+            picture_seconds: 8,
+            fade_seconds: 2,
+            repeat: true,
+            shuffle: false,
+        }
+    }
+}
+
+/// One file of a playlist.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistItem {
+    /// The file.
+    pub path: PathBuf,
+    /// This picture's own time, instead of the playlist's.
+    pub seconds: Option<u32>,
+}
+
+/// A message shown over the slides.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MessageSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it ("Nursery").
+    pub name: String,
+    /// The words. `{name}` shows a variable.
+    pub text: String,
+    /// The template it looks like; `None` is a bar along the bottom.
+    pub template: Option<String>,
+    /// Seconds until it goes away by itself; 0 stays until taken off.
+    pub hide_after: u32,
 }
 
 /// One timer.
@@ -163,6 +270,8 @@ pub struct OutputSetting {
 pub struct StripSettings {
     /// Videos.
     pub video: StripSetting,
+    /// Music and sounds.
+    pub audio: StripSetting,
     /// Web pages.
     pub web: StripSetting,
 }
@@ -250,7 +359,7 @@ impl Default for Settings {
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
-            monitor_boxes: vec!["output:1".into(), "output:2".into()],
+            monitor_boxes: vec!["output:1|half".into(), "output:2|half".into()],
             outputs: Vec::new(),
             loop_shuffle: false,
             loop_image_seconds: 8,
@@ -260,6 +369,9 @@ impl Default for Settings {
             timers: Vec::new(),
             sequences: Vec::new(),
             variables: Vec::new(),
+            playlists: Vec::new(),
+            messages: Vec::new(),
+            looks: Vec::new(),
             present_left_width: 260.0,
             present_right_width: 400.0,
             prepare_left_width: 400.0,

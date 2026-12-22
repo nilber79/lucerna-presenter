@@ -1,13 +1,14 @@
-//! The file format, version 2. Field names here are the file's field names;
+//! The file format, version 3. Field names here are the file's field names;
 //! changing one needs a migration (see `migrate.rs`).
 
 use lucerna_core::{
-    Fill, Item, ItemId, MediaRef, Presentation, PresentationId, Slide, SlideId, Song, SongPart,
+    AtEnd, Credits, Cue, Fill, Item, ItemId, ItemKind, MediaRef, NamedArrangement, PartExtra,
+    PictureFit, Presentation, PresentationId, Slide, SlideId, Song, SongDetails, SongPart,
     Template,
 };
 use serde::{Deserialize, Serialize};
 
-pub use crate::elements::{ElementData, FillData, RectData};
+pub use crate::elements::{ElementData, FillData, RectData, RunData};
 use crate::migrate::CURRENT_VERSION;
 
 /// A whole `.lucerna` file.
@@ -29,6 +30,103 @@ pub struct PresentationData {
     /// Items in running order.
     #[serde(default)]
     pub items: Vec<ItemData>,
+    /// The day it is for, as "2026-12-27" (version 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// Words for finding it again (version 3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+/// What a row without slides is, as stored (version 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowData {
+    /// A heading.
+    Header,
+    /// Runs the action with this id.
+    Action(u32),
+    /// Plays the playlist with this id.
+    Playlist(u32),
+}
+
+/// What happens when a slide goes on screen, as stored (version 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CueData {
+    /// An action to run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<u32>,
+    /// Seconds until the next slide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_after: Option<u32>,
+    /// A sound file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
+}
+
+impl CueData {
+    fn from_core(cue: &Cue, media_path: &impl Fn(&str) -> String) -> Self {
+        CueData {
+            action: cue.action,
+            next_after: cue.next_after,
+            audio: cue.audio.as_deref().map(media_path),
+        }
+    }
+
+    fn into_core(self, media_path: &impl Fn(&str) -> String) -> Cue {
+        Cue {
+            action: self.action,
+            next_after: self.next_after,
+            audio: self.audio.as_deref().map(media_path),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == CueData::default()
+    }
+}
+
+/// A song's details as stored (version 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DetailsData {
+    /// Who wrote it.
+    pub author: String,
+    /// The copyright line.
+    pub copyright: String,
+    /// The CCLI song number.
+    pub ccli: String,
+    /// The key.
+    pub key: String,
+    /// Where the credits show: "", "first" or "last".
+    pub credits: String,
+}
+
+/// A kept arrangement as stored (version 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArrangementData {
+    /// Its name.
+    pub name: String,
+    /// The parts in order.
+    pub order: Vec<usize>,
+}
+
+/// Notes and a cue on one slide of a part, as stored (version 3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExtraData {
+    /// The part's name.
+    pub part: String,
+    /// Which slide of the part.
+    pub within: usize,
+    /// Stage notes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// What happens.
+    #[serde(default, skip_serializing_if = "CueData::is_empty")]
+    pub cue: CueData,
+    /// Its words, where some look different from the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<RunData>,
 }
 
 /// An item as stored.
@@ -51,6 +149,9 @@ pub struct ItemData {
     /// The operator's words for finding it again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// What the row is, when it has no slides (version 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<RowData>,
 }
 
 /// A song as stored.
@@ -68,6 +169,19 @@ pub struct SongData {
     /// The design the song's slides are made in (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<TemplateData>,
+    /// Author and so on (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub details: DetailsData,
+    /// Kept arrangements (version 3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<ArrangementData>,
+    /// Notes and cues (version 3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<ExtraData>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// A song part as stored.
@@ -99,6 +213,9 @@ pub struct SlideData {
     /// The template the slide was made from (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// What happens when it goes on screen (version 3).
+    #[serde(default, skip_serializing_if = "CueData::is_empty")]
+    pub cue: CueData,
 }
 
 /// A template as stored, in a song or in its own file.
@@ -128,6 +245,7 @@ impl SlideData {
                 .map(|media| media_data(media, media_path)),
             fill: slide.fill.as_ref().map(FillData::from),
             template: slide.template.clone(),
+            cue: CueData::from_core(&slide.cue, media_path),
         }
     }
 
@@ -144,6 +262,7 @@ impl SlideData {
             background: self.background.map(|m| media_ref(m, media_path)),
             fill: self.fill.map(Fill::from),
             template: self.template,
+            cue: self.cue.into_core(media_path),
         }
     }
 }
@@ -178,6 +297,21 @@ pub struct MediaData {
     /// The item's own sound level in dB (0: as it is).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub trim_db: i32,
+    /// Where it starts, in ms (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub start_ms: u32,
+    /// Where it ends, in ms; 0 is the file's end (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub end_ms: u32,
+    /// At its end: "" (hold), "next" or "clear" (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at_end: String,
+    /// "" (fill), "fit" or "stretch" (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub fit: String,
+    /// How much darker it shows, in percent (version 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dim: u8,
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -198,6 +332,8 @@ impl PresentationFile {
                     .iter()
                     .map(|item| ItemData::from_core(item, &media_path))
                     .collect(),
+                date: presentation.date.clone(),
+                tags: presentation.tags.clone(),
             },
         }
     }
@@ -214,6 +350,8 @@ impl PresentationFile {
                 .into_iter()
                 .map(|item| item.into_core(&media_path))
                 .collect(),
+            date: data.date,
+            tags: data.tags,
         }
     }
 }
@@ -249,9 +387,46 @@ impl ItemData {
                     .template
                     .as_ref()
                     .map(|t| TemplateData::from_core(t, media_path)),
+                details: DetailsData {
+                    author: song.details.author.clone(),
+                    copyright: song.details.copyright.clone(),
+                    ccli: song.details.ccli.clone(),
+                    key: song.details.key.clone(),
+                    credits: match song.details.credits {
+                        Credits::Hidden => "",
+                        Credits::First => "first",
+                        Credits::Last => "last",
+                    }
+                    .into(),
+                },
+                arrangements: song
+                    .arrangements
+                    .iter()
+                    .map(|a| ArrangementData {
+                        name: a.name.clone(),
+                        order: a.order.clone(),
+                    })
+                    .collect(),
+                extras: song
+                    .extras
+                    .iter()
+                    .map(|e| ExtraData {
+                        part: e.part.clone(),
+                        within: e.within,
+                        notes: e.notes.clone(),
+                        cue: CueData::from_core(&e.cue, media_path),
+                        words: e.words.iter().map(RunData::from_core).collect(),
+                    })
+                    .collect(),
             }),
             library_id: item.library_id.clone(),
             tags: item.tags.clone(),
+            row: match item.kind {
+                ItemKind::Slides => None,
+                ItemKind::Header => Some(RowData::Header),
+                ItemKind::Action(id) => Some(RowData::Action(id)),
+                ItemKind::Playlist(id) => Some(RowData::Playlist(id)),
+            },
         }
     }
 
@@ -278,10 +453,46 @@ impl ItemData {
                 out.set_lines_per_slide(song.lines_per_slide);
                 out.background = song.background.map(|m| media_ref(m, media_path));
                 out.template = song.template.map(|t| t.into_core(media_path));
+                out.details = SongDetails {
+                    author: song.details.author,
+                    copyright: song.details.copyright,
+                    ccli: song.details.ccli,
+                    key: song.details.key,
+                    credits: match song.details.credits.as_str() {
+                        "first" => Credits::First,
+                        "last" => Credits::Last,
+                        _ => Credits::Hidden,
+                    },
+                };
+                out.arrangements = song
+                    .arrangements
+                    .into_iter()
+                    .map(|a| NamedArrangement {
+                        name: a.name,
+                        order: a.order,
+                    })
+                    .collect();
+                out.extras = song
+                    .extras
+                    .into_iter()
+                    .map(|e| PartExtra {
+                        part: e.part,
+                        within: e.within,
+                        notes: e.notes,
+                        cue: e.cue.into_core(media_path),
+                        words: e.words.into_iter().map(RunData::into_core).collect(),
+                    })
+                    .collect();
                 out
             }),
             library_id: self.library_id,
             tags: self.tags,
+            kind: match self.row {
+                None => ItemKind::Slides,
+                Some(RowData::Header) => ItemKind::Header,
+                Some(RowData::Action(id)) => ItemKind::Action(id),
+                Some(RowData::Playlist(id)) => ItemKind::Playlist(id),
+            },
         };
         out.rebuild();
         out
@@ -293,6 +504,21 @@ fn media_data(media: &MediaRef, media_path: &impl Fn(&str) -> String) -> MediaDa
         path: media_path(&media.path),
         looping: media.looping,
         trim_db: media.trim_db,
+        start_ms: media.start_ms,
+        end_ms: media.end_ms,
+        at_end: match media.at_end {
+            AtEnd::Hold => "",
+            AtEnd::Next => "next",
+            AtEnd::Clear => "clear",
+        }
+        .into(),
+        fit: match media.fit {
+            PictureFit::Fill => "",
+            PictureFit::Fit => "fit",
+            PictureFit::Stretch => "stretch",
+        }
+        .into(),
+        dim: media.dim,
     }
 }
 
@@ -301,6 +527,19 @@ fn media_ref(media: MediaData, media_path: &impl Fn(&str) -> String) -> MediaRef
         path: media_path(&media.path),
         looping: media.looping,
         trim_db: 0,
+        start_ms: media.start_ms,
+        end_ms: media.end_ms,
+        at_end: match media.at_end.as_str() {
+            "next" => AtEnd::Next,
+            "clear" => AtEnd::Clear,
+            _ => AtEnd::Hold,
+        },
+        fit: match media.fit.as_str() {
+            "fit" => PictureFit::Fit,
+            "stretch" => PictureFit::Stretch,
+            _ => PictureFit::Fill,
+        },
+        dim: media.dim.min(90),
     }
     .with_trim(media.trim_db)
 }

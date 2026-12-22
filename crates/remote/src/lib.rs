@@ -399,6 +399,7 @@ mod tests {
             background: None,
             fill: None,
             template: None,
+            cue: Default::default(),
         };
         let mut engine = Engine::new();
         engine
@@ -406,6 +407,8 @@ mod tests {
                 id: PresentationId(1),
                 name: "Sunday".into(),
                 items: vec![Item::new(1, "Song", vec![slide(1, "One"), slide(2, "Two")])],
+                date: None,
+                tags: Vec::new(),
             }))
             .unwrap();
         engine.apply(Command::GoLive(None)).unwrap();

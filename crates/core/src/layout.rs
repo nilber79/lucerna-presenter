@@ -7,7 +7,12 @@
 //! Core describes the boxes and works out the words they show; drawing is
 //! the app's job.
 
-use crate::{engine::LiveSnapshot, model::Element, model::Rect, model::Slide, projection::fill};
+use crate::{
+    design::{Color, Fill, HAlign},
+    engine::LiveSnapshot,
+    model::{Element, Rect, Slide},
+    projection::fill,
+};
 
 /// What one box of a layout shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +49,23 @@ pub enum BoxContent {
     /// The timers the operator put on screen for the audience; empty
     /// unless there are any.
     ScreenTimers,
+    /// One timer (by id), running or not.
+    Timer(u32),
+    /// What another output (by id) shows.
+    OutputCopy(u32),
+}
+
+impl BoxContent {
+    /// Whether the box shows a picture of slides rather than words.
+    pub fn is_picture(&self) -> bool {
+        matches!(
+            self,
+            BoxContent::Slide
+                | BoxContent::CurrentSlide
+                | BoxContent::NextSlide
+                | BoxContent::OutputCopy(_)
+        )
+    }
 }
 
 /// One box of a layout.
@@ -59,13 +81,86 @@ pub struct LayoutBox {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     /// A stable id, saved in the settings.
-    pub id: &'static str,
+    pub id: String,
     /// A name for the operator.
-    pub name: &'static str,
+    pub name: String,
     /// One line on what it is for.
-    pub purpose: &'static str,
+    pub purpose: String,
     /// The boxes, drawn in order (later ones on top).
     pub boxes: Vec<LayoutBox>,
+    /// The design, for a layout the operator made: a slide whose elements
+    /// can have a [`BoxContent`] source. Then `boxes` only lists what it
+    /// shows.
+    pub design: Option<Slide>,
+}
+
+/// What the ids of the operator's own layouts start with; their name
+/// follows.
+pub const CUSTOM: &str = "custom:";
+
+impl Layout {
+    /// A layout the operator made.
+    pub fn custom(name: &str, design: &Slide) -> Self {
+        Layout {
+            id: format!("{CUSTOM}{name}"),
+            name: name.to_string(),
+            purpose: String::new(),
+            boxes: design
+                .elements
+                .iter()
+                .filter(|e| !e.hidden)
+                .filter_map(|e| {
+                    Some(LayoutBox {
+                        bounds: e.bounds,
+                        content: e.source.clone()?,
+                    })
+                })
+                .collect(),
+            design: Some(design.clone()),
+        }
+    }
+
+    /// The layout as a design, to start one's own from.
+    pub fn to_design(&self) -> Slide {
+        if let Some(design) = &self.design {
+            return design.clone();
+        }
+        let mut slide = Slide::text(1, "");
+        slide.fill = Some(Fill::Color(Color::rgb(7, 22, 41)));
+        slide.elements = self
+            .boxes
+            .iter()
+            .filter(|b| b.content != BoxContent::ScreenTimers)
+            .map(|b| {
+                let mut element = Element::text("", b.bounds);
+                let words = match &b.content {
+                    BoxContent::CurrentText { .. } => (0.12, Color::WHITE, true),
+                    BoxContent::NextText { .. } => (0.07, Color::rgb(159, 178, 200), true),
+                    BoxContent::Notes => (0.05, Color::rgb(255, 209, 122), false),
+                    BoxContent::Clock | BoxContent::Timers if b.bounds.height > 0.2 => {
+                        (0.3, Color::WHITE, true)
+                    }
+                    BoxContent::Clock | BoxContent::Timers => (0.06, Color::WHITE, true),
+                    _ => (0.045, Color::rgb(159, 178, 200), false),
+                };
+                if let Some(text) = element.text_box_mut() {
+                    (text.style.size, text.style.color, text.style.bold) = words;
+                    if matches!(b.content, BoxContent::Clock) && b.bounds.height < 0.2 {
+                        text.style.align = HAlign::Right;
+                    }
+                    if matches!(
+                        b.content,
+                        BoxContent::ItemName | BoxContent::AudienceStatus | BoxContent::Notes
+                    ) {
+                        text.style.align = HAlign::Left;
+                    }
+                }
+                element.source = Some(b.content.clone());
+                element
+            })
+            .collect();
+        slide
+    }
 }
 
 /// The layout every new output starts with.
@@ -87,38 +182,48 @@ fn at(x: f32, y: f32, width: f32, height: f32, content: BoxContent) -> LayoutBox
     }
 }
 
+fn builtin(id: &str, name: &str, purpose: &str, boxes: Vec<LayoutBox>) -> Layout {
+    Layout {
+        id: id.into(),
+        name: name.into(),
+        purpose: purpose.into(),
+        boxes,
+        design: None,
+    }
+}
+
 /// The layouts that come with Lucerna.
 pub fn builtin_layouts() -> Vec<Layout> {
     use BoxContent::*;
     vec![
-        Layout {
-            id: "slides",
-            name: "Slides",
-            purpose: "The slides and their backgrounds, for the room or the stream.",
-            boxes: vec![
+        builtin(
+            "slides",
+            "Slides",
+            "The slides and their backgrounds, for the room or the stream.",
+            vec![
                 at(0.0, 0.0, 1.0, 1.0, Slide),
                 at(0.3, 0.83, 0.4, 0.13, ScreenTimers),
             ],
-        },
-        Layout {
-            id: "stage-words",
-            name: "Current and next words",
-            purpose: "Large words of the live slide, the next slide's words below, \
+        ),
+        builtin(
+            "stage-words",
+            "Current and next words",
+            "Large words of the live slide, the next slide's words below, \
                       and a clock. For singers and the band.",
-            boxes: vec![
+            vec![
                 at(0.03, 0.03, 0.4, 0.07, ItemName),
                 at(0.45, 0.03, 0.27, 0.07, Timers),
                 at(0.74, 0.03, 0.23, 0.07, Clock),
                 at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: None }),
                 at(0.03, 0.67, 0.94, 0.3, NextText { text_box: None }),
             ],
-        },
-        Layout {
-            id: "stage-slides",
-            name: "Current and next slides",
-            purpose: "The live slide and the next one as pictures, with notes and a \
+        ),
+        builtin(
+            "stage-slides",
+            "Current and next slides",
+            "The live slide and the next one as pictures, with notes and a \
                       clock. For a speaker.",
-            boxes: vec![
+            vec![
                 at(0.03, 0.03, 0.4, 0.06, AudienceStatus),
                 at(0.45, 0.03, 0.27, 0.06, Timers),
                 at(0.74, 0.03, 0.23, 0.06, Clock),
@@ -126,23 +231,23 @@ pub fn builtin_layouts() -> Vec<Layout> {
                 at(0.66, 0.12, 0.31, 0.3, NextSlide),
                 at(0.03, 0.71, 0.94, 0.26, Notes),
             ],
-        },
-        Layout {
-            id: "timers",
-            name: "Timers",
-            purpose: "Running timers, large, with the clock. For a countdown on a \
+        ),
+        builtin(
+            "timers",
+            "Timers",
+            "Running timers, large, with the clock. For a countdown on a \
                       lobby screen or a confidence monitor.",
-            boxes: vec![
+            vec![
                 at(0.74, 0.03, 0.23, 0.08, Clock),
                 at(0.05, 0.15, 0.9, 0.75, Timers),
             ],
-        },
-        Layout {
-            id: "clock",
-            name: "Clock",
-            purpose: "Only the time of day, large.",
-            boxes: vec![at(0.05, 0.3, 0.9, 0.4, Clock)],
-        },
+        ),
+        builtin(
+            "clock",
+            "Clock",
+            "Only the time of day, large.",
+            vec![at(0.05, 0.3, 0.9, 0.4, Clock)],
+        ),
     ]
 }
 
@@ -178,7 +283,8 @@ impl BoxContent {
         };
         match self {
             BoxContent::CurrentText { text_box } => Some(fill(
-                &slide_at(snapshot.cursor)
+                &snapshot
+                    .current_slide()
                     .map(|s| slide_text(s, *text_box))
                     .unwrap_or_default(),
                 &snapshot.variables,
@@ -190,7 +296,8 @@ impl BoxContent {
                 &snapshot.variables,
             )),
             BoxContent::Notes => Some(fill(
-                &slide_at(snapshot.cursor)
+                &snapshot
+                    .current_slide()
                     .map(|s| s.stage_notes.clone())
                     .unwrap_or_default(),
                 &snapshot.variables,
@@ -205,12 +312,12 @@ impl BoxContent {
                         item.slides.len()
                     )
                 }
-                _ => String::new(),
+                _ => snapshot.item_name().unwrap_or_default().to_string(),
             }),
             BoxContent::AudienceStatus => Some(
                 if snapshot.blanked {
                     "Audience: black"
-                } else if snapshot.slide_cleared || !snapshot.is_live() {
+                } else if !snapshot.shows_slide() {
                     "Audience: nothing showing"
                 } else {
                     "Audience: showing slide"
@@ -222,7 +329,9 @@ impl BoxContent {
             | BoxContent::NextSlide
             | BoxContent::Clock
             | BoxContent::Timers
-            | BoxContent::ScreenTimers => None,
+            | BoxContent::ScreenTimers
+            | BoxContent::Timer(_)
+            | BoxContent::OutputCopy(_) => None,
         }
     }
 }
@@ -243,6 +352,7 @@ mod tests {
             background: None,
             fill: None,
             template: None,
+            cue: Default::default(),
         }
     }
 
@@ -259,6 +369,8 @@ mod tests {
             id: PresentationId(1),
             name: "Test".into(),
             items: vec![item],
+            date: None,
+            tags: Vec::new(),
         };
         let mut engine = Engine::new();
         engine.apply(Command::Load(presentation)).unwrap();
@@ -311,5 +423,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_built_in_layout_becomes_a_design_with_the_same_boxes() {
+        let words = layout("stage-words");
+        let mine = Layout::custom("Band", &words.to_design());
+        assert_eq!(mine.id, "custom:Band");
+        assert_eq!(mine.boxes, words.boxes);
     }
 }

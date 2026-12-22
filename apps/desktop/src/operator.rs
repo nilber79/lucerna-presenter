@@ -22,6 +22,7 @@ use crate::{
     settings::AppSettings,
     text_edit::TextEditor,
     theme,
+    ui::UiState,
 };
 
 /// The operator's screens, one per tab in the top bar.
@@ -31,8 +32,8 @@ pub enum Screen {
     Present,
     /// Building the service order and songs.
     Prepare,
-    /// Videos and web pages.
-    Media,
+    /// Everything kept: runs of show, presentations, media and more.
+    Library,
     /// The mixer.
     Sound,
     /// Displays and outputs.
@@ -44,7 +45,7 @@ impl Screen {
     pub const ALL: [Screen; 5] = [
         Screen::Present,
         Screen::Prepare,
-        Screen::Media,
+        Screen::Library,
         Screen::Sound,
         Screen::Outputs,
     ];
@@ -54,7 +55,7 @@ impl Screen {
         match self {
             Screen::Present => "Present",
             Screen::Prepare => "Prepare",
-            Screen::Media => "Media",
+            Screen::Library => "Library",
             Screen::Sound => "Sound",
             Screen::Outputs => "Outputs",
         }
@@ -71,24 +72,28 @@ pub struct OperatorWindow {
     pub(crate) timers: Entity<crate::timers::Timers>,
     /// The sequences.
     pub(crate) sequences: Entity<crate::sequences::Sequences>,
-    /// The sequence whose steps are being edited, if any.
-    pub(crate) editing_sequence: Option<u32>,
-    /// The sequence being renamed, if any.
-    pub(crate) renaming_sequence: Option<u32>,
-    /// The box for a sequence's name.
-    pub(crate) sequence_name_editor: Entity<TextEditor>,
-    /// Whether the "+ Step" list is open.
-    pub(crate) step_menu_open: bool,
-    /// The box for a variable's name or value.
-    pub(crate) variable_editor: Entity<TextEditor>,
+    /// The music layer.
+    pub(crate) music: Entity<crate::music::Music>,
+    /// Where one thing of the library is edited on its own, and whether
+    /// Prepare shows that instead of the run of show.
+    pub(crate) bench: Entity<Document>,
+    pub(crate) benching: bool,
+    /// Whether Prepare shows the words instead of the design.
+    pub(crate) words_mode: bool,
+    /// What the interface remembers that isn't the show.
+    pub(crate) ui: UiState,
+    /// The search box of the switcher, the Library and the + menu.
+    pub(crate) show_search: Entity<TextEditor>,
+    /// The box for whatever name or value is being typed.
+    pub(crate) field_editor: Entity<TextEditor>,
+    /// Where the seek lines were last drawn.
+    pub(crate) seek_lines: std::rc::Rc<
+        std::cell::RefCell<std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>,
+    >,
     /// The slide editor, while a slide is being designed.
     pub(crate) design: Option<crate::slide_editor::Design>,
     /// The box for typing a text box's words on the slide editor's canvas.
     pub(crate) design_words: Entity<TextEditor>,
-    /// The box for typing a color code in the slide editor.
-    pub(crate) design_hex: Entity<TextEditor>,
-    /// The box for a new template's name.
-    pub(crate) design_template_name: Entity<TextEditor>,
     /// Slide elements copied in the slide editor.
     pub(crate) design_clipboard: Vec<lucerna_core::Element>,
     /// The fonts this computer has, once the font list was opened.
@@ -97,8 +102,6 @@ pub struct OperatorWindow {
     pub(crate) viewport: gpui::Size<gpui::Pixels>,
     /// The dock edge being dragged, and its width so far.
     pub(crate) dock_drag: Option<crate::docks::DockDrag>,
-    /// Which variable's name or value is being typed, if any.
-    pub(crate) editing_variable: Option<crate::variables_panel::VariableEdit>,
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
@@ -108,8 +111,6 @@ pub struct OperatorWindow {
     pub focus: FocusHandle,
     /// The screen on show.
     pub(crate) screen: Screen,
-    /// Whether the presentation menu is open.
-    pub(crate) menu_open: bool,
     /// The item whose slides Present shows and Prepare edits.
     pub(crate) selected_item: usize,
     /// The live item when last drawn, so the selection can follow the
@@ -124,23 +125,17 @@ pub struct OperatorWindow {
     pub(crate) sound_menu: Option<crate::sound_screen::SoundMenu>,
     /// The Sound screen fader being dragged, by strip number.
     pub(crate) fader_drag: std::rc::Rc<std::cell::Cell<Option<crate::sound_screen::Grab>>>,
-    /// Whether the lines-per-slide list in Prepare is open.
-    pub(crate) lines_menu_open: bool,
-    /// Whether the media loop's folder list is open.
-    pub(crate) loop_menu_open: bool,
-    /// Prepare's box for the selected item's name.
-    pub(crate) name_editor: Entity<TextEditor>,
     /// Prepare's box for the selected item's words.
     pub(crate) words_editor: Entity<TextEditor>,
-    /// Prepare's box for the selected item's tags.
-    pub(crate) tags_editor: Entity<TextEditor>,
-    /// The library's search box.
-    pub(crate) search_editor: Entity<TextEditor>,
-    /// Whether Prepare's left column shows the library instead of the run
-    /// of show.
-    pub(crate) show_library: bool,
-    /// Whether Prepare's left column shows the media picker.
-    pub(crate) show_media: bool,
+    /// What Prepare's left side shows.
+    pub(crate) left_tab: crate::prepare::LeftTab,
+    /// Prepare's box for a slide's stage notes, and the slide it holds.
+    pub(crate) notes_editor: Entity<TextEditor>,
+    pub(crate) notes_of: Option<(lucerna_core::Cursor, ItemId)>,
+    /// Whether things don't snap while dragged on a slide.
+    pub(crate) no_snapping: bool,
+    /// The library list shows only presentations with this tag.
+    pub(crate) library_tag: Option<String>,
     /// The library list shows only this kind ("Song", "Presentation"), or
     /// everything.
     pub(crate) library_kind: Option<&'static str>,
@@ -148,10 +143,6 @@ pub struct OperatorWindow {
     pub(crate) output_name_editor: Entity<TextEditor>,
     /// The output being renamed, if any.
     pub(crate) renaming_output: Option<crate::outputs::OutputId>,
-    /// The Library list's box for a library presentation's tags.
-    pub(crate) library_tags_editor: Entity<TextEditor>,
-    /// The library file whose tags are being edited, if any.
-    pub(crate) editing_library_tags: Option<std::path::PathBuf>,
     /// The Media screen's folders, choice and stills.
     pub(crate) media_library: Entity<MediaLibrary>,
     /// The item the boxes hold.
@@ -160,7 +151,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 20],
+    _observers: [Subscription; 17],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -188,6 +179,8 @@ pub struct Parts {
     pub timers: Entity<crate::timers::Timers>,
     /// The sequences.
     pub sequences: Entity<crate::sequences::Sequences>,
+    /// The music layer.
+    pub music: Entity<crate::music::Music>,
 }
 
 impl OperatorWindow {
@@ -207,20 +200,15 @@ impl OperatorWindow {
             remote,
             timers,
             sequences,
+            music,
         } = parts;
         let focus = cx.focus_handle();
-        let name_editor =
-            cx.new(|cx| TextEditor::single_line("", "Name", cx).return_focus_to(focus.clone()));
         let words_editor = cx.new(|cx| {
             TextEditor::multiline("", "Type or paste the words here", cx)
                 .return_focus_to(focus.clone())
         });
-        let tags_editor = cx.new(|cx| {
-            TextEditor::single_line("", "Tags, separated by commas", cx)
-                .return_focus_to(focus.clone())
-        });
-        let search_editor = cx.new(|cx| {
-            TextEditor::single_line("", "Search names, words and tags", cx)
+        let notes_editor = cx.new(|cx| {
+            TextEditor::multiline("", "Only the stage sees these", cx)
                 .return_focus_to(focus.clone())
         });
         let media_library = cx.new(|_| MediaLibrary::new());
@@ -229,37 +217,20 @@ impl OperatorWindow {
         });
         let design_words =
             cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
-        let design_template_name = cx.new(|cx| {
-            TextEditor::single_line("", "New template's name", cx).return_focus_to(focus.clone())
-        });
-        let design_hex =
-            cx.new(|cx| TextEditor::single_line("", "#rrggbb", cx).return_focus_to(focus.clone()));
-        let variable_editor =
-            cx.new(|cx| TextEditor::single_line("", "Value", cx).return_focus_to(focus.clone()));
-        let sequence_name_editor = cx.new(|cx| {
-            TextEditor::single_line("", "Sequence name", cx).return_focus_to(focus.clone())
-        });
-        let library_tags_editor = cx.new(|cx| {
-            TextEditor::single_line("", "Tags, separated by commas", cx)
-                .return_focus_to(focus.clone())
-        });
+        let show_search =
+            cx.new(|cx| TextEditor::single_line("", "Search", cx).return_focus_to(focus.clone()));
+        let field_editor =
+            cx.new(|cx| TextEditor::single_line("", "", cx).return_focus_to(focus.clone()));
+        let bench = cx.new(|cx| Document::for_bench(settings.clone(), cx));
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |_, _, cx| cx.notify()),
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&document, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.subscribe(&name_editor, |this, _, event, cx| {
-                this.name_event(*event, cx)
-            }),
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
-            cx.subscribe(
-                &tags_editor,
-                |this, _, _: &crate::text_edit::EditorEvent, cx| this.tags_event(cx),
-            ),
-            cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
             cx.observe(&media_library, |_, _, cx| cx.notify()),
             cx.subscribe(&output_name_editor, |this, _, event, cx| {
                 this.output_name_event(*event, cx)
@@ -267,24 +238,22 @@ impl OperatorWindow {
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
-            cx.subscribe(&design_template_name, |this, _, event, cx| {
-                this.design_template_name_event(*event, cx)
-            }),
-            cx.subscribe(&design_hex, |this, _, event, cx| {
-                this.design_hex_event(*event, cx)
+            cx.subscribe(&notes_editor, |this, _, event, cx| {
+                if *event != crate::text_edit::EditorEvent::Changed {
+                    this.commit_notes(cx);
+                }
             }),
             cx.subscribe(&design_words, |this, _, event, cx| {
                 this.design_words_event(*event, cx)
             }),
-            cx.subscribe(&variable_editor, |this, _, event, cx| {
-                this.variable_event(*event, cx)
+            cx.subscribe(&field_editor, |this, _, event, cx| {
+                this.field_event(*event, cx)
             }),
-            cx.subscribe(&sequence_name_editor, |this, _, event, cx| {
-                this.sequence_name_event(*event, cx)
+            cx.subscribe(&show_search, |this, _, event, cx| {
+                this.search_event(*event, cx)
             }),
-            cx.subscribe(&library_tags_editor, |this, _, event, cx| {
-                this.library_tags_event(*event, cx)
-            }),
+            cx.observe(&bench, |_, _, cx| cx.notify()),
+            cx.observe(&music, |_, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -316,45 +285,40 @@ impl OperatorWindow {
             remote,
             timers,
             sequences,
-            editing_sequence: None,
-            renaming_sequence: None,
-            sequence_name_editor,
-            step_menu_open: false,
-            variable_editor,
+            music,
+            bench,
+            benching: false,
+            words_mode: false,
+            ui: UiState::default(),
+            show_search,
+            field_editor,
+            seek_lines: std::rc::Rc::default(),
             design: None,
             design_words,
-            design_hex,
             font_names: Vec::new(),
             design_clipboard: Vec::new(),
-            design_template_name,
             dock_drag: None,
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
-            editing_variable: None,
             media,
             document,
             settings,
             screen: Screen::Present,
-            menu_open: false,
             selected_item: 0,
             last_live_item: None,
             add_part_open: false,
-            lines_menu_open: false,
-            loop_menu_open: false,
             box_menu: None,
             sound_menu: None,
             fader_drag: std::rc::Rc::default(),
-            name_editor,
             words_editor,
-            tags_editor,
-            search_editor,
-            show_library: false,
-            show_media: false,
             library_kind: None,
+            library_tag: None,
+            left_tab: crate::prepare::LeftTab::default(),
+            notes_editor,
+            notes_of: None,
+            no_snapping: false,
             media_library,
             output_name_editor,
             renaming_output: None,
-            library_tags_editor,
-            editing_library_tags: None,
             editing_item: None,
             words_pending: false,
             _ticker: ticker,
@@ -365,17 +329,6 @@ impl OperatorWindow {
             )),
             focus,
             _observers: observers,
-        }
-    }
-
-    /// The presentation's name, marked when it has unsaved changes.
-    pub(crate) fn title(&self, cx: &Context<Self>) -> String {
-        let document = self.document.read(cx);
-        let name = document.display_name();
-        if document.dirty() {
-            format!("{name} \u{2022} unsaved changes")
-        } else {
-            name
         }
     }
 
@@ -582,23 +535,26 @@ impl OperatorWindow {
 
 impl Render for OperatorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_window_title(&format!("{} \u{2014} Lucerna Presenter", self.title(cx)));
+        window.set_window_title(&format!(
+            "{} \u{2014} Lucerna Presenter",
+            self.document.read(cx).display_name()
+        ));
         self.viewport = window.viewport_size();
         self.follow_live(cx);
-        let body = if self.document.read(cx).is_closed() {
+        if self.screen == Screen::Prepare {
+            self.sync_editors(window, cx);
+        }
+        let body = if self.screen == Screen::Present && self.document.read(cx).is_closed() {
             self.start_screen(cx).into_any_element()
         } else {
             match self.screen {
                 Screen::Present => self.present(cx).into_any_element(),
                 Screen::Prepare => self.prepare(cx).into_any_element(),
-                Screen::Media => self.media_screen(cx).into_any_element(),
+                Screen::Library => self.library_screen(cx).into_any_element(),
                 Screen::Sound => self.sound_screen(cx).into_any_element(),
                 Screen::Outputs => self.outputs_screen(cx).into_any_element(),
             }
         };
-        if self.screen == Screen::Prepare {
-            self.sync_editors(window, cx);
-        }
         let root = div().track_focus(&self.focus);
         self.design_actions(root, cx)
             // A click anywhere but a text box gives the keyboard back to the
@@ -615,25 +571,18 @@ impl Render for OperatorWindow {
             .size_full()
             .flex()
             .flex_col()
-            .on_action(cx.listener(|this, _: &NewFile, window, cx| {
-                this.menu_open = false;
-                file_actions::new_presentation(this.document.clone(), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenFile, window, cx| {
-                this.menu_open = false;
-                file_actions::open_presentation(this.document.clone(), window, cx)
-            }))
+            .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_show(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFile, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SaveFile, _, cx| {
-                this.menu_open = false;
-                file_actions::save(this.document.clone(), cx)
+                this.finish_typing(cx);
+                this.work().clone().update(cx, |d, cx| d.flush(cx));
             }))
             .on_action(cx.listener(|this, _: &SaveFileAs, _, cx| {
-                this.menu_open = false;
-                file_actions::save_as(this.document.clone(), cx, None)
+                file_actions::save_as(this.document.clone(), cx)
             }))
-            .on_action(cx.listener(|this, _: &CloseFile, window, cx| {
-                this.menu_open = false;
-                file_actions::close_presentation(this.document.clone(), window, cx)
+            .on_action(cx.listener(|this, _: &CloseFile, _, cx| {
+                this.finish_typing(cx);
+                this.document.update(cx, |d, cx| d.close(cx));
             }))
             .bg(theme::midnight_navy())
             .font_family(theme::FONT)
@@ -641,7 +590,7 @@ impl Render for OperatorWindow {
             .text_color(theme::soft_white())
             .child(self.top_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
-            .children(self.menu_open.then(|| self.presentation_menu(cx)))
+            .children(self.popover_layer(cx))
     }
 }
 

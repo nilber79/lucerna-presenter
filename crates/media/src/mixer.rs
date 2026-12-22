@@ -65,17 +65,20 @@ fn mix_caps() -> gst::Caps {
 pub enum SourceKind {
     /// Slide videos and opened videos.
     Video,
+    /// Music and sounds played on their own.
+    Audio,
     /// Web pages.
     Web,
 }
 
 impl SourceKind {
     /// Every kind, in mixer order.
-    pub const ALL: [SourceKind; 2] = [SourceKind::Video, SourceKind::Web];
+    pub const ALL: [SourceKind; 3] = [SourceKind::Video, SourceKind::Audio, SourceKind::Web];
 
     fn key(self) -> &'static str {
         match self {
             SourceKind::Video => "video",
+            SourceKind::Audio => "audio",
             SourceKind::Web => "web",
         }
     }
@@ -84,6 +87,7 @@ impl SourceKind {
     pub fn label(self) -> &'static str {
         match self {
             SourceKind::Video => "Video",
+            SourceKind::Audio => "Music",
             SourceKind::Web => "Web pages",
         }
     }
@@ -92,7 +96,7 @@ impl SourceKind {
 /// A strip's fader and mute.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StripLevel {
-    /// From 0 (silent) to 1 (full), as heard.
+    /// From 0 (silent) through 1 (0 dB) to `MAX_VOLUME`, as heard.
     pub volume: f64,
     /// Silences the strip without losing its fader.
     pub muted: bool,
@@ -653,7 +657,17 @@ pub(crate) struct Trim {
 #[derive(Default)]
 struct TrimState {
     db: i32,
+    /// How far a fade has turned it down: 0 is not at all.
+    faded: f64,
     element: Option<gst::Element>,
+}
+
+impl TrimState {
+    fn apply(&self) {
+        if let Some(element) = &self.element {
+            element.set_property("volume", db_gain(self.db) * (1.0 - self.faded));
+        }
+    }
 }
 
 /// Linear gain for a level in dB.
@@ -673,15 +687,20 @@ impl Trim {
     pub fn set_db(&self, db: i32) {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         state.db = db;
-        if let Some(element) = &state.element {
-            element.set_property("volume", db_gain(db));
-        }
+        state.apply();
+    }
+
+    /// Turns the item down for a fade: 1 is as set, 0 silent.
+    pub fn set_fade(&self, level: f64) {
+        let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        state.faded = 1.0 - level.clamp(0.0, 1.0);
+        state.apply();
     }
 
     fn attach(&self, element: &gst::Element) {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        element.set_property("volume", db_gain(state.db));
         state.element = Some(element.clone());
+        state.apply();
     }
 
     #[cfg(test)]
