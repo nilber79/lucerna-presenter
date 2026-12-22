@@ -19,6 +19,7 @@ pub mod recovery;
 pub mod settings;
 pub mod shows;
 pub mod templates;
+pub mod usage;
 mod write;
 
 use std::path::{Path, PathBuf};

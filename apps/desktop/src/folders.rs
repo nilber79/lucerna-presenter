@@ -17,6 +17,11 @@ pub fn settings_file() -> PathBuf {
     app_data().join("settings.json")
 }
 
+/// The usage log.
+pub fn usage_file() -> PathBuf {
+    app_data().join("usage.jsonl")
+}
+
 /// Autosaved copies of unsaved work.
 pub fn recovery() -> PathBuf {
     app_data().join("recovery")

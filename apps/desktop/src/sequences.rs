@@ -217,7 +217,7 @@ impl Sequences {
     }
 
     /// Does a step. Returns why, if it could do nothing.
-    fn carry_out(&mut self, step: Step, cx: &mut Context<Self>) -> Option<String> {
+    pub(crate) fn carry_out(&mut self, step: Step, cx: &mut Context<Self>) -> Option<String> {
         match step {
             Step::ShowSlide { item, slide } => return self.show(item, slide, cx),
             Step::ShowRow { row, slide } => {

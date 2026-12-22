@@ -28,10 +28,12 @@ pub(crate) enum Section {
     Messages,
     Actions,
     Variables,
+    Usage,
+    Shortcuts,
 }
 
 impl Section {
-    const ALL: [Section; 10] = [
+    const ALL: [Section; 12] = [
         Section::Shows,
         Section::Presentations,
         Section::Media,
@@ -42,6 +44,8 @@ impl Section {
         Section::Messages,
         Section::Actions,
         Section::Variables,
+        Section::Usage,
+        Section::Shortcuts,
     ];
 
     fn label(self) -> &'static str {
@@ -56,6 +60,8 @@ impl Section {
             Section::Messages => "Messages",
             Section::Actions => "Actions",
             Section::Variables => "Variables",
+            Section::Usage => "Song usage",
+            Section::Shortcuts => "Shortcuts",
         }
     }
 
@@ -71,6 +77,8 @@ impl Section {
             Section::Messages => "message-square",
             Section::Actions => "zap",
             Section::Variables => "variable",
+            Section::Usage => "history",
+            Section::Shortcuts => "keyboard",
         }
     }
 }
@@ -142,6 +150,8 @@ impl OperatorWindow {
         self.ui.picked_id = None;
         self.ui.picked_name = None;
         self.ui.show_filter = None;
+        self.ui.keys_note = None;
+        self.stop_listening(cx);
         self.show_search.update(cx, |e, cx| e.set_text("", cx));
         self.document.update(cx, |d, cx| {
             d.reload_shows(cx);
@@ -162,6 +172,8 @@ impl OperatorWindow {
             Section::Messages => self.messages_section(cx).into_any_element(),
             Section::Actions => self.actions_section(cx).into_any_element(),
             Section::Variables => self.variables_section(cx).into_any_element(),
+            Section::Usage => self.usage_section(cx).into_any_element(),
+            Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
         };
         div()
             .flex_1()
@@ -221,7 +233,7 @@ impl OperatorWindow {
         Some(match section {
             Section::Shows => document.shows().len(),
             Section::Presentations => document.library().len(),
-            Section::Media => return None,
+            Section::Media | Section::Usage | Section::Shortcuts => return None,
             Section::Playlists => settings.playlists.len(),
             Section::Templates => document.templates().len(),
             Section::Layouts => crate::layouts::all(cx).len(),
@@ -1035,6 +1047,12 @@ impl OperatorWindow {
                     cx,
                 ),
             ))
+            .children(
+                self.usage
+                    .read(cx)
+                    .about(&entry.name)
+                    .map(|when| labeled("Last shown", detail(when))),
+            )
             .children((!used.is_empty()).then(|| labeled("Used in", detail(used.join(", ")))))
             .child(slides)
     }

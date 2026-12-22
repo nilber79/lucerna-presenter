@@ -48,7 +48,7 @@ actions!(
 );
 
 /// The key context text boxes set while focused.
-const CONTEXT: &str = "TextEditor";
+pub const CONTEXT: &str = "TextEditor";
 
 /// Binds the text box keys. Inside a text box they win over the show keys
 /// (arrows, Space, Enter, C, B), so typing never steps slides. Call it after
@@ -100,8 +100,20 @@ pub enum EditorEvent {
     Done,
     /// Enter in a one-line box, before its [`EditorEvent::Done`].
     Entered,
+    /// The up or down arrow, in a box above a list of results (see
+    /// [`TextEditor::over_a_list`]).
+    Up,
+    /// See [`EditorEvent::Up`].
+    Down,
     /// The box lost the keyboard, for whatever reason.
     Left,
+}
+
+impl EditorEvent {
+    /// Whether the operator is done typing.
+    pub fn ends_typing(self) -> bool {
+        matches!(self, Self::Done | Self::Entered | Self::Left)
+    }
 }
 
 /// The text as last drawn: where each line starts in the text and on screen.
@@ -136,6 +148,7 @@ pub struct TextEditor {
     first_click: Option<Point<Pixels>>,
     /// Where the keyboard goes on Escape.
     return_focus: Option<FocusHandle>,
+    over_a_list: bool,
     _blur: Option<Subscription>,
 }
 
@@ -175,6 +188,7 @@ impl TextEditor {
             rows: Vec::new(),
             first_click: None,
             return_focus: None,
+            over_a_list: false,
             _blur: None,
         }
     }
@@ -182,6 +196,13 @@ impl TextEditor {
     /// Escape gives the keyboard to `handle`, so the show keys work again.
     pub fn return_focus_to(mut self, handle: FocusHandle) -> Self {
         self.return_focus = Some(handle);
+        self
+    }
+
+    /// Makes the up and down arrows tell the owner instead of moving the
+    /// cursor.
+    pub fn over_a_list(mut self) -> Self {
+        self.over_a_list = true;
         self
     }
 
@@ -319,11 +340,17 @@ impl TextEditor {
     }
 
     fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
+        if self.over_a_list {
+            return cx.emit(EditorEvent::Up);
+        }
         let target = self.vertical(-1);
         self.move_to(target, cx);
     }
 
     fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
+        if self.over_a_list {
+            return cx.emit(EditorEvent::Down);
+        }
         let target = self.vertical(1);
         self.move_to(target, cx);
     }

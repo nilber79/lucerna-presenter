@@ -35,6 +35,8 @@ pub(crate) enum Popover {
     Tags,
     /// Bringing in files from other programs.
     Import,
+    /// Finding anything.
+    Search,
 }
 
 /// The tabs at the bottom right of Present.
@@ -122,6 +124,16 @@ pub(crate) struct UiState {
     pub calendar: Option<i32>,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
+    /// The result Enter takes in the search box, and the media files to
+    /// search, read when it opens.
+    pub(crate) search_at: usize,
+    pub(crate) search_media: Vec<std::path::PathBuf>,
+    /// What the next keys pressed shall do, and what came of the last.
+    pub(crate) keys_for: Option<String>,
+    pub(crate) keys_note: Option<String>,
+    /// How far back the usage page looks, and whether at more than songs.
+    pub(crate) usage_back: crate::usage::Back,
+    pub(crate) usage_all: bool,
     /// The field being typed in.
     pub field: Option<Field>,
 }
@@ -469,6 +481,15 @@ impl OperatorWindow {
         cx.notify();
         let query = self.show_search.read(cx).text().to_string();
         match (event, &self.ui.popover) {
+            (EditorEvent::Changed, Some(Popover::Search)) => self.ui.search_at = 0,
+            (EditorEvent::Up, Some(Popover::Search)) => {
+                self.ui.search_at = self.ui.search_at.saturating_sub(1);
+            }
+            (EditorEvent::Down, Some(Popover::Search)) => {
+                let last = self.search_results(cx).len().saturating_sub(1);
+                self.ui.search_at = (self.ui.search_at + 1).min(last);
+            }
+            (EditorEvent::Entered, Some(Popover::Search)) => self.take_search(cx),
             (EditorEvent::Entered, Some(Popover::Switcher)) => {
                 let first = self
                     .switcher_shows(cx)
@@ -493,7 +514,7 @@ impl OperatorWindow {
                     self.add_library_row(&path, after, cx);
                 }
             }
-            (EditorEvent::Done, Some(Popover::Switcher | Popover::AddRow)) => {
+            (EditorEvent::Done, Some(Popover::Switcher | Popover::AddRow | Popover::Search)) => {
                 self.ui.popover = None;
             }
             _ => {}
@@ -510,6 +531,7 @@ impl OperatorWindow {
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),
             Popover::Import => self.import_popover(cx),
+            Popover::Search => self.search_popover(cx),
         };
         Some(
             div()
@@ -728,7 +750,7 @@ impl OperatorWindow {
 
     /// The typed text goes to its field when the operator is done.
     pub(crate) fn field_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
-        if event == EditorEvent::Changed {
+        if !event.ends_typing() {
             return;
         }
         let Some(field) = self.ui.field.take() else {

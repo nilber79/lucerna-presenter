@@ -74,6 +74,8 @@ pub struct OperatorWindow {
     pub(crate) sequences: Entity<crate::sequences::Sequences>,
     /// The music layer.
     pub(crate) music: Entity<crate::music::Music>,
+    /// What was shown when.
+    pub(crate) usage: Entity<crate::usage::Usage>,
     /// Where one thing of the library is edited on its own, and whether
     /// Prepare shows that instead of the run of show.
     pub(crate) bench: Entity<Document>,
@@ -147,7 +149,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 16],
+    _observers: [Subscription; 17],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -177,6 +179,8 @@ pub struct Parts {
     pub sequences: Entity<crate::sequences::Sequences>,
     /// The music layer.
     pub music: Entity<crate::music::Music>,
+    /// The usage log.
+    pub usage: Entity<crate::usage::Usage>,
 }
 
 impl OperatorWindow {
@@ -197,6 +201,7 @@ impl OperatorWindow {
             timers,
             sequences,
             music,
+            usage,
         } = parts;
         let focus = cx.focus_handle();
         let words_editor = cx.new(|cx| {
@@ -210,8 +215,11 @@ impl OperatorWindow {
         let media_library = cx.new(|_| MediaLibrary::new());
         let design_words =
             cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
-        let show_search =
-            cx.new(|cx| TextEditor::single_line("", "Search", cx).return_focus_to(focus.clone()));
+        let show_search = cx.new(|cx| {
+            TextEditor::single_line("", "Search", cx)
+                .return_focus_to(focus.clone())
+                .over_a_list()
+        });
         let field_editor =
             cx.new(|cx| TextEditor::single_line("", "", cx).return_focus_to(focus.clone()));
         let bench = cx.new(|cx| Document::for_bench(settings.clone(), cx));
@@ -244,6 +252,7 @@ impl OperatorWindow {
             }),
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
+            cx.observe(&usage, |_, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -276,6 +285,7 @@ impl OperatorWindow {
             timers,
             sequences,
             music,
+            usage,
             bench,
             benching: false,
             words_mode: false,
@@ -550,15 +560,27 @@ impl Render for OperatorWindow {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
+                    this.stop_listening(cx);
                     if !window.default_prevented() && !this.focus.is_focused(window) {
                         window.focus(&this.focus, cx);
                     }
                 }),
             )
+            // While a shortcut is being set, its keys come here.
+            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                if this.take_keys(&e.keystroke, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .relative()
             .size_full()
             .flex()
             .flex_col()
+            .on_action(
+                cx.listener(|this, _: &crate::shortcuts::QuickSearch, window, cx| {
+                    this.open_search(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_show(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFile, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SaveFile, _, cx| {

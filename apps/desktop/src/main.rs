@@ -40,9 +40,11 @@ mod prepare;
 mod present;
 mod remote;
 mod run_list;
+mod search;
 mod sequences;
 mod settings;
 mod shell;
+mod shortcuts;
 mod slide;
 mod slide_editor;
 mod sound_screen;
@@ -50,11 +52,12 @@ mod text_edit;
 mod theme;
 mod timers;
 mod ui;
+mod usage;
 mod variables;
 
 use gpui::{
-    App, Bounds, KeyBinding, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions,
-    prelude::*, px, size,
+    App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
+    size,
 };
 use lucerna_core::Command;
 
@@ -149,7 +152,11 @@ fn main() {
                     cx,
                 )
             });
-            bind_keys(cx, &live, &media);
+            let usage =
+                cx.new(|cx| usage::Usage::new(live.clone(), outputs.clone(), document.clone(), cx));
+            let own = settings.read(cx).get().clone();
+            shortcuts::bind_all(&own, cx);
+            on_keys(cx, &live, &media, &sequences);
 
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
             let options = WindowOptions {
@@ -193,6 +200,7 @@ fn main() {
                             timers,
                             sequences,
                             music,
+                            usage,
                         },
                         cx,
                     )
@@ -206,39 +214,26 @@ fn main() {
         });
 }
 
-/// The modifier for file shortcuts: Command on macOS, Ctrl elsewhere.
-/// New, Open, Save, Save as and Close: Cmd on macOS, Ctrl elsewhere.
-#[cfg(target_os = "macos")]
-const FILE_KEYS: [&str; 5] = ["cmd-n", "cmd-o", "cmd-s", "cmd-shift-s", "cmd-w"];
-#[cfg(not(target_os = "macos"))]
-const FILE_KEYS: [&str; 5] = ["ctrl-n", "ctrl-o", "ctrl-s", "ctrl-shift-s", "ctrl-w"];
-
-/// Keys work in every window, so a click on an output can't take the
-/// controls away from the operator.
-fn bind_keys(cx: &mut App, live: &gpui::Entity<Live>, media: &gpui::Entity<Media>) {
-    cx.bind_keys([
-        KeyBinding::new("right", Next, None),
-        KeyBinding::new("down", Next, None),
-        KeyBinding::new("space", Next, None),
-        KeyBinding::new("pagedown", Next, None),
-        KeyBinding::new("left", Previous, None),
-        KeyBinding::new("up", Previous, None),
-        KeyBinding::new("pageup", Previous, None),
-        KeyBinding::new("c", ClearSlide, None),
-        KeyBinding::new("b", ToggleBlank, None),
-        KeyBinding::new("enter", GoLive, None),
-        KeyBinding::new("f9", ToggleMeasurements, None),
-        KeyBinding::new(FILE_KEYS[0], NewFile, None),
-        KeyBinding::new(FILE_KEYS[1], OpenFile, None),
-        KeyBinding::new(FILE_KEYS[2], SaveFile, None),
-        KeyBinding::new(FILE_KEYS[3], SaveFileAs, None),
-        KeyBinding::new(FILE_KEYS[4], CloseFile, None),
-    ]);
-    // After the show keys: a binding without a context counts as deep as
-    // the focused element, so on a tie the later binding wins, and inside a
-    // text box the box's keys must.
-    text_edit::bind_keys(cx);
-    slide_editor::bind_keys(cx);
+/// What the show's keys do. They work in every window, so a click on an
+/// output can't take the controls away from the operator.
+fn on_keys(
+    cx: &mut App,
+    live: &gpui::Entity<Live>,
+    media: &gpui::Entity<Media>,
+    sequences: &gpui::Entity<sequences::Sequences>,
+) {
+    let s = sequences.clone();
+    cx.on_action(move |run: &shortcuts::RunShortcut, cx| s.update(cx, |s, cx| s.run(run.id, cx)));
+    let s = sequences.clone();
+    cx.on_action(move |_: &shortcuts::ClearEverything, cx| {
+        s.update(cx, |s, cx| s.carry_out(lucerna_core::Step::ClearAll, cx));
+    });
+    let s = sequences.clone();
+    cx.on_action(move |_: &shortcuts::ClearBackground, cx| {
+        s.update(cx, |s, cx| {
+            s.carry_out(lucerna_core::Step::ClearBackground, cx)
+        });
+    });
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
     let l = live.clone();

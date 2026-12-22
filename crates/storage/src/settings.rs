@@ -71,6 +71,8 @@ pub struct Settings {
     pub variables: Vec<VariableSetting>,
     /// Playlists of music, videos and pictures.
     pub playlists: Vec<PlaylistSetting>,
+    /// Keys the operator changed. What isn't here has its usual keys.
+    pub shortcuts: Vec<ShortcutSetting>,
     /// Messages the operator can show over the slides.
     pub messages: Vec<MessageSetting>,
     /// The width of Present's left dock (the run of show), in pixels.
@@ -81,6 +83,17 @@ pub struct Settings {
     /// new because the screen is: an old width would crowd the slide.
     #[serde(rename = "prepare_dock_width")]
     pub prepare_left_width: f32,
+}
+
+/// The keys that do one thing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShortcutSetting {
+    /// What they do: "next", "black" and so on, or "action:3" for the
+    /// operator's action 3.
+    pub what: String,
+    /// The keys, such as "ctrl-shift-g". Empty for none.
+    pub keys: Vec<String>,
 }
 
 /// One sequence: steps run with one click.
@@ -387,6 +400,7 @@ impl Default for Settings {
             variables: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
+            shortcuts: Vec::new(),
             displays: Vec::new(),
             looks: Vec::new(),
             present_left_width: 260.0,

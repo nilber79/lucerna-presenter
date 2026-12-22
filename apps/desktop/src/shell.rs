@@ -200,6 +200,16 @@ impl OperatorWindow {
             .child(tabs)
             .child(div().flex_1())
             .child(
+                crate::ui::icon_button(
+                    "find",
+                    "search",
+                    format!("Find anything ({})", shortcut("F")),
+                    self.ui.popover == Some(Popover::Search),
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
+            )
+            .child(
                 div()
                     .text_size(px(12.0))
                     .text_color(state_color)

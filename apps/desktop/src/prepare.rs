@@ -134,7 +134,7 @@ impl OperatorWindow {
                 }
                 self.save_library_copy(index, cx);
             }
-            EditorEvent::Entered => {}
+            EditorEvent::Entered | EditorEvent::Up | EditorEvent::Down => {}
         }
         cx.notify();
     }
