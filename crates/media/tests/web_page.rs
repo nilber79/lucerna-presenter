@@ -48,9 +48,63 @@ fn main() {
     assert_eq!(page.state(), PlayerState::Playing);
     println!("web page test: ok ({} frames)", page.stats().frames);
     drop(page);
+
+    lyric_video();
     // Leave without shutting CEF down: the spike app doesn't either, and the
     // helper processes exit with this one.
     std::process::exit(0);
+}
+
+/// A page that answers the keys of CCLI's player and shows its icons, but
+/// has no video: it must go full screen and play when it goes live, stop
+/// when it is taken off, and play again.
+#[cfg(not(target_os = "macos"))]
+fn lyric_video() {
+    use lucerna_media::{AudioOutput, AudioRoute, Player, PlayerState, web::WebPage};
+
+    // The first pixel says whether this Chromium plays H.264: green or red.
+    let html = r#"<!doctype html><body style="margin:0;background:black">
+<div id="h" style="width:200px;height:200px"></div><i id="i" class="fa-play">play</i>
+<script>
+h.style.background = document.createElement('video')
+  .canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"') ? 'rgb(0,255,0)' : 'rgb(255,0,0)';
+addEventListener('keydown', (e) => {
+  if (e.key == 'f') document.fullscreenElement ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen();
+  if (e.key == 'k') i.className = i.className == 'fa-play' ? 'fa-pause' : 'fa-play';
+});
+</script>"#;
+    let file = std::env::temp_dir().join(format!("lucerna-lyric-{}.html", std::process::id()));
+    std::fs::write(&file, html).expect("the page is written");
+    let path = file.to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/'));
+    let route = AudioRoute::Device(AudioOutput::default());
+
+    let plays = |page: &WebPage, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while page.state() != PlayerState::Playing || page.latest_frame().is_none() {
+            assert!(Instant::now() < deadline, "{what}: {:?}", page.state());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let page = WebPage::open_lyric_video(&url, 0, &route).expect("the page opens");
+    assert!(
+        page.latest_frame().is_none(),
+        "held until it is full screen"
+    );
+    plays(&page, "first time");
+    let frame = page.latest_frame().expect("a picture");
+    let h264 = frame.bgra[1] > 200;
+    println!("lyric video test: H.264 in web pages: {h264}");
+    page.pause();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(page.state(), PlayerState::Paused);
+    drop(page);
+    std::thread::sleep(Duration::from_secs(6));
+    let page = WebPage::open_lyric_video(&url, 0, &route).expect("the page is still there");
+    plays(&page, "second time");
+    std::fs::remove_file(&file).ok();
+    println!("lyric video test: ok");
 }
 
 #[cfg(target_os = "macos")]

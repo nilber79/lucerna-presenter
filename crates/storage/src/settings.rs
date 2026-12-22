@@ -41,6 +41,8 @@ pub struct Settings {
     pub sound_delay_ms: i32,
     /// Folders the media library shows, in the operator's order.
     pub media_folders: Vec<PathBuf>,
+    /// Web pages and lyric videos in the media library.
+    pub web_pages: Vec<WebPageSetting>,
     /// The boxes down the right of the Present screen, top to bottom, by
     /// what each shows: "output:<id>" or "next", with "|half" for a box
     /// that takes half the width.
@@ -132,6 +134,16 @@ pub struct TriggerSetting {
     pub b: u64,
     /// Text, if any.
     pub text: String,
+}
+
+/// A web page in the media library.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebPageSetting {
+    /// The operator's name for it; empty until given.
+    pub name: String,
+    /// Its address.
+    pub address: String,
 }
 
 /// A look: how the outputs are set, kept under a name.
@@ -392,6 +404,7 @@ impl Default for Settings {
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
+            web_pages: Vec::new(),
             monitor_boxes: vec!["output:1|half".into(), "output:2|half".into()],
             outputs: Vec::new(),
             loop_shuffle: false,

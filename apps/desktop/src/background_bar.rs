@@ -31,6 +31,8 @@ pub(crate) fn file_icon(path: &str) -> &'static str {
         "camera"
     } else if path.starts_with(crate::media::SCREEN) {
         "monitor"
+    } else if lucerna_media::is_lyric_video(path) {
+        "square-play"
     } else if path.contains("://") || path.starts_with("data:") {
         "globe"
     } else {
@@ -47,8 +49,8 @@ pub(crate) fn media_name(path: &str) -> String {
     } else if let Some(screen) = path.strip_prefix(crate::media::SCREEN) {
         let name = screen.split_once('#').map_or("Screen", |(_, name)| name);
         format!("What is on {name}")
-    } else if let Some((_, rest)) = path.split_once("://") {
-        rest.trim_end_matches('/').to_string()
+    } else if path.contains("://") {
+        crate::web_pages::name(path)
     } else {
         song_name(path)
     }
@@ -118,13 +120,21 @@ impl OperatorWindow {
             Some(p) => format!("{}, {} of {}", p.name, p.position, p.count),
             None => match (status.at, status.length) {
                 (Some(at), Some(length)) => format!("{} of {}", clock(at), clock(length)),
+                _ if status.sign_in => "Not signed in".into(),
                 _ => "Background".into(),
             },
         };
+        let lyric = lucerna_media::is_lyric_video(&status.path);
         let moves = status.length.is_some();
         let list = status.playlist.clone();
         let repeat = list.as_ref().map_or(status.looping, |p| p.repeat);
         let mut buttons = div().flex().items_center();
+        if status.sign_in {
+            buttons = buttons.child(
+                crate::ui::push_button("bg-sign-in", None, "Sign in", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+            );
+        }
         if list.is_some() {
             buttons = buttons.child(
                 icon_button(
@@ -167,7 +177,8 @@ impl OperatorWindow {
                 ),
             );
         }
-        if moves {
+        // The player page has no looping of its own.
+        if moves && !lyric {
             buttons = buttons.child(
                 icon_button(
                     "bg-repeat",
@@ -208,7 +219,7 @@ impl OperatorWindow {
                 })),
             );
         }
-        let video = moves && list.is_none();
+        let video = moves && list.is_none() && !lyric;
         let place = match (status.at, status.length) {
             (Some(at), Some(length)) if !length.is_zero() => {
                 Some((at.as_secs_f64() / length.as_secs_f64()).clamp(0.0, 1.0))

@@ -22,6 +22,15 @@ pub fn session_file() -> PathBuf {
     app_data().join("session.json")
 }
 
+/// Where web pages keep their cookies and sign-ins.
+#[cfg_attr(
+    not(all(feature = "web", not(target_os = "macos"))),
+    allow(dead_code, reason = "only pages use it")
+)]
+pub fn web_profile() -> PathBuf {
+    app_data().join("web")
+}
+
 /// The usage log.
 pub fn usage_file() -> PathBuf {
     app_data().join("usage.jsonl")

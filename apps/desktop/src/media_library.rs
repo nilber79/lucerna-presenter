@@ -16,7 +16,12 @@ use image::{Frame, RgbaImage};
 use lucerna_core::{MediaRef, PictureFilter};
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
-use crate::{operator::OperatorWindow, present::caption, theme, ui::push_button};
+use crate::{
+    operator::OperatorWindow,
+    present::caption,
+    theme,
+    ui::{Field, push_button},
+};
 
 /// File types the library lists besides sound: videos, then pictures.
 const MEDIA_EXTENSIONS: [&str; 18] = [
@@ -26,6 +31,8 @@ const MEDIA_EXTENSIONS: [&str; 18] = [
 
 /// The place of the cameras and screens among the folders.
 const LIVE: usize = usize::MAX;
+/// The place of the web pages among the folders.
+const WEB: usize = usize::MAX - 1;
 
 const STILL_WIDTH: u32 = 320;
 const CARD_WIDTH: f32 = 200.0;
@@ -215,6 +222,12 @@ impl MediaLibrary {
         cx.notify();
     }
 
+    /// Forgets the chosen file.
+    pub(crate) fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        cx.notify();
+    }
+
     /// Makes stills one at a time, off the UI thread.
     fn work(&mut self, cx: &mut Context<Self>) {
         if self.working {
@@ -260,7 +273,7 @@ impl OperatorWindow {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let library = self.media_library.clone();
         let (folder_index, files) = self.open_media(&folders, cx);
-        let live = folder_index == LIVE;
+        let (live, web) = (folder_index == LIVE, folder_index == WEB);
         let mut chips = div().flex().flex_wrap().gap_1();
         for (index, path) in folders.iter().enumerate() {
             let on = index == folder_index;
@@ -347,9 +360,16 @@ impl OperatorWindow {
             crate::ui::pill("pick-live", "Cameras and screens", live)
                 .on_click(move |_, _, cx| library.update(cx, |l, cx| l.open_folder(LIVE, cx)))
         });
+        chips = chips.child({
+            let library = library.clone();
+            crate::ui::pill("pick-web", "Web pages", web)
+                .on_click(move |_, _, cx| library.update(cx, |l, cx| l.open_folder(WEB, cx)))
+        });
         let body = if live && files.is_empty() {
             crate::ui::detail(NO_LIVE)
-        } else if live {
+        } else if web && files.is_empty() {
+            crate::ui::detail("No web pages yet. Add them in Library, Media.")
+        } else if live || web {
             grid
         } else if folders.is_empty() {
             div()
@@ -397,6 +417,10 @@ impl OperatorWindow {
                 .collect();
             return (LIVE, files);
         }
+        if index == WEB {
+            let pages = self.web_addresses(cx);
+            return (WEB, pages.into_iter().map(PathBuf::from).collect());
+        }
         let index = index.min(folders.len().saturating_sub(1));
         let files = folders
             .get(index)
@@ -411,7 +435,7 @@ impl OperatorWindow {
 type StillPixels = (u32, u32, Vec<u8>, Option<Duration>);
 
 fn make_still(path: &Path) -> Option<StillPixels> {
-    if is_sound(path) || is_live(path) {
+    if is_sound(path) || is_live(path) || is_web(path) {
         return None;
     }
     if crate::media::is_image(&path.to_string_lossy()) {
@@ -453,7 +477,7 @@ fn is_sound(path: &Path) -> bool {
 
 /// What stands where a still will be, or what sound files show.
 fn waiting(path: &Path) -> gpui::AnyElement {
-    if is_sound(path) || is_live(path) {
+    if is_sound(path) || is_live(path) || is_web(path) {
         let name = crate::background_bar::file_icon(&path.to_string_lossy());
         crate::icons::icon(name, 28.0, theme::mist()).into_any_element()
     } else {
@@ -465,8 +489,12 @@ fn is_live(path: &Path) -> bool {
     lucerna_core::is_live(&path.to_string_lossy())
 }
 
+fn is_web(path: &Path) -> bool {
+    crate::web_pages::is_web(&path.to_string_lossy())
+}
+
 fn file_name(path: &Path) -> String {
-    if is_live(path) {
+    if is_live(path) || is_web(path) {
         return crate::background_bar::media_name(&path.to_string_lossy());
     }
     path.file_name()
@@ -493,6 +521,7 @@ impl OperatorWindow {
         let folder = folders.get(folder_index).cloned();
         div()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .flex()
             .child(self.media_folders(&folders, folder_index, cx))
@@ -580,29 +609,37 @@ impl OperatorWindow {
                     ),
             );
         }
-        let live = selected == LIVE;
+        let source = |id: &'static str, place, icon, label: &'static str| {
+            let on = selected == place;
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme::line()))
+                .hover(|s| s.bg(theme::raised()))
+                .text_color(if on {
+                    theme::soft_white()
+                } else {
+                    theme::mist()
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.media_library
+                        .update(cx, |l, cx| l.open_folder(place, cx));
+                }))
+                .child(crate::icons::icon(icon, 16.0, theme::mist()))
+                .child(label)
+        };
         let sources = div()
-            .id("media-live")
             .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .cursor_pointer()
-            .when(live, |d| d.bg(theme::line()))
-            .hover(|s| s.bg(theme::raised()))
-            .text_color(if live {
-                theme::soft_white()
-            } else {
-                theme::mist()
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.media_library
-                    .update(cx, |l, cx| l.open_folder(LIVE, cx));
-            }))
-            .child(crate::icons::icon("camera", 16.0, theme::mist()))
-            .child("Cameras and screens");
+            .flex_col()
+            .gap_1()
+            .child(source("media-live", LIVE, "camera", "Cameras and screens"))
+            .child(source("media-web", WEB, "globe", "Web pages"));
         let clips = crate::demo::clips_dir();
         let offer_clips = clips.is_dir()
             && !folders
@@ -619,7 +656,7 @@ impl OperatorWindow {
             .border_r_1()
             .border_color(theme::line())
             .overflow_y_scroll()
-            .child(caption("Live"))
+            .child(caption("Sources"))
             .child(sources)
             .child(caption("Folders"))
             .child(list)
@@ -665,7 +702,8 @@ impl OperatorWindow {
     ) -> Stateful<Div> {
         let library = self.media_library.clone();
         let selected = library.read(cx).selected.clone();
-        let live = library.read(cx).folder == LIVE;
+        let place = library.read(cx).folder;
+        let (live, web) = (place == LIVE, place == WEB);
         let mut grid = div().flex().flex_wrap().gap_3();
         for (index, path) in files.iter().enumerate() {
             let (image, duration, failed) = library.update(cx, |l, cx| match l.still(path, cx) {
@@ -693,7 +731,9 @@ impl OperatorWindow {
                             .h(px(CARD_WIDTH * 9.0 / 16.0))
                             .object_fit(ObjectFit::Contain),
                     ),
-                    None if failed && !is_sound(path) && !is_live(path) => d.child("No picture"),
+                    None if failed && !is_sound(path) && !is_live(path) && !is_web(path) => {
+                        d.child("No picture")
+                    }
                     None => d.child(waiting(path)),
                 });
             grid = grid.child(
@@ -742,6 +782,7 @@ impl OperatorWindow {
                 if files.len() == 1 { "" } else { "s" }
             ),
             None if live => "Cameras and screens".into(),
+            None if web => "Web pages and lyric videos".into(),
             None => "No folders yet".into(),
         };
         div()
@@ -801,6 +842,7 @@ impl OperatorWindow {
                     .child("No videos, pictures or sound files in this folder.")
             }))
             .children((live && files.is_empty()).then(|| crate::ui::detail(NO_LIVE)))
+            .children(web.then(|| self.web_page_tools(cx)))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {
@@ -878,14 +920,25 @@ impl OperatorWindow {
             ..MediaRef::once(path.to_string_lossy().into_owned())
         };
         let name = file_name(&path);
+        let web = is_web(&path);
         let mut bar = bar.child(
             div()
                 .flex_1()
                 .min_w(px(160.0))
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
+                .map(|d| {
+                    if web {
+                        let field = Field::WebPageName(media.path.clone());
+                        d.flex().child(self.field(field, &name, "Name", cx))
+                    } else {
+                        d.child(name)
+                    }
+                }),
         );
+        if web {
+            bar = bar.child(self.remove_web_page(media.path.clone(), cx));
+        }
         if is_sound(&path) {
             return bar.child(
                 push_button("sound-play-now", Some("play"), "Play now", true).on_click(
@@ -897,36 +950,38 @@ impl OperatorWindow {
             );
         }
         let live = media.is_live();
-        bar = bar.children((!live && !crate::media::is_image(&media.path)).then(|| {
-            div()
-                .id("media-loop")
-                .flex()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.media_library.update(cx, |l, cx| {
-                        l.looping = !l.looping;
-                        cx.notify();
-                    });
-                }))
-                .child(
-                    div()
-                        .size(px(16.0))
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(theme::mist())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(11.0))
-                        .when(looping, |d| {
-                            d.bg(theme::soft_white()).text_color(theme::ink())
-                        })
-                        .child(if looping { "\u{2713}" } else { "" }),
-                )
-                .child("Loop")
-        }));
+        bar = bar.children(
+            (!live && !web && !crate::media::is_image(&media.path)).then(|| {
+                div()
+                    .id("media-loop")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.media_library.update(cx, |l, cx| {
+                            l.looping = !l.looping;
+                            cx.notify();
+                        });
+                    }))
+                    .child(
+                        div()
+                            .size(px(16.0))
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(theme::mist())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.0))
+                            .when(looping, |d| {
+                                d.bg(theme::soft_white()).text_color(theme::ink())
+                            })
+                            .child(if looping { "\u{2713}" } else { "" }),
+                    )
+                    .child("Loop")
+            }),
+        );
         if let Some(target) = target {
             let index = self.selected_item;
             let for_target = media.clone();

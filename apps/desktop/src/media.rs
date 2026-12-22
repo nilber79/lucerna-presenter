@@ -52,6 +52,8 @@ pub struct Media {
     /// A camera or screen being opened, and when to try again if it can't.
     opening: Option<(String, Task<()>)>,
     retry: Option<Instant>,
+    /// When the lyric videos coming up were last looked for.
+    readied: Option<Instant>,
     overlay: bool,
     measure: Measure,
     /// Device, volume and mute from the app settings.
@@ -130,6 +132,8 @@ pub struct BackgroundStatus {
     /// Where it is, and how long it is, where that is known.
     pub at: Option<Duration>,
     pub length: Option<Duration>,
+    /// Whether a lyric video waits for someone to sign in.
+    pub sign_in: bool,
 }
 
 /// The playlist on the background layer.
@@ -150,6 +154,44 @@ pub const SCREEN: &str = "screen://";
 
 /// How long to wait before trying a camera or screen again.
 const LIVE_RETRY: Duration = Duration::from_secs(3);
+
+/// The lyric videos of `presentation` around the live slide: the one before
+/// it, its own, and the next two.
+fn lyric_videos_near(
+    presentation: &lucerna_core::Presentation,
+    live: Option<(usize, usize)>,
+) -> Vec<MediaRef> {
+    let mut near: Vec<MediaRef> = Vec::new();
+    let mut after = 0;
+    for (item, presented) in presentation.items.iter().enumerate() {
+        for (slide, presented) in presented.slides.iter().enumerate() {
+            let Some(media) = presented
+                .background
+                .as_ref()
+                .filter(|m| lucerna_media::is_lyric_video(&m.path))
+            else {
+                continue;
+            };
+            let at = (item, slide);
+            if live.is_some_and(|live| at < live) {
+                // Only the last one before the live slide.
+                near.clear();
+            } else if near.iter().any(|m| m.path == media.path) {
+                continue;
+            } else if live != Some(at) {
+                if after == 2 {
+                    return near;
+                }
+                after += 1;
+            }
+            near.push(media.clone());
+        }
+    }
+    near
+}
+
+/// How often Media looks which lyric videos come next.
+const READY_EVERY: Duration = Duration::from_secs(2);
 
 /// How often Media looks for audio devices coming and going.
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -173,11 +215,13 @@ impl Media {
         let observe_settings = cx.observe(&settings, |media, settings, cx| {
             let output = audio_output(settings.read(cx));
             media.setup = settings.read(cx).get().clone();
+            crate::web_pages::remember(&media.setup.web_pages);
             media.set_output(output, cx);
             media.apply_mixer_setup();
         });
         let output = audio_output(settings.read(cx));
         let setup = settings.read(cx).get().clone();
+        crate::web_pages::remember(&setup.web_pages);
         // Outputs redraw every display frame only while video moves. Tell
         // them whenever that changes (a video starting, ending, pausing or
         // looping), or an output that stopped redrawing would freeze on its
@@ -190,6 +234,7 @@ impl Media {
                     media.tick_loop(cx);
                     media.tick_end(cx);
                     media.tick_live(cx);
+                    media.tick_ready(cx);
                     let animating = media.animating();
                     if animating != was_animating {
                         was_animating = animating;
@@ -221,6 +266,7 @@ impl Media {
             last_error: None,
             opening: None,
             retry: None,
+            readied: None,
             overlay: false,
             measure: Measure::new(),
             mixer: match Mixer::start(&output) {
@@ -598,6 +644,23 @@ impl Media {
         }
     }
 
+    /// Loads the lyric videos around the live slide, so they start at once:
+    /// the one before, and the next two. Before the show, its first ones.
+    fn tick_ready(&mut self, cx: &mut Context<Self>) {
+        if self.readied.is_some_and(|at| at.elapsed() < READY_EVERY) {
+            return;
+        }
+        self.readied = Some(Instant::now());
+        let snapshot = self.live.read(cx).snapshot();
+        let live = snapshot.cursor.map(|c| (c.item, c.slide));
+        let near = snapshot
+            .presentation
+            .as_ref()
+            .map(|p| lyric_videos_near(p, live))
+            .unwrap_or_default();
+        lucerna_media::keep_ready(&near, &self.route());
+    }
+
     /// Puts `path` on the background layer, behind every slide, until a
     /// slide asks for another background or the layer is cleared.
     pub fn replace_with(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -948,6 +1011,10 @@ impl Media {
             playlist,
             at,
             length,
+            sign_in: self
+                .current
+                .as_ref()
+                .is_some_and(|c| c.player.needs_sign_in()),
         })
     }
 
@@ -1250,10 +1317,49 @@ pub fn seed() -> u64 {
 
 /// Whether `path` names a still image, which outputs draw without a player.
 pub fn is_image(path: &str) -> bool {
+    if crate::web_pages::is_web(path) {
+        return false;
+    }
     let lower = path.to_ascii_lowercase();
     [
         ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff",
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lucerna_core::{Item, Presentation, Slide};
+
+    #[test]
+    fn lyric_videos_around_the_live_slide_are_loaded() {
+        let song = |n: u64| {
+            format!(
+                "https://songselect.ccli.com/lyric-videos/setlists/00000000-0000-0000-0000-{n:012}"
+            )
+        };
+        let items = (0..6)
+            .map(|n| {
+                let mut slides = vec![Slide::text(1, "Words"); 2];
+                for slide in &mut slides {
+                    slide.background = Some(MediaRef::once(song(n)));
+                }
+                Item::new(n, "Song", slides)
+            })
+            .collect();
+        let show = Presentation::new(1, "Show", items);
+        let near = |live| -> Vec<String> {
+            lyric_videos_near(&show, live)
+                .into_iter()
+                .map(|m| m.path)
+                .collect()
+        };
+        let songs = |range: std::ops::Range<u64>| range.map(song).collect::<Vec<_>>();
+        assert_eq!(near(None), songs(0..2));
+        assert_eq!(near(Some((2, 0))), songs(1..5));
+        assert_eq!(near(Some((2, 1))), songs(2..5));
+        assert_eq!(near(Some((5, 1))), songs(5..6));
+    }
 }

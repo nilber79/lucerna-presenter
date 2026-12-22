@@ -57,6 +57,7 @@ mod updates;
 mod usage;
 mod variables;
 mod watchdog;
+mod web_pages;
 
 use gpui::{
     App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
@@ -109,6 +110,8 @@ fn main() -> std::process::ExitCode {
     {
         return code;
     }
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    lucerna_media::web::set_profile_folder(folders::web_profile());
     gpui_platform::application()
         .with_assets(icons::Assets)
         .run(|cx: &mut App| {

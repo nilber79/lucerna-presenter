@@ -26,6 +26,7 @@ use lucerna_core::MediaRef;
 use crate::{
     AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
     audio::PacketPlayer,
+    lyric::{self, Driver, Goal, Page, Press},
     mixer::{MixerInput, SourceKind, Trim},
 };
 
@@ -62,13 +63,25 @@ pub fn run_helper_process() -> Option<i32> {
     ))
 }
 
+/// Where cookies and sign-ins are kept, so signing in once is enough.
+static PROFILE: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// Sets the folder for cookies and sign-ins. Call it before the first page;
+/// without it they are forgotten when the app closes.
+pub fn set_profile_folder(folder: std::path::PathBuf) {
+    PROFILE.set(folder).ok();
+}
+
 /// Starts CEF once, on the first page. Must run on the app's main thread.
 fn start() -> Result<(), OpenError> {
     static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
     STARTED
         .get_or_init(|| {
             let args = Args::new();
-            let cache = std::env::temp_dir().join("lucerna-web-cache");
+            let profile = PROFILE.get();
+            let cache = profile
+                .cloned()
+                .unwrap_or_else(|| std::env::temp_dir().join("lucerna-web-cache"));
             let runtime = runtime_dir();
             let settings = Settings {
                 resources_dir_path: runtime.to_string_lossy().as_ref().into(),
@@ -77,6 +90,12 @@ fn start() -> Result<(), OpenError> {
                 multi_threaded_message_loop: 1,
                 no_sandbox: 1,
                 root_cache_path: cache.to_string_lossy().as_ref().into(),
+                cache_path: profile
+                    .map(|p| p.to_string_lossy())
+                    .unwrap_or_default()
+                    .as_ref()
+                    .into(),
+                persist_session_cookies: profile.is_some().into(),
                 log_severity: LogSeverity::ERROR,
                 ..Default::default()
             };
@@ -137,50 +156,108 @@ struct Shared {
     trim: Trim,
     /// Why the page's sound couldn't play, for the operator.
     sound_error: Mutex<Option<String>>,
+    /// For a SongSelect lyric video: its address and what it is doing.
+    lyric: Option<Lyric>,
 }
 
-/// CEF objects are reference counted with thread-safe counts, and the
-/// browser-host calls made through this (`close_browser`) may be made on any
-/// thread.
+impl Shared {
+    fn new(route: &AudioRoute, trim_db: i32, lyric: Option<Lyric>) -> Arc<Self> {
+        Arc::new(Self {
+            route: Mutex::new(Some(route.clone())),
+            trim: Trim::new(trim_db),
+            lyric,
+            ..Self::default()
+        })
+    }
+
+    fn browser(&self) -> Option<Browser> {
+        locked(&self.browser).as_ref().map(|b| b.0.clone())
+    }
+
+    /// Closes the browser, now or as soon as it exists.
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        let browser = locked(&self.browser).take();
+        let watching = self.lyric.as_ref().and_then(|l| locked(&l.watching).take());
+        if let Some(host) = browser.and_then(|b| b.0.host()) {
+            host.close_browser(1);
+        }
+        if let Some(watching) = watching {
+            let watching = Mutex::new(Some(watching));
+            on_ui(move || drop(locked(&watching).take()));
+        }
+        locked(&self.sound).take();
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// CEF objects are reference counted with thread-safe counts. The calls
+/// made through this are `close_browser`, which may be made on any thread,
+/// and others from tasks on CEF's own UI thread (see [`on_ui`]).
 struct SendBrowser(Browser);
-// SAFETY: see above; the browser is only used to close it.
+// SAFETY: see above.
 unsafe impl Send for SendBrowser {}
+
+/// Keeps the page's answers coming; let go of on CEF's UI thread.
+struct SendRegistration(#[expect(dead_code, reason = "held, not used")] Registration);
+// SAFETY: only moved between threads, used and dropped on CEF's UI thread.
+unsafe impl Send for SendRegistration {}
 
 /// A web page drawn offscreen.
 pub struct WebPage {
     shared: Arc<Shared>,
 }
 
+fn create(url: &str, shared: &Arc<Shared>) -> Result<(), OpenError> {
+    let window_info = WindowInfo {
+        windowless_rendering_enabled: 1,
+        ..Default::default()
+    };
+    let settings = BrowserSettings {
+        windowless_frame_rate: 60,
+        ..Default::default()
+    };
+    let mut client = ClientBuilder::build(shared.clone());
+    let created = browser_host_create_browser(
+        Some(&window_info),
+        Some(&mut client),
+        Some(&url.into()),
+        Some(&settings),
+        None,
+        None,
+    );
+    if created == 1 {
+        Ok(())
+    } else {
+        Err(OpenError(format!("Chromium could not open {url}")))
+    }
+}
+
 impl WebPage {
     /// Starts CEF if needed and opens the page.
     pub fn open(media: &MediaRef, route: &AudioRoute) -> Result<Self, OpenError> {
-        start()?;
-        let shared = Arc::new(Shared {
-            route: Mutex::new(Some(route.clone())),
-            trim: Trim::new(media.trim_db),
-            ..Shared::default()
-        });
-        let url = page_url(&media.path)?;
-        let window_info = WindowInfo {
-            windowless_rendering_enabled: 1,
-            ..Default::default()
-        };
-        let settings = BrowserSettings {
-            windowless_frame_rate: 60,
-            ..Default::default()
-        };
-        let mut client = ClientBuilder::build(shared.clone());
-        let created = browser_host_create_browser(
-            Some(&window_info),
-            Some(&mut client),
-            Some(&url.as_str().into()),
-            Some(&settings),
-            None,
-            None,
-        );
-        if created != 1 {
-            return Err(OpenError(format!("Chromium could not open {}", media.path)));
+        if lyric::is_lyric_video(&media.path) {
+            return Self::open_lyric_video(media.path.trim(), media.trim_db, route);
         }
+        start()?;
+        let shared = Shared::new(route, media.trim_db, None);
+        create(&page_url(&media.path)?, &shared)?;
+        Ok(Self { shared })
+    }
+
+    /// Opens a page that works like CCLI's player and plays it, taking
+    /// over the one kept ready for it if there is one.
+    pub fn open_lyric_video(
+        url: &str,
+        trim_db: i32,
+        route: &AudioRoute,
+    ) -> Result<Self, OpenError> {
+        let shared = lyric_page(url, route)?;
+        shared.trim.set_db(trim_db);
+        shared.want(Goal::Live);
         Ok(Self { shared })
     }
 }
@@ -197,9 +274,35 @@ fn page_url(path: &str) -> Result<String, OpenError> {
 }
 
 impl Player for WebPage {
-    fn play(&self) {}
+    fn play(&self) {
+        self.shared.want(Goal::Live);
+    }
 
-    fn pause(&self) {}
+    fn pause(&self) {
+        self.shared.want(Goal::Paused);
+    }
+
+    fn position(&self) -> Option<Duration> {
+        self.shared.seconds(|page| page.at)
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        self.shared.seconds(|page| page.length)
+    }
+
+    fn needs_sign_in(&self) -> bool {
+        self.shared
+            .lyric
+            .as_ref()
+            .is_some_and(|l| locked(&l.doing).1.signed_out)
+    }
+
+    fn stored_offline(&self) -> bool {
+        self.shared
+            .lyric
+            .as_ref()
+            .is_some_and(|l| locked(&l.doing).1.offline)
+    }
 
     fn set_audio(&self, output: &AudioOutput) {
         {
@@ -237,6 +340,9 @@ impl Player for WebPage {
         {
             return PlayerState::Failed(format!("page sound: {error}"));
         }
+        if let Some(lyric) = &self.shared.lyric {
+            return lyric.state();
+        }
         if self.shared.frames.load(Ordering::Relaxed) == 0 {
             PlayerState::Loading
         } else {
@@ -245,6 +351,12 @@ impl Player for WebPage {
     }
 
     fn latest_frame(&self) -> Option<Arc<VideoFrame>> {
+        // The screens wait until the page shows only the video.
+        if let Some(lyric) = &self.shared.lyric
+            && !locked(&lyric.doing).1.present
+        {
+            return None;
+        }
         self.shared
             .latest
             .lock()
@@ -270,21 +382,283 @@ impl Player for WebPage {
 
 impl Drop for WebPage {
     fn drop(&mut self) {
-        self.shared.closed.store(true, Ordering::SeqCst);
-        let browser = self
-            .shared
-            .browser
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        if let Some(host) = browser.and_then(|b| b.0.host()) {
-            host.close_browser(1);
+        if self.shared.lyric.is_some() {
+            // Paused and put back at its start, and kept with what it has
+            // stored; `keep_ready` closes it when the show has moved on.
+            self.shared.want(Goal::Stopped);
+        } else {
+            self.shared.close();
         }
-        self.shared
-            .sound
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+    }
+}
+
+// --- SongSelect lyric videos ---------------------------------------------
+
+/// A lyric video's page and what it is doing.
+struct Lyric {
+    url: String,
+    doing: Mutex<(Driver, Page)>,
+    watching: Mutex<Option<SendRegistration>>,
+}
+
+impl Lyric {
+    fn state(&self) -> PlayerState {
+        let doing = locked(&self.doing);
+        let (driver, page) = &*doing;
+        if page.signed_out {
+            PlayerState::Failed("Sign in to SongSelect to play this lyric video".into())
+        } else if page.broken {
+            PlayerState::Failed(
+                "This lyric video is in a format Lucerna\u{2019}s web player can\u{2019}t play"
+                    .into(),
+            )
+        } else if !page.present {
+            PlayerState::Loading
+        } else if page.playing == Some(true) {
+            PlayerState::Playing
+        } else if driver.goal() == Goal::Paused {
+            PlayerState::Paused
+        } else if driver.played && page.ended {
+            PlayerState::Ended
+        } else if driver.played {
+            PlayerState::Paused
+        } else {
+            PlayerState::Loading
+        }
+    }
+}
+
+impl Shared {
+    fn want(&self, goal: Goal) {
+        if let Some(lyric) = &self.lyric {
+            locked(&lyric.doing).0.set(goal, Instant::now());
+        }
+    }
+
+    fn seconds(&self, which: impl Fn(&Page) -> Option<f64>) -> Option<Duration> {
+        let lyric = self.lyric.as_ref()?;
+        let seconds = which(&locked(&lyric.doing).1)?;
+        Duration::try_from_secs_f64(seconds).ok()
+    }
+}
+
+/// Lyric video pages that are open: on the screens, or ready for later.
+static LYRICS: Mutex<Vec<Arc<Shared>>> = Mutex::new(Vec::new());
+
+/// The open page for `url`, or a new one.
+fn lyric_page(url: &str, route: &AudioRoute) -> Result<Arc<Shared>, OpenError> {
+    start()?;
+    let mut pages = locked(&LYRICS);
+    let open = |shared: &&Arc<Shared>| shared.lyric.as_ref().is_some_and(|l| l.url == url);
+    if let Some(shared) = pages.iter().find(open) {
+        return Ok(shared.clone());
+    }
+    let lyric = Lyric {
+        url: url.to_string(),
+        doing: Mutex::new((Driver::new(Goal::Ready, Instant::now()), Page::default())),
+        watching: Mutex::default(),
+    };
+    let shared = Shared::new(route, 0, Some(lyric));
+    create(url, &shared)?;
+    pages.push(shared.clone());
+    static LOOKING: OnceLock<()> = OnceLock::new();
+    LOOKING.get_or_init(|| {
+        std::thread::Builder::new()
+            .name("lucerna-lyric-videos".into())
+            .spawn(|| {
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    for shared in locked(&LYRICS).iter() {
+                        let shared = Arc::clone(shared);
+                        on_ui(move || look(&shared));
+                    }
+                }
+            })
+            .ok();
+    });
+    Ok(shared)
+}
+
+/// Loads the lyric videos in `coming`, so they start at once when their
+/// slides go live, and closes others that aren't on the screens.
+pub(crate) fn keep_ready(coming: &[MediaRef], route: &AudioRoute) {
+    let coming: Vec<&str> = coming
+        .iter()
+        .map(|m| m.path.trim())
+        .filter(|path| lyric::is_lyric_video(path))
+        .collect();
+    let mut pages = locked(&LYRICS);
+    if coming.is_empty() && pages.is_empty() {
+        return;
+    }
+    pages.retain(|shared| {
+        let keep = shared.lyric.as_ref().is_none_or(|l| {
+            coming.contains(&l.url.as_str()) || locked(&l.doing).0.goal() != Goal::Ready
+        });
+        if !keep {
+            shared.close();
+        }
+        keep
+    });
+    drop(pages);
+    for url in coming {
+        if let Err(error) = lyric_page(url, route) {
+            eprintln!("{error}");
+        }
+    }
+}
+
+/// Opens an ordinary browser window for the operator to sign in in. Lyric
+/// videos that were waiting for it load again when it closes.
+pub(crate) fn sign_in() -> Result<(), OpenError> {
+    start()?;
+    #[cfg(target_os = "windows")]
+    let window = WindowInfo::default().set_as_popup(Default::default(), "SongSelect Lyric Videos");
+    #[cfg(not(target_os = "windows"))]
+    let window = WindowInfo {
+        bounds: Rect {
+            x: 80,
+            y: 80,
+            width: 1100,
+            height: 800,
+        },
+        ..Default::default()
+    };
+    let mut client = SignInClient::new(SignInLife::new(()));
+    let created = browser_host_create_browser(
+        Some(&window),
+        Some(&mut client),
+        Some(&lyric::SONGSELECT.into()),
+        Some(&BrowserSettings::default()),
+        None,
+        None,
+    );
+    if created == 1 {
+        Ok(())
+    } else {
+        Err(OpenError(
+            "Chromium could not open the sign-in window".into(),
+        ))
+    }
+}
+
+wrap_life_span_handler! {
+    struct SignInLife {
+        nothing: (),
+    }
+
+    impl LifeSpanHandler {
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            for shared in locked(&LYRICS).iter() {
+                let Some(lyric) = &shared.lyric else { continue };
+                if locked(&lyric.doing).1.signed_out {
+                    load(shared, &lyric.url);
+                }
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct SignInClient {
+        life: LifeSpanHandler,
+    }
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<cef::LifeSpanHandler> {
+            Some(self.life.clone())
+        }
+    }
+}
+
+fn load(shared: &Shared, url: &str) {
+    if let Some(frame) = shared.browser().and_then(|b| b.main_frame()) {
+        frame.load_url(Some(&url.into()));
+    }
+}
+
+wrap_task! {
+    struct UiTask {
+        run: Arc<dyn Fn() + Send + Sync>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            (self.run)();
+        }
+    }
+}
+
+/// Runs something on CEF's UI thread, where most browser calls belong.
+fn on_ui(run: impl Fn() + Send + Sync + 'static) {
+    post_task(ThreadId::UI, Some(&mut UiTask::new(Arc::new(run))));
+}
+
+/// Asks the page how it is. The answer comes to [`PageAnswers`].
+fn look(shared: &Arc<Shared>) {
+    let Some(host) = shared.browser().and_then(|b| b.host()) else {
+        return;
+    };
+    let Some(mut params) = dictionary_value_create() else {
+        return;
+    };
+    params.set_string(Some(&"expression".into()), Some(&lyric::LOOK.into()));
+    host.execute_dev_tools_method(0, Some(&"Runtime.evaluate".into()), Some(&mut params));
+}
+
+wrap_dev_tools_message_observer! {
+    struct PageAnswers {
+        shared: Arc<Shared>,
+    }
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            browser: Option<&mut Browser>,
+            _message_id: ::std::os::raw::c_int,
+            _success: ::std::os::raw::c_int,
+            result: Option<&[u8]>,
+        ) {
+            let page = result
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+                .and_then(|answer| Page::read(answer["result"]["value"].as_str()?));
+            let (Some(page), Some(lyric), Some(browser)) = (page, &self.shared.lyric, browser)
+            else {
+                return;
+            };
+            let press = {
+                let mut doing = locked(&lyric.doing);
+                let press = doing.0.step(&page, Instant::now());
+                doing.1 = page;
+                press
+            };
+            match press {
+                Some(Press::Key(key)) => press_key(browser, key),
+                Some(Press::Reload) => load(&self.shared, &lyric.url),
+                None => {}
+            }
+        }
+    }
+}
+
+fn press_key(browser: &Browser, key: char) {
+    let Some(host) = browser.host() else {
+        return;
+    };
+    host.set_focus(1);
+    let code = key.to_ascii_uppercase() as i32;
+    for (type_, code) in [
+        (KeyEventType::RAWKEYDOWN, code),
+        (KeyEventType::CHAR, key as i32),
+        (KeyEventType::KEYUP, code),
+    ] {
+        host.send_key_event(Some(&KeyEvent {
+            type_,
+            windows_key_code: code,
+            character: key as u16,
+            unmodified_character: key as u16,
+            ..Default::default()
+        }));
     }
 }
 
@@ -415,6 +789,32 @@ wrap_life_span_handler! {
                 }
             } else {
                 *slot = Some(SendBrowser(browser.clone()));
+                if let (Some(lyric), Some(host)) = (&shared.lyric, browser.host()) {
+                    let mut answers = PageAnswers::new(shared.clone());
+                    *locked(&lyric.watching) = host
+                        .add_dev_tools_message_observer(Some(&mut answers))
+                        .map(SendRegistration);
+                }
+            }
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct PageDisplay {
+        nothing: (),
+    }
+
+    impl DisplayHandler {
+        // An offscreen page waits for its new size, even an unchanged one,
+        // before it is full screen.
+        fn on_fullscreen_mode_change(
+            &self,
+            browser: Option<&mut Browser>,
+            _fullscreen: ::std::os::raw::c_int,
+        ) {
+            if let Some(host) = browser.and_then(|b| b.host()) {
+                host.was_resized();
             }
         }
     }
@@ -548,9 +948,14 @@ wrap_client! {
         render_handler: RenderHandler,
         life_span_handler: LifeSpanHandler,
         audio_handler: AudioHandler,
+        display_handler: DisplayHandler,
     }
 
     impl Client {
+        fn display_handler(&self) -> Option<cef::DisplayHandler> {
+            Some(self.display_handler.clone())
+        }
+
         fn audio_handler(&self) -> Option<cef::AudioHandler> {
             Some(self.audio_handler.clone())
         }
@@ -575,6 +980,7 @@ impl ClientBuilder {
                 shared: shared.clone(),
             }),
             AudioHandlerBuilder::new(PageSound { shared }),
+            PageDisplay::new(()),
         )
     }
 }

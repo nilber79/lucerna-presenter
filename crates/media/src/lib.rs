@@ -22,8 +22,14 @@ mod audio;
 mod gst;
 #[cfg(feature = "gstreamer")]
 mod live;
+#[cfg_attr(
+    not(all(feature = "web", not(target_os = "macos"))),
+    allow(dead_code, reason = "only pages use it")
+)]
+mod lyric;
 #[cfg(feature = "gstreamer")]
 pub use live::{CAMERA, ScreenArea, cameras};
+pub use lyric::{SONGSELECT, is_lyric_video};
 #[cfg(feature = "gstreamer")]
 mod mixer;
 
@@ -228,6 +234,14 @@ pub trait Player: Send {
     /// Changes how the picture looks, also while paused. Players that can't
     /// ignore it.
     fn set_filter(&self, _filter: lucerna_core::PictureFilter) {}
+    /// Whether the page waits for someone to sign in.
+    fn needs_sign_in(&self) -> bool {
+        false
+    }
+    /// Whether the page has its video stored, so it plays without internet.
+    fn stored_offline(&self) -> bool {
+        false
+    }
     /// Sets this item's own sound level (its trim, in dB) while playing.
     /// Only sound that goes through the mixer has a trim; other players
     /// ignore it.
@@ -258,6 +272,27 @@ pub fn open_audio(path: &str, route: &AudioRoute, fade: f64) -> Result<Box<dyn P
 pub fn open_screen(area: ScreenArea) -> Result<Box<dyn Player>, OpenError> {
     let source = live::screen(area)?;
     gst::GstPlayer::open_live(source, None).map(|p| Box::new(p) as Box<dyn Player>)
+}
+
+/// Loads the lyric videos among `coming`, so each starts at once, and
+/// closes others that aren't on the screens. Call it on the main thread.
+pub fn keep_ready(coming: &[MediaRef], route: &AudioRoute) {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    web::keep_ready(coming, route);
+    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    let _ = (coming, route);
+}
+
+/// Whether this build can show web pages.
+pub const WEB: bool = cfg!(all(feature = "web", not(target_os = "macos")));
+
+/// Opens a browser window to sign in to SongSelect. Call it on the main
+/// thread.
+pub fn sign_in() -> Result<(), OpenError> {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    return web::sign_in();
+    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    Err(OpenError("this build has no web pages".into()))
 }
 
 /// Opens `media` and starts playing it: web pages through Chromium,

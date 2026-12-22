@@ -703,7 +703,7 @@ pub(crate) fn video_tag(path: &str) -> Div {
     } else if path.starts_with(crate::media::SCREEN) {
         "SCREEN"
     } else if path.contains("://") || path.starts_with("data:") {
-        "WEB"
+        crate::web_pages::tag(path)
     } else {
         "VIDEO"
     };

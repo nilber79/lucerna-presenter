@@ -70,6 +70,9 @@ pub(crate) enum Field {
     LibraryTags(std::path::PathBuf),
     /// A tag's name, everywhere.
     TagName(String),
+    /// The address of a web page to add, and a page's name by its address.
+    NewWebPage,
+    WebPageName(String),
     PlaylistName(u32),
     /// One picture's own seconds in a playlist, by its place.
     PlaylistItemSeconds(u32, usize),
