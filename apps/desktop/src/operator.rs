@@ -85,6 +85,10 @@ pub struct OperatorWindow {
     pub(crate) design: Option<crate::slide_editor::Design>,
     /// The box for typing a text box's words on the slide editor's canvas.
     pub(crate) design_words: Entity<TextEditor>,
+    /// The box for typing a colour code in the slide editor.
+    pub(crate) design_hex: Entity<TextEditor>,
+    /// The fonts this computer has, once the font list was opened.
+    pub(crate) font_names: Vec<String>,
     /// The window's size when last drawn, for sizing the slide editor.
     pub(crate) viewport: gpui::Size<gpui::Pixels>,
     /// Which variable's name or value is being typed, if any.
@@ -150,7 +154,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 18],
+    _observers: [Subscription; 19],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -219,6 +223,8 @@ impl OperatorWindow {
         });
         let design_words =
             cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
+        let design_hex =
+            cx.new(|cx| TextEditor::single_line("", "#rrggbb", cx).return_focus_to(focus.clone()));
         let variable_editor =
             cx.new(|cx| TextEditor::single_line("", "Value", cx).return_focus_to(focus.clone()));
         let sequence_name_editor = cx.new(|cx| {
@@ -251,6 +257,9 @@ impl OperatorWindow {
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),
+            cx.subscribe(&design_hex, |this, _, event, cx| {
+                this.design_hex_event(*event, cx)
+            }),
             cx.subscribe(&design_words, |this, _, event, cx| {
                 this.design_words_event(*event, cx)
             }),
@@ -301,6 +310,8 @@ impl OperatorWindow {
             variable_editor,
             design: None,
             design_words,
+            design_hex,
+            font_names: Vec::new(),
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             editing_variable: None,
             media,

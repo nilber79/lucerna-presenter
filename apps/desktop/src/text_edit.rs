@@ -192,6 +192,12 @@ impl TextEditor {
     }
 
     /// Whether the box has the keyboard.
+    /// The selected bytes of [`TextEditor::text`]; empty when only the
+    /// cursor is there.
+    pub fn selection(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
     pub fn is_focused(&self, window: &Window) -> bool {
         self.focus_handle.is_focused(window)
     }

@@ -10,8 +10,8 @@ use gpui::{
     actions, div, prelude::*, px, size,
 };
 use lucerna_core::{
-    Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Shape,
-    ShapeKind, Slide, TextBox, VAlign,
+    Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect,
+    RunFormat, Shape, ShapeKind, Slide, TextBox, TextStyle, VAlign,
 };
 
 use crate::{
@@ -226,6 +226,21 @@ pub(crate) struct Design {
     shape_menu_open: bool,
     /// The text box whose words are being typed on the canvas.
     editing_words: Option<usize>,
+    /// Words chosen in a text box (element, bytes): word settings change
+    /// only them until "Whole box".
+    chosen: Option<(usize, std::ops::Range<usize>)>,
+    font_menu_open: bool,
+    /// Which colour the "#" box sets.
+    hex_target: Option<HexTarget>,
+}
+
+/// What a typed colour code changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HexTarget {
+    Words,
+    ShapeInside,
+    ShapeEdge,
+    Slide,
 }
 
 impl Design {
@@ -239,6 +254,9 @@ impl Design {
             canvas: Rc::default(),
             shape_menu_open: false,
             editing_words: None,
+            chosen: None,
+            font_menu_open: false,
+            hex_target: None,
         }
     }
 }
@@ -422,6 +440,11 @@ impl OperatorWindow {
             if design.editing_words.is_some() && design.editing_words != index {
                 design.editing_words = None;
             }
+            if design.chosen.as_ref().map(|c| c.0) != index {
+                design.chosen = None;
+            }
+            design.font_menu_open = false;
+            design.hex_target = None;
         }
         cx.notify();
     }
@@ -548,11 +571,107 @@ impl OperatorWindow {
                     .update(cx, |d, cx| d.set_slide(cursor, slide, cx));
             }
         }
-        if matches!(event, EditorEvent::Done | EditorEvent::Left)
-            && let Some(design) = self.design.as_mut()
-        {
-            design.editing_words = None;
+        if matches!(event, EditorEvent::Done | EditorEvent::Left) {
+            let range = self.design_words.read(cx).selection();
+            if let Some(design) = self.design.as_mut() {
+                design.editing_words = None;
+                design.chosen = (!range.is_empty()).then_some((index, range));
+            }
         }
+        cx.notify();
+    }
+
+    /// The words chosen in the selected text box, if any: the live
+    /// selection while typing, else the last one.
+    fn chosen_words(&self, cx: &App) -> Option<std::ops::Range<usize>> {
+        let design = self.design.as_ref()?;
+        let index = design.selected?;
+        let len = self.design_slide(cx)?.elements.get(index)?.words()?.len();
+        let range = if design.editing_words == Some(index) {
+            self.design_words.read(cx).selection()
+        } else {
+            design.chosen.as_ref().filter(|c| c.0 == index)?.1.clone()
+        };
+        (!range.is_empty() && range.end <= len).then_some(range)
+    }
+
+    /// Changes a word setting: of the chosen words when there are some,
+    /// else of the whole box.
+    fn format_words(
+        &mut self,
+        cx: &mut Context<Self>,
+        whole: impl FnOnce(&mut TextStyle),
+        part: impl Fn(&mut RunFormat, &TextStyle),
+    ) {
+        let chosen = self.chosen_words(cx);
+        self.edit_text(cx, |t| match chosen {
+            Some(range) => {
+                let style = t.style.clone();
+                t.format_range(range.start, range.end, |f| part(f, &style));
+            }
+            None => whole(&mut t.style),
+        });
+    }
+
+    /// The look of the chosen words (their first letter), or of the box.
+    fn chosen_look(&self, text: &TextBox, cx: &App) -> TextStyle {
+        let mut look = text.style.clone();
+        if let Some(range) = self.chosen_words(cx) {
+            let f = text.format_at(range.start + 1);
+            look.font = f.font.or(look.font);
+            look.size = f.size.unwrap_or(look.size);
+            look.color = f.color.unwrap_or(look.color);
+            look.bold = f.bold.unwrap_or(look.bold);
+            look.italic = f.italic.unwrap_or(look.italic);
+            look.underline = f.underline.unwrap_or(look.underline);
+        }
+        look
+    }
+
+    pub(crate) fn design_hex_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+        if !matches!(event, EditorEvent::Done | EditorEvent::Left) {
+            return;
+        }
+        let Some(target) = self.design.as_mut().and_then(|d| d.hex_target.take()) else {
+            return;
+        };
+        let text = self.design_hex.read(cx).text().to_string();
+        let Some(color) = Color::from_hex(&text) else {
+            cx.notify();
+            return;
+        };
+        self.apply_color(target, Some(color), cx);
+    }
+
+    fn apply_color(&mut self, target: HexTarget, color: Option<Color>, cx: &mut Context<Self>) {
+        match target {
+            HexTarget::Words => {
+                if let Some(c) = color {
+                    self.format_words(cx, |s| s.color = c, |f, _| f.color = Some(c));
+                }
+            }
+            HexTarget::ShapeInside => self.edit_shape(cx, |s| s.fill = color),
+            HexTarget::ShapeEdge => self.edit_shape(cx, |s| s.border = color),
+            HexTarget::Slide => {
+                self.design_edit(cx, |slide, _| slide.fill = color.map(Fill::Color))
+            }
+        }
+    }
+
+    fn open_hex(
+        &mut self,
+        target: HexTarget,
+        current: Option<Color>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(design) = self.design.as_mut() {
+            design.hex_target = Some(target);
+        }
+        let text = current.map(Color::to_hex).unwrap_or_default();
+        self.design_hex.update(cx, |e, cx| e.set_text(&text, cx));
+        let handle = gpui::Focusable::focus_handle(self.design_hex.read(cx), cx);
+        window.focus(&handle, cx);
         cx.notify();
     }
 
@@ -1081,7 +1200,7 @@ impl OperatorWindow {
         panel = match &element.kind {
             ElementKind::Text(text) => self.text_settings(panel, index, text, cx),
             ElementKind::Picture(p) => picture_settings(panel, p, cx),
-            ElementKind::Shape(shape) => shape_settings(panel, shape, cx),
+            ElementKind::Shape(shape) => self.shape_settings(panel, shape, cx),
         };
         panel
     }
@@ -1094,65 +1213,208 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let st = &text.style;
-        panel
+        let look = self.chosen_look(text, cx);
+        let chosen = self.chosen_words(cx);
+        let target = match &chosen {
+            Some(range) => {
+                let words = text.text();
+                let part: String = words[range.clone()].chars().take(24).collect();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(12.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_color(theme::gold_light())
+                            .child(format!("Word settings change \u{201c}{part}\u{201d}")),
+                    )
+                    .child(tool("text-whole", "Whole box", true).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if let Some(d) = this.design.as_mut() {
+                                d.chosen = None;
+                            }
+                            cx.notify();
+                        },
+                    )))
+            }
+            None => div()
+                .text_size(px(12.0))
+                .text_color(theme::mist())
+                .child("Word settings change the whole box. Select words while typing to change only them."),
+        };
+        let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
+        let font_name = look
+            .font
+            .clone()
+            .unwrap_or_else(|| "App font (Inter)".into());
+        let menu_open = self.design.as_ref().is_some_and(|d| d.font_menu_open);
+        let mut panel = panel
             .child(
-                tool("text-edit-words", "Edit words", true)
-                    .tooltip(|_, cx| tooltip_view("Or double-click the box".into(), cx))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.edit_words(index, window, cx)),
-                    ),
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        tool("text-edit-words", "Edit words", true)
+                            .tooltip(|_, cx| tooltip_view("Or double-click the box".into(), cx))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.edit_words(index, window, cx)
+                            })),
+                    )
+                    .children(formatted.then(|| {
+                        tool("text-plain", "Clear word formats", true)
+                            .tooltip(|_, cx| {
+                                tooltip_view("Make every word look like the box again".into(), cx)
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.edit_text(cx, |t| {
+                                    for run in &mut t.runs {
+                                        run.format = RunFormat::default();
+                                    }
+                                    t.tidy();
+                                })
+                            }))
+                    })),
             )
+            .child(target)
+            .child(row(
+                "Font",
+                vec![
+                    tool("text-font", format!("{font_name} \u{25be}"), true)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.font_names.is_empty() {
+                                this.font_names = cx.text_system().all_font_names();
+                                this.font_names.sort();
+                                this.font_names.dedup();
+                            }
+                            if let Some(d) = this.design.as_mut() {
+                                d.font_menu_open = !d.font_menu_open;
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ],
+            ));
+        if menu_open {
+            let mut list = div()
+                .id("font-list")
+                .max_h(px(240.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .rounded_md()
+                .border_1()
+                .border_color(theme::line_strong())
+                .bg(theme::raised());
+            let names = std::iter::once(None).chain(self.font_names.iter().cloned().map(Some));
+            for (i, name) in names.enumerate() {
+                let label = name.clone().unwrap_or_else(|| "App font (Inter)".into());
+                let mut entry = div()
+                    .id(ElementId::Name(format!("font-{i}").into()))
+                    .px_2()
+                    .py(px(3.0))
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme::line()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let font = name.clone();
+                        let part = font.clone();
+                        this.format_words(
+                            cx,
+                            move |s| s.font = font,
+                            move |f, _| f.font = part.clone(),
+                        );
+                        if let Some(d) = this.design.as_mut() {
+                            d.font_menu_open = false;
+                        }
+                    }))
+                    .child(label.clone());
+                if i > 0 {
+                    entry = entry.font_family(SharedString::from(label));
+                }
+                list = list.child(entry);
+            }
+            panel = panel.child(list);
+        }
+        panel
             .child(row(
                 "Words",
                 vec![
                     text_stepper(
                         "text-size",
                         "Size",
-                        format!("{:.0}", st.size * 1080.0),
+                        format!("{:.0}", look.size * 1080.0),
                         cx,
-                        |t| t.style.size = (t.style.size - 0.005).max(0.01),
-                        |t| t.style.size += 0.005,
+                        |this, cx| {
+                            this.format_words(
+                                cx,
+                                |s| s.size = (s.size - 0.005).max(0.01),
+                                |f, s| f.size = Some((f.size.unwrap_or(s.size) - 0.005).max(0.01)),
+                            )
+                        },
+                        |this, cx| {
+                            this.format_words(
+                                cx,
+                                |s| s.size += 0.005,
+                                |f, s| f.size = Some(f.size.unwrap_or(s.size) + 0.005),
+                            )
+                        },
                     ),
                     text_stepper(
                         "text-spacing",
                         "Lines",
                         format!("{:.2}", st.line_spacing),
                         cx,
-                        |t| t.style.line_spacing = (t.style.line_spacing - 0.05).max(0.6),
-                        |t| t.style.line_spacing += 0.05,
+                        |this, cx| {
+                            this.edit_text(cx, |t| {
+                                t.style.line_spacing = (t.style.line_spacing - 0.05).max(0.6)
+                            })
+                        },
+                        |this, cx| this.edit_text(cx, |t| t.style.line_spacing += 0.05),
                     ),
                 ],
             ))
-            .child(swatches(
+            .child(self.swatches(
                 "text-color",
                 "Colour",
-                Some(st.color),
+                Some(look.color),
                 false,
+                HexTarget::Words,
                 cx,
-                |this, c, cx| {
-                    this.edit_text(cx, |t| {
-                        if let Some(c) = c {
-                            t.style.color = c;
-                        }
-                    })
-                },
             ))
             .child(row(
                 "Style",
                 vec![
-                    toggle("text-bold", "Bold", st.bold)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_text(cx, |t| t.style.bold = !t.style.bold)
+                    toggle("text-bold", "Bold", look.bold)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let on = !look_flag(this, cx, |l| l.bold);
+                            this.format_words(
+                                cx,
+                                move |s| s.bold = on,
+                                move |f, _| f.bold = Some(on),
+                            )
                         }))
                         .into_any_element(),
-                    toggle("text-italic", "Italic", st.italic)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_text(cx, |t| t.style.italic = !t.style.italic)
+                    toggle("text-italic", "Italic", look.italic)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let on = !look_flag(this, cx, |l| l.italic);
+                            this.format_words(
+                                cx,
+                                move |s| s.italic = on,
+                                move |f, _| f.italic = Some(on),
+                            )
                         }))
                         .into_any_element(),
-                    toggle("text-underline", "Underline", st.underline)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_text(cx, |t| t.style.underline = !t.style.underline)
+                    toggle("text-underline", "Underline", look.underline)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let on = !look_flag(this, cx, |l| l.underline);
+                            this.format_words(
+                                cx,
+                                move |s| s.underline = on,
+                                move |f, _| f.underline = Some(on),
+                            )
                         }))
                         .into_any_element(),
                 ],
@@ -1224,6 +1486,78 @@ impl OperatorWindow {
                         .into_any_element(),
                 ],
             ))
+    }
+
+    /// A row of colour swatches, a "#" button for any colour by its code
+    /// and, when `none`, a "None" choice.
+    fn swatches(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        current: Option<Color>,
+        none: bool,
+        target: HexTarget,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut items: Vec<gpui::AnyElement> = Vec::new();
+        if none {
+            items.push(
+                toggle(format!("{id}-none"), "None", current.is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| this.apply_color(target, None, cx)))
+                    .into_any_element(),
+            );
+        }
+        let mut known = false;
+        for (i, (r, g, b, name)) in SWATCHES.into_iter().enumerate() {
+            let color = Color::rgb(r, g, b);
+            let chosen = current == Some(color);
+            known |= chosen;
+            items.push(
+                div()
+                    .id(ElementId::Name(format!("{id}-{i}").into()))
+                    .size(px(20.0))
+                    .rounded_sm()
+                    .border_2()
+                    .border_color(if chosen {
+                        theme::warm_gold()
+                    } else {
+                        theme::line()
+                    })
+                    .bg(slide::hsla(color))
+                    .cursor_pointer()
+                    .tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.apply_color(target, Some(color), cx)
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let typing = self.design.as_ref().and_then(|d| d.hex_target) == Some(target);
+        if typing {
+            items.push(
+                div()
+                    .w(px(110.0))
+                    .child(self.design_hex.clone())
+                    .into_any_element(),
+            );
+        } else {
+            let custom = current.filter(|_| !known);
+            items.push(
+                toggle(
+                    format!("{id}-hex"),
+                    custom.map_or("#".to_string(), Color::to_hex),
+                    custom.is_some(),
+                )
+                .tooltip(|_, cx| tooltip_view("Any colour, by its code (like #f5a623)".into(), cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_hex(target, current, window, cx)
+                }))
+                .into_any_element(),
+            );
+        }
+        row(label, items)
     }
 
     fn slide_settings(&self, panel: Div, s: &Slide, cx: &mut Context<Self>) -> Div {
@@ -1303,14 +1637,7 @@ impl OperatorWindow {
         }
         panel
             .child(caption("Slide"))
-            .child(swatches(
-                "slide-fill",
-                "Colour",
-                current,
-                true,
-                cx,
-                |this, c, cx| this.design_edit(cx, |slide, _| slide.fill = c.map(Fill::Color)),
-            ))
+            .child(self.swatches("slide-fill", "Colour", current, true, HexTarget::Slide, cx))
             .child(row("Blend", vec![gradients.into_any_element()]))
             .child(caption("On this slide (top first)"))
             .child(if s.elements.is_empty() {
@@ -1399,91 +1726,93 @@ fn zoom_crop(p: &mut Picture, by: f32) {
     };
 }
 
-fn shape_settings(panel: Div, s: &Shape, cx: &mut Context<OperatorWindow>) -> Div {
-    let kind = s.kind;
-    let panel = panel.child(row(
-        "Shape",
-        [
-            (ShapeKind::Rectangle, "Rectangle"),
-            (ShapeKind::RoundedRectangle, "Rounded"),
-            (ShapeKind::Ellipse, "Ellipse"),
-            (ShapeKind::Line, "Line"),
-        ]
-        .into_iter()
-        .map(|(k, label)| {
-            toggle(format!("shape-{label}"), label, kind == k)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.edit_shape(cx, |s| {
-                        // A line is drawn in its edge colour.
-                        if k == ShapeKind::Line && s.border.is_none() {
-                            s.border = s.fill;
-                        }
-                        s.kind = k;
-                    })
-                }))
-                .into_any_element()
-        })
-        .collect(),
-    ));
-    let panel = if kind == ShapeKind::Line {
+impl OperatorWindow {
+    fn shape_settings(&self, panel: Div, s: &Shape, cx: &mut Context<OperatorWindow>) -> Div {
+        let kind = s.kind;
+        let panel = panel.child(row(
+            "Shape",
+            [
+                (ShapeKind::Rectangle, "Rectangle"),
+                (ShapeKind::RoundedRectangle, "Rounded"),
+                (ShapeKind::Ellipse, "Ellipse"),
+                (ShapeKind::Line, "Line"),
+            ]
+            .into_iter()
+            .map(|(k, label)| {
+                toggle(format!("shape-{label}"), label, kind == k)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_shape(cx, |s| {
+                            // A line is drawn in its edge colour.
+                            if k == ShapeKind::Line && s.border.is_none() {
+                                s.border = s.fill;
+                            }
+                            s.kind = k;
+                        })
+                    }))
+                    .into_any_element()
+            })
+            .collect(),
+        ));
+        let panel = if kind == ShapeKind::Line {
+            panel
+        } else {
+            panel.child(self.swatches(
+                "shape-fill",
+                "Inside",
+                s.fill,
+                true,
+                HexTarget::ShapeInside,
+                cx,
+            ))
+        };
         panel
-    } else {
-        panel.child(swatches(
-            "shape-fill",
-            "Inside",
-            s.fill,
-            true,
-            cx,
-            |this, c, cx| this.edit_shape(cx, |s| s.fill = c),
-        ))
-    };
-    panel
-        .child(swatches(
-            "shape-border",
-            if kind == ShapeKind::Line {
-                "Colour"
-            } else {
-                "Edge"
-            },
-            s.border,
-            kind != ShapeKind::Line,
-            cx,
-            |this, c, cx| this.edit_shape(cx, |s| s.border = c),
-        ))
-        .child(row(
-            "Look",
-            vec![
-                shape_stepper(
-                    "shape-width",
-                    "Edge",
-                    format!("{:.1}", s.border_width * 100.0),
-                    cx,
-                    |s| s.border_width = (s.border_width - 0.002).max(0.001),
-                    |s| s.border_width += 0.002,
-                ),
-                shape_stepper(
-                    "shape-opacity",
-                    "Opacity",
-                    pct(s.opacity),
-                    cx,
-                    |s| s.opacity = (s.opacity - 0.1).max(0.0),
-                    |s| s.opacity = (s.opacity + 0.1).min(1.0),
-                ),
-            ],
-        ))
-        .children((kind == ShapeKind::RoundedRectangle).then(|| {
-            row(
-                "",
-                vec![shape_stepper(
-                    "shape-corners",
-                    "Corners",
-                    format!("{:.0}", s.corner_radius * 100.0),
-                    cx,
-                    |s| s.corner_radius = (s.corner_radius - 0.01).max(0.0),
-                    |s| s.corner_radius += 0.01,
-                )],
-            )
-        }))
+            .child(self.swatches(
+                "shape-border",
+                if kind == ShapeKind::Line {
+                    "Colour"
+                } else {
+                    "Edge"
+                },
+                s.border,
+                kind != ShapeKind::Line,
+                HexTarget::ShapeEdge,
+                cx,
+            ))
+            .child(row(
+                "Look",
+                vec![
+                    shape_stepper(
+                        "shape-width",
+                        "Edge",
+                        format!("{:.1}", s.border_width * 100.0),
+                        cx,
+                        |s| s.border_width = (s.border_width - 0.002).max(0.001),
+                        |s| s.border_width += 0.002,
+                    ),
+                    shape_stepper(
+                        "shape-opacity",
+                        "Opacity",
+                        pct(s.opacity),
+                        cx,
+                        |s| s.opacity = (s.opacity - 0.1).max(0.0),
+                        |s| s.opacity = (s.opacity + 0.1).min(1.0),
+                    ),
+                ],
+            ))
+            .children((kind == ShapeKind::RoundedRectangle).then(|| {
+                row(
+                    "",
+                    vec![shape_stepper(
+                        "shape-corners",
+                        "Corners",
+                        format!("{:.0}", s.corner_radius * 100.0),
+                        cx,
+                        |s| s.corner_radius = (s.corner_radius - 0.01).max(0.0),
+                        |s| s.corner_radius += 0.01,
+                    )],
+                )
+            }))
+    }
 }
 
 fn pct(value: f32) -> String {
@@ -1581,16 +1910,30 @@ fn text_stepper(
     label: &'static str,
     value: String,
     cx: &mut Context<OperatorWindow>,
-    down: impl Fn(&mut TextBox) + 'static + Copy,
-    up: impl Fn(&mut TextBox) + 'static + Copy,
+    down: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
+    up: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
 ) -> gpui::AnyElement {
     step_view(
         id,
         label,
         value,
-        cx.listener(move |this, _, _, cx| this.edit_text(cx, down)),
-        cx.listener(move |this, _, _, cx| this.edit_text(cx, up)),
+        cx.listener(move |this, _, _, cx| down(this, cx)),
+        cx.listener(move |this, _, _, cx| up(this, cx)),
     )
+}
+
+/// Whether the chosen words (or the box) have a setting on now.
+fn look_flag(this: &OperatorWindow, cx: &App, flag: impl Fn(&TextStyle) -> bool) -> bool {
+    let Some(text) = this.design_slide(cx).and_then(|s| {
+        let i = this.design.as_ref()?.selected?;
+        match s.elements.get(i)?.kind.clone() {
+            ElementKind::Text(t) => Some(t),
+            _ => None,
+        }
+    }) else {
+        return false;
+    };
+    flag(&this.chosen_look(&text, cx))
 }
 
 fn pic_stepper(
@@ -1644,47 +1987,6 @@ fn step_view(
         .child(div().min_w(px(38.0)).text_center().child(value))
         .child(tool(format!("{id}-up"), "+", true).on_click(up))
         .into_any_element()
-}
-
-/// A row of colour swatches; `none` adds a "None" choice.
-fn swatches(
-    id: &'static str,
-    label: &'static str,
-    current: Option<Color>,
-    none: bool,
-    cx: &mut Context<OperatorWindow>,
-    pick: impl Fn(&mut OperatorWindow, Option<Color>, &mut Context<OperatorWindow>) + 'static + Copy,
-) -> Div {
-    let mut items: Vec<gpui::AnyElement> = Vec::new();
-    if none {
-        items.push(
-            toggle(format!("{id}-none"), "None", current.is_none())
-                .on_click(cx.listener(move |this, _, _, cx| pick(this, None, cx)))
-                .into_any_element(),
-        );
-    }
-    for (i, (r, g, b, name)) in SWATCHES.into_iter().enumerate() {
-        let color = Color::rgb(r, g, b);
-        let chosen = current.is_some_and(|c| Color { a: 255, ..c } == color);
-        items.push(
-            div()
-                .id(ElementId::Name(format!("{id}-{i}").into()))
-                .size(px(20.0))
-                .rounded_sm()
-                .border_2()
-                .border_color(if chosen {
-                    theme::warm_gold()
-                } else {
-                    theme::line()
-                })
-                .bg(slide::hsla(color))
-                .cursor_pointer()
-                .tooltip(move |_, cx| tooltip_view(name.into(), cx))
-                .on_click(cx.listener(move |this, _, _, cx| pick(this, Some(color), cx)))
-                .into_any_element(),
-        );
-    }
-    row(label, items)
 }
 
 #[cfg(test)]
