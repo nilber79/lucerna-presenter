@@ -14,7 +14,7 @@ use crate::{
     library_screen::page,
     operator::OperatorWindow,
     slide_editor, text_edit, theme,
-    ui::{detail, heading, icon_button, push_button},
+    ui::{heading, icon_button, push_button},
 };
 
 /// Runs one of the operator's actions.
@@ -443,9 +443,6 @@ impl OperatorWindow {
                     })),
             );
         }
-        if !in_actions {
-            list = list.child(detail("Actions you make in the Library can have keys too.").pt_3());
-        }
         div()
             .id("shortcuts")
             .size_full()
@@ -457,7 +454,8 @@ impl OperatorWindow {
             .child(page(
                 "Shortcuts",
                 "Keys for running the show. They work in every window, but not while you type \
-                 in a text box, unless they use Ctrl, Alt or Cmd.",
+                 in a text box, unless they use Ctrl, Alt or Cmd. Actions you make in the Library \
+                 can have keys too.",
             ))
             .children(
                 self.ui

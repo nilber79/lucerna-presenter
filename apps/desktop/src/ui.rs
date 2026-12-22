@@ -86,6 +86,8 @@ pub(crate) enum Field {
     TriggerDate(u32, usize),
     LookName(u32),
     OutputName(u32),
+    /// A mix on the Sound screen, by its place (0 is Main).
+    MixName(usize),
     TemplateName(String),
     LayoutName(String),
     DisplayName(String),

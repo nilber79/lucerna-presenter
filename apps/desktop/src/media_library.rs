@@ -391,8 +391,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .child(crate::ui::detail(hint))
-            .child(chips)
+            .child(chips.child(crate::present::info("media-picker-info", hint).my(px(4.0))))
             .child(body)
     }
 }
@@ -660,7 +659,16 @@ impl OperatorWindow {
             .overflow_y_scroll()
             .child(heading("Sources"))
             .child(sources)
-            .child(heading("Folders"))
+            .child(div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(heading("Folders"))
+                    .child(crate::present::info(
+                        "media-folders-info",
+                        "Add the folders where you keep backgrounds and videos. Lucerna doesn't copy \
+                         or move the files.",
+                    )))
             .child(list)
             .child(
                 div()
@@ -690,10 +698,6 @@ impl OperatorWindow {
                         },
                     )),
             )
-            .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
-                "Add the folders where you keep backgrounds and videos. Lucerna \
-                         doesn't copy or move the files.",
-            ))
     }
 
     fn media_grid(

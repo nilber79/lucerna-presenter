@@ -1219,8 +1219,12 @@ impl OperatorWindow {
         panel = if picked.len() > 1 {
             panel.child(
                 part()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(heading(format!("{} things selected", picked.len())))
-                    .child(detail(
+                    .child(crate::present::info(
+                        "several-info",
                         "Use the toolbar to align, distribute or group them. Drag any of them to \
                          move them all.",
                     )),
@@ -2188,7 +2192,7 @@ impl OperatorWindow {
                     s.cue
                         .fade_ms
                         .map_or("As the presentation".into(), fade_label),
-                    168.0,
+                    148.0,
                     for_slide,
                     cx,
                 ),
@@ -2198,7 +2202,7 @@ impl OperatorWindow {
                 self.dropdown(
                     "item-fade",
                     whole.map_or(default.into(), fade_label),
-                    168.0,
+                    148.0,
                     for_all,
                     cx,
                 ),

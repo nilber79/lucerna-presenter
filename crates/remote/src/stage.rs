@@ -1,0 +1,161 @@
+//! The operator's stage layouts for a browser's stage screen. The words are
+//! worked out here, so the page only places them.
+
+use lucerna_core::{
+    BoxContent, Element, Fill, HAlign, Layout, LiveSnapshot, TextStyle, VAlign, fill,
+    layout::slide_text,
+};
+use serde_json::{Value, json};
+
+use crate::Extra;
+
+/// A timer as a stage layout shows it.
+#[derive(Debug, Clone, Default)]
+#[expect(missing_docs, reason = "the names say it")]
+pub struct StageTimer {
+    pub id: u32,
+    pub name: String,
+    pub time: String,
+    pub overtime: bool,
+    pub running: bool,
+    pub on_screen: bool,
+}
+
+pub(crate) fn layouts_json(snapshot: &LiveSnapshot, extra: &Extra) -> Vec<Value> {
+    extra
+        .stage_layouts
+        .iter()
+        .map(|layout| layout_json(layout, snapshot, &extra.stage_timers))
+        .collect()
+}
+
+fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Value {
+    let design = layout.to_design();
+    let background = match &design.fill {
+        Some(Fill::Color(color)) => color.to_hex(),
+        _ => "#000000".into(),
+    };
+    json!({
+        "id": layout.id,
+        "name": layout.name,
+        "background": background,
+        "boxes": design
+            .elements
+            .iter()
+            .filter(|e| !e.hidden)
+            .filter_map(|e| box_json(e, snapshot, timers))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// One box. Browsers get a slide's words in place of its picture.
+fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Option<Value> {
+    let source = element.source.as_ref();
+    let mut late = false;
+    let text = match source {
+        None => fill(&element.words()?, &snapshot.variables),
+        Some(BoxContent::Clock) => String::new(),
+        Some(BoxContent::Timer(id)) => timers
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| {
+                late = t.overtime;
+                t.time.clone()
+            })
+            .unwrap_or_default(),
+        Some(content @ (BoxContent::Timers | BoxContent::ScreenTimers)) => timers
+            .iter()
+            .filter(|t| match content {
+                BoxContent::Timers => t.running,
+                _ => t.on_screen,
+            })
+            .map(|t| format!("{} {}", t.name, t.time))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Some(BoxContent::Slide | BoxContent::OutputCopy(_)) => {
+            let shown = snapshot.shows_slide() && !snapshot.blanked;
+            snapshot
+                .stage_slide()
+                .filter(|_| shown)
+                .map(|s| fill(&slide_text(s, None), &snapshot.variables))
+                .unwrap_or_default()
+        }
+        Some(BoxContent::CurrentSlide) => {
+            BoxContent::CurrentText { text_box: None }.text(snapshot)?
+        }
+        Some(BoxContent::NextSlide) => BoxContent::NextText { text_box: None }.text(snapshot)?,
+        Some(content) => content.text(snapshot)?,
+    };
+    let slide = source.is_some_and(BoxContent::is_picture);
+    let style = if slide {
+        // Words as a slide shows them, in its box.
+        TextStyle {
+            size: element.bounds.height * 0.16,
+            ..Default::default()
+        }
+    } else {
+        element
+            .text_box()
+            .map(|t| t.style.clone())
+            .unwrap_or_default()
+    };
+    let bounds = element.bounds;
+    Some(json!({
+        "x": bounds.x,
+        "y": bounds.y,
+        "width": bounds.width,
+        "height": bounds.height,
+        "text": text,
+        "clock": matches!(source, Some(BoxContent::Clock)),
+        "slide": slide,
+        "late": late,
+        "size": style.size,
+        "color": style.color.to_hex(),
+        "bold": style.bold,
+        "italic": style.italic,
+        "align": match style.align {
+            HAlign::Left => "left",
+            HAlign::Center => "center",
+            HAlign::Right => "right",
+        },
+        "valign": match style.valign {
+            VAlign::Top => "start",
+            VAlign::Middle => "center",
+            VAlign::Bottom => "end",
+        },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lucerna_core::builtin_layouts;
+
+    #[test]
+    fn every_layout_gives_its_boxes_and_a_late_timer_says_so() {
+        let mut layouts = builtin_layouts();
+        let mut design = layouts[4].to_design();
+        design.elements[0].source = Some(BoxContent::Timer(7));
+        layouts.push(Layout::custom("Preacher", &design));
+        let extra = Extra {
+            stage_layouts: layouts,
+            stage_timers: vec![StageTimer {
+                id: 7,
+                name: "Sermon".into(),
+                time: "-0:12".into(),
+                overtime: true,
+                running: true,
+                on_screen: false,
+            }],
+            ..Default::default()
+        };
+        let sent = layouts_json(&LiveSnapshot::default(), &extra);
+        assert_eq!(sent.len(), 6);
+        assert_eq!(sent[4]["boxes"][0]["clock"], true);
+        assert_eq!(sent[5]["id"], "custom:Preacher");
+        assert_eq!(sent[5]["boxes"][0]["text"], "-0:12");
+        assert_eq!(sent[5]["boxes"][0]["late"], true);
+        let timers = sent[3]["boxes"][1]["text"].as_str();
+        assert_eq!(timers, Some("Sermon -0:12"));
+    }
+}

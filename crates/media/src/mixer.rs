@@ -111,11 +111,10 @@ impl Default for StripLevel {
     }
 }
 
-/// How many mixes there are: Main and two more (proposal: "Main and up to
-/// two more mixes"). The extra ones are built from the start and switched
-/// off until the operator turns them on, so turning one on never disturbs
-/// sound that is already playing.
-pub const MIXES: usize = 3;
+/// How many mixes there can be: Main and up to five more. The extra ones
+/// are built from the start and switched off until the operator adds them,
+/// so adding one never disturbs sound that is already playing.
+pub const MIXES: usize = 6;
 
 /// One mix's output: on or off, which device, fader and mute.
 #[derive(Debug, Clone, PartialEq)]

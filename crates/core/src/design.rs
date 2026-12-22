@@ -66,7 +66,7 @@ impl Color {
 pub enum HAlign {
     /// Lines start at the left edge.
     Left,
-    /// Lines are centerd.
+    /// Lines are centered.
     #[default]
     Center,
     /// Lines end at the right edge.

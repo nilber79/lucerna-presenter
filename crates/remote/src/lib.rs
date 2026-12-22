@@ -2,8 +2,8 @@
 //!
 //! - `/` is a remote for a phone or tablet: the run of show, the slides,
 //!   next and previous, clear and black.
-//! - `/stage` is a stage screen for any browser: current and next words,
-//!   and a clock.
+//! - `/stage` is a stage screen for any browser: current and next words
+//!   and a clock, or any of the operator's stage layouts.
 //! - `/api/state` gives the show's state as JSON, and `/api/action` takes
 //!   commands, for other programs (a Stream Deck, Companion, a script).
 //! - A WebSocket on the next port tells programs every change at once, and
@@ -27,11 +27,13 @@ use std::{
 
 mod action;
 mod socket;
+mod stage;
 
 pub use action::{Action, Which};
-use lucerna_core::{Cursor, LiveSnapshot, fill, layout::slide_text};
+use lucerna_core::{BoxContent, Layout, LiveSnapshot, layout::slide_text};
 use serde_json::{Value, json};
 use socket::Listener;
+pub use stage::StageTimer;
 
 /// The port Lucerna listens on unless the operator picks another.
 pub const DEFAULT_PORT: u16 = 7380;
@@ -48,6 +50,10 @@ pub struct Extra {
     pub timers: Vec<(String, String, bool)>,
     /// Everything actions can name.
     pub lists: Lists,
+    /// The layouts a browser's stage screen can show.
+    pub stage_layouts: Vec<Layout>,
+    /// Every timer, for those layouts.
+    pub stage_timers: Vec<StageTimer>,
 }
 
 /// The operator's things, by id and name.
@@ -88,10 +94,6 @@ impl Lists {
 /// The show's state as JSON, for `/api/state` and the pages.
 pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> String {
     let presentation = snapshot.presentation.as_deref();
-    let slide_at = |cursor: Option<Cursor>| {
-        let (p, c) = (presentation?, cursor?);
-        p.slide(c.item, c.slide)
-    };
     let items: Vec<Value> = presentation
         .map(|p| {
             p.items
@@ -123,9 +125,9 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         "slide_cleared": snapshot.slide_cleared,
         "cursor": cursor,
         "next": next,
-        "current_text": fill(&slide_at(snapshot.cursor).map(|s| slide_text(s, None)).unwrap_or_default(), &snapshot.variables),
-        "next_text": fill(&slide_at(snapshot.next_cursor()).map(|s| slide_text(s, None)).unwrap_or_default(), &snapshot.variables),
-        "notes": slide_at(snapshot.cursor).map(|s| s.stage_notes.clone()).unwrap_or_default(),
+        "current_text": BoxContent::CurrentText { text_box: None }.text(snapshot),
+        "next_text": BoxContent::NextText { text_box: None }.text(snapshot),
+        "notes": BoxContent::Notes.text(snapshot),
         "background": extra.background,
         "media_loop": extra.media_loop,
         "variables": snapshot.variables,
@@ -137,6 +139,7 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         "run_of_show": presentation.map(|p| p.name.clone()),
         "items": items,
         "lists": extra.lists.json(),
+        "stage_layouts": stage::layouts_json(snapshot, extra),
     })
     .to_string()
 }

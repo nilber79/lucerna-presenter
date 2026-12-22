@@ -32,8 +32,9 @@ pub struct Settings {
     pub channel_pair: u32,
     /// The mixer's strips (M5).
     pub strips: StripSettings,
-    /// The mixes after Main ("Mix 2", "Mix 3"); Main is the device,
-    /// volume and mute above.
+    /// The operator's name for the first mix; empty is "Main".
+    pub main_mix_name: String,
+    /// The mixes after Main; Main is the device, volume and mute above.
     pub mixes: Vec<MixSettings>,
     /// How much later sound plays than the mixer's own timing, in ms
     /// (negative: earlier), to line it up with the picture on this
@@ -372,8 +373,10 @@ impl StripSetting {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MixSettings {
-    /// Whether it plays.
+    /// Whether it is on the desk and plays.
     pub enabled: bool,
+    /// The operator's name for it; empty is "Mix 2" and so on.
+    pub name: String,
     /// Its device, by the media layer's id; `None` is the system default.
     pub device: Option<String>,
     /// That device's name as last seen.
@@ -390,6 +393,7 @@ impl Default for MixSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            name: String::new(),
             device: None,
             device_name: None,
             volume: 1.0,
@@ -409,6 +413,7 @@ impl Default for Settings {
             muted: false,
             channel_pair: 0,
             strips: StripSettings::default(),
+            main_mix_name: String::new(),
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
@@ -451,6 +456,58 @@ impl Settings {
         &mut self.mixes[index]
     }
 
+    /// What mix `index` is called (0 is Main).
+    pub fn mix_name(&self, index: usize) -> String {
+        let (given, usual) = match index.checked_sub(1) {
+            None => (self.main_mix_name.clone(), "Main".to_string()),
+            Some(extra) => (self.mix(extra).name, format!("Mix {}", index + 1)),
+        };
+        if given.trim().is_empty() {
+            usual
+        } else {
+            given
+        }
+    }
+
+    /// Names mix `index` (0 is Main). An empty name is its usual one.
+    pub fn name_mix(&mut self, index: usize, name: &str) {
+        let name = name.trim().to_string();
+        match index.checked_sub(1) {
+            None => self.main_mix_name = name,
+            Some(extra) => self.mix_mut(extra).name = name,
+        }
+    }
+
+    /// Whether mix `index` is on the desk (0 is Main, which always is).
+    pub fn mix_on(&self, index: usize) -> bool {
+        index == 0 || self.mix(index - 1).enabled
+    }
+
+    /// Puts another mix on the desk, if one of `most` is still free.
+    pub fn add_mix(&mut self, most: usize) {
+        if let Some(free) = (1..most).find(|index| !self.mix_on(*index)) {
+            *self.mix_mut(free - 1) = MixSettings {
+                enabled: true,
+                ..Default::default()
+            };
+        }
+    }
+
+    /// Takes mix `index` off the desk and forgets its setup. Main stays.
+    pub fn remove_mix(&mut self, index: usize) {
+        if index == 0 {
+            return;
+        }
+        *self.mix_mut(index - 1) = MixSettings::default();
+        for strip in [
+            &mut self.strips.video,
+            &mut self.strips.audio,
+            &mut self.strips.web,
+        ] {
+            strip.set_send(index, false);
+        }
+    }
+
     /// Reads settings, or the defaults if there are none yet or the file
     /// can't be read (a broken settings file must never stop the app).
     pub fn load(path: &Path) -> Settings {
@@ -480,6 +537,29 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixes_are_added_named_and_removed() {
+        let mut s = Settings::default();
+        assert_eq!(s.mix_name(0), "Main");
+        s.add_mix(3);
+        s.add_mix(3);
+        s.add_mix(3);
+        assert!(s.mix_on(1) && s.mix_on(2) && !s.mix_on(3));
+        s.name_mix(0, " Room ");
+        s.name_mix(1, "Recording");
+        s.strips.video.set_send(1, true);
+        assert_eq!(s.mix_name(0), "Room");
+        assert_eq!(s.mix_name(1), "Recording");
+        assert_eq!(s.mix_name(2), "Mix 3");
+        s.remove_mix(0);
+        s.remove_mix(1);
+        assert!(s.mix_on(0) && !s.mix_on(1) && s.mix_on(2));
+        // The next one added starts afresh.
+        s.add_mix(3);
+        assert_eq!(s.mix_name(1), "Mix 2");
+        assert!(!s.strips.video.sends_to(1));
+    }
 
     #[test]
     fn recent_list_is_newest_first_without_repeats() {

@@ -1,5 +1,5 @@
 //! The Sound screen: a mixing desk. One channel strip per kind of source
-//! (Video, Web) and one per mix (Main, Mix 2, Mix 3), each with a fader you
+//! (Video, Web) and one per mix (Main and those you add), each with a fader you
 //! drag, a level meter and a mute button. Below the desk: the live slide's
 //! own trim and the sound timing.
 
@@ -44,10 +44,10 @@ impl Channel {
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
+    pub(crate) fn name(self, s: &Settings) -> String {
         match self {
-            Channel::Source(kind) => kind.label(),
-            Channel::Mix(index) => mix_name(index),
+            Channel::Source(kind) => kind.label().to_string(),
+            Channel::Mix(index) => s.mix_name(index),
         }
     }
 
@@ -115,15 +115,38 @@ impl OperatorWindow {
             sources = sources.child(self.strip(Channel::Source(kind), &settings, &listed, cx));
         }
         let mut mixes = div().flex().gap_2();
-        for index in 0..MIXES {
+        for index in (0..MIXES).filter(|index| settings.mix_on(*index)) {
             mixes = mixes.child(self.strip(Channel::Mix(index), &settings, &listed, cx));
         }
+        let full = (0..MIXES).all(|index| settings.mix_on(index));
         let desk = div()
             .flex()
             .gap_6()
-            .child(group("Sources", sources))
+            .child(group(crate::ui::heading("Sources"), sources))
             .child(div().w(px(1.0)).bg(theme::line()))
-            .child(group("Mixes", mixes));
+            .child(group(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(crate::ui::heading("Mixes"))
+                    .child(crate::present::info(
+                        "mixes-info",
+                        "A mix is one set of sound for one place, such as the room or a \
+                         recording, on its own device. Under each source, pick the mixes it \
+                         plays in. Click a mix\u{2019}s name to change it.",
+                    ))
+                    .child(div().flex_1())
+                    .when(!full, |d| {
+                        d.child(
+                            push_button("add-mix", Some("plus"), "Add mix", false).on_click({
+                                let add = self.on_settings(|s| s.add_mix(MIXES));
+                                move |_, _, cx| add(cx)
+                            }),
+                        )
+                    }),
+                mixes,
+            ));
 
         let mut warnings = div().flex().flex_col().gap_1();
         if !has_mixer {
@@ -190,9 +213,14 @@ impl OperatorWindow {
     ) -> Div {
         let number = channel.number();
         let (volume, muted) = channel.level(settings);
-        let enabled = match channel {
-            Channel::Mix(index) if index > 0 => settings.mix(index - 1).enabled,
-            _ => true,
+        let title = match channel {
+            Channel::Source(_) => channel.name(settings).into_any_element(),
+            Channel::Mix(index) => self.field(
+                crate::ui::Field::MixName(index),
+                &settings.mix_name(index),
+                "Name",
+                cx,
+            ),
         };
 
         let mut strip = div()
@@ -209,13 +237,10 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .child(
                 div()
+                    .max_w_full()
+                    .flex()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if enabled {
-                        theme::soft_white()
-                    } else {
-                        theme::slate()
-                    })
-                    .child(channel.name()),
+                    .child(title),
             );
 
         // What the strip is: the source kind, or the mix's device.
@@ -234,38 +259,13 @@ impl OperatorWindow {
                 );
             }
             Channel::Mix(index) => {
-                strip = strip.child(self.device_button(index, settings, listed, enabled, cx));
+                strip = strip.child(self.device_button(index, settings, listed, cx));
             }
-        }
-
-        if !enabled {
-            // An extra mix that is off: only the switch to turn it on.
-            let index = match channel {
-                Channel::Mix(index) => index,
-                Channel::Source(_) => 0,
-            };
-            return strip
-                .child(
-                    div()
-                        .h(px(FADER_HEIGHT))
-                        .flex()
-                        .items_center()
-                        .text_size(px(12.0))
-                        .text_color(theme::slate())
-                        .child("Off"),
-                )
-                .child(desk_button(
-                    ElementId::Name(format!("mix-on-{index}").into()),
-                    "Turn on",
-                    false,
-                    &format!("Play {} on its own device", mix_name(index)),
-                    self.on_settings(move |s| s.mix_mut(index - 1).enabled = true),
-                ));
         }
 
         strip = strip
             .child(self.fader_zone(channel, volume, muted, cx))
-            .child(self.mute_button(channel, muted));
+            .child(self.mute_button(channel, settings, muted));
 
         match channel {
             Channel::Source(kind) => {
@@ -274,26 +274,19 @@ impl OperatorWindow {
                     SourceKind::Audio => &settings.strips.audio,
                     SourceKind::Web => &settings.strips.web,
                 };
-                let mut sends = div().flex().gap_1();
-                for index in 0..MIXES {
+                let mut sends = div().flex().flex_wrap().gap_1();
+                for index in (0..MIXES).filter(|index| settings.mix_on(*index)) {
                     let on = level.sends_to(index);
+                    let mix = settings.mix_name(index);
                     sends = sends.child(
                         desk_button(
                             ElementId::Name(format!("send-{number}-{index}").into()),
-                            short_mix_name(index),
+                            mix.clone(),
                             on,
                             &if on {
-                                format!(
-                                    "{} plays in {}. Click to take it out.",
-                                    kind.label(),
-                                    mix_name(index)
-                                )
+                                format!("{} plays in {mix}. Click to take it out.", kind.label())
                             } else {
-                                format!(
-                                    "{} isn't in {}. Click to add it.",
-                                    kind.label(),
-                                    mix_name(index)
-                                )
+                                format!("{} isn't in {mix}. Click to add it.", kind.label())
                             },
                             self.on_settings(move |s| {
                                 let strip = match kind {
@@ -304,7 +297,7 @@ impl OperatorWindow {
                                 strip.set_send(index, !on);
                             }),
                         )
-                        .flex_1(),
+                        .w(px((STRIP_WIDTH - 22.0) / 2.0)),
                     );
                 }
                 strip = strip.child(small_label("Plays in")).child(sends.w_full());
@@ -325,12 +318,14 @@ impl OperatorWindow {
                     );
                 }
                 if index > 0 {
-                    strip = strip.child(desk_button(
-                        ElementId::Name(format!("mix-off-{index}").into()),
-                        "Turn off",
-                        false,
-                        &format!("Stop playing {}", mix_name(index)),
-                        self.on_settings(move |s| s.mix_mut(index - 1).enabled = false),
+                    strip = strip.child(self.delete_button(
+                        format!("mix-remove-{index}"),
+                        "Remove this mix",
+                        cx,
+                        move |this, cx| {
+                            this.settings
+                                .update(cx, |s, cx| s.update(|s| s.remove_mix(index), cx));
+                        },
                     ));
                 }
             }
@@ -509,9 +504,9 @@ impl OperatorWindow {
         index: usize,
         settings: &Settings,
         listed: &Option<Vec<AudioDevice>>,
-        enabled: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let mix = settings.mix_name(index);
         let (device, device_name) = mix_device(settings, index);
         let label = match (&device, device_name) {
             (None, _) => "System default".to_string(),
@@ -532,19 +527,10 @@ impl OperatorWindow {
                 .border_1()
                 .border_color(theme::line())
                 .text_size(px(11.0))
-                .text_color(if enabled {
-                    theme::mist()
-                } else {
-                    theme::slate()
-                })
+                .text_color(theme::mist())
                 .cursor_pointer()
                 .hover(|s| s.border_color(theme::mist()))
-                .tooltip(move |_, cx| {
-                    tooltip_view(
-                        format!("Choose the device {} plays on", mix_name(index)),
-                        cx,
-                    )
-                })
+                .tooltip(move |_, cx| tooltip_view(format!("Choose the device {mix} plays on"), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_sound_menu(SoundMenu::Device(index), cx);
                 }))
@@ -607,6 +593,7 @@ impl OperatorWindow {
             settings.mix(index - 1).channel_pair
         };
         let open = self.sound_menu == Some(SoundMenu::Pair(index));
+        let mix = settings.mix_name(index);
         let mut wrap = div().relative().w_full().child(
             div()
                 .id(ElementId::Name(format!("mix-pair-{index}").into()))
@@ -623,10 +610,7 @@ impl OperatorWindow {
                 .hover(|s| s.border_color(theme::mist()))
                 .tooltip(move |_, cx| {
                     tooltip_view(
-                        format!(
-                            "Which two of the device's outputs {} plays on",
-                            mix_name(index)
-                        ),
+                        format!("Which two of the device's outputs {mix} plays on"),
                         cx,
                     )
                 })
@@ -685,7 +669,11 @@ impl OperatorWindow {
             .current_slide()
             .and_then(|slide| slide.background.clone());
         let replaced = self.media.read(cx).replacement(cx).is_some();
-        let mut card = card("This slide's sound");
+        let mut card = card(
+            "This slide's sound",
+            "Sets only this slide's video or page louder or quieter, before its strip. It is \
+             saved with the run of show.",
+        );
         match (snapshot.cursor, background, replaced) {
             (Some(cursor), Some(background), false) => {
                 let trim = background.trim_db;
@@ -695,37 +683,33 @@ impl OperatorWindow {
                         document.update(cx, |d, cx| d.set_trim(cursor, trim_db, cx));
                     }
                 };
-                card = card
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(40.0)).child("Trim"))
-                            .child(action_button(
-                                "trim-down",
-                                "−",
-                                false,
-                                set((trim - 1).max(MediaRef::TRIM_MIN_DB)),
-                            ))
-                            .child(
-                                div()
-                                    .w(px(48.0))
-                                    .text_center()
-                                    .text_size(px(12.0))
-                                    .child(trim_label(trim)),
-                            )
-                            .child(action_button(
-                                "trim-up",
-                                "+",
-                                false,
-                                set((trim + 1).min(MediaRef::TRIM_MAX_DB)),
-                            ))
-                            .child(action_button("trim-reset", "0 dB", trim == 0, set(0))),
-                    )
-                    .child(small_label(
-                        "Only this slide's video or page, before its strip. Saved with the run of show.",
-                    ));
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().w(px(40.0)).child("Trim"))
+                        .child(action_button(
+                            "trim-down",
+                            "−",
+                            false,
+                            set((trim - 1).max(MediaRef::TRIM_MIN_DB)),
+                        ))
+                        .child(
+                            div()
+                                .w(px(48.0))
+                                .text_center()
+                                .text_size(px(12.0))
+                                .child(trim_label(trim)),
+                        )
+                        .child(action_button(
+                            "trim-up",
+                            "+",
+                            false,
+                            set((trim + 1).min(MediaRef::TRIM_MAX_DB)),
+                        ))
+                        .child(action_button("trim-reset", "0 dB", trim == 0, set(0))),
+                );
             }
             (_, _, true) => {
                 card = card.child(small_label(
@@ -749,29 +733,30 @@ impl OperatorWindow {
         } else {
             format!("Sound {} ms earlier", -delay)
         };
-        card("Timing")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(action_button(
-                        "delay-down",
-                        "−",
-                        false,
-                        self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms - 10).max(-500)),
-                    ))
-                    .child(div().w(px(150.0)).text_center().child(timing))
-                    .child(action_button(
-                        "delay-up",
-                        "+",
-                        false,
-                        self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms + 10).min(500)),
-                    )),
-            )
-            .child(small_label(
-                "Play a test video: if the beep comes before the flash, press +; after it, press −.",
-            ))
+        card(
+            "Timing",
+            "Play a test video: if the beep comes before the flash, press +. If it comes after, \
+             press \u{2212}.",
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(action_button(
+                    "delay-down",
+                    "−",
+                    false,
+                    self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms - 10).max(-500)),
+                ))
+                .child(div().w(px(150.0)).text_center().child(timing))
+                .child(action_button(
+                    "delay-up",
+                    "+",
+                    false,
+                    self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms + 10).min(500)),
+                )),
+        )
     }
 }
 
@@ -910,10 +895,12 @@ impl OperatorWindow {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(13.0))
-                    .child(channel.name()),
+                    .max_w_full()
+                    .truncate()
+                    .child(channel.name(&settings)),
             )
             .child(self.fader_zone(channel, volume, muted, cx))
-            .child(self.mute_button(channel, muted))
+            .child(self.mute_button(channel, &settings, muted))
     }
 
     /// One strip's fader, over its meter at the bottom of Present.
@@ -940,7 +927,7 @@ impl OperatorWindow {
         }
         strips = strips.child(div().w(px(1.0)).bg(theme::line_strong()));
         for index in 0..MIXES {
-            if index == 0 || settings.mix(index - 1).enabled {
+            if settings.mix_on(index) {
                 strips = strips.child(self.small_strip(Channel::Mix(index), cx));
             }
         }
@@ -1017,31 +1004,34 @@ impl OperatorWindow {
             .child(self.grab_area(channel, volume))
     }
 
-    fn mute_button(&self, channel: Channel, muted: bool) -> Stateful<Div> {
+    fn mute_button(&self, channel: Channel, settings: &Settings, muted: bool) -> Stateful<Div> {
         desk_button(
             ElementId::Name(format!("mute-{}", channel.number()).into()),
             if muted { "Muted" } else { "Mute" },
             muted,
             &if muted {
-                format!("Let {} be heard again", channel.name())
+                format!("Let {} be heard again", channel.name(settings))
             } else {
-                format!("Silence {} without moving its fader", channel.name())
+                format!(
+                    "Silence {} without moving its fader",
+                    channel.name(settings)
+                )
             },
             self.on_settings(move |s| channel.toggle_mute(s)),
         )
     }
 }
 
-fn group(title: &'static str, strips: Div) -> Div {
+fn group(title: Div, strips: Div) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_2()
-        .child(crate::ui::heading(title))
+        .child(title.h(px(34.0)).flex().items_center())
         .child(strips)
 }
 
-fn card(title: &'static str) -> Div {
+fn card(title: &'static str, about: &'static str) -> Div {
     div()
         .w(px(380.0))
         .p_3()
@@ -1052,13 +1042,20 @@ fn card(title: &'static str) -> Div {
         .border_1()
         .border_color(theme::line())
         .bg(theme::deep_navy())
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(crate::present::info(title, about)),
+        )
 }
 
 /// A small button on the desk with a tooltip that says what it does.
 fn desk_button(
     id: ElementId,
-    label: &'static str,
+    label: impl Into<gpui::SharedString>,
     on: bool,
     tip: &str,
     run: impl Fn(&mut App) + 'static,
@@ -1093,7 +1090,7 @@ fn desk_button(
         .hover(|s| s.border_color(theme::mist()))
         .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
         .on_click(move |_, _, cx| run(cx))
-        .child(label)
+        .child(div().px_1().truncate().child(label.into()))
 }
 
 fn menu_box(id: &'static str, width: f32) -> Stateful<Div> {
@@ -1156,24 +1153,6 @@ fn set_mix_device(s: &mut Settings, index: usize, id: Option<String>, name: Opti
         }
         mix.device = id;
         mix.device_name = name;
-    }
-}
-
-pub(crate) fn mix_name(index: usize) -> &'static str {
-    match index {
-        0 => "Main",
-        1 => "Mix 2",
-        2 => "Mix 3",
-        _ => "Mix",
-    }
-}
-
-fn short_mix_name(index: usize) -> &'static str {
-    match index {
-        0 => "Main",
-        1 => "2",
-        2 => "3",
-        _ => "?",
     }
 }
 

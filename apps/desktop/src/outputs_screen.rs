@@ -665,14 +665,16 @@ impl OperatorWindow {
                                 });
                             }),
                         ))
-                        .child(crate::ui::detail(match ports.1 {
-                            Some(port) => {
-                                format!(
-                                    "UDP port {port}. No PIN: anyone on this network can send them."
-                                )
-                            }
-                            None => "For lighting desks, Companion and show control.".into(),
-                        })),
+                        .child(crate::present::info(
+                            "osc-info",
+                            "For lighting desks, Companion and show control. OSC has no PIN: \
+                             anyone on this network can send it.",
+                        ))
+                        .children(
+                            ports
+                                .1
+                                .map(|port| crate::ui::detail(format!("UDP port {port}"))),
+                        ),
                 );
         }
         col

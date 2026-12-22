@@ -510,7 +510,9 @@ impl OperatorWindow {
             let open = self.ui.popover == Some(Popover::Fader(channel));
             meters = meters.child(
                 div()
-                    .id(ElementId::Name(format!("meter-{}", channel.name()).into()))
+                    .id(ElementId::Name(
+                        format!("meter-{}", channel.number()).into(),
+                    ))
                     .w(px(METER_STEP - 6.0))
                     .mr(px(6.0))
                     .px_2()
@@ -529,7 +531,7 @@ impl OperatorWindow {
                             .justify_between()
                             .text_size(px(12.0))
                             .text_color(theme::mist())
-                            .child(channel.name())
+                            .child(div().min_w_0().truncate().child(channel.name(&settings)))
                             .children(muted.then(|| icon("volume-x", 13.0, theme::alert()))),
                     )
                     .child(div().pt_1().child(meter(peak))),

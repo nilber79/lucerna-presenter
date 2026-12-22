@@ -22,6 +22,14 @@
   #label { border-top:1px solid #1f3658; padding-top:1vmin; color:#5b9cf5; font-weight:600; font-size:clamp(11px, 2.4vmin, 28px); }
   #next { color:#9fb0c8; font-weight:600; }
   #foot { display:flex; justify-content:space-between; gap:2vmin; color:#F5A623; font-size:clamp(12px, 2.6vmin, 30px); }
+  /* One of the operator's stage layouts, in place of the usual page. */
+  #layout { position:fixed; inset:0; display:none; }
+  #layout > div { position:absolute; display:flex; overflow:hidden; line-height:1.2; }
+  #layout > div.slide { background:#000; border:1px solid #1f3658; }
+  #layout span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
+  /* The choice of layout, out of sight until the screen is touched. */
+  #pick { position:fixed; right:12px; bottom:12px; z-index:2; padding:8px 10px; font:600 15px Inter, system-ui, sans-serif; color:#F4F6FA; background:#0D2038; border:1px solid #1f3658; border-radius:8px; transition:opacity .3s; }
+  #pick.away { opacity:0; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -30,6 +38,8 @@
 <div id="label">NEXT</div>
 <div class="box" id="next"><span></span></div>
 <div id="foot"><div id="lost"></div><div id="black"></div></div>
+<div id="layout"></div>
+<select id="pick" aria-label="Stage layout" title="Choose what this screen shows"></select>
 <script>
 "use strict";
 let version = -1;
@@ -48,7 +58,73 @@ function fit(el, cap) {
   el.style.fontSize = lo + "px";
 }
 
+// Which layout this screen shows: in the address, so a bookmark keeps it,
+// or as last chosen here. Empty is the usual page.
+let chosen = new URLSearchParams(location.search).get("layout");
+if (chosen === null) { try { chosen = localStorage.getItem("stage-layout"); } catch (e) {} }
+chosen = chosen || "";
+let state = null;
+const time = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+function choices(layouts) {
+  const pick = $("pick");
+  const names = [["", "Words, to fit this screen"]].concat(layouts.map((l) => [l.id, l.name]));
+  const key = JSON.stringify(names);
+  if (pick.dataset.key !== key) {
+    pick.dataset.key = key;
+    pick.replaceChildren(...names.map(([id, name]) => new Option(name, id)));
+  }
+  pick.value = layouts.some((l) => l.id === chosen) ? chosen : "";
+}
+
+function place(layout) {
+  const root = $("layout");
+  root.style.display = layout ? "block" : "none";
+  root.replaceChildren();
+  if (!layout) return;
+  root.style.background = layout.background;
+  const side = { left: "flex-start", center: "center", right: "flex-end" };
+  for (const b of layout.boxes) {
+    const el = document.createElement("div");
+    const words = document.createElement("span");
+    el.appendChild(words);
+    el.className = b.slide ? "slide" : "";
+    words.textContent = b.clock ? time() : b.text;
+    if (b.clock) { words.className = "clock"; words.style.whiteSpace = "nowrap"; }
+    Object.assign(el.style, {
+      left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.width * 100 + "%", height: b.height * 100 + "%",
+      color: b.late ? "#e85a5a" : b.color, fontWeight: b.bold ? 700 : 400, fontStyle: b.italic ? "italic" : "",
+      textAlign: b.align, justifyContent: side[b.align], alignItems: b.valign, fontVariantNumeric: "tabular-nums",
+    });
+    root.appendChild(el);
+    fit(el, b.size * window.innerHeight / Math.min(window.innerHeight, window.innerWidth));
+  }
+}
+
+let hide = 0;
+function reveal() {
+  $("pick").classList.remove("away");
+  clearTimeout(hide);
+  hide = setTimeout(() => { if (document.activeElement !== $("pick")) $("pick").classList.add("away"); }, 4000);
+}
+["pointermove", "pointerdown", "keydown"].forEach((e) => window.addEventListener(e, reveal));
+$("pick").addEventListener("change", (e) => {
+  chosen = e.target.value;
+  try { localStorage.setItem("stage-layout", chosen); } catch (e) {}
+  const url = new URL(location.href);
+  if (chosen) url.searchParams.set("layout", chosen); else url.searchParams.delete("layout");
+  history.replaceState(null, "", url);
+  e.target.blur();
+  if (state) show(state);
+  reveal();
+});
+reveal();
+
 function show(s) {
+  state = s;
+  const layouts = s.stage_layouts || [];
+  choices(layouts);
+  place(layouts.find((l) => l.id === chosen));
   const item = s.cursor && s.items[s.cursor.item];
   $("item").textContent = item ? item.name + " \u00b7 " + (s.cursor.slide + 1) + " of " + item.slides.length : "";
   const timers = $("timers");
@@ -77,7 +153,7 @@ async function poll() {
     $("lost").textContent = "";
   } catch (e) { $("lost").textContent = "Lost connection to Lucerna"; }
 }
-function tick() { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+function tick() { document.querySelectorAll("#layout .clock").forEach((c) => { c.textContent = time(); }); $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
 window.addEventListener("resize", () => { version = -1; poll(); });
 tick(); setInterval(tick, 1000);
 poll(); setInterval(poll, 300);

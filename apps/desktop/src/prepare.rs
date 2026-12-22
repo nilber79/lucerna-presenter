@@ -410,7 +410,19 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().px_3().flex().child(search_box(&self.show_search)))
+            .child(
+                div()
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(search_box(&self.show_search).flex_1())
+                    .child(crate::present::info(
+                        "library-dock-info",
+                        "Click one to open and edit it. To add one to the run of show, use its + \
+                         or drag it onto the tabs above.",
+                    )),
+            )
             .child(
                 div()
                     .px_3()
@@ -426,10 +438,6 @@ impl OperatorWindow {
                     )),
             )
             .child(list)
-            .child(div().px_4().pt_2().child(detail(
-                "Click to open and edit. To add one to the run of show, use its + or drag it \
-                         onto the tabs above.",
-            )))
     }
 
     // What is being edited.
@@ -709,9 +717,7 @@ impl OperatorWindow {
         let live =
             self.live.read(cx).snapshot().cursor.map(|c| c.item) == Some(index) && !self.benching;
         let song = item.song.is_some();
-        let hint = if live {
-            "Live now: changes go to the screens when you leave the box (Esc)."
-        } else if song {
+        let hint = if song {
             "Put each part\u{2019}s name in square brackets, such as [Chorus]. A blank line starts a \
              new slide."
         } else {
@@ -733,8 +739,18 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_2()
                     .overflow_y_scroll()
-                    .child(heading("Words"))
-                    .child(detail(hint))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(heading("Words"))
+                            .child(crate::present::info("words-info", hint))
+                            .child(div().flex_1())
+                            .children(live.then(|| {
+                                detail("Live now: changes show when you leave the box (Esc)")
+                            })),
+                    )
                     .child(self.words_editor.clone()),
             )
             .child(
@@ -748,13 +764,7 @@ impl OperatorWindow {
                     .gap_4()
                     .overflow_y_scroll()
                     .children(item.song.as_ref().map(|s| self.song_settings(item, s, cx)))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(heading("Slides"))
-                            .child(detail("Click one to design it")),
-                    )
+                    .child(div().flex().child(heading("Slides")))
                     .child(self.slide_grid(item, cx)),
             )
     }
@@ -854,6 +864,9 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex()
+                    .when(self.ui.field == Some(Field::ArrangementName), |d| {
+                        d.w(px(200.0))
+                    })
                     .items_center()
                     .text_size(px(12.0))
                     .text_color(theme::mist())

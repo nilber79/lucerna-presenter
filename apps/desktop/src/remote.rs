@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task};
 use lucerna_core::{Command, Cursor, Step};
-use lucerna_remote::{Action, Extra, Lists, Server, Which};
+use lucerna_remote::{Action, Extra, Lists, Server, StageTimer, Which};
 
 use crate::{
     live::Live,
@@ -161,6 +161,21 @@ impl Remote {
                 .and_then(|s| s.playlist)
                 .map(|p| format!("{}, {} of {}", p.name, p.position, p.count)),
             lists: self.lists(cx),
+            stage_layouts: crate::layouts::all(cx),
+            stage_timers: self
+                .timers
+                .read(cx)
+                .list()
+                .into_iter()
+                .map(|t| StageTimer {
+                    id: t.id,
+                    name: t.name,
+                    time: t.text,
+                    overtime: t.overtime,
+                    running: t.running,
+                    on_screen: t.on_screen,
+                })
+                .collect(),
         };
         // Browsers redraw only when the version changes, so it changes only
         // when something they show does.

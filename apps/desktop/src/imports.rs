@@ -201,16 +201,26 @@ impl OperatorWindow {
 
     fn import_choices(&self, cx: &mut Context<Self>) -> Div {
         let row = |id: &'static str, icon, label: &'static str, about: &'static str| {
-            div()
-                .flex()
-                .flex_col()
-                .child(menu_row(id, icon, label))
-                .child(detail(about).pl(px(40.0)).pr_3().mt(px(-6.0)).pb_2())
+            menu_row(id, icon, label)
+                .child(div().flex_1())
+                .child(crate::present::info(label, about))
         };
         div()
             .flex()
             .flex_col()
-            .child(heading("Import").px_3().pb_1())
+            .child(
+                div()
+                    .px_3()
+                    .pb_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(heading("Import"))
+                    .child(crate::present::info(
+                        "import-info",
+                        "You can also drop files on the Presentations list.",
+                    )),
+            )
             .child(
                 row(
                     "import-files",
@@ -220,7 +230,6 @@ impl OperatorWindow {
                      SongBeamer, MediaShout, VideoPsalm, Quelea, text or CSV files. PowerPoint \
                      slides can be edited here. PDF and Keynote pages come in as pictures.",
                 )
-                .id("import-files-row")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(false, Decks::Slides, cx);
                 })),
@@ -232,7 +241,6 @@ impl OperatorWindow {
                     "A whole folder of songs\u{2026}",
                     "Every song file in it and in the folders inside it.",
                 )
-                .id("import-folder-row")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(true, Decks::Slides, cx);
                 })),
@@ -245,15 +253,9 @@ impl OperatorWindow {
                     "Looks exactly the same, one picture a slide, but the words can\u{2019}t be \
                      changed here.",
                 )
-                .id("import-pictures-row")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(false, Decks::Pictures, cx);
                 })),
-            )
-            .child(
-                detail("You can also drop files on the Presentations list.")
-                    .px_3()
-                    .pt_1(),
             )
     }
 

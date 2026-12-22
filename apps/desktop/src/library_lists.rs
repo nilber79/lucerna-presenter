@@ -1116,6 +1116,9 @@ impl OperatorWindow {
                 );
             }
             Field::OutputName(id) => self.outputs.update(cx, |o, cx| o.rename(id, &text, cx)),
+            Field::MixName(index) => self
+                .settings
+                .update(cx, |s, cx| s.update(|s| s.name_mix(index, &text), cx)),
             Field::DisplayName(key) => self
                 .outputs
                 .update(cx, |o, cx| o.name_display(&key, &text, cx)),
