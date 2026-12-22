@@ -1945,7 +1945,7 @@ impl OperatorWindow {
                     .gap_2()
                     .text_size(px(13.0))
                     .child(icon(
-                        if image { "image" } else { "video" },
+                        crate::background_bar::file_icon(&media.path),
                         15.0,
                         theme::mist(),
                     ))
@@ -1954,7 +1954,11 @@ impl OperatorWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(file_name(&media.path)),
+                            .child(if media.is_live() {
+                                crate::background_bar::media_name(&media.path)
+                            } else {
+                                file_name(&media.path)
+                            }),
                     )
                     .child(
                         icon_button(
@@ -1979,19 +1983,83 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Darken",
+                "Brightness",
                 stepper(
-                    "media-dim",
-                    format!("{}%", media.dim),
+                    "media-brightness",
+                    percent(if media.dim > 0 {
+                        -(media.dim as i8)
+                    } else {
+                        media.filter.brightness
+                    }),
+                    cx,
+                    // Darker is drawn over the picture, which costs nothing;
+                    // only brighter changes the picture itself.
+                    move |this, by, cx| {
+                        set(this, cx, &|m| {
+                            let now = i32::from(m.filter.brightness) - i32::from(m.dim);
+                            let new = (now + by * 5).clamp(-90, 100);
+                            m.dim = (-new).max(0) as u8;
+                            m.filter.brightness = new.max(0) as i8;
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Contrast",
+                stepper(
+                    "media-contrast",
+                    percent(media.filter.contrast),
                     cx,
                     move |this, by, cx| {
                         set(this, cx, &|m| {
-                            m.dim = (i32::from(m.dim) + by * 5).clamp(0, 90) as u8
+                            m.filter.contrast = nudged(m.filter.contrast, by)
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Saturation",
+                stepper(
+                    "media-saturation",
+                    percent(media.filter.saturation),
+                    cx,
+                    move |this, by, cx| {
+                        set(this, cx, &|m| {
+                            m.filter.saturation = nudged(m.filter.saturation, by)
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Blur",
+                stepper(
+                    "media-blur",
+                    format!("{}%", media.filter.blur),
+                    cx,
+                    move |this, by, cx| {
+                        set(this, cx, &|m| {
+                            m.filter.blur = (i32::from(m.filter.blur) + by * 5).clamp(0, 100) as u8
                         })
                     },
                 ),
             ));
-        if image {
+        if media.dim > 0 || !media.filter.is_none() {
+            panel = panel.child(
+                crate::ui::push_button(
+                    "media-plain",
+                    Some("undo-2"),
+                    "Back to the original",
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    set(this, cx, &|m| {
+                        m.dim = 0;
+                        m.filter = Default::default();
+                    })
+                })),
+            );
+        }
+        if image || media.is_live() {
             return panel;
         }
         let at_end = |end: AtEnd| match end {
@@ -2248,6 +2316,20 @@ impl OperatorWindow {
             _ => {}
         }
     }
+}
+
+/// "+10%", "-10%" or "0%".
+fn percent(value: i8) -> String {
+    if value > 0 {
+        format!("+{value}%")
+    } else {
+        format!("{value}%")
+    }
+}
+
+/// A percentage one step (or five) up or down.
+fn nudged(value: i8, by: i32) -> i8 {
+    (i32::from(value) + by * 5).clamp(-100, 100) as i8
 }
 
 fn fit_name(fit: PictureFit) -> &'static str {

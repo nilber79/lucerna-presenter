@@ -53,7 +53,7 @@ impl OperatorWindow {
             return None;
         }
         self.media_library
-            .update(cx, |l, cx| l.still_image(&path, cx))
+            .update(cx, |l, cx| l.still_with(&path, media.filter, cx))
             .map(|image| slide::Backdrop {
                 picture: slide::BackdropPicture::Frame(image),
                 fit: media.fit,

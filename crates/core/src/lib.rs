@@ -29,7 +29,7 @@ pub use engine::{Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,
-    Presentation, PresentationId, Rect, Slide, SlideId,
+    PictureFilter, Presentation, PresentationId, Rect, Slide, SlideId, is_live,
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};

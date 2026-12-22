@@ -13,10 +13,17 @@ use std::{
 
 use lucerna_core::MediaRef;
 
+mod filter;
+pub use filter::{Pixels, filtered};
+
 #[cfg(feature = "gstreamer")]
 mod audio;
 #[cfg(feature = "gstreamer")]
 mod gst;
+#[cfg(feature = "gstreamer")]
+mod live;
+#[cfg(feature = "gstreamer")]
+pub use live::{CAMERA, ScreenArea, cameras};
 #[cfg(feature = "gstreamer")]
 mod mixer;
 
@@ -218,6 +225,9 @@ pub trait Player: Send {
     /// Turns this item down for a fade: 1 is as set, 0 silent. Only sound
     /// that goes through the mixer fades.
     fn set_fade(&self, _level: f64) {}
+    /// Changes how the picture looks, also while paused. Players that can't
+    /// ignore it.
+    fn set_filter(&self, _filter: lucerna_core::PictureFilter) {}
     /// Sets this item's own sound level (its trim, in dB) while playing.
     /// Only sound that goes through the mixer has a trim; other players
     /// ignore it.
@@ -243,6 +253,13 @@ pub fn open_audio(path: &str, route: &AudioRoute, fade: f64) -> Result<Box<dyn P
     gst::GstPlayer::open_audio(path, route, fade).map(|p| Box::new(p) as Box<dyn Player>)
 }
 
+/// Opens a display to show what is on it.
+#[cfg(feature = "gstreamer")]
+pub fn open_screen(area: ScreenArea) -> Result<Box<dyn Player>, OpenError> {
+    let source = live::screen(area)?;
+    gst::GstPlayer::open_live(source, None).map(|p| Box::new(p) as Box<dyn Player>)
+}
+
 /// Opens `media` and starts playing it: web pages through Chromium,
 /// anything else with `backend`.
 pub fn open(
@@ -250,6 +267,11 @@ pub fn open(
     backend: Backend,
     route: &AudioRoute,
 ) -> Result<Box<dyn Player>, OpenError> {
+    #[cfg(feature = "gstreamer")]
+    if let Some(name) = media.path.strip_prefix(CAMERA) {
+        let (source, size) = live::camera(name)?;
+        return gst::GstPlayer::open_live(source, size).map(|p| Box::new(p) as Box<dyn Player>);
+    }
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     if web::is_web(media) {
         return web::WebPage::open(media, route).map(|p| Box::new(p) as Box<dyn Player>);

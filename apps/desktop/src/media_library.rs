@@ -9,11 +9,11 @@ use std::{
 };
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, ObjectFit, PathPromptOptions, RenderImage, Stateful, div,
-    img, prelude::*, px,
+    Context, Div, ElementId, FontWeight, ObjectFit, PathPromptOptions, RenderImage, Stateful, Task,
+    div, img, prelude::*, px,
 };
 use image::{Frame, RgbaImage};
-use lucerna_core::MediaRef;
+use lucerna_core::{MediaRef, PictureFilter};
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
 use crate::{operator::OperatorWindow, present::caption, theme, ui::push_button};
@@ -23,6 +23,9 @@ const MEDIA_EXTENSIONS: [&str; 18] = [
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts", "jpg", "jpeg", "png",
     "gif", "bmp", "webp", "tif", "tiff",
 ];
+
+/// The place of the cameras and screens among the folders.
+const LIVE: usize = usize::MAX;
 
 const STILL_WIDTH: u32 = 320;
 const CARD_WIDTH: f32 = 200.0;
@@ -87,6 +90,11 @@ pub struct MediaLibrary {
     files: HashMap<PathBuf, Vec<PathBuf>>,
     stills: HashMap<PathBuf, Still>,
     queue: VecDeque<PathBuf>,
+    /// Stills with a filter on them.
+    filtered: HashMap<(PathBuf, PictureFilter), Arc<RenderImage>>,
+    /// The cameras, once listed, and the listing running now.
+    cameras: Vec<String>,
+    listing: Option<Task<()>>,
     working: bool,
 }
 
@@ -99,6 +107,9 @@ impl MediaLibrary {
             files: HashMap::new(),
             stills: HashMap::new(),
             queue: VecDeque::new(),
+            filtered: HashMap::new(),
+            cameras: Vec::new(),
+            listing: None,
             working: false,
         }
     }
@@ -114,6 +125,7 @@ impl MediaLibrary {
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
         self.files.clear();
+        self.list_cameras(cx);
         cx.notify();
     }
 
@@ -137,6 +149,70 @@ impl MediaLibrary {
             Some(Still::Ready(image, _)) => Some(image.clone()),
             _ => None,
         }
+    }
+
+    /// The still for `path` with `filter` on it.
+    pub(crate) fn still_with(
+        &mut self,
+        path: &Path,
+        filter: PictureFilter,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        let still = self.still_image(path, cx)?;
+        if filter.is_none() {
+            return Some(still);
+        }
+        let key = (path.to_path_buf(), filter);
+        if let Some(image) = self.filtered.get(&key) {
+            return Some(image.clone());
+        }
+        // Trying filters makes many; the ones in use are quickly remade.
+        if self.filtered.len() > 200 {
+            for (_, image) in self.filtered.drain() {
+                cx.drop_image(image, None);
+            }
+        }
+        let size = still.size(0);
+        let (width, height, pixels) = lucerna_media::filtered(
+            i32::from(size.width) as u32,
+            i32::from(size.height) as u32,
+            still.as_bytes(0)?,
+            &filter,
+        );
+        let image = Arc::new(RenderImage::new([Frame::new(RgbaImage::from_raw(
+            width, height, pixels,
+        )?)]));
+        self.filtered.insert(key, image.clone());
+        Some(image)
+    }
+
+    /// Looks for cameras, beside the show.
+    fn list_cameras(&mut self, cx: &mut Context<Self>) {
+        if self.listing.is_some() {
+            return;
+        }
+        let list = cx.background_spawn(async { lucerna_media::cameras() });
+        self.listing = Some(cx.spawn(async move |this, cx| {
+            let found = list.await;
+            let _ = this.update(cx, |this, cx| {
+                match found {
+                    Ok(found) => this.cameras = found,
+                    Err(error) => eprintln!("Could not list the cameras: {error}"),
+                }
+                this.listing = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Opens the cameras and screens, or folder `index`.
+    fn open_folder(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.folder = index;
+        self.selected = None;
+        if index == LIVE {
+            self.list_cameras(cx);
+        }
+        cx.notify();
     }
 
     /// Makes stills one at a time, off the UI thread.
@@ -183,12 +259,8 @@ impl OperatorWindow {
     pub(crate) fn media_picker(&self, hint: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let library = self.media_library.clone();
-        let folder_index = library.read(cx).folder.min(folders.len().saturating_sub(1));
-        let folder = folders.get(folder_index).cloned();
-        let files = folder
-            .as_ref()
-            .map(|f| library.update(cx, |l, _| l.files(f)))
-            .unwrap_or_default();
+        let (folder_index, files) = self.open_media(&folders, cx);
+        let live = folder_index == LIVE;
         let mut chips = div().flex().flex_wrap().gap_1();
         for (index, path) in folders.iter().enumerate() {
             let on = index == folder_index;
@@ -213,8 +285,7 @@ impl OperatorWindow {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.media_library.update(cx, |l, cx| {
-                            l.folder = index;
-                            cx.notify();
+                            l.open_folder(index, cx);
                         });
                     }))
                     .child(folder_name(path)),
@@ -271,7 +342,16 @@ impl OperatorWindow {
                     ),
             );
         }
-        let body = if folders.is_empty() {
+        chips = chips.child({
+            let library = library.clone();
+            crate::ui::pill("pick-live", "Cameras and screens", live)
+                .on_click(move |_, _, cx| library.update(cx, |l, cx| l.open_folder(LIVE, cx)))
+        });
+        let body = if live && files.is_empty() {
+            crate::ui::detail(NO_LIVE)
+        } else if live {
+            grid
+        } else if folders.is_empty() {
             div()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
@@ -295,12 +375,43 @@ impl OperatorWindow {
     }
 }
 
+/// What the cameras and screens page says with nothing on it.
+const NO_LIVE: &str = "No cameras found. Plug one in and click Look again.";
+
+impl OperatorWindow {
+    /// The place of the open media folder, and what is in it.
+    fn open_media(&self, folders: &[PathBuf], cx: &mut Context<Self>) -> (usize, Vec<PathBuf>) {
+        let index = self.media_library.read(cx).folder;
+        if index == LIVE {
+            let cameras = self.media_library.read(cx).cameras.clone();
+            let screens = self.outputs.read(cx).displays();
+            let files = cameras
+                .iter()
+                .map(|name| format!("{}{name}", lucerna_media::CAMERA))
+                .chain(
+                    screens
+                        .iter()
+                        .map(|d| format!("{}{}#{}", crate::media::SCREEN, d.key, d.name)),
+                )
+                .map(PathBuf::from)
+                .collect();
+            return (LIVE, files);
+        }
+        let index = index.min(folders.len().saturating_sub(1));
+        let files = folders
+            .get(index)
+            .map(|f| self.media_library.update(cx, |l, _| l.files(f)))
+            .unwrap_or_default();
+        (index, files)
+    }
+}
+
 /// A small picture of a video or image file, as BGRA pixels for GPUI, with
 /// the video's length.
 type StillPixels = (u32, u32, Vec<u8>, Option<Duration>);
 
 fn make_still(path: &Path) -> Option<StillPixels> {
-    if is_sound(path) {
+    if is_sound(path) || is_live(path) {
         return None;
     }
     if crate::media::is_image(&path.to_string_lossy()) {
@@ -342,14 +453,22 @@ fn is_sound(path: &Path) -> bool {
 
 /// What stands where a still will be, or what sound files show.
 fn waiting(path: &Path) -> gpui::AnyElement {
-    if is_sound(path) {
-        crate::icons::icon("music", 28.0, theme::mist()).into_any_element()
+    if is_sound(path) || is_live(path) {
+        let name = crate::background_bar::file_icon(&path.to_string_lossy());
+        crate::icons::icon(name, 28.0, theme::mist()).into_any_element()
     } else {
         "\u{2026}".into_any_element()
     }
 }
 
+fn is_live(path: &Path) -> bool {
+    lucerna_core::is_live(&path.to_string_lossy())
+}
+
 fn file_name(path: &Path) -> String {
+    if is_live(path) {
+        return crate::background_bar::media_name(&path.to_string_lossy());
+    }
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -370,13 +489,8 @@ impl OperatorWindow {
     /// The Media screen.
     pub(crate) fn media_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let folders = self.settings.read(cx).get().media_folders.clone();
-        let library = self.media_library.clone();
-        let folder_index = library.read(cx).folder.min(folders.len().saturating_sub(1));
+        let (folder_index, files) = self.open_media(&folders, cx);
         let folder = folders.get(folder_index).cloned();
-        let files = folder
-            .as_ref()
-            .map(|f| library.update(cx, |l, _| l.files(f)))
-            .unwrap_or_default();
         div()
             .flex_1()
             .min_h_0()
@@ -416,9 +530,7 @@ impl OperatorWindow {
                     .hover(|s| s.bg(theme::raised()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.media_library.update(cx, |l, cx| {
-                            l.folder = index;
-                            l.selected = None;
-                            cx.notify();
+                            l.open_folder(index, cx);
                         });
                     }))
                     .child(
@@ -468,6 +580,29 @@ impl OperatorWindow {
                     ),
             );
         }
+        let live = selected == LIVE;
+        let sources = div()
+            .id("media-live")
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .when(live, |d| d.bg(theme::line()))
+            .hover(|s| s.bg(theme::raised()))
+            .text_color(if live {
+                theme::soft_white()
+            } else {
+                theme::mist()
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.media_library
+                    .update(cx, |l, cx| l.open_folder(LIVE, cx));
+            }))
+            .child(crate::icons::icon("camera", 16.0, theme::mist()))
+            .child("Cameras and screens");
         let clips = crate::demo::clips_dir();
         let offer_clips = clips.is_dir()
             && !folders
@@ -484,6 +619,8 @@ impl OperatorWindow {
             .border_r_1()
             .border_color(theme::line())
             .overflow_y_scroll()
+            .child(caption("Live"))
+            .child(sources)
             .child(caption("Folders"))
             .child(list)
             .child(
@@ -528,6 +665,7 @@ impl OperatorWindow {
     ) -> Stateful<Div> {
         let library = self.media_library.clone();
         let selected = library.read(cx).selected.clone();
+        let live = library.read(cx).folder == LIVE;
         let mut grid = div().flex().flex_wrap().gap_3();
         for (index, path) in files.iter().enumerate() {
             let (image, duration, failed) = library.update(cx, |l, cx| match l.still(path, cx) {
@@ -555,7 +693,7 @@ impl OperatorWindow {
                             .h(px(CARD_WIDTH * 9.0 / 16.0))
                             .object_fit(ObjectFit::Contain),
                     ),
-                    None if failed && !is_sound(path) => d.child("No picture"),
+                    None if failed && !is_sound(path) && !is_live(path) => d.child("No picture"),
                     None => d.child(waiting(path)),
                 });
             grid = grid.child(
@@ -603,6 +741,7 @@ impl OperatorWindow {
                 files.len(),
                 if files.len() == 1 { "" } else { "s" }
             ),
+            None if live => "Cameras and screens".into(),
             None => "No folders yet".into(),
         };
         div()
@@ -661,6 +800,7 @@ impl OperatorWindow {
                     .text_color(theme::mist())
                     .child("No videos, pictures or sound files in this folder.")
             }))
+            .children((live && files.is_empty()).then(|| crate::ui::detail(NO_LIVE)))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {
@@ -730,7 +870,7 @@ impl OperatorWindow {
             return bar.child(
                 div()
                     .text_color(theme::mist())
-                    .child("Choose a video or image to use it."),
+                    .child("Choose something to use it."),
             );
         };
         let media = MediaRef {
@@ -756,7 +896,8 @@ impl OperatorWindow {
                 ),
             );
         }
-        bar = bar.child(
+        let live = media.is_live();
+        bar = bar.children((!live && !crate::media::is_image(&media.path)).then(|| {
             div()
                 .id("media-loop")
                 .flex()
@@ -784,8 +925,8 @@ impl OperatorWindow {
                         })
                         .child(if looping { "\u{2713}" } else { "" }),
                 )
-                .child("Loop"),
-        );
+                .child("Loop")
+        }));
         if let Some(target) = target {
             let index = self.selected_item;
             let for_target = media.clone();
@@ -804,7 +945,7 @@ impl OperatorWindow {
                         move |_, cx| {
                             crate::present::tooltip_view(
                                 format!(
-                                    "Put this video behind every slide of \u{201c}{target}\u{201d}. \
+                                    "Put it behind every slide of \u{201c}{target}\u{201d}. \
                                      Choose the presentation in Prepare or Present."
                                 ),
                                 cx,
@@ -832,7 +973,7 @@ impl OperatorWindow {
                 .cursor_pointer()
                 .tooltip(|_, cx| {
                     crate::present::tooltip_view(
-                        "Play this video behind the live slides now, until a slide with its own \
+                        "Show it behind the live slides now, until a slide with its own \
                          background goes live."
                             .into(),
                         cx,

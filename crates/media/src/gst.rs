@@ -16,7 +16,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video::{self as gst_video, prelude::*};
-use lucerna_core::MediaRef;
+use lucerna_core::{MediaRef, PictureFilter};
 
 use crate::{
     AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
@@ -31,12 +31,18 @@ enum AudioPath {
     /// The mixer, which has the device, fader and mute; the trim is this
     /// item's own level on its way in.
     Mixer(Mixer, Trim),
+    /// It has none (cameras, screens).
+    Silent,
 }
 
 /// Everything the appsink callback, the bus thread and the player share.
 #[derive(Default)]
 struct Shared {
     latest: Mutex<Option<Arc<VideoFrame>>>,
+    /// How frames shall look, and the last one as it came, to change it
+    /// while paused.
+    filter: Mutex<PictureFilter>,
+    raw: Mutex<Option<gst::Sample>>,
     state: Mutex<Option<PlayerState>>,
     frames: AtomicU64,
     last_cost_micros: AtomicU64,
@@ -172,6 +178,71 @@ impl GstPlayer {
         Self::build(media, AudioPath::Device(Arc::new(audio)), element)?.start(media)
     }
 
+    /// Shows a camera or a screen: `source` makes the pictures, at `size`
+    /// if it is given.
+    pub fn open_live(source: gst::Element, size: Option<gst::Caps>) -> Result<Self, OpenError> {
+        init()?;
+        let fail = |_| OpenError("could not connect the camera".into());
+        let make = |name: &str| {
+            gst::ElementFactory::make(name)
+                .build()
+                .map_err(|_| OpenError(format!("GStreamer has no {name}")))
+        };
+        let shared = Arc::new(Shared::default());
+        // Frames are shown when they come: waiting would only add delay.
+        let sink = frame_sink(&shared, false);
+        let pipeline = gst::Pipeline::new();
+        // Many cameras send JPEGs; raw pictures pass straight through.
+        let decode = make("decodebin")?;
+        let convert = make("videoconvert")?;
+        pipeline
+            .add_many([&source, &decode, &convert, sink.upcast_ref()])
+            .map_err(fail)?;
+        match size {
+            Some(size) => source.link_filtered(&decode, &size),
+            None => source.link(&decode),
+        }
+        .map_err(fail)?;
+        // Screens on Windows come as pictures on the graphics card.
+        match gst::ElementFactory::make("d3d11download").build() {
+            Ok(download) => {
+                pipeline.add(&download).map_err(fail)?;
+                gst::Element::link_many([&download, &convert, sink.upcast_ref()]).map_err(fail)?;
+                connect_decoded(&decode, &download);
+            }
+            Err(_) => {
+                convert.link(&sink).map_err(fail)?;
+                connect_decoded(&decode, &convert);
+            }
+        }
+        let bus = pipeline
+            .bus()
+            .ok_or_else(|| OpenError("GStreamer pipeline has no bus".into()))?;
+        let pipeline: gst::Element = pipeline.upcast();
+        let (bus_shared, bus_pipeline) = (shared.clone(), pipeline.downgrade());
+        let range = Range {
+            looping: false,
+            start: gst::ClockTime::ZERO,
+            end: None,
+        };
+        let bus_thread = std::thread::Builder::new()
+            .name("gst-bus".into())
+            .spawn(move || watch_bus(&bus, &bus_pipeline, &bus_shared, None, None, range))
+            .map_err(|error| OpenError(format!("could not start a thread: {error}")))?;
+        let player = Self {
+            pipeline,
+            audio: AudioPath::Silent,
+            video_sink: sink,
+            shared,
+            bus_thread: Some(bus_thread),
+        };
+        player
+            .pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| OpenError("another program may be using it".into()))?;
+        Ok(player)
+    }
+
     fn start(self, media: &MediaRef) -> Result<Self, OpenError> {
         // A start point needs the file opened (paused) first; the bus
         // thread jumps there and plays.
@@ -193,29 +264,8 @@ impl GstPlayer {
     ) -> Result<Self, OpenError> {
         let uri = uri_for(&media.path)?;
         let shared = Arc::new(Shared::default());
-
-        let sink = gst_app::AppSink::builder()
-            .caps(
-                &gst_video::VideoCapsBuilder::new()
-                    .format(gst_video::VideoFormat::Bgrx)
-                    .build(),
-            )
-            // Keep only the newest frame; the app reads at display rate.
-            .max_buffers(1)
-            .drop(true)
-            .sync(true)
-            .build();
-        let callback_shared = shared.clone();
-        sink.set_callbacks(
-            gst_app::AppSinkCallbacks::builder()
-                .new_sample(move |sink| {
-                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                    publish(&callback_shared, &sample);
-                    Ok(gst::FlowSuccess::Ok)
-                })
-                .new_preroll(|_| Ok(gst::FlowSuccess::Ok))
-                .build(),
-        );
+        *lock(&shared.filter) = media.filter;
+        let sink = frame_sink(&shared, true);
 
         let pipeline = gst::ElementFactory::make("playbin")
             .property("uri", &uri)
@@ -243,6 +293,7 @@ impl GstPlayer {
                 let (device, sync) = match &audio {
                     AudioPath::Device(device) => (Some(device.clone()), None),
                     AudioPath::Mixer(mixer, _) => (None, Some(mixer.clone())),
+                    AudioPath::Silent => (None, None),
                 };
                 move || {
                     watch_bus(
@@ -282,6 +333,38 @@ impl GstPlayer {
     }
 }
 
+fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Where a pipeline's video ends: each frame goes to `shared`. With `sync`
+/// it waits for its time, without it is shown as soon as it is there.
+fn frame_sink(shared: &Arc<Shared>, sync: bool) -> gst_app::AppSink {
+    let sink = gst_app::AppSink::builder()
+        .caps(
+            &gst_video::VideoCapsBuilder::new()
+                .format(gst_video::VideoFormat::Bgrx)
+                .build(),
+        )
+        // Keep only the newest frame; the app reads at display rate.
+        .max_buffers(1)
+        .drop(true)
+        .sync(sync)
+        .build();
+    let callback_shared = shared.clone();
+    sink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                publish(&callback_shared, &sample);
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .new_preroll(|_| Ok(gst::FlowSuccess::Ok))
+            .build(),
+    );
+    sink
+}
+
 /// Copies a sample into a tightly packed BGRA frame and publishes it.
 fn publish(shared: &Shared, sample: &gst::SampleRef) {
     let started = Instant::now();
@@ -308,6 +391,14 @@ fn publish(shared: &Shared, sample: &gst::SampleRef) {
     for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
+    *lock(&shared.raw) = Some(sample.to_owned());
+    let filter = *lock(&shared.filter);
+    let size = (width, height);
+    let (width, height, bgra) = if filter.is_none() {
+        (width, height, bgra)
+    } else {
+        crate::filtered(width, height, &bgra, &filter)
+    };
     let fps = info.fps();
     let sequence = shared.frames.fetch_add(1, Ordering::Relaxed) + 1;
     *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(VideoFrame {
@@ -317,7 +408,7 @@ fn publish(shared: &Shared, sample: &gst::SampleRef) {
         sequence,
         ready_at: Instant::now(),
     }));
-    *shared.size.lock().unwrap_or_else(|e| e.into_inner()) = Some((width, height));
+    *shared.size.lock().unwrap_or_else(|e| e.into_inner()) = Some(size);
     if fps.denom() > 0 && fps.numer() > 0 {
         *shared.fps.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(fps.numer() as f64 / fps.denom() as f64);
@@ -325,6 +416,18 @@ fn publish(shared: &Shared, sample: &gst::SampleRef) {
     shared
         .last_cost_micros
         .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+}
+
+/// Sends the pictures `decode` makes to `next`.
+fn connect_decoded(decode: &gst::Element, next: &gst::Element) {
+    let next = next.downgrade();
+    decode.connect_pad_added(move |_, pad| {
+        if let Some(input) = next.upgrade().and_then(|n| n.static_pad("sink"))
+            && !input.is_linked()
+        {
+            let _ = pad.link(&input);
+        }
+    });
 }
 
 /// Restarts the stream where it was after the audio device failed and was
@@ -545,6 +648,17 @@ impl Player for GstPlayer {
         }
     }
 
+    fn set_filter(&self, filter: PictureFilter) {
+        *lock(&self.shared.filter) = filter;
+        // Playing, the next frame shows it; paused, there is none.
+        if self.shared.state() != PlayerState::Playing {
+            let last = lock(&self.shared.raw).clone();
+            if let Some(last) = last {
+                publish(&self.shared, &last);
+            }
+        }
+    }
+
     fn set_trim(&self, trim_db: i32) {
         if let AudioPath::Mixer(_, trim) = &self.audio {
             trim.set_db(trim_db);
@@ -554,7 +668,7 @@ impl Player for GstPlayer {
     fn audio_device_missing(&self) -> bool {
         match &self.audio {
             AudioPath::Device(audio) => audio.device_missing(),
-            AudioPath::Mixer(..) => false,
+            AudioPath::Mixer(..) | AudioPath::Silent => false,
         }
     }
 
@@ -597,7 +711,7 @@ impl GstPlayer {
     fn device(&self) -> &DeviceSink {
         match &self.audio {
             AudioPath::Device(device) => device,
-            AudioPath::Mixer(..) => panic!("plays into the mixer"),
+            AudioPath::Mixer(..) | AudioPath::Silent => panic!("plays into the mixer"),
         }
     }
 }
@@ -843,6 +957,31 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         most
+    }
+
+    /// A live picture shows, and a filter changes how it looks.
+    #[test]
+    fn a_live_source_shows_and_takes_a_filter() {
+        init().expect("GStreamer starts");
+        let source = gst::ElementFactory::make("videotestsrc")
+            .property("is-live", true)
+            .build()
+            .expect("videotestsrc");
+        let size = gst::Caps::builder("video/x-raw")
+            .field("width", 640)
+            .field("height", 360)
+            .build();
+        let player = GstPlayer::open_live(source, Some(size)).expect("opens");
+        wait("pictures", || frames(&player) > 3);
+        assert_eq!(player.latest_frame().unwrap().width, 640);
+        player.set_filter(PictureFilter {
+            blur: 100,
+            ..PictureFilter::default()
+        });
+        wait("a blurred picture", || {
+            player.latest_frame().is_some_and(|f| f.width < 200)
+        });
+        assert_eq!(player.state(), PlayerState::Playing);
     }
 
     /// A start and an end point play only that part, and the end is

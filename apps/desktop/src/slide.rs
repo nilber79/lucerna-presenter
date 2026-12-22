@@ -10,8 +10,8 @@ use gpui::{
     linear_gradient, point, prelude::*, px, size,
 };
 use lucerna_core::{
-    Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit, Run,
-    Shape, ShapeKind, TextBox, VAlign,
+    Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFilter,
+    PictureFit, Run, Shape, ShapeKind, TextBox, VAlign,
 };
 
 use crate::theme;
@@ -47,7 +47,7 @@ pub enum BackdropPicture {
     /// The newest frame of a video or web page.
     Frame(Arc<RenderImage>),
     /// A still image file.
-    Image(std::path::PathBuf),
+    Image(std::path::PathBuf, PictureFilter),
 }
 
 /// A slide of the given size: its fill (black when none), then its
@@ -84,7 +84,9 @@ pub fn canvas_with_video(
     base.children(backdrop.map(|backdrop| {
         let source = match backdrop.picture {
             BackdropPicture::Frame(frame) => ImageSource::Render(frame),
-            BackdropPicture::Image(path) => crate::pictures::source(&path.to_string_lossy(), width),
+            BackdropPicture::Image(path, filter) => {
+                crate::pictures::source(&path.to_string_lossy(), width, filter)
+            }
         };
         let shade = f32::from(backdrop.dim) / 100.0;
         div()
@@ -233,13 +235,17 @@ fn draw_picture(frame: Div, picture: &Picture, w: f32, h: f32, slide_h: f32) -> 
         .rounded(px(picture.corner_radius * slide_h))
         .opacity(picture.opacity.clamp(0.0, 1.0))
         .child(
-            img(crate::pictures::source(&picture.path, inner_w))
-                .absolute()
-                .left(px(-crop.x * inner_w))
-                .top(px(-crop.y * inner_h))
-                .w(px(inner_w))
-                .h(px(inner_h))
-                .object_fit(object_fit(picture.fit)),
+            img(crate::pictures::source(
+                &picture.path,
+                inner_w,
+                PictureFilter::default(),
+            ))
+            .absolute()
+            .left(px(-crop.x * inner_w))
+            .top(px(-crop.y * inner_h))
+            .w(px(inner_w))
+            .h(px(inner_h))
+            .object_fit(object_fit(picture.fit)),
         )
 }
 

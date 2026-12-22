@@ -697,6 +697,30 @@ impl Render for DisplayNumber {
     }
 }
 
+/// Where a display is, in real pixels, for filming it.
+pub fn area(display: &DisplayInfo, cx: &App) -> lucerna_media::ScreenArea {
+    // GPUI's places are in scaled pixels; the display's own scale turns
+    // them back.
+    let scale = display.pixels.0 as f32 / f32::from(display.bounds.size.width).max(1.0);
+    let place = |v: Pixels| (f32::from(v) * scale).round() as i32;
+    lucerna_media::ScreenArea {
+        handle: if cfg!(windows) {
+            u64::from(display.id)
+        } else {
+            0
+        },
+        index: cx
+            .displays()
+            .iter()
+            .position(|d| d.id() == display.id)
+            .unwrap_or(0) as u32,
+        x: place(display.bounds.origin.x),
+        y: place(display.bounds.origin.y),
+        width: display.pixels.0,
+        height: display.pixels.1,
+    }
+}
+
 /// One line describing a display.
 pub fn describe(display: &DisplayInfo) -> String {
     let size = display.bounds.size;
@@ -714,7 +738,7 @@ pub fn describe(display: &DisplayInfo) -> String {
 
 /// Reads the displays, main display first, then the others from left to
 /// right and top to bottom.
-fn read_displays(named: &[DisplaySetting], cx: &App) -> Vec<DisplayInfo> {
+pub fn read_displays(named: &[DisplaySetting], cx: &App) -> Vec<DisplayInfo> {
     let primary = cx.primary_display().map(|d| d.id());
     let displays = cx.displays();
     let uuids: Vec<Option<String>> = displays

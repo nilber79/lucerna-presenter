@@ -3,8 +3,8 @@
 
 use lucerna_core::{
     AtEnd, Credits, Cue, Fill, Item, ItemId, ItemKind, MediaRef, NamedArrangement, PartExtra,
-    PictureFit, Presentation, PresentationId, Slide, SlideId, Song, SongDetails, SongPart,
-    Template,
+    PictureFilter, PictureFit, Presentation, PresentationId, Slide, SlideId, Song, SongDetails,
+    SongPart, Template,
 };
 use serde::{Deserialize, Serialize};
 
@@ -312,6 +312,18 @@ pub struct MediaData {
     /// How much darker it shows, in percent (version 3).
     #[serde(default, skip_serializing_if = "is_default")]
     pub dim: u8,
+    /// Brighter or darker, in percent.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub brightness: i8,
+    /// Contrast, in percent more or less.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub contrast: i8,
+    /// Strength of the colors, in percent more or less.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub saturation: i8,
+    /// Blur, in percent.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blur: u8,
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -519,6 +531,10 @@ fn media_data(media: &MediaRef, media_path: &impl Fn(&str) -> String) -> MediaDa
         }
         .into(),
         dim: media.dim,
+        brightness: media.filter.brightness,
+        contrast: media.filter.contrast,
+        saturation: media.filter.saturation,
+        blur: media.filter.blur,
     }
 }
 
@@ -540,6 +556,12 @@ fn media_ref(media: MediaData, media_path: &impl Fn(&str) -> String) -> MediaRef
             _ => PictureFit::Fill,
         },
         dim: media.dim.min(90),
+        filter: PictureFilter {
+            brightness: media.brightness.clamp(-100, 100),
+            contrast: media.contrast.clamp(-100, 100),
+            saturation: media.saturation.clamp(-100, 100),
+            blur: media.blur.min(100),
+        },
     }
     .with_trim(media.trim_db)
 }

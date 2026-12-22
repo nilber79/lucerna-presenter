@@ -9,24 +9,24 @@ use std::{
 };
 
 use gpui::{App, AppContext, Entity};
-use lucerna_core::{ElementKind, Presentation, Slide};
+use lucerna_core::{ElementKind, PictureFilter, Presentation, Slide};
 
 use crate::{document::Document, live::Live, pictures};
 
 /// How often picture files are looked at.
 const EVERY: Duration = Duration::from_secs(1);
 
-/// Picture files shown by a slide.
-fn pictures_of(slide: &Slide) -> Vec<PathBuf> {
+/// Picture files shown by a slide, and how they look.
+fn pictures_of(slide: &Slide) -> Vec<(PathBuf, PictureFilter)> {
     let on_it = slide.elements.iter().filter_map(|e| match &e.kind {
-        ElementKind::Picture(p) => Some(PathBuf::from(&p.path)),
+        ElementKind::Picture(p) => Some((PathBuf::from(&p.path), PictureFilter::default())),
         _ => None,
     });
     let behind = slide
         .background
         .iter()
         .filter(|b| crate::media::is_image(&b.path))
-        .map(|b| PathBuf::from(&b.path));
+        .map(|b| (PathBuf::from(&b.path), b.filter));
     on_it.chain(behind).collect()
 }
 
@@ -38,6 +38,7 @@ fn pictures_in_show(presentation: &Presentation) -> Vec<PathBuf> {
         .iter()
         .flat_map(|i| &i.slides)
         .flat_map(pictures_of)
+        .map(|(path, _)| path)
         .collect();
     out.sort();
     out.dedup();
@@ -49,7 +50,7 @@ fn modified(path: &PathBuf) -> Option<SystemTime> {
 }
 
 /// The pictures of the slides that may come next.
-fn coming(live: &Live) -> Vec<PathBuf> {
+fn coming(live: &Live) -> Vec<(PathBuf, PictureFilter)> {
     let snapshot = live.snapshot();
     let (Some(show), Some(cursor)) = (&snapshot.presentation, snapshot.cursor) else {
         return Vec::new();
@@ -76,8 +77,8 @@ pub fn start(document: Entity<Document>, live: Entity<Live>, cx: &mut App) {
         loop {
             cx.background_executor().timer(EVERY).await;
             cx.update(|cx| {
-                for path in coming(live.read(cx)) {
-                    pictures::get_ready(&path.to_string_lossy(), cx);
+                for (path, filter) in coming(live.read(cx)) {
+                    pictures::get_ready(&path.to_string_lossy(), filter, cx);
                 }
                 pictures::tidy(cx);
             });

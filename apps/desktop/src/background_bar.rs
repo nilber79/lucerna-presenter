@@ -27,6 +27,10 @@ pub(crate) fn file_icon(path: &str) -> &'static str {
         "music"
     } else if is_image(path) {
         "image"
+    } else if path.starts_with(lucerna_media::CAMERA) {
+        "camera"
+    } else if path.starts_with(crate::media::SCREEN) {
+        "monitor"
     } else if path.contains("://") || path.starts_with("data:") {
         "globe"
     } else {
@@ -38,6 +42,11 @@ pub(crate) fn file_icon(path: &str) -> &'static str {
 pub(crate) fn media_name(path: &str) -> String {
     if path.starts_with("data:") {
         "Built-in web page".into()
+    } else if let Some(name) = path.strip_prefix(lucerna_media::CAMERA) {
+        name.to_string()
+    } else if let Some(screen) = path.strip_prefix(crate::media::SCREEN) {
+        let name = screen.split_once('#').map_or("Screen", |(_, name)| name);
+        format!("What is on {name}")
     } else if let Some((_, rest)) = path.split_once("://") {
         rest.trim_end_matches('/').to_string()
     } else {
@@ -78,7 +87,9 @@ impl OperatorWindow {
         const WIDTH: f32 = 64.0;
         let path = std::path::PathBuf::from(&status.path);
         let web = file_icon(&status.path) == "globe";
-        let still = if web {
+        let still = if lucerna_core::is_live(&status.path) {
+            self.media.update(cx, |m, cx| m.frame(cx))
+        } else if web {
             None
         } else {
             self.media_library

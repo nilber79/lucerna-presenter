@@ -12,7 +12,8 @@ use std::{
 };
 
 use gpui::{App, Asset, ImageCacheError, ImageSource, RenderImage};
-use image::{DynamicImage, Frame, ImageDecoder, ImageReader};
+use image::{DynamicImage, Frame, ImageDecoder, ImageReader, RgbaImage};
+use lucerna_core::PictureFilter;
 
 /// Slides drawn narrower than this use a small copy.
 const SMALL: u32 = 480;
@@ -29,8 +30,11 @@ type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
 /// A picture file no bigger than some number of pixels each way.
 struct Sized;
 
+/// A file, the most pixels each way, and how it looks different.
+type Version = (PathBuf, u32, PictureFilter);
+
 impl Asset for Sized {
-    type Source = (PathBuf, u32);
+    type Source = Version;
     type Output = Loaded;
 
     #[expect(
@@ -38,14 +42,14 @@ impl Asset for Sized {
         reason = "an async fn would hold on to the app"
     )]
     fn load(
-        (path, most): Self::Source,
+        (path, most, filter): Self::Source,
         _: &mut App,
     ) -> impl Future<Output = Loaded> + Send + 'static {
-        async move { read(&path, most).map_err(|e| ImageCacheError::Asset(e.into())) }
+        async move { read(&path, most, filter).map_err(|e| ImageCacheError::Asset(e.into())) }
     }
 }
 
-fn read(path: &Path, most: u32) -> Result<Arc<RenderImage>, String> {
+fn read(path: &Path, most: u32, filter: PictureFilter) -> Result<Arc<RenderImage>, String> {
     let error = |e: image::ImageError| e.to_string();
     let mut decoder = ImageReader::open(path)
         .map_err(|e| e.to_string())?
@@ -65,15 +69,30 @@ fn read(path: &Path, most: u32) -> Result<Arc<RenderImage>, String> {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
+    if !filter.is_none() {
+        let (width, height, changed) =
+            lucerna_media::filtered(pixels.width(), pixels.height(), &pixels, &filter);
+        pixels = RgbaImage::from_raw(width, height, changed).ok_or("no room")?;
+    }
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }
 
 thread_local! {
-    /// When each whole picture was last drawn.
-    static SHOWN: RefCell<HashMap<PathBuf, Instant>> = RefCell::default();
+    /// When each version of each picture was last drawn.
+    static SHOWN: RefCell<HashMap<Version, Instant>> = RefCell::default();
 }
 
-/// Moving pictures and drawings go through GPUI's own reader.
+fn note(version: &Version) {
+    SHOWN.with_borrow_mut(|shown| match shown.get_mut(version) {
+        Some(at) => *at = Instant::now(),
+        None => {
+            shown.insert(version.clone(), Instant::now());
+        }
+    });
+}
+
+/// Moving pictures and drawings go through GPUI's own reader, which knows
+/// no filters.
 fn special(path: &Path) -> bool {
     path.extension().is_some_and(|e| {
         ["gif", "webp", "svg"]
@@ -83,20 +102,22 @@ fn special(path: &Path) -> bool {
 }
 
 /// The picture at `path` for a place `width` pixels wide.
-pub fn source(path: &str, width: f32) -> ImageSource {
+pub fn source(path: &str, width: f32, filter: PictureFilter) -> ImageSource {
     let path = PathBuf::from(path);
     if special(&path) {
         return ImageSource::from(path);
     }
+    let small_copy = (path.clone(), SMALL, filter);
+    let whole = (path, BIGGEST, filter);
     let small = width <= SMALL as f32;
     ImageSource::Custom(Arc::new(move |window, cx| {
-        let small_copy = (path.clone(), SMALL);
         if small {
+            note(&small_copy);
             return window.use_asset::<Sized>(&small_copy, cx);
         }
-        SHOWN.with_borrow_mut(|shown| shown.insert(path.clone(), Instant::now()));
+        note(&whole);
         window
-            .use_asset::<Sized>(&(path.clone(), BIGGEST), cx)
+            .use_asset::<Sized>(&whole, cx)
             // The small copy is there at once if the operator saw the
             // slide, and stands in for the moment the whole one takes.
             .or_else(|| window.get_asset::<Sized>(&small_copy, cx))
@@ -104,11 +125,12 @@ pub fn source(path: &str, width: f32) -> ImageSource {
 }
 
 /// Reads the picture at `path` so it is there when a slide needs it.
-pub fn get_ready(path: &str, cx: &mut App) {
+pub fn get_ready(path: &str, filter: PictureFilter, cx: &mut App) {
     let path = PathBuf::from(path);
     if !special(&path) {
-        SHOWN.with_borrow_mut(|shown| shown.insert(path.clone(), Instant::now()));
-        cx.fetch_asset::<Sized>(&(path, BIGGEST));
+        let whole = (path, BIGGEST, filter);
+        note(&whole);
+        cx.fetch_asset::<Sized>(&whole);
     }
 }
 
@@ -118,13 +140,17 @@ pub fn forget(path: PathBuf, cx: &mut App) {
         ImageSource::from(path).remove_asset(cx);
         return;
     }
-    SHOWN.with_borrow_mut(|shown| shown.remove(&path));
-    for size in [SMALL, BIGGEST] {
-        drop_copy((path.clone(), size), cx);
+    let versions: Vec<Version> = SHOWN.with_borrow_mut(|shown| {
+        let of_it: Vec<Version> = shown.keys().filter(|v| v.0 == path).cloned().collect();
+        shown.retain(|v, _| v.0 != path);
+        of_it
+    });
+    for version in versions {
+        drop_copy(version, cx);
     }
 }
 
-fn drop_copy(source: (PathBuf, u32), cx: &mut App) {
+fn drop_copy(source: Version, cx: &mut App) {
     // Asking starts reading a picture that isn't there; removing it right
     // after stops that again.
     let image = cx.fetch_asset::<Sized>(&source);
@@ -134,22 +160,23 @@ fn drop_copy(source: (PathBuf, u32), cx: &mut App) {
     }
 }
 
-/// Lets go of whole pictures that weren't shown for a while.
+/// Lets go of whole pictures, and ones with a filter that was tried, that
+/// weren't shown for a while.
 pub fn tidy(cx: &mut App) {
     let old = SHOWN.with_borrow_mut(|shown| {
-        let mut resting: Vec<(Instant, PathBuf)> = shown
+        let mut resting: Vec<(Instant, Version)> = shown
             .iter()
-            .filter(|(_, at)| at.elapsed() > REST)
-            .map(|(path, at)| (*at, path.clone()))
+            .filter(|(v, at)| at.elapsed() > REST && (v.1 == BIGGEST || !v.2.is_none()))
+            .map(|(version, at)| (*at, version.clone()))
             .collect();
-        resting.sort();
+        resting.sort_by_key(|(at, _)| *at);
         resting.truncate(resting.len().saturating_sub(KEEP));
-        for (_, path) in &resting {
-            shown.remove(path);
+        for (_, version) in &resting {
+            shown.remove(version);
         }
         resting
     });
-    for (_, path) in old {
-        drop_copy((path, BIGGEST), cx);
+    for (_, version) in old {
+        drop_copy(version, cx);
     }
 }

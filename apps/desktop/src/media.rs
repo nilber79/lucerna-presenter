@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Context, Entity, RenderImage, Subscription, Task};
+use gpui::{AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
 use lucerna_core::{AtEnd, MediaRef};
 use lucerna_media::{
@@ -49,6 +49,9 @@ pub struct Media {
     backend: Backend,
     current: Option<Current>,
     last_error: Option<String>,
+    /// A camera or screen being opened, and when to try again if it can't.
+    opening: Option<(String, Task<()>)>,
+    retry: Option<Instant>,
     overlay: bool,
     measure: Measure,
     /// Device, volume and mute from the app settings.
@@ -141,6 +144,13 @@ pub struct PlaylistStatus {
     pub repeat: bool,
 }
 
+/// How screens' addresses start; the display's key and, after a "#", its
+/// name follow.
+pub const SCREEN: &str = "screen://";
+
+/// How long to wait before trying a camera or screen again.
+const LIVE_RETRY: Duration = Duration::from_secs(3);
+
 /// How often Media looks for audio devices coming and going.
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -179,6 +189,7 @@ impl Media {
                 let alive = this.update(cx, |media, cx| {
                     media.tick_loop(cx);
                     media.tick_end(cx);
+                    media.tick_live(cx);
                     let animating = media.animating();
                     if animating != was_animating {
                         was_animating = animating;
@@ -208,6 +219,8 @@ impl Media {
                 .unwrap_or(Backend::Gstreamer),
             current: None,
             last_error: None,
+            opening: None,
+            retry: None,
             overlay: false,
             measure: Measure::new(),
             mixer: match Mixer::start(&output) {
@@ -451,17 +464,34 @@ impl Media {
                 current.player.set_trim(wanted.trim_db);
                 current.media.trim_db = wanted.trim_db;
             }
+            if current.media.filter != wanted.filter {
+                current.player.set_filter(wanted.filter);
+                current.sequence = None;
+                cx.notify();
+            }
             current.media = wanted.clone();
             return;
         }
-        if self.current.is_none() && wanted.is_none() {
+        if self.current.is_none() && self.opening.is_none() && wanted.is_none() {
+            self.retry = None;
+            return;
+        }
+        if let (Some((path, _)), Some(wanted)) = (&self.opening, &wanted)
+            && *path == wanted.path
+        {
             return;
         }
         if let Some(image) = self.current.take().and_then(|old| old.image) {
             cx.drop_image(image, None);
         }
         self.measure.reset();
+        self.opening = None;
+        self.retry = None;
         if let Some(media) = wanted {
+            if media.is_live() {
+                self.open_live(media, cx);
+                return;
+            }
             match lucerna_media::open(&media, self.backend, &self.route()) {
                 Ok(player) => {
                     self.last_error = None;
@@ -477,6 +507,95 @@ impl Media {
             }
         }
         cx.notify();
+    }
+
+    /// Opens a camera or a screen. Finding a camera takes a moment, so it
+    /// happens beside the show.
+    fn open_live(&mut self, media: MediaRef, cx: &mut Context<Self>) {
+        let screen = media.path.strip_prefix(SCREEN).map(|which| {
+            let (key, name) = which.split_once('#').unwrap_or((which, ""));
+            let displays = crate::outputs::read_displays(&self.setup.displays, cx);
+            displays
+                .iter()
+                .find(|d| d.key == key)
+                .or_else(|| displays.iter().find(|d| d.name == name))
+                .map(|d| crate::outputs::area(d, cx))
+        });
+        let (backend, route) = (self.backend, self.route());
+        let path = media.path.clone();
+        let open = cx.background_spawn({
+            let media = media.clone();
+            async move {
+                match screen {
+                    None => lucerna_media::open(&media, backend, &route),
+                    Some(Some(area)) => lucerna_media::open_screen(area),
+                    Some(None) => Err(lucerna_media::OpenError(
+                        "this display isn\u{2019}t connected".into(),
+                    )),
+                }
+            }
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let opened = open.await;
+            let _ = this.update(cx, |this, cx| {
+                this.opening = None;
+                match opened {
+                    Ok(player) => {
+                        // What is wanted may have changed its looks since.
+                        let media = this
+                            .wanted(cx)
+                            .filter(|w| w.same_source(&media))
+                            .unwrap_or(media);
+                        player.set_filter(media.filter);
+                        this.last_error = None;
+                        this.current = Some(Current {
+                            media,
+                            player,
+                            image: None,
+                            sequence: None,
+                            ended: false,
+                        });
+                    }
+                    Err(error) => {
+                        this.last_error = Some(format!(
+                            "{}: {error}",
+                            crate::background_bar::media_name(&media.path)
+                        ));
+                        this.retry = Some(Instant::now() + LIVE_RETRY);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.opening = Some((path, task));
+        cx.notify();
+    }
+
+    /// Opens a camera or screen again after it failed or was unplugged.
+    fn tick_live(&mut self, cx: &mut Context<Self>) {
+        if self.opening.is_some() {
+            return;
+        }
+        if let Some(current) = &self.current
+            && current.media.is_live()
+            && let PlayerState::Failed(why) = current.player.state()
+        {
+            self.last_error = Some(format!(
+                "{}: {why}",
+                crate::background_bar::media_name(&current.media.path)
+            ));
+            if let Some(image) = self.current.take().and_then(|old| old.image) {
+                cx.drop_image(image, None);
+            }
+            self.retry = Some(Instant::now() + LIVE_RETRY);
+            cx.notify();
+        }
+        if self.retry.is_some_and(|at| Instant::now() >= at) {
+            self.retry = None;
+            if let Some(media) = self.wanted(cx).filter(MediaRef::is_live) {
+                self.open_live(media, cx);
+            }
+        }
     }
 
     /// Puts `path` on the background layer, behind every slide, until a
@@ -868,7 +987,7 @@ impl Media {
     pub fn backdrop(&mut self, cx: &mut Context<Self>) -> Option<Backdrop> {
         let background = self.live.read(cx).snapshot().background.clone()?;
         let picture = if is_image(&background.path) {
-            BackdropPicture::Image(background.path.into())
+            BackdropPicture::Image(background.path.into(), background.filter)
         } else {
             BackdropPicture::Frame(self.frame(cx)?)
         };

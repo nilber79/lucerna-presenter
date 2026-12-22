@@ -692,6 +692,10 @@ pub(crate) fn note(text: &str) -> Div {
 pub(crate) fn video_tag(path: &str) -> Div {
     let label = if crate::media::is_image(path) {
         "IMAGE"
+    } else if path.starts_with(lucerna_media::CAMERA) {
+        "CAMERA"
+    } else if path.starts_with(crate::media::SCREEN) {
+        "SCREEN"
     } else if path.contains("://") || path.starts_with("data:") {
         "WEB"
     } else {

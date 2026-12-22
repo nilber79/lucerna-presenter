@@ -213,6 +213,32 @@ pub enum AtEnd {
     Clear,
 }
 
+/// Whether `path` is the address of a camera or a screen.
+pub fn is_live(path: &str) -> bool {
+    path.starts_with("camera://") || path.starts_with("screen://")
+}
+
+/// How a video or picture looks different from its file. All zero is as it
+/// is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PictureFilter {
+    /// Lighter or darker, -100 to 100 percent.
+    pub brightness: i8,
+    /// How far light and dark are apart, -100 to 100 percent.
+    pub contrast: i8,
+    /// How strong the colors are: -100 is gray, 100 three times as strong.
+    pub saturation: i8,
+    /// How blurred it is, 0 to 100 percent.
+    pub blur: u8,
+}
+
+impl PictureFilter {
+    /// Whether it changes nothing.
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A video file shown behind a slide's elements. Core only names the file;
 /// playing it is the media crate's job.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -234,6 +260,8 @@ pub struct MediaRef {
     pub fit: PictureFit,
     /// How much darker it shows, 0 to 90 percent, so words stand out.
     pub dim: u8,
+    /// How it looks different from its file.
+    pub filter: PictureFilter,
 }
 
 impl MediaRef {
@@ -261,7 +289,13 @@ impl MediaRef {
             at_end: AtEnd::Hold,
             fit: PictureFit::Fill,
             dim: 0,
+            filter: PictureFilter::default(),
         }
+    }
+
+    /// Whether it is a camera or a screen: it has no length and no end.
+    pub fn is_live(&self) -> bool {
+        is_live(&self.path)
     }
 
     /// Whether `other` plays the same thing the same way, whatever its
