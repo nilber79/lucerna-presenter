@@ -448,7 +448,7 @@ impl OperatorWindow {
                 "Stop the music",
                 music,
                 cx,
-                |_, _| {},
+                |this, cx| this.music.update(cx, |m, cx| m.stop(cx)),
             ))
             .child(clear_button(
                 "clear-timers",
@@ -488,7 +488,9 @@ impl OperatorWindow {
                     })
                     .tooltip(|_, cx| {
                         tooltip_view(
-                            "Clear everything: background, slide, messages, music and timers"
+                            "Clear everything on every screen: slide, background, messages, timers \
+                             and music. Running actions stop too. Clocks and timers on stage \
+                             keep going."
                                 .into(),
                             cx,
                         )
@@ -499,9 +501,7 @@ impl OperatorWindow {
     }
 
     pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
-        self.timers.update(cx, |t, cx| t.clear_screen(cx));
-        self.media.update(cx, |m, cx| m.clear_background(cx));
-        self.live.update(cx, |l, cx| l.apply(Command::ClearAll, cx));
+        self.sequences.update(cx, |s, cx| s.clear_everything(cx));
         cx.notify();
     }
 

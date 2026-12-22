@@ -277,7 +277,13 @@ impl Remote {
                 continue;
             }
             if let Some(step) = self.step(&action, cx) {
-                self.sequences.update(cx, |s, cx| s.carry_out(step, cx));
+                self.sequences.update(cx, |s, cx| {
+                    if step == Step::ClearAll {
+                        s.clear_everything(cx);
+                    } else {
+                        s.carry_out(step, cx);
+                    }
+                });
                 continue;
             }
             if matches!(action, Action::ClearTimers) {

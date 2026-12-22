@@ -265,7 +265,7 @@ fn on_keys(
     cx.on_action(move |run: &shortcuts::RunShortcut, cx| s.update(cx, |s, cx| s.run(run.id, cx)));
     let s = sequences.clone();
     cx.on_action(move |_: &shortcuts::ClearEverything, cx| {
-        s.update(cx, |s, cx| s.carry_out(lucerna_core::Step::ClearAll, cx));
+        s.update(cx, |s, cx| s.clear_everything(cx));
     });
     let s = sequences.clone();
     cx.on_action(move |_: &shortcuts::ClearBackground, cx| {

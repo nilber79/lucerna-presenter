@@ -7,10 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-default = ["mpv", "gstreamer"]
-# libmpv backend. Needs libmpv at build and run time (ADR-0005).
-mpv = ["dep:libmpv2-sys"]
-# GStreamer backend. Needs GStreamer 1.20+ at build and run time.
+default = ["gstreamer"]
+# Plays files, cameras and screens (ADR-0005). Needs GStreamer 1.20+ at build and run time.
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 # Web pages through Chromium (CEF) offscreen rendering. Windows and Linux
 # only for now (see src/web.rs). Adds about 200-300 MB of runtime files.
@@ -20,7 +18,6 @@ web = ["dep:cef", "gstreamer"]
 [dependencies]
 lucerna-core = { path = "../core" }
 serde_json = "1"
-libmpv2-sys = { version = "4.0.1", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }

@@ -298,6 +298,11 @@ impl MediaRef {
         is_live(&self.path)
     }
 
+    /// Whether it is a web page, a lyric video included.
+    pub fn is_web(&self) -> bool {
+        self.path.starts_with("https://") || self.path.starts_with("http://")
+    }
+
     /// Whether `other` plays the same thing the same way, whatever its
     /// trim: a trim change doesn't need the media opened again.
     pub fn same_source(&self, other: &MediaRef) -> bool {

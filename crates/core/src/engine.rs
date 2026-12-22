@@ -195,6 +195,10 @@ pub struct LiveSnapshot {
     pub cursor: Option<Cursor>,
     /// Whether the slide has been taken off the audience output.
     pub slide_cleared: bool,
+    /// Whether everything was cleared at once: then nothing of the live
+    /// slide shows anywhere, its color and the stage's words included, until
+    /// a slide is shown again.
+    pub all_cleared: bool,
     /// Whether the audience output is black.
     pub blanked: bool,
     /// The background layer: what plays behind the slides, if anything.
@@ -229,6 +233,12 @@ impl LiveSnapshot {
     /// Whether the audience has a slide in front of it (black aside).
     pub fn shows_slide(&self) -> bool {
         self.current_slide().is_some() && !self.slide_cleared
+    }
+
+    /// The live slide as the stage follows it: also while it is cleared or
+    /// black for the audience, but not once everything was cleared.
+    pub fn stage_slide(&self) -> Option<&Slide> {
+        self.current_slide().filter(|_| !self.all_cleared)
     }
 
     /// The name of the live item.
@@ -273,13 +283,15 @@ impl Engine {
         let mut next = (*self.state).clone();
         let edit = matches!(command, Command::Update(_) | Command::UpdateAt(..));
         let mut events = step(&mut next, command)?;
-        if edit && next.cursor == self.state.cursor {
+        if edit && next.all_cleared {
+            // Nothing shows, so there is nothing to follow.
+        } else if edit && next.cursor == self.state.cursor {
             // Editing the slide on screen never starts its new media: that
             // waits until the slide is shown again.
             if follow_edited_background(&mut next) {
                 events.push(Event::BackgroundChanged);
             }
-        } else if follow_background(&mut next) {
+        } else if !next.all_cleared && follow_background(&mut next) {
             events.push(Event::BackgroundChanged);
         }
         if !events.is_empty() {
@@ -356,6 +368,7 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             }
             state.cursor = Some(cursor);
             state.slide_cleared = false;
+            state.all_cleared = false;
             state.held = None;
             Ok(vec![Event::WentLive(cursor)])
         }
@@ -418,6 +431,7 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             if state.is_live() {
                 state.cursor = None;
                 state.slide_cleared = false;
+                state.all_cleared = false;
                 events.push(Event::Ended);
             }
             Ok(events)
@@ -478,10 +492,13 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             if state.held.take().is_some() {
                 events.push(Event::SlideCleared);
             }
-            if state.is_live() && !state.slide_cleared {
+            if state.is_live() && !state.all_cleared {
                 state.slide_cleared = true;
+                state.all_cleared = true;
                 events.push(Event::SlideCleared);
             }
+            // The next slide shown brings its background again.
+            state.requested_background = None;
             if state.blanked {
                 state.blanked = false;
                 events.push(Event::BlankChanged(false));
@@ -522,10 +539,22 @@ fn follow_background(state: &mut LiveSnapshot) -> bool {
     if wanted == state.requested_background {
         return false;
     }
-    state.requested_background = wanted.clone();
+    let before = std::mem::replace(&mut state.requested_background, wanted.clone());
     match wanted {
         Some(media) if state.background.as_ref() != Some(&media) => {
             state.background = Some(media);
+            true
+        }
+        // A web page or a lyric video is the slide's own: it goes with it.
+        None if before.as_ref().is_some_and(|before| {
+            before.is_web()
+                && state
+                    .background
+                    .as_ref()
+                    .is_some_and(|b| b.same_source(before))
+        }) =>
+        {
+            state.background = None;
             true
         }
         _ => false,
@@ -552,6 +581,7 @@ fn move_to(state: &mut LiveSnapshot, to: Cursor) -> Result<Vec<Event>, EngineErr
         // Showing the same slide again brings back a cleared background.
         state.requested_background = None;
     }
+    state.all_cleared = false;
     if state.slide_cleared {
         state.slide_cleared = false;
         events.push(Event::SlideRestored);
@@ -1051,9 +1081,41 @@ mod layer_tests {
         assert!(snapshot.slide_cleared);
         assert!(!snapshot.blanked);
         assert_eq!(snapshot.cursor, Some(Cursor::new(0, 0)));
+        assert!(snapshot.stage_slide().is_none());
+        // Pressed again, nothing changes.
+        assert!(engine.apply(Command::ClearAll).unwrap().is_empty());
+        // The next slide comes back whole.
         engine.apply(Command::Next).unwrap();
-        assert!(!engine.snapshot().slide_cleared);
-        assert_eq!(background(&engine), None);
+        let snapshot = engine.snapshot();
+        assert!(!snapshot.slide_cleared && !snapshot.all_cleared);
+        assert_eq!(
+            snapshot.background,
+            snapshot.current_slide().unwrap().background
+        );
+    }
+
+    #[test]
+    fn a_web_page_goes_with_its_slide() {
+        let mut page = Slide::text(1, "");
+        page.background = Some(MediaRef::once("https://example.com/setlist"));
+        let show = Presentation::new(
+            3,
+            "Web",
+            vec![
+                Item::new(1, "Page", vec![page, Slide::text(2, "words")]),
+                Item::new(2, "Other", vec![Slide::text(3, "more")]),
+            ],
+        );
+        let mut engine = Engine::new();
+        engine.apply(Command::Load(show)).unwrap();
+        for away in [Cursor::new(0, 1), Cursor::new(1, 0)] {
+            engine
+                .apply(Command::GoLive(Some(Cursor::new(0, 0))))
+                .unwrap();
+            assert!(background(&engine).is_some());
+            engine.apply(Command::GoTo(away)).unwrap();
+            assert_eq!(background(&engine), None);
+        }
     }
 
     #[test]

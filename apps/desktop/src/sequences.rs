@@ -150,7 +150,20 @@ impl Sequences {
         cx.notify();
     }
 
-    /// Stops a running sequence where it is.
+    /// Stops every running sequence where it is.
+    fn stop_all(&mut self) {
+        self.runs.clear();
+    }
+
+    /// Clears every screen and stops the music. Running sequences stop too:
+    /// one halfway would put things back.
+    pub fn clear_everything(&mut self, cx: &mut Context<Self>) {
+        self.stop_all();
+        self.carry_out(Step::ClearAll, cx);
+        cx.notify();
+    }
+
+    /// Stops a sequence where it is.
     pub fn stop(&mut self, id: u32, cx: &mut Context<Self>) {
         self.runs.remove(&id);
         cx.notify();

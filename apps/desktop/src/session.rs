@@ -29,6 +29,7 @@ struct Session {
     at: Option<(usize, usize)>,
     black: bool,
     cleared: bool,
+    all_cleared: bool,
     /// The background, if it isn't the slide's own: its path and whether
     /// it loops.
     background: Option<(String, bool)>,
@@ -84,6 +85,7 @@ fn look(parts: &Parts, cx: &App) -> Session {
         at: snapshot.cursor.map(|c| (c.item, c.slide)),
         black: snapshot.blanked,
         cleared: snapshot.slide_cleared,
+        all_cleared: snapshot.all_cleared,
         background: background
             .filter(|b| Some(*b) != own)
             .map(|b| (b.path.clone(), b.looping)),
@@ -166,7 +168,9 @@ pub fn put_back(parts: &Parts, cx: &mut App) -> bool {
         } else if session.no_background {
             live.apply(Command::SetBackground(None), cx);
         }
-        if session.cleared {
+        if session.all_cleared {
+            live.apply(Command::ClearAll, cx);
+        } else if session.cleared {
             live.apply(Command::ClearSlide, cx);
         }
         if session.black {

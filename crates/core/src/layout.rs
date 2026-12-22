@@ -276,7 +276,10 @@ impl BoxContent {
     /// The words a text box shows for `snapshot`; `None` for boxes that
     /// don't show words (slides, clock).
     pub fn text(&self, snapshot: &LiveSnapshot) -> Option<String> {
-        let presentation = snapshot.presentation.as_deref();
+        let presentation = snapshot
+            .presentation
+            .as_deref()
+            .filter(|_| !snapshot.all_cleared);
         let slide_at = |cursor: Option<crate::engine::Cursor>| {
             let (presentation, cursor) = (presentation?, cursor?);
             presentation.slide(cursor.item, cursor.slide)
@@ -284,7 +287,7 @@ impl BoxContent {
         match self {
             BoxContent::CurrentText { text_box } => Some(fill(
                 &snapshot
-                    .current_slide()
+                    .stage_slide()
                     .map(|s| slide_text(s, *text_box))
                     .unwrap_or_default(),
                 &snapshot.variables,
@@ -297,7 +300,7 @@ impl BoxContent {
             )),
             BoxContent::Notes => Some(fill(
                 &snapshot
-                    .current_slide()
+                    .stage_slide()
                     .map(|s| s.stage_notes.clone())
                     .unwrap_or_default(),
                 &snapshot.variables,
@@ -312,6 +315,7 @@ impl BoxContent {
                         item.slides.len()
                     )
                 }
+                _ if snapshot.all_cleared => String::new(),
                 _ => snapshot.item_name().unwrap_or_default().to_string(),
             }),
             BoxContent::AudienceStatus => Some(

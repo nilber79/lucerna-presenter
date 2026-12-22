@@ -28,13 +28,13 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
-      - name: Linux libraries for GPUI, libmpv, GStreamer and Chromium
+      - name: Linux libraries for GPUI, GStreamer and Chromium
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
-            libmpv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
             ninja-build xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
             libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libasound2t64
@@ -43,19 +43,13 @@ jobs:
         with:
           path: ${{ env.CEF_PATH }}
           key: cef-158.1.1-${{ runner.os }}
-      - name: libmpv and GStreamer (macOS)
+      - name: GStreamer (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install mpv gstreamer
+          brew install gstreamer
           echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
-      - name: libmpv (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
       - name: GStreamer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -106,11 +100,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: libmpv
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/get-libmpv-windows.ps1 -Dest "${{ runner.temp }}\mpv"
       - name: GStreamer
         shell: pwsh
         run: scripts/get-gstreamer-windows.ps1
@@ -132,7 +121,6 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item target/release/lucerna.exe package/
-          Copy-Item $env:LIBMPV_DLL package/
           # GStreamer: its libraries beside the app, its plugins and plugin
           # scanner in package/gstreamer (the app points GStreamer there).
           Copy-Item "$env:GSTREAMER_ROOT\bin\*.dll" package/

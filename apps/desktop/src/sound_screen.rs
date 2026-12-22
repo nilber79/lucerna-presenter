@@ -108,7 +108,6 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get().clone();
         let media = self.media.read(cx);
         let has_mixer = media.mixer().is_some();
-        let mpv = media.backend() == lucerna_media::Backend::Mpv;
         let listed = media.devices().map(<[AudioDevice]>::to_vec);
 
         let mut sources = div().flex().gap_2();
@@ -130,11 +129,6 @@ impl OperatorWindow {
         if !has_mixer {
             warnings = warnings.child(note(
                 "The mixer didn't start, so sound plays straight to the Main device.",
-            ));
-        }
-        if mpv {
-            warnings = warnings.child(note(
-                "The libmpv engine plays straight to the Main device, past the mixer. Choose GStreamer under Media to use the mixer.",
             ));
         }
         if listed.is_none() {

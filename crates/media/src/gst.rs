@@ -1,6 +1,5 @@
 //! GStreamer backend: `playbin` decodes and plays the audio; its video goes
-//! to an `appsink` that hands us BGRA frames in memory, the same path the
-//! libmpv backend uses, so the two compare like for like (M3 step 2).
+//! to an `appsink` that hands us BGRA frames in memory.
 
 use std::{
     path::Path,

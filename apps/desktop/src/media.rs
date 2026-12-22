@@ -18,8 +18,8 @@ use gpui::{AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use image::{Frame, RgbaImage};
 use lucerna_core::{AtEnd, MediaRef};
 use lucerna_media::{
-    AudioDevice, AudioOutput, AudioRoute, Backend, MIXES, Meter, MixOutput, Mixer, Player,
-    PlayerState, PlayerStats, SourceKind, StripLevel,
+    AudioDevice, AudioOutput, AudioRoute, MIXES, Meter, MixOutput, Mixer, Player, PlayerState,
+    PlayerStats, SourceKind, StripLevel,
 };
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting, Settings};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -46,7 +46,6 @@ const WINDOW: Duration = Duration::from_secs(1);
 /// The live background player and the image made from its newest frame.
 pub struct Media {
     live: Entity<Live>,
-    backend: Backend,
     current: Option<Current>,
     last_error: Option<String>,
     /// A camera or screen being opened, and when to try again if it can't.
@@ -258,10 +257,6 @@ impl Media {
         });
         let mut media = Self {
             live,
-            backend: Backend::available()
-                .first()
-                .copied()
-                .unwrap_or(Backend::Gstreamer),
             current: None,
             last_error: None,
             opening: None,
@@ -538,7 +533,7 @@ impl Media {
                 self.open_live(media, cx);
                 return;
             }
-            match lucerna_media::open(&media, self.backend, &self.route()) {
+            match lucerna_media::open(&media, &self.route()) {
                 Ok(player) => {
                     self.last_error = None;
                     self.current = Some(Current {
@@ -567,13 +562,13 @@ impl Media {
                 .or_else(|| displays.iter().find(|d| d.name == name))
                 .map(|d| crate::outputs::area(d, cx))
         });
-        let (backend, route) = (self.backend, self.route());
+        let route = self.route();
         let path = media.path.clone();
         let open = cx.background_spawn({
             let media = media.clone();
             async move {
                 match screen {
-                    None => lucerna_media::open(&media, backend, &route),
+                    None => lucerna_media::open(&media, &route),
                     Some(Some(area)) => lucerna_media::open_screen(area),
                     Some(None) => Err(lucerna_media::OpenError(
                         "this display isn\u{2019}t connected".into(),
@@ -673,24 +668,6 @@ impl Media {
             live.apply(lucerna_core::Command::SetBackground(media), cx);
         });
         self.sync(cx);
-    }
-
-    /// The backend new videos play with.
-    pub fn backend(&self) -> Backend {
-        self.backend
-    }
-
-    /// Switches backend, restarting the current video with it.
-    pub fn set_backend(&mut self, backend: Backend, cx: &mut Context<Self>) {
-        if backend == self.backend {
-            return;
-        }
-        self.backend = backend;
-        if let Some(image) = self.current.take().and_then(|old| old.image) {
-            cx.drop_image(image, None);
-        }
-        self.sync(cx);
-        cx.notify();
     }
 
     /// Shows a web address behind every slide, like an opened video. Text
@@ -1169,18 +1146,15 @@ impl Media {
             ms(m.last_latency)
         ));
         lines.push(format!("App CPU: {}", m.cpu()));
-        lines.push(sound_path(self.mixer.as_ref(), self.backend));
+        lines.push(sound_path(self.mixer.as_ref()));
         lines
     }
 }
 
 /// How sound travels, for the overlay: through the mixer (and how long
 /// video is held back to stay in step), or straight to the device.
-fn sound_path(mixer: Option<&Mixer>, backend: Backend) -> String {
+fn sound_path(mixer: Option<&Mixer>) -> String {
     match mixer {
-        Some(_) if backend == Backend::Mpv => {
-            "Sound: libmpv plays straight to the device (not through the mixer)".into()
-        }
         Some(mixer) => format!(
             "Sound: through the mixer ({:.0} ms); video held back {:.0} ms to match",
             ms(mixer.delay()),

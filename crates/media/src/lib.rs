@@ -42,8 +42,6 @@ pub use audio::{MAX_VOLUME, output_devices};
 mod thumbnail;
 #[cfg(feature = "gstreamer")]
 pub use thumbnail::{Thumbnail, thumbnail};
-#[cfg(feature = "mpv")]
-mod mpv;
 #[cfg(all(feature = "web", not(target_os = "macos")))]
 pub mod web;
 
@@ -120,7 +118,7 @@ pub enum AudioRoute {
 
 impl AudioRoute {
     /// The device, volume and mute this route ends at, for players that
-    /// can't feed the mixer (libmpv).
+    /// can't feed the mixer.
     pub fn output(&self) -> AudioOutput {
         match self {
             AudioRoute::Device(output) => output.clone(),
@@ -162,40 +160,9 @@ pub struct PlayerStats {
     pub last_frame_cost: Duration,
     /// Size of the video, if known.
     pub video_size: Option<(u32, u32)>,
-    /// The video decoding in use, as the backend names it: libmpv's
-    /// hardware decoder ("no" for software), or GStreamer's decoder element.
+    /// The video decoding in use, by the name of GStreamer's
+    /// decoder element.
     pub hardware_decoding: Option<String>,
-}
-
-/// A media backend to choose from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backend {
-    /// libmpv (mpv's library).
-    Mpv,
-    /// GStreamer's playbin.
-    Gstreamer,
-}
-
-impl Backend {
-    /// Backends compiled into this build.
-    pub fn available() -> Vec<Backend> {
-        [
-            // GStreamer first: it is the default engine (ADR-0005).
-            #[cfg(feature = "gstreamer")]
-            Backend::Gstreamer,
-            #[cfg(feature = "mpv")]
-            Backend::Mpv,
-        ]
-        .to_vec()
-    }
-
-    /// Name for the operator.
-    pub fn label(self) -> &'static str {
-        match self {
-            Backend::Mpv => "libmpv",
-            Backend::Gstreamer => "GStreamer",
-        }
-    }
 }
 
 /// Plays one file. Dropping a player stops it and frees its resources.
@@ -296,33 +263,23 @@ pub fn sign_in() -> Result<(), OpenError> {
 }
 
 /// Opens `media` and starts playing it: web pages through Chromium,
-/// anything else with `backend`.
-pub fn open(
-    media: &MediaRef,
-    backend: Backend,
-    route: &AudioRoute,
-) -> Result<Box<dyn Player>, OpenError> {
-    #[cfg(feature = "gstreamer")]
-    if let Some(name) = media.path.strip_prefix(CAMERA) {
-        let (source, size) = live::camera(name)?;
-        return gst::GstPlayer::open_live(source, size).map(|p| Box::new(p) as Box<dyn Player>);
-    }
+/// anything else through GStreamer.
+pub fn open(media: &MediaRef, route: &AudioRoute) -> Result<Box<dyn Player>, OpenError> {
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     if web::is_web(media) {
         return web::WebPage::open(media, route).map(|p| Box::new(p) as Box<dyn Player>);
     }
-    match backend {
-        #[cfg(feature = "mpv")]
-        Backend::Mpv => {
-            mpv::MpvPlayer::open(media, &route.output()).map(|p| Box::new(p) as Box<dyn Player>)
+    #[cfg(feature = "gstreamer")]
+    {
+        if let Some(name) = media.path.strip_prefix(CAMERA) {
+            let (source, size) = live::camera(name)?;
+            return gst::GstPlayer::open_live(source, size).map(|p| Box::new(p) as Box<dyn Player>);
         }
-        #[cfg(not(feature = "mpv"))]
-        Backend::Mpv => Err(OpenError("this build has no libmpv backend".into())),
-        #[cfg(feature = "gstreamer")]
-        Backend::Gstreamer => {
-            gst::GstPlayer::open(media, route).map(|p| Box::new(p) as Box<dyn Player>)
-        }
-        #[cfg(not(feature = "gstreamer"))]
-        Backend::Gstreamer => Err(OpenError("this build has no GStreamer backend".into())),
+        gst::GstPlayer::open(media, route).map(|p| Box::new(p) as Box<dyn Player>)
+    }
+    #[cfg(not(feature = "gstreamer"))]
+    {
+        let _ = route;
+        Err(OpenError(format!("this build can't play {}", media.path)))
     }
 }

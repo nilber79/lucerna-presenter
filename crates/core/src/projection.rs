@@ -83,7 +83,7 @@ impl AudienceView {
             _ => None,
         };
         let fill = match snapshot.current_slide() {
-            Some(slide) if !snapshot.blanked => slide.fill,
+            Some(slide) if !snapshot.blanked && !snapshot.all_cleared => slide.fill,
             _ => None,
         };
         AudienceView {
@@ -147,6 +147,9 @@ impl StageView {
         else {
             return StageView::default();
         };
+        if snapshot.all_cleared {
+            return StageView::default();
+        }
         let at = |c: Cursor| {
             presentation
                 .slide(c.item, c.slide)
