@@ -744,10 +744,12 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) {
         self.ui.field = Some(field);
-        self.field_editor.update(cx, |e, cx| e.set_text(value, cx));
+        self.field_editor.update(cx, |e, cx| {
+            e.set_text(value, cx);
+            e.select_everything(cx);
+        });
         let handle = self.field_editor.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
-        window.dispatch_action(Box::new(crate::text_edit::SelectAll), cx);
         cx.notify();
     }
 

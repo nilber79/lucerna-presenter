@@ -24,7 +24,7 @@ fn fade_label(ms: u32) -> String {
 }
 
 /// The title of a part of the screen, what it is for, and its buttons.
-fn title(name: &'static str, about: &'static str) -> Div {
+pub(crate) fn title(name: &'static str, about: &'static str) -> Div {
     div()
         .flex()
         .items_center()

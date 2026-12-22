@@ -762,7 +762,7 @@ pub(crate) fn button(
     let (bg, fg, border): (Hsla, Hsla, Hsla) = if highlighted {
         (theme::warm_gold(), theme::ink(), theme::warm_gold())
     } else {
-        (theme::deep_navy(), theme::soft_white(), theme::slate())
+        (theme::raised(), theme::soft_white(), theme::line_strong())
     };
     div()
         .id(id)
@@ -775,7 +775,13 @@ pub(crate) fn button(
         .text_color(fg)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(move |style| style.border_color(theme::gold_light()))
+        .hover(move |style| {
+            style.border_color(if highlighted {
+                theme::gold_light()
+            } else {
+                theme::mist()
+            })
+        })
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(label)
         .into_any_element()

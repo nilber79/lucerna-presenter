@@ -928,7 +928,7 @@ impl Media {
         if media_loop.paused.is_some() {
             return;
         }
-        let done = if is_image(&media_loop.item.path) {
+        let done = if endless(&media_loop.item) {
             media_loop.up_for() >= media_loop.seconds()
         } else {
             self.current.as_ref().is_some_and(|c| {
@@ -992,8 +992,9 @@ impl Media {
                 repeat: l.playlist.repeats(),
             });
         let still = is_image(&background.path);
+        let timed = still || (playlist.is_some() && endless(&background));
         let player = self.current.as_ref().map(|c| &c.player);
-        let (at, length) = if still {
+        let (at, length) = if timed {
             match &self.media_loop {
                 Some(l) if playlist.is_some() => (Some(l.up_for()), Some(l.seconds())),
                 _ => (None, None),
@@ -1313,6 +1314,14 @@ pub fn seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// Whether something in a playlist has no end of its own, so its time is
+/// set like a picture's.
+fn endless(media: &MediaRef) -> bool {
+    is_image(&media.path)
+        || media.is_live()
+        || (crate::web_pages::is_web(&media.path) && !lucerna_media::is_lyric_video(&media.path))
 }
 
 /// Whether `path` names a still image, which outputs draw without a player.

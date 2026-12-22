@@ -155,21 +155,23 @@ impl OperatorWindow {
                     .items_center()
                     .justify_between()
                     .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::mist())
-                            .child("SOUND"),
+                        crate::outputs_screen::title(
+                            "Sound",
+                            "How loud each kind of sound is, and which devices it plays on.",
+                        )
+                        .flex_1(),
                     )
-                    .child(action_button(
-                        "device-refresh",
-                        "Look for devices again",
-                        false,
-                        {
-                            let media = self.media.clone();
-                            move |cx| media.update(cx, |m, cx| m.refresh_devices(cx))
-                        },
-                    )),
+                    .child(
+                        crate::ui::push_button(
+                            "device-refresh",
+                            Some("refresh-cw"),
+                            "Look for devices again",
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.media.update(cx, |m, cx| m.refresh_devices(cx))
+                        })),
+                    ),
             )
             .child(warnings)
             .child(desk)
@@ -542,7 +544,7 @@ impl OperatorWindow {
                     theme::slate()
                 })
                 .cursor_pointer()
-                .hover(|s| s.border_color(theme::gold_light()))
+                .hover(|s| s.border_color(theme::mist()))
                 .tooltip(move |_, cx| {
                     tooltip_view(
                         format!("Choose the device {} plays on", mix_name(index)),
@@ -624,7 +626,7 @@ impl OperatorWindow {
                 .text_size(px(11.0))
                 .text_color(theme::mist())
                 .cursor_pointer()
-                .hover(|s| s.border_color(theme::gold_light()))
+                .hover(|s| s.border_color(theme::mist()))
                 .tooltip(move |_, cx| {
                     tooltip_view(
                         format!(
@@ -1041,12 +1043,7 @@ fn group(title: &'static str, strips: Div) -> Div {
         .flex()
         .flex_col()
         .gap_2()
-        .child(
-            div()
-                .text_size(px(11.0))
-                .text_color(theme::slate())
-                .child(title.to_uppercase()),
-        )
+        .child(crate::ui::heading(title))
         .child(strips)
 }
 
@@ -1099,7 +1096,7 @@ fn desk_button(
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|s| s.border_color(theme::gold_light()))
+        .hover(|s| s.border_color(theme::mist()))
         .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
         .on_click(move |_, _, cx| run(cx))
         .child(label)

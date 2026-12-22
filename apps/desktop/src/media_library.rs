@@ -18,9 +18,8 @@ use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
 use crate::{
     operator::OperatorWindow,
-    present::caption,
     theme,
-    ui::{Field, push_button},
+    ui::{Field, heading, push_button},
 };
 
 /// File types the library lists besides sound: videos, then pictures.
@@ -656,9 +655,9 @@ impl OperatorWindow {
             .border_r_1()
             .border_color(theme::line())
             .overflow_y_scroll()
-            .child(caption("Sources"))
+            .child(heading("Sources"))
             .child(sources)
-            .child(caption("Folders"))
+            .child(heading("Folders"))
             .child(list)
             .child(
                 div()
@@ -854,7 +853,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(caption("Playback tests"))
+                    .child(heading("Playback tests"))
                     .child(self.video(cx))
             }))
     }

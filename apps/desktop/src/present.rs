@@ -615,14 +615,6 @@ pub(crate) fn describe_slide(presentation: &lucerna_core::Presentation, c: Curso
     }
 }
 
-pub(crate) fn caption(text: &'static str) -> Div {
-    div()
-        .text_size(px(11.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::mist())
-        .child(text.to_uppercase())
-}
-
 /// A small "i" that explains the thing beside it when the pointer rests on
 /// it, so instructions stay out of the way.
 pub(crate) fn info(id: &'static str, text: &'static str) -> Stateful<Div> {
