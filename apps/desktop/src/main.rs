@@ -17,6 +17,7 @@ mod file_actions;
 mod folders;
 mod fonts;
 mod icons;
+mod imports;
 mod layout_view;
 mod layouts;
 mod library_lists;
@@ -32,6 +33,7 @@ mod output_window;
 mod outputs;
 mod outputs_screen;
 mod picture_watch;
+mod pictures;
 #[cfg(windows)]
 mod platform_windows;
 mod prepare;
@@ -111,7 +113,7 @@ fn main() {
             let document =
                 cx.new(|cx| Document::new(live.clone(), settings.clone(), presentation, cx));
             let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
-            picture_watch::start(document.clone(), cx);
+            picture_watch::start(document.clone(), live.clone(), cx);
             variables::load(&live, &settings, cx);
             let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
             let outputs = cx.new(|cx| {

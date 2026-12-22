@@ -8,30 +8,37 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use gpui::{App, AppContext, Entity, ImageSource};
-use lucerna_core::{ElementKind, Presentation};
+use gpui::{App, AppContext, Entity};
+use lucerna_core::{ElementKind, Presentation, Slide};
 
-use crate::document::Document;
+use crate::{document::Document, live::Live, pictures};
 
 /// How often picture files are looked at.
 const EVERY: Duration = Duration::from_secs(1);
 
+/// Picture files shown by a slide.
+fn pictures_of(slide: &Slide) -> Vec<PathBuf> {
+    let on_it = slide.elements.iter().filter_map(|e| match &e.kind {
+        ElementKind::Picture(p) => Some(PathBuf::from(&p.path)),
+        _ => None,
+    });
+    let behind = slide
+        .background
+        .iter()
+        .filter(|b| crate::media::is_image(&b.path))
+        .map(|b| PathBuf::from(&b.path));
+    on_it.chain(behind).collect()
+}
+
 /// Picture files shown by a presentation: pictures on slides and picture
 /// backgrounds.
-fn pictures(presentation: &Presentation) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    for slide in presentation.items.iter().flat_map(|i| &i.slides) {
-        for e in &slide.elements {
-            if let ElementKind::Picture(p) = &e.kind {
-                out.push(PathBuf::from(&p.path));
-            }
-        }
-        if let Some(b) = &slide.background
-            && crate::media::is_image(&b.path)
-        {
-            out.push(PathBuf::from(&b.path));
-        }
-    }
+fn pictures_in_show(presentation: &Presentation) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = presentation
+        .items
+        .iter()
+        .flat_map(|i| &i.slides)
+        .flat_map(pictures_of)
+        .collect();
     out.sort();
     out.dedup();
     out
@@ -41,13 +48,40 @@ fn modified(path: &PathBuf) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// Starts watching the pictures of `document`'s presentation.
-pub fn start(document: Entity<Document>, cx: &mut App) {
+/// The pictures of the slides that may come next.
+fn coming(live: &Live) -> Vec<PathBuf> {
+    let snapshot = live.snapshot();
+    let (Some(show), Some(cursor)) = (&snapshot.presentation, snapshot.cursor) else {
+        return Vec::new();
+    };
+    let Some(item) = show.items.get(cursor.item) else {
+        return Vec::new();
+    };
+    let before = cursor.slide.checked_sub(1).and_then(|s| item.slides.get(s));
+    let after = snapshot
+        .next_cursor()
+        .and_then(|n| show.slide(n.item, n.slide));
+    [before, after]
+        .into_iter()
+        .flatten()
+        .flat_map(pictures_of)
+        .collect()
+}
+
+/// Starts watching the pictures of `document`'s presentation, and keeps
+/// those `live` shows next ready.
+pub fn start(document: Entity<Document>, live: Entity<Live>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut seen: HashMap<PathBuf, Option<SystemTime>> = HashMap::new();
         loop {
             cx.background_executor().timer(EVERY).await;
-            let paths = cx.read_entity(&document, |d, _| pictures(d.presentation()));
+            cx.update(|cx| {
+                for path in coming(live.read(cx)) {
+                    pictures::get_ready(&path.to_string_lossy(), cx);
+                }
+                pictures::tidy(cx);
+            });
+            let paths = cx.read_entity(&document, |d, _| pictures_in_show(d.presentation()));
             // Looking at the files happens off the main thread.
             let times: Vec<(PathBuf, Option<SystemTime>)> = cx
                 .background_executor()
@@ -68,7 +102,7 @@ pub fn start(document: Entity<Document>, cx: &mut App) {
             if !changed.is_empty() {
                 cx.update(|cx| {
                     for path in changed {
-                        ImageSource::from(path).remove_asset(cx);
+                        pictures::forget(path, cx);
                     }
                     cx.refresh_windows();
                 });

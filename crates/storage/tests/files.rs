@@ -233,3 +233,34 @@ fn library_presentations_save_list_rename_and_open() {
     let opened = library::find(dir.path(), "abc").unwrap();
     assert_eq!(opened, song);
 }
+
+#[test]
+fn many_presentations_come_in_at_once_and_only_once() {
+    use lucerna_core::{Item, Song, SongPart};
+    use lucerna_storage::library;
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let song = |id: &str, name: &str, words: &str| {
+        let mut item = Item::song(1, name, Song::new(vec![SongPart::new("Verse 1", words)]));
+        item.library_id = Some(id.into());
+        item
+    };
+    let songs = [
+        song("a", "First Light", "One bright\nmorning"),
+        song("b", "First Light", "Other words"),
+        song("c", "first light", "one  bright\nMorning"),
+    ];
+    let (added, before) = library::add_new(folder.path(), &songs).expect("they are saved");
+    assert_eq!((added.len(), before), (2, 1));
+    let (added, before) = library::add_new(folder.path(), &songs).expect("nothing new");
+    assert_eq!((added.len(), before), (0, 3));
+    let list = library::list(folder.path());
+    assert_eq!(list.len(), 2);
+    let ranks = |query: &str| {
+        list.iter()
+            .filter_map(|e| e.rank(query))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ranks("light first"), [0, 0]);
+    assert_eq!(ranks("bright morning"), [2]);
+    assert_eq!(ranks("light other"), [3]);
+}

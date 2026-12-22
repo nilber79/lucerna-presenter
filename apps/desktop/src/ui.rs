@@ -33,6 +33,8 @@ pub(crate) enum Popover {
     Playlists,
     /// Every tag, to rename or delete.
     Tags,
+    /// Bringing in files from other programs.
+    Import,
 }
 
 /// The tabs at the bottom right of Present.
@@ -118,6 +120,8 @@ pub(crate) struct UiState {
     pub(crate) sure: Option<String>,
     /// The calendar's month, as months from this one; `None` for the table.
     pub calendar: Option<i32>,
+    /// What the import box shows.
+    pub(crate) import: crate::imports::ImportState,
     /// The field being typed in.
     pub field: Option<Field>,
 }
@@ -505,6 +509,7 @@ impl OperatorWindow {
             Popover::AddRow => self.add_row_menu(cx),
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),
+            Popover::Import => self.import_popover(cx),
         };
         Some(
             div()

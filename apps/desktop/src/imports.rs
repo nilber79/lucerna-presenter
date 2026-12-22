@@ -1,0 +1,314 @@
+//! Bringing in songs and presentations from other programs: files are read
+//! on another thread, what is new goes into the library, and a box says
+//! what came of it.
+
+use std::path::{Path, PathBuf};
+
+use gpui::{Context, Div, div, prelude::*, px};
+use lucerna_core::Item;
+use lucerna_import::decks;
+use lucerna_storage::library;
+
+use crate::{
+    folders,
+    operator::OperatorWindow,
+    theme,
+    ui::{Popover, detail, float, heading, menu_row, push_button},
+};
+
+/// What the import box shows.
+#[derive(Debug, Clone, Default)]
+pub(crate) enum ImportState {
+    /// The choices.
+    #[default]
+    Start,
+    /// Files are being read.
+    Working,
+    /// What came of it.
+    Done(Outcome),
+}
+
+/// What came of an import.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Outcome {
+    /// The library files of what was added.
+    added: Vec<PathBuf>,
+    /// How many were in the library before.
+    before: usize,
+    /// Files that gave nothing, and why.
+    skipped: Vec<(String, String)>,
+}
+
+/// What to make of PowerPoint files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decks {
+    /// A picture of every page: looks exactly the same.
+    Pictures,
+    /// Ordinary slides: can be changed.
+    Slides,
+}
+
+/// Where the pictures of a deck go: a folder of their own in the library.
+fn deck_folder(path: &Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Slides".into());
+    let parent = folders::library().join("Slides");
+    let mut folder = parent.join(&stem);
+    let mut n = 2;
+    while folder.exists() {
+        folder = parent.join(format!("{stem} ({n})"));
+        n += 1;
+    }
+    folder
+}
+
+/// Reads `paths` and adds what is new to the library.
+fn bring_in(paths: Vec<PathBuf>, how: Decks) -> Outcome {
+    let (decks, others): (Vec<_>, Vec<_>) = paths
+        .into_iter()
+        .partition(|p| p.is_file() && decks::is_deck(p));
+    let mut out = Outcome::default();
+    let mut items: Vec<Item> = Vec::new();
+    for deck in decks {
+        let folder = deck_folder(&deck);
+        let editable = how == Decks::Slides
+            && deck
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("pptx") || e.eq_ignore_ascii_case("ppsx"));
+        let read = if editable {
+            decks::as_slides(&deck, &folder)
+        } else {
+            decks::as_pictures(&deck, &folder)
+        };
+        match read {
+            Ok(item) => items.push(item),
+            Err(why) => {
+                // Only what this import made; it goes if it is empty or
+                // half done.
+                let _ = std::fs::remove_dir_all(&folder);
+                let name = deck.file_name().unwrap_or_default().to_string_lossy();
+                out.skipped.push((name.into_owned(), why));
+            }
+        }
+    }
+    if !others.is_empty() {
+        let read = lucerna_import::read(&others);
+        items.extend(read.items);
+        out.skipped.extend(read.skipped);
+    }
+    for item in &mut items {
+        item.library_id = Some(format!("{:016x}", crate::document::new_id()));
+    }
+    match library::add_new(&folders::library(), &items) {
+        Ok((added, before)) => {
+            out.added = added;
+            out.before = before;
+        }
+        Err(why) => out
+            .skipped
+            .push(("The library".into(), format!("could not be written: {why}"))),
+    }
+    out
+}
+
+impl OperatorWindow {
+    /// Reads files dropped on the window or picked, and adds them.
+    pub(crate) fn import(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.import_as(paths, Decks::Pictures, cx);
+    }
+
+    fn import_as(&mut self, paths: Vec<PathBuf>, how: Decks, cx: &mut Context<Self>) {
+        if paths.is_empty() || matches!(self.ui.import, ImportState::Working) {
+            return;
+        }
+        self.ui.import = ImportState::Working;
+        self.ui.popover = Some(Popover::Import);
+        cx.notify();
+        let work = cx
+            .background_executor()
+            .spawn(async move { bring_in(paths, how) });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.document.update(cx, |d, cx| d.reload_library(cx));
+                // One presentation is shown at once, ready to use.
+                if let [only] = outcome.added.as_slice() {
+                    this.ui.picked_show = Some(only.clone());
+                }
+                this.ui.import = ImportState::Done(outcome);
+                this.ui.popover = Some(Popover::Import);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pick_imports(&mut self, folder: bool, how: Decks, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: true,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                let _ = this.update(cx, |this, cx| this.import_as(paths, how, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the import box at its choices.
+    pub(crate) fn open_import(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.ui.import, ImportState::Working) {
+            self.ui.import = ImportState::Start;
+        }
+        self.toggle_popover(Popover::Import, cx);
+    }
+
+    /// The import box.
+    pub(crate) fn import_popover(&self, cx: &mut Context<Self>) -> Div {
+        let content = match &self.ui.import {
+            ImportState::Start => self.import_choices(cx),
+            ImportState::Working => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(heading("Import"))
+                .child("Reading the files\u{2026}")
+                .child(detail(
+                    "A big slide deck can take a minute. You can keep working.",
+                )),
+            ImportState::Done(outcome) => self.import_outcome(outcome, cx),
+        };
+        float()
+            .top(px(110.0))
+            .right(px(24.0))
+            .w(px(420.0))
+            .p_3()
+            .child(content)
+    }
+
+    fn import_choices(&self, cx: &mut Context<Self>) -> Div {
+        let row = |id: &'static str, icon, label: &'static str, about: &'static str| {
+            div()
+                .flex()
+                .flex_col()
+                .child(menu_row(id, icon, label))
+                .child(detail(about).pl(px(40.0)).pr_3().mt(px(-6.0)).pb_2())
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(heading("Import").px_3().pb_1())
+            .child(
+                row(
+                    "import-files",
+                    "file-text",
+                    "Songs or slides\u{2026}",
+                    "ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, \
+                     SongBeamer, MediaShout, VideoPsalm, Quelea, text or CSV files. PowerPoint, \
+                     Keynote and PDF files come in looking exactly the same, one picture a page.",
+                )
+                .id("import-files-row")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick_imports(false, Decks::Pictures, cx);
+                })),
+            )
+            .child(
+                row(
+                    "import-folder",
+                    "folder",
+                    "A whole folder of songs\u{2026}",
+                    "Every song file in it and in the folders inside it.",
+                )
+                .id("import-folder-row")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick_imports(true, Decks::Pictures, cx);
+                })),
+            )
+            .child(
+                row(
+                    "import-editable",
+                    "pencil",
+                    "PowerPoint, to edit in Lucerna\u{2026}",
+                    "Words, pictures and shapes you can change here. Small details may look \
+                     different.",
+                )
+                .id("import-editable-row")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick_imports(false, Decks::Slides, cx);
+                })),
+            )
+            .child(
+                detail("You can also drop files on the Presentations list.")
+                    .px_3()
+                    .pt_1(),
+            )
+    }
+
+    fn import_outcome(&self, outcome: &Outcome, cx: &mut Context<Self>) -> Div {
+        let count = |n: usize| {
+            if n == 1 {
+                "1 presentation".to_string()
+            } else {
+                format!("{n} presentations")
+            }
+        };
+        let main = match (outcome.added.len(), outcome.before) {
+            (0, 0) => "Nothing was added.".to_string(),
+            (0, _) => "Everything was in your library already.".into(),
+            (n, _) => format!("Added {} to your library.", count(n)),
+        };
+        let mut skipped = div()
+            .id("import-skipped")
+            .flex()
+            .flex_col()
+            .gap_2()
+            .max_h(px(260.0))
+            .overflow_y_scroll();
+        for (name, why) in &outcome.skipped {
+            skipped = skipped.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(13.0)).child(name.clone()))
+                    .child(detail(format!("{why}."))),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(heading("Import"))
+            .child(main)
+            .when(outcome.before > 0 && !outcome.added.is_empty(), |d| {
+                d.child(detail(format!(
+                    "{} there already and left as they are.",
+                    if outcome.before == 1 {
+                        "1 was".to_string()
+                    } else {
+                        format!("{} were", outcome.before)
+                    }
+                )))
+            })
+            .when(!outcome.skipped.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(theme::gold_light())
+                        .child("These could not be read:"),
+                )
+                .child(skipped)
+            })
+            .child(div().flex().justify_end().child(
+                push_button("import-done", None, "Done", true).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.ui.popover = None;
+                        cx.notify();
+                    },
+                )),
+            ))
+    }
+}

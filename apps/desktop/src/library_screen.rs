@@ -767,10 +767,10 @@ impl OperatorWindow {
                 }),
             ));
         }
-        let found: Vec<_> = entries
+        let mut found: Vec<_> = entries
             .into_iter()
-            .filter(|e| e.matches(&query))
-            .filter(|e| match filter.as_deref() {
+            .filter_map(|e| Some((e.rank(&query)?, e)))
+            .filter(|(_, e)| match filter.as_deref() {
                 None => true,
                 Some(f) => match f.strip_prefix('#') {
                     Some(tag) => e.tags.iter().any(|t| t == tag),
@@ -778,6 +778,9 @@ impl OperatorWindow {
                 },
             })
             .collect();
+        // Those with the words in their name come first.
+        found.sort_by_key(|(rank, _)| *rank);
+        let found: Vec<_> = found.into_iter().map(|(_, e)| e).collect();
         let picked = self.ui.picked_show.clone();
         let mut list = div()
             .id("presentations")
@@ -849,6 +852,9 @@ impl OperatorWindow {
         div()
             .size_full()
             .flex()
+            .on_drop(cx.listener(|this, dropped: &gpui::ExternalPaths, _, cx| {
+                this.import(dropped.paths().to_vec(), cx);
+            }))
             .child(
                 div()
                     .flex_1()
@@ -866,27 +872,41 @@ impl OperatorWindow {
                         )
                         .child(search_box(&self.show_search))
                         .child(
-                            push_button("manage-tags", Some("tag"), "Tags", false)
+                            icon_button(
+                                "manage-tags",
+                                "tag",
+                                "Rename or delete a tag everywhere",
+                                false,
+                                true,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_popover(crate::ui::Popover::Tags, cx)
+                            })),
+                        )
+                        .child(
+                            push_button("lib-import", Some("import"), "Import", false)
+                                .on_click(cx.listener(|this, _, _, cx| this.open_import(cx))),
+                        )
+                        .child(
+                            push_button("lib-new-pres", Some("plus"), "Presentation", false)
                                 .tooltip(|_, cx| {
                                     crate::present::tooltip_view(
-                                        "Rename or delete a tag everywhere".into(),
+                                        "Make a new presentation".into(),
                                         cx,
                                     )
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_popover(crate::ui::Popover::Tags, cx)
-                                })),
-                        )
-                        .child(
-                            push_button("lib-new-pres", Some("plus"), "New presentation", false)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.new_library_item(false, cx)),
                                 ),
                         )
                         .child(
-                            push_button("lib-new-song", Some("plus"), "New song", true).on_click(
-                                cx.listener(|this, _, _, cx| this.new_library_item(true, cx)),
-                            ),
+                            push_button("lib-new-song", Some("plus"), "Song", true)
+                                .tooltip(|_, cx| {
+                                    crate::present::tooltip_view("Make a new song".into(), cx)
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.new_library_item(true, cx)),
+                                ),
                         ),
                     )
                     .child(pills)

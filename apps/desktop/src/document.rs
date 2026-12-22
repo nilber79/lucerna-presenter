@@ -1536,11 +1536,16 @@ fn copy_words(from: &Item, to: &mut Item) {
     }
 }
 
-fn new_id() -> u64 {
-    SystemTime::now()
+pub(crate) fn new_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
-        .unwrap_or(1)
+        .unwrap_or(1);
+    // Many can be asked for within one tick of the clock.
+    LAST.fetch_max(now, Ordering::Relaxed);
+    LAST.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Where templates are kept: a Templates folder in the library.

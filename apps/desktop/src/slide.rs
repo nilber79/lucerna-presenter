@@ -84,7 +84,7 @@ pub fn canvas_with_video(
     base.children(backdrop.map(|backdrop| {
         let source = match backdrop.picture {
             BackdropPicture::Frame(frame) => ImageSource::Render(frame),
-            BackdropPicture::Image(path) => ImageSource::from(path),
+            BackdropPicture::Image(path) => crate::pictures::source(&path.to_string_lossy(), width),
         };
         let shade = f32::from(backdrop.dim) / 100.0;
         div()
@@ -233,7 +233,7 @@ fn draw_picture(frame: Div, picture: &Picture, w: f32, h: f32, slide_h: f32) -> 
         .rounded(px(picture.corner_radius * slide_h))
         .opacity(picture.opacity.clamp(0.0, 1.0))
         .child(
-            img(ImageSource::from(std::path::PathBuf::from(&picture.path)))
+            img(crate::pictures::source(&picture.path, inner_w))
                 .absolute()
                 .left(px(-crop.x * inner_w))
                 .top(px(-crop.y * inner_h))
