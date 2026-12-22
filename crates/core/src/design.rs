@@ -168,6 +168,30 @@ pub struct RunFormat {
     pub underline: Option<bool>,
 }
 
+impl RunFormat {
+    /// Forgets what is the same as the box, so it follows the box again.
+    pub fn follow(&mut self, style: &TextStyle) {
+        if self.font == style.font {
+            self.font = None;
+        }
+        if self.size == Some(style.size) {
+            self.size = None;
+        }
+        if self.color == Some(style.color) {
+            self.color = None;
+        }
+        if self.bold == Some(style.bold) {
+            self.bold = None;
+        }
+        if self.italic == Some(style.italic) {
+            self.italic = None;
+        }
+        if self.underline == Some(style.underline) {
+            self.underline = None;
+        }
+    }
+}
+
 /// Some words that share one format.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {

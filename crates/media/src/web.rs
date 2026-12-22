@@ -26,7 +26,7 @@ use lucerna_core::MediaRef;
 use crate::{
     AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
     audio::PacketPlayer,
-    lyric::{self, Driver, Goal, Page, Press},
+    lyric::{self, Account, Check, Driver, Goal, Page, Press},
     mixer::{MixerInput, SourceKind, Trim},
 };
 
@@ -399,6 +399,8 @@ struct Lyric {
     url: String,
     doing: Mutex<(Driver, Page)>,
     watching: Mutex<Option<SendRegistration>>,
+    /// For the page that only finds out whether someone is signed in.
+    check: Mutex<Option<Check>>,
 }
 
 impl Lyric {
@@ -442,6 +444,46 @@ impl Shared {
     }
 }
 
+static ACCOUNT: Mutex<Account> = Mutex::new(Account::Unknown);
+/// The lyric videos' own names by address.
+static TITLES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+pub(crate) fn account() -> Account {
+    *locked(&ACCOUNT)
+}
+
+pub(crate) fn lyric_video_name(address: &str) -> Option<String> {
+    let titles = locked(&TITLES);
+    let (_, title) = titles.iter().find(|(url, _)| url == address.trim())?;
+    Some(title.clone())
+}
+
+/// Opens SongSelect's first page unseen, to see whether someone is signed
+/// in. It closes again once it has shown that.
+pub(crate) fn check_account() {
+    if account() == Account::Checking || start().is_err() {
+        return;
+    }
+    let lyric = Lyric {
+        url: lyric::SONGSELECT.to_string(),
+        doing: Mutex::new((Driver::new(Goal::Ready, Instant::now()), Page::default())),
+        watching: Mutex::default(),
+        check: Mutex::new(Some(Check::new(Instant::now()))),
+    };
+    let shared = Arc::new(Shared {
+        lyric: Some(lyric),
+        ..Shared::default()
+    });
+    match create(lyric::SONGSELECT, &shared) {
+        Ok(()) => {
+            *locked(&ACCOUNT) = Account::Checking;
+            locked(&LYRICS).push(shared);
+            keep_looking();
+        }
+        Err(error) => eprintln!("{error}"),
+    }
+}
+
 /// Lyric video pages that are open: on the screens, or ready for later.
 static LYRICS: Mutex<Vec<Arc<Shared>>> = Mutex::new(Vec::new());
 
@@ -457,10 +499,18 @@ fn lyric_page(url: &str, route: &AudioRoute) -> Result<Arc<Shared>, OpenError> {
         url: url.to_string(),
         doing: Mutex::new((Driver::new(Goal::Ready, Instant::now()), Page::default())),
         watching: Mutex::default(),
+        check: Mutex::default(),
     };
     let shared = Shared::new(route, 0, Some(lyric));
     create(url, &shared)?;
     pages.push(shared.clone());
+    drop(pages);
+    keep_looking();
+    Ok(shared)
+}
+
+/// Looks at the open pages a few times a second from now on.
+fn keep_looking() {
     static LOOKING: OnceLock<()> = OnceLock::new();
     LOOKING.get_or_init(|| {
         std::thread::Builder::new()
@@ -476,7 +526,6 @@ fn lyric_page(url: &str, route: &AudioRoute) -> Result<Arc<Shared>, OpenError> {
             })
             .ok();
     });
-    Ok(shared)
 }
 
 /// Loads the lyric videos in `coming`, so they start at once when their
@@ -493,7 +542,9 @@ pub(crate) fn keep_ready(coming: &[MediaRef], route: &AudioRoute) {
     }
     pages.retain(|shared| {
         let keep = shared.lyric.as_ref().is_none_or(|l| {
-            coming.contains(&l.url.as_str()) || locked(&l.doing).0.goal() != Goal::Ready
+            coming.contains(&l.url.as_str())
+                || locked(&l.check).is_some()
+                || locked(&l.doing).0.goal() != Goal::Ready
         });
         if !keep {
             shared.close();
@@ -549,6 +600,7 @@ wrap_life_span_handler! {
 
     impl LifeSpanHandler {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            check_account();
             for shared in locked(&LYRICS).iter() {
                 let Some(lyric) = &shared.lyric else { continue };
                 if locked(&lyric.doing).1.signed_out {
@@ -626,6 +678,29 @@ wrap_dev_tools_message_observer! {
             else {
                 return;
             };
+            let checking = locked(&lyric.check)
+                .as_mut()
+                .map(|check| check.step(&page, Instant::now()));
+            if let Some(answer) = checking {
+                if let Some(answer) = answer {
+                    *locked(&ACCOUNT) = answer;
+                    let mut pages = locked(&LYRICS);
+                    pages.retain(|p| !Arc::ptr_eq(p, &self.shared));
+                    drop(pages);
+                    self.shared.close();
+                }
+                return;
+            }
+            if page.signed_out {
+                *locked(&ACCOUNT) = Account::SignedOut;
+            } else if page.controls {
+                *locked(&ACCOUNT) = Account::SignedIn;
+                if let Some(name) = lyric::setlist_name(&page.title) {
+                    let mut titles = locked(&TITLES);
+                    titles.retain(|(url, _)| *url != lyric.url);
+                    titles.push((lyric.url.clone(), name));
+                }
+            }
             let press = {
                 let mut doing = locked(&lyric.doing);
                 let press = doing.0.step(&page, Instant::now());

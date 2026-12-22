@@ -144,6 +144,16 @@ fn file_name(path: &str) -> String {
         .unwrap_or_default()
 }
 
+/// What to call a background: a file by its file name, anything else by
+/// the name it goes by in Lucerna.
+fn background_name(path: &str) -> String {
+    if lucerna_core::is_live(path) || path.contains(':') && path.contains("//") {
+        crate::background_bar::media_name(path)
+    } else {
+        file_name(path)
+    }
+}
+
 /// What a box of a stage layout shows, for the operator.
 fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::App) -> String {
     match source {
@@ -729,7 +739,7 @@ impl OperatorWindow {
                     let (whole, part) = (font.clone(), font.clone());
                     this.format_words(
                         cx,
-                        move |s| s.font = whole,
+                        move |s| s.font = whole.clone(),
                         move |f, _| f.font = part.clone(),
                     );
                 })
@@ -1361,6 +1371,20 @@ impl OperatorWindow {
                                 s.elements[i].hidden = !s.elements[i].hidden
                             })
                         })),
+                    )
+                    .child(
+                        small(
+                            format!("layer-delete-{i}"),
+                            "trash-2",
+                            "Delete it (Ctrl+Z brings it back)",
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.commit_typing(cx);
+                            this.select(Some(i), cx);
+                            this.delete_selected(cx);
+                        })),
                     ),
             );
         }
@@ -1368,7 +1392,18 @@ impl OperatorWindow {
             (Some(media), _) if crate::media::is_image(&media.path) => {
                 ("image", format!("Background: {}", file_name(&media.path)))
             }
-            (Some(media), _) => ("video", format!("Background: {}", file_name(&media.path))),
+            (Some(media), _) if lucerna_media::is_lyric_video(&media.path) => {
+                let name = crate::background_bar::media_name(&media.path);
+                let name = match name.as_str() {
+                    "Lyric video" => "Background: Lyric Video".into(),
+                    _ => format!("Background: Lyric Video \u{201c}{name}\u{201d}"),
+                };
+                (crate::background_bar::file_icon(&media.path), name)
+            }
+            (Some(media), _) => (
+                crate::background_bar::file_icon(&media.path),
+                format!("Background: {}", background_name(&media.path)),
+            ),
             (None, Some(Fill::Gradient { .. })) => ("palette", "Background: blend".into()),
             (None, Some(Fill::Color(_))) => ("palette", "Background: color".into()),
             (None, None) => ("palette", "Background: black".into()),
@@ -1954,11 +1989,7 @@ impl OperatorWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(if media.is_live() {
-                                crate::background_bar::media_name(&media.path)
-                            } else {
-                                file_name(&media.path)
-                            }),
+                            .child(background_name(&media.path)),
                     )
                     .child(
                         icon_button(

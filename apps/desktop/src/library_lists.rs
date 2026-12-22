@@ -1044,6 +1044,9 @@ impl OperatorWindow {
                 self.document
                     .update(cx, |d, cx| d.edit_show(&path, |p| p.tags = tags, cx));
             }
+            Field::LibraryName(path) => self
+                .document
+                .update(cx, |d, cx| d.rename_in_library(&path, &text, cx)),
             Field::LibraryTags(path) => self
                 .document
                 .update(cx, |d, cx| d.set_library_tags(&path, &text, cx)),

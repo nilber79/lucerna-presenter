@@ -29,7 +29,7 @@ mod live;
 mod lyric;
 #[cfg(feature = "gstreamer")]
 pub use live::{CAMERA, ScreenArea, cameras};
-pub use lyric::{SONGSELECT, is_lyric_video};
+pub use lyric::{Account, SONGSELECT, is_lyric_video};
 #[cfg(feature = "gstreamer")]
 mod mixer;
 
@@ -260,6 +260,33 @@ pub fn sign_in() -> Result<(), OpenError> {
     return web::sign_in();
     #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
     Err(OpenError("this build has no web pages".into()))
+}
+
+/// Whether the operator is signed in to SongSelect, as far as its pages
+/// have shown.
+pub fn account() -> Account {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    return web::account();
+    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    Account::Unknown
+}
+
+/// Looks whether the operator is signed in to SongSelect; [`account`] has
+/// the answer some seconds later. Call it on the main thread.
+pub fn check_account() {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    web::check_account();
+}
+
+/// A lyric video's own name, once its page has said it.
+pub fn lyric_video_name(address: &str) -> Option<String> {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    return web::lyric_video_name(address);
+    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    {
+        let _ = address;
+        None
+    }
 }
 
 /// Opens `media` and starts playing it: web pages through Chromium,

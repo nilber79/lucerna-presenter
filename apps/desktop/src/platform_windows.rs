@@ -5,13 +5,14 @@ use std::ffi::c_void;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         Graphics::{
             Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW},
         },
         UI::WindowsAndMessaging::{
-            HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+            GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SetWindowPos,
         },
     },
     core::BOOL,
@@ -102,6 +103,47 @@ pub fn display(id: gpui::DisplayId) -> Option<(u32, (u32, u32))> {
             place.bottom.abs_diff(place.top),
         ),
     ))
+}
+
+/// A window's handle, to use once GPUI is done with the window.
+pub fn handle(window: &gpui::Window) -> Option<HWND> {
+    hwnd(window)
+}
+
+/// Makes a window cover a display exactly, in real pixels. Returns whether
+/// it had to be moved.
+pub fn fill_display(window: HWND, display: gpui::DisplayId) -> bool {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let mut now = RECT::default();
+    // SAFETY: GPUI's display id on Windows is the monitor's handle, and a
+    // stale monitor or window handle makes these calls fail. Both structs
+    // live on this stack frame and `info` has its size set. Moving the
+    // window only sends messages to GPUI's own window procedure on this
+    // thread.
+    #[allow(unsafe_code)]
+    unsafe {
+        let monitor = HMONITOR(u64::from(display) as *mut c_void);
+        if !GetMonitorInfoW(monitor, &raw mut info).as_bool()
+            || GetWindowRect(window, &raw mut now).is_err()
+            || now == info.rcMonitor
+        {
+            return false;
+        }
+        let place = info.rcMonitor;
+        SetWindowPos(
+            window,
+            Some(HWND_TOPMOST),
+            place.left,
+            place.top,
+            place.right - place.left,
+            place.bottom - place.top,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .is_ok()
+    }
 }
 
 fn hwnd(window: &gpui::Window) -> Option<HWND> {

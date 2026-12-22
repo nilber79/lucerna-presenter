@@ -99,6 +99,7 @@ impl OperatorWindow {
     }
 
     fn slide_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let warning = self.lyric_warning(cx);
         let presentation = self.document.read(cx).presentation().clone();
         let live = self.live.read(cx);
         let snapshot = live.snapshot();
@@ -113,7 +114,8 @@ impl OperatorWindow {
             .gap_4()
             .px_6()
             .py_4()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .children(warning);
         let Some(item) = presentation.items.get(index) else {
             return area.child(
                 div()

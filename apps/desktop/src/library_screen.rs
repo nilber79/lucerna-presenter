@@ -11,7 +11,7 @@ use crate::{
     operator::{OperatorWindow, Screen},
     shell::{changed_on, show_date, today},
     slide, theme,
-    ui::{Field, detail, heading, icon_button, pill, push_button, search_box},
+    ui::{Field, context_row, detail, heading, icon_button, pill, push_button, search_box},
 };
 
 /// The Library's sections, in order.
@@ -412,6 +412,15 @@ impl OperatorWindow {
                         }
                         cx.notify();
                     }))
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener({
+                            let (path, name) = (show.path.clone(), show.name.clone());
+                            move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.show_menu(&path, &name, is_open, e.position, cx)
+                            }
+                        }),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -420,10 +429,8 @@ impl OperatorWindow {
                             .items_center()
                             .gap_2()
                             .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(show.name.clone()),
+                                self.name_in_list(&Field::ShowName(show.path.clone()), &show.name)
+                                    .font_weight(FontWeight::MEDIUM),
                             )
                             .children(is_open.then(|| detail("open now"))),
                     )
@@ -645,7 +652,7 @@ impl OperatorWindow {
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
-                    .child(self.field(Field::ShowName(path.clone()), &show.name, "Name", cx)),
+                    .child(show.name.clone()),
             )
             .child(
                 div()
@@ -727,6 +734,91 @@ impl OperatorWindow {
             .child(labeled("Changed", detail(changed_on(show.changed))))
             .child(heading("In this run of show"))
             .child(rows)
+    }
+
+    /// The right-click menu of a run of show.
+    fn show_menu(
+        &mut self,
+        path: &std::path::Path,
+        name: &str,
+        is_open: bool,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.picked_show = Some(path.to_path_buf());
+        let (open, rename, copy, delete) = (
+            path.to_path_buf(),
+            path.to_path_buf(),
+            path.to_path_buf(),
+            path.to_path_buf(),
+        );
+        let name = name.to_string();
+        let mut rows = vec![
+            context_row("play", "Open", move |this, _, cx| {
+                this.open_show(&open, cx);
+                this.screen = Screen::Present;
+            }),
+            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+                this.edit_field(Field::ShowName(rename.clone()), &name, window, cx)
+            }),
+            context_row("copy", "Make a copy", move |this, _, cx| {
+                let copy = this.document.update(cx, |d, cx| d.copy_show(&copy, cx));
+                if copy.is_some() {
+                    this.ui.picked_show = copy;
+                }
+            }),
+        ];
+        // The open one can't be deleted.
+        if !is_open {
+            rows.push(context_row("trash-2", "Delete", move |this, _, cx| {
+                this.document.update(cx, |d, cx| d.delete_show(&delete, cx));
+                this.ui.picked_show = None;
+            }));
+        }
+        self.open_context(at, rows, cx);
+    }
+
+    /// The right-click menu of a presentation in the library.
+    fn presentation_menu(
+        &mut self,
+        path: &std::path::Path,
+        name: &str,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.picked_show = Some(path.to_path_buf());
+        let (edit, rename, add, delete) = (
+            path.to_path_buf(),
+            path.to_path_buf(),
+            path.to_path_buf(),
+            path.to_path_buf(),
+        );
+        let name = name.to_string();
+        let rows = vec![
+            context_row("pencil", "Edit", move |this, _, cx| {
+                this.edit_library(&edit, cx)
+            }),
+            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+                this.edit_field(Field::LibraryName(rename.clone()), &name, window, cx)
+            }),
+            context_row("plus", "Add to run of show", move |this, _, cx| {
+                this.add_from_library(&add, cx)
+            }),
+            context_row("trash-2", "Delete", move |this, _, cx| {
+                this.document
+                    .update(cx, |d, cx| d.delete_from_library(&delete, cx));
+                this.ui.picked_show = None;
+            }),
+        ];
+        self.open_context(at, rows, cx);
+    }
+
+    fn add_from_library(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let after = self.after_selected(cx);
+        self.add_library_row(path, after, cx);
+        let name = self.document.read(cx).display_name();
+        self.document
+            .update(cx, |d, cx| d.tell(format!("Added to {name}"), cx));
     }
 
     /// Moves a run of show's date by `days`; without a date, to the next
@@ -834,6 +926,15 @@ impl OperatorWindow {
                         }
                         cx.notify();
                     }))
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener({
+                            let (path, name) = (entry.path.clone(), entry.name.clone());
+                            move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.presentation_menu(&path, &name, e.position, cx)
+                            }
+                        }),
+                    )
                     .child(icon(
                         if entry.kind == "Song" {
                             "music"
@@ -847,9 +948,12 @@ impl OperatorWindow {
                         div()
                             .w(px(260.0))
                             .flex_none()
-                            .truncate()
+                            .flex()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(entry.name.clone()),
+                            .child(self.name_in_list(
+                                &Field::LibraryName(entry.path.clone()),
+                                &entry.name,
+                            )),
                     )
                     .child(
                         detail(entry.first_line.clone())
@@ -1019,13 +1123,9 @@ impl OperatorWindow {
                     )
                     .child(
                         push_button("pres-add", Some("plus"), "Add to run of show", false)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let after = this.after_selected(cx);
-                                this.add_library_row(&add, after, cx);
-                                let name = this.document.read(cx).display_name();
-                                this.document
-                                    .update(cx, |d, cx| d.tell(format!("Added to {name}"), cx));
-                            })),
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.add_from_library(&add, cx)),
+                            ),
                     )
                     .child(self.delete_button(
                         "pres-delete",

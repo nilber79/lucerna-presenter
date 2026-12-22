@@ -225,6 +225,9 @@ struct Drag {
     /// The item before the drag, put on the undo list once it moves.
     before: Item,
     moved: bool,
+    /// Picked up by the edge of the box being typed in: a click there
+    /// selects the box instead of its words.
+    edge: bool,
 }
 
 /// The slide editor's state while it is open.
@@ -735,6 +738,7 @@ impl OperatorWindow {
             others,
             before,
             moved: false,
+            edge: false,
         });
         cx.notify();
     }
@@ -866,6 +870,7 @@ impl OperatorWindow {
         if let Some(up) = up
             && drag.handle == Handle::Move
             && !drag.moved
+            && !drag.edge
             && one
         {
             self.edit_words(drag.element, Some(up), window, cx);
@@ -975,21 +980,33 @@ impl OperatorWindow {
     }
 
     /// Changes a word setting: of the chosen words when there are some,
-    /// else of the whole box.
+    /// else of everything in the selected boxes, words with a format of
+    /// their own included.
     pub(crate) fn format_words(
         &mut self,
         cx: &mut Context<Self>,
-        whole: impl FnOnce(&mut TextStyle),
+        whole: impl Fn(&mut TextStyle),
         part: impl Fn(&mut RunFormat, &TextStyle),
     ) {
         let chosen = self.chosen_words(cx);
         self.commit_typing(cx);
-        self.edit_text(cx, |t| match chosen {
-            Some(range) => {
-                let style = t.style.clone();
-                t.format_range(range.start, range.end, |f| part(f, &style));
-            }
-            None => whole(&mut t.style),
+        let Some(range) = chosen else {
+            self.edit_picked(cx, |e| {
+                if let ElementKind::Text(t) = &mut e.kind {
+                    whole(&mut t.style);
+                    let style = t.style.clone();
+                    let all = t.text().len();
+                    t.format_range(0, all, |f| {
+                        part(f, &style);
+                        f.follow(&style);
+                    });
+                }
+            });
+            return;
+        };
+        self.edit_text(cx, |t| {
+            let style = t.style.clone();
+            t.format_range(range.start, range.end, |f| part(f, &style));
         });
     }
 
@@ -1345,6 +1362,11 @@ impl OperatorWindow {
                                     cx.stop_propagation();
                                     window.focus(&this.focus, cx);
                                     this.start_drag(index, Handle::Move, e, cx);
+                                    if let Some(drag) =
+                                        this.design.as_mut().and_then(|d| d.drag.as_mut())
+                                    {
+                                        drag.edge = true;
+                                    }
                                 }),
                             ),
                     );

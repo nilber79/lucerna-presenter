@@ -50,6 +50,10 @@ pub(crate) const LOOK: &str = r#"(() => {
     present: !!document.fullscreenElement,
     sign_in: !!document.querySelector('input[type="password"]')
       || /(sign-?in|log-?in|authorize|b2clogin)/i.test(location.href),
+    asks: Array.from(document.querySelectorAll('a, button'))
+      .some((e) => /^\s*(sign|log)\s*in\s*$/i.test(e.textContent || '') && shown(e)),
+    home: location.hostname === 'songselect.ccli.com' && document.readyState === 'complete',
+    title: document.title || '',
     offline,
     broken: media.some((m) => m.error && m.error.code >= 3),
     at: song ? song.currentTime : null,
@@ -68,6 +72,12 @@ pub(crate) struct Page {
     /// Full screen, without the page around the video.
     pub present: bool,
     pub signed_out: bool,
+    /// It offers to sign in.
+    pub asks: bool,
+    /// It is SongSelect's own page, and loaded.
+    pub home: bool,
+    /// What the browser's tab would say.
+    pub title: String,
     /// The page has the video stored, so the internet may fail.
     pub offline: bool,
     /// Its video can't be decoded.
@@ -88,12 +98,77 @@ impl Page {
             spinner: is("spinner"),
             present: is("present"),
             signed_out: is("sign_in") && !is("controls"),
+            asks: is("asks"),
+            home: is("home"),
+            title: v["title"].as_str().unwrap_or_default().to_string(),
             offline: is("offline"),
             broken: is("broken"),
             at: v["at"].as_f64(),
             length: v["length"].as_f64(),
         })
     }
+}
+
+/// Whether the operator is signed in to SongSelect, as far as its pages
+/// have shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Account {
+    /// No page has been looked at yet.
+    #[default]
+    Unknown,
+    /// Being looked at.
+    Checking,
+    /// Lyric videos will play.
+    SignedIn,
+    /// Lyric videos won't play until the operator signs in.
+    SignedOut,
+}
+
+/// Finds out from SongSelect's own first page whether someone is signed
+/// in. The page can take a moment to show that it wants a sign-in, so
+/// being signed in counts once the page has looked so for a while.
+#[derive(Debug)]
+pub(crate) struct Check {
+    started: Instant,
+    good_since: Option<Instant>,
+}
+
+impl Check {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            started: now,
+            good_since: None,
+        }
+    }
+
+    /// The answer, once there is one.
+    pub fn step(&mut self, page: &Page, now: Instant) -> Option<Account> {
+        if page.signed_out || page.asks {
+            return Some(Account::SignedOut);
+        }
+        if !page.home {
+            self.good_since = None;
+        } else if now.duration_since(*self.good_since.get_or_insert(now)) > Duration::from_secs(3) {
+            return Some(Account::SignedIn);
+        }
+        (now.duration_since(self.started) > Duration::from_secs(40)).then_some(Account::Unknown)
+    }
+}
+
+/// The setlist's own name in what the browser's tab says, if it is there.
+pub(crate) fn setlist_name(title: &str) -> Option<String> {
+    title
+        .split(['|', '\u{2013}', '\u{2014}'])
+        .flat_map(|part| part.split(" - "))
+        .map(str::trim)
+        .find(|part| {
+            let part = part.to_lowercase();
+            !part.is_empty()
+                && !["songselect", "ccli", "lyric video", "setlist", "http"]
+                    .iter()
+                    .any(|own| part.starts_with(own))
+        })
+        .map(str::to_string)
 }
 
 /// What the page should be doing.
@@ -395,5 +470,38 @@ mod tests {
         assert_eq!(page.playing, None);
         assert_eq!(page.length, Some(245.5));
         assert!(Page::read("undefined").is_none());
+    }
+
+    #[test]
+    fn being_signed_in_is_read_from_the_first_page() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let home = Page {
+            home: true,
+            ..Page::default()
+        };
+        let mut check = Check::new(start);
+        assert_eq!(check.step(&Page::default(), after(500)), None);
+        assert_eq!(check.step(&home, after(1000)), None);
+        assert_eq!(check.step(&home, after(4500)), Some(Account::SignedIn));
+
+        let mut check = Check::new(start);
+        assert_eq!(check.step(&home, after(1000)), None);
+        let asks = Page { asks: true, ..home };
+        assert_eq!(check.step(&asks, after(1500)), Some(Account::SignedOut));
+
+        let mut check = Check::new(start);
+        let blank = Page::default();
+        assert_eq!(check.step(&blank, after(41_000)), Some(Account::Unknown));
+    }
+
+    #[test]
+    fn a_setlist_goes_by_its_own_name() {
+        assert_eq!(setlist_name("SongSelect Lyric Videos by CCLI"), None);
+        assert_eq!(setlist_name(""), None);
+        assert_eq!(
+            setlist_name("Christmas Eve | SongSelect").as_deref(),
+            Some("Christmas Eve")
+        );
     }
 }

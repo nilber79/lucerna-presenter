@@ -1455,6 +1455,39 @@ impl Document {
         cx.notify();
     }
 
+    /// Gives a library presentation another name, in the open run of show
+    /// too.
+    pub fn rename_in_library(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) {
+        let mut stored = match library::open(path) {
+            Ok(item) => item,
+            Err(error) => {
+                self.message = Some(format!("Could not open that presentation: {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        if name.is_empty() || stored.name == name {
+            return;
+        }
+        let old = std::mem::replace(&mut stored.name, name.to_string());
+        let folder = folders::library();
+        if let Err(error) = library::save(&folder, &stored) {
+            self.message = Some(format!("Could not save to the library: {error}"));
+        }
+        self.library = library::list(&folder);
+        // A row with a name of its own keeps it.
+        let same = |i: &Item| i.library_id == stored.library_id && i.name == old;
+        if stored.library_id.is_some() && self.presentation.items.iter().any(same) {
+            let before = self.presentation.clone();
+            for item in self.presentation.items.iter_mut().filter(|i| same(i)) {
+                item.name = name.to_string();
+            }
+            let cursor = self.live.read(cx).snapshot().cursor;
+            self.push_edit(before, cursor, cx);
+        }
+        cx.notify();
+    }
+
     /// Brings library changes into an opened run of show.
     /// `presentation` with each library song's words, and each library
     /// presentation's slides where the library's are newer than `file`.

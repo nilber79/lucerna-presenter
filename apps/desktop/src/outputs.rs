@@ -469,8 +469,25 @@ impl Outputs {
                 id: o.id,
                 on: o.status != Status::Off,
                 layout: o.layout,
+                display: o.target,
+                resolution: o.resolution.map(|(w, h)| [w, h]),
+                fade_ms: Some(o.fade_ms),
             })
             .collect()
+    }
+
+    /// Whether the outputs are set as in `look`.
+    pub fn is_look(&self, look: &LookSetting) -> bool {
+        let now = self.current_look();
+        look.outputs.iter().all(|wanted| {
+            now.iter().find(|o| o.id == wanted.id).is_none_or(|o| {
+                if wanted.fade_ms.is_none() {
+                    o.on == wanted.on && o.layout == wanted.layout
+                } else {
+                    o == wanted
+                }
+            })
+        })
     }
 
     /// Puts the outputs in a saved look.
@@ -482,7 +499,30 @@ impl Outputs {
             if now.layout != wanted.layout {
                 self.set_layout(wanted.id, &wanted.layout, cx);
             }
-            if (now.status != Status::Off) != wanted.on && now.target.is_some() {
+            let mut target = now.target.clone();
+            if let Some(fade) = wanted.fade_ms {
+                if now.fade_ms != fade {
+                    self.set_fade(wanted.id, fade, cx);
+                }
+                let resolution = wanted.resolution.map(|[w, h]| (w, h));
+                if now.resolution != resolution {
+                    self.set_resolution(wanted.id, resolution, cx);
+                }
+                if let Some(display) = &wanted.display
+                    && target.as_ref() != Some(display)
+                {
+                    // One that is on and stays on moves to it.
+                    if !wanted.on {
+                        self.close(wanted.id, cx);
+                    }
+                    self.set_target(wanted.id, display.clone(), cx);
+                    target = Some(display.clone());
+                }
+            }
+            let on = self
+                .find(wanted.id)
+                .is_some_and(|o| o.status != Status::Off);
+            if on != wanted.on && target.is_some() {
                 self.toggle(wanted.id, cx);
             }
         }
@@ -571,6 +611,7 @@ impl Outputs {
                 if matches!(output.status, Status::Opening) {
                     output.status = Status::Live(handle);
                     self.note(format!("{name}: live"));
+                    self.keep_in_place(id, cx);
                 } else {
                     // Closed or lost while opening: don't leave a stray window.
                     remove_window(handle, cx);
@@ -583,6 +624,52 @@ impl Outputs {
         }
         cx.notify();
     }
+
+    /// Puts an output's window exactly over its display, and looks again a
+    /// few times: with displays of different scales, Windows can open it on
+    /// another display, or in another one's size, and move it afterwards.
+    #[cfg(windows)]
+    fn keep_in_place(&self, id: OutputId, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for wait in [0u64, 60, 200, 500, 1000, 2000] {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(wait))
+                    .await;
+                let place = this.read_with(cx, |this, _| {
+                    let output = this.find(id)?;
+                    let Status::Live(handle) = &output.status else {
+                        return None;
+                    };
+                    let key = output.target.as_ref()?;
+                    let display = this.displays.iter().find(|d| &d.key == key)?;
+                    Some((*handle, display.id))
+                });
+                let Ok(Some((handle, display))) = place else {
+                    return;
+                };
+                let Ok(Some(window)) =
+                    handle.update(cx, |_, window, _| crate::platform_windows::handle(window))
+                else {
+                    return;
+                };
+                // Moving it calls back into GPUI, so nothing of GPUI may be
+                // in use here.
+                if crate::platform_windows::fill_display(window, display) {
+                    this.update(cx, |this, cx| {
+                        if let Some(name) = this.find(id).map(|o| o.name.clone()) {
+                            this.note(format!("{name}: moved onto its display"));
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(not(windows))]
+    fn keep_in_place(&self, _: OutputId, _: &mut Context<Self>) {}
 
     fn window_closed_by_user(&mut self, id: OutputId, cx: &mut Context<Self>) {
         if let Some(output) = self.find_mut(id)
@@ -648,6 +735,7 @@ impl Outputs {
                     }
                     self.open(id, cx);
                 }
+                (Status::Live(_), true) => self.keep_in_place(id, cx),
                 _ => {}
             }
         }

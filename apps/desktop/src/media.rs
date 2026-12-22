@@ -653,6 +653,10 @@ impl Media {
             .as_ref()
             .map(|p| lyric_videos_near(p, live))
             .unwrap_or_default();
+        // Someone may have signed in or out, or a page said its name.
+        if !near.is_empty() || lucerna_media::account() == lucerna_media::Account::Checking {
+            cx.notify();
+        }
         lucerna_media::keep_ready(&near, &self.route());
     }
 

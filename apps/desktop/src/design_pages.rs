@@ -336,6 +336,27 @@ impl OperatorWindow {
         )
     }
 
+    /// Opens a layout to change it. One that comes with Lucerna opens as
+    /// the operator's own version, which its outputs then show.
+    fn edit_any_layout(&mut self, layout: &Layout, cx: &mut Context<Self>) {
+        if layout.design.is_some() {
+            self.edit_layout(&layout.name, cx);
+            return;
+        }
+        self.copy_layout(layout, cx);
+        let Some(name) = self.ui.picked_name.clone() else {
+            return;
+        };
+        let mine = format!("{}{name}", lucerna_core::CUSTOM);
+        self.outputs.update(cx, |o, cx| {
+            for output in o.list() {
+                if output.layout == layout.id {
+                    o.set_layout(output.id, &mine, cx);
+                }
+            }
+        });
+    }
+
     /// Makes a layout of the operator's own from another one and opens it.
     pub(crate) fn copy_layout(&mut self, from: &Layout, cx: &mut Context<Self>) {
         let name = if from.design.is_some() {
@@ -374,15 +395,13 @@ impl OperatorWindow {
         for layout in &layouts {
             let id = layout.id.clone();
             let on = picked.as_ref().is_some_and(|p| p.id == id);
-            let open = layout.design.is_some().then(|| layout.name.clone());
+            let open = layout.clone();
             grid = grid.child(
                 card(format!("layout-{id}"), &layout.name, on)
                     .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_name = Some(id.clone());
-                        if e.click_count() >= 2
-                            && let Some(name) = &open
-                        {
-                            this.edit_layout(name, cx);
+                        if e.click_count() >= 2 {
+                            this.edit_any_layout(&open, cx);
                         }
                         cx.notify();
                     }))
@@ -452,7 +471,7 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        let (edit, delete, copy) = (name.clone(), name.clone(), layout.clone());
+        let (edit, delete, copy) = (layout.clone(), name.clone(), layout.clone());
         let title = if own {
             div()
                 .flex()
@@ -462,23 +481,29 @@ impl OperatorWindow {
         };
         side("layout-side", 330.0)
             .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
-            .children((!own).then(|| {
-                detail(format!(
-                    "{} It comes with Lucerna: make a copy to change it.",
-                    layout.purpose
-                ))
-            }))
+            .children((!own).then(|| detail(layout.purpose.clone())))
             .child(
                 div()
                     .flex()
                     .gap_2()
-                    .children(own.then(|| {
-                        push_button("layout-edit", Some("pencil"), "Edit", true).on_click(
-                            cx.listener(move |this, _, _, cx| this.edit_layout(&edit, cx)),
-                        )
-                    }))
                     .child(
-                        push_button("layout-copy", Some("copy"), "Make a copy", !own).on_click(
+                        push_button("layout-edit", Some("pencil"), "Edit", true)
+                            .when(!own, |d| {
+                                d.tooltip(|_, cx| {
+                                    crate::present::tooltip_view(
+                                        "Opens your own version of it, and the outputs that use \
+                                         this layout change to yours. The original stays here."
+                                            .into(),
+                                        cx,
+                                    )
+                                })
+                            })
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.edit_any_layout(&edit, cx)),
+                            ),
+                    )
+                    .child(
+                        push_button("layout-copy", Some("copy"), "Make a copy", false).on_click(
                             cx.listener(move |this, _, _, cx| this.copy_layout(&copy, cx)),
                         ),
                     )

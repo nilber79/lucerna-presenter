@@ -168,6 +168,14 @@ pub struct LookOutput {
     pub on: bool,
     /// The layout it shows.
     pub layout: String,
+    /// The display it opens on.
+    pub display: Option<String>,
+    /// The size it draws at; `None` is the display's own.
+    pub resolution: Option<[u32; 2]>,
+    /// How long slides fade into each other, in milliseconds. `None` in
+    /// looks saved before these were kept: they leave the display, size and
+    /// fade alone.
+    pub fade_ms: Option<u32>,
 }
 
 /// One step of a sequence. `kind` names it ("show_slide", "next",

@@ -66,6 +66,8 @@ pub(crate) enum Field {
     VariableValue(String),
     MessageName(u32),
     MessageText(u32),
+    /// A library presentation's name, by its file.
+    LibraryName(std::path::PathBuf),
     /// A library presentation's tags, by its file.
     LibraryTags(std::path::PathBuf),
     /// A tag's name, everywhere.
@@ -139,6 +141,20 @@ pub(crate) struct UiState {
     pub(crate) usage_all: bool,
     /// The field being typed in.
     pub field: Option<Field>,
+    /// The right-click menu: where it is and what is in it.
+    pub(crate) context: Option<(gpui::Point<gpui::Pixels>, std::rc::Rc<Vec<ContextRow>>)>,
+}
+
+/// A row of a right-click menu: its icon, its words and what it does.
+pub(crate) type ContextRow = (&'static str, &'static str, Pick);
+
+/// Makes a [`ContextRow`].
+pub(crate) fn context_row(
+    icon_name: &'static str,
+    label: &'static str,
+    pick: impl Fn(&mut OperatorWindow, &mut gpui::Window, &mut Context<OperatorWindow>) + 'static,
+) -> ContextRow {
+    (icon_name, label, Box::new(pick))
 }
 
 /// What a choice in a drop-down list does.
@@ -522,6 +538,72 @@ impl OperatorWindow {
             }
             _ => {}
         }
+    }
+
+    /// Opens a right-click menu at the pointer.
+    pub(crate) fn open_context(
+        &mut self,
+        at: gpui::Point<gpui::Pixels>,
+        rows: Vec<ContextRow>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.context = Some((at, std::rc::Rc::new(rows)));
+        cx.notify();
+    }
+
+    /// The open right-click menu.
+    pub(crate) fn context_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (at, rows) = self.ui.context.clone()?;
+        let mut list = div()
+            .id("context-menu")
+            .min_w(px(180.0))
+            .p_1()
+            .rounded_md()
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::line_strong())
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.ui.context = None;
+                cx.notify();
+            }));
+        for (n, (icon_name, label, _)) in rows.iter().enumerate() {
+            let rows = rows.clone();
+            list = list.child(
+                menu_row(format!("context-{n}"), icon_name, *label).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.ui.context = None;
+                        (rows[n].2)(this, window, cx);
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        Some(
+            gpui::deferred(
+                gpui::anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(list),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// `field`'s text box while it is being typed in, else plain words: for
+    /// lists, where a click selects the row and Rename is in its menu.
+    pub(crate) fn name_in_list(&self, field: &Field, value: &str) -> Div {
+        if self.ui.field.as_ref() == Some(field) {
+            return div()
+                .flex_1()
+                .min_w(px(60.0))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(self.field_editor.clone());
+        }
+        div().truncate().child(value.to_string())
     }
 
     /// What is open over the window, on a sheet that closes it when clicked.

@@ -19,7 +19,7 @@ use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 use crate::{
     operator::OperatorWindow,
     theme,
-    ui::{Field, heading, push_button},
+    ui::{Field, context_row, heading, push_button},
 };
 
 /// File types the library lists besides sound: videos, then pictures.
@@ -217,6 +217,9 @@ impl MediaLibrary {
         self.selected = None;
         if index == LIVE {
             self.list_cameras(cx);
+        }
+        if index == WEB && crate::web_pages::check_needed() {
+            lucerna_media::check_account();
         }
         cx.notify();
     }
@@ -759,6 +762,15 @@ impl OperatorWindow {
                             cx.notify();
                         });
                     }))
+                    .when(is_web(path), |d| {
+                        let path = path.to_string_lossy().into_owned();
+                        d.on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.web_page_menu(&path, e.position, cx)
+                            }),
+                        )
+                    })
                     .child(thumb)
                     .child(
                         div()
@@ -766,7 +778,14 @@ impl OperatorWindow {
                             .justify_between()
                             .gap_2()
                             .text_size(px(12.0))
-                            .child(div().flex_1().min_w_0().truncate().child(file_name(path)))
+                            .child(
+                                self.name_in_list(
+                                    &Field::WebPageName(path.to_string_lossy().into_owned()),
+                                    &file_name(path),
+                                )
+                                .flex_1()
+                                .min_w_0(),
+                            )
                             .children(
                                 duration.map(|d| div().text_color(theme::mist()).child(length(d))),
                             ),
@@ -858,6 +877,37 @@ impl OperatorWindow {
             }))
     }
 
+    /// Selects a web page's card and opens its right-click menu.
+    fn web_page_menu(
+        &mut self,
+        address: &str,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.media_library.update(cx, |l, cx| {
+            l.selected = Some(PathBuf::from(address));
+            cx.notify();
+        });
+        let (rename, copy, remove) = (
+            address.to_string(),
+            address.to_string(),
+            address.to_string(),
+        );
+        let rows = vec![
+            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+                let name = crate::background_bar::media_name(&rename);
+                this.edit_field(Field::WebPageName(rename.clone()), &name, window, cx)
+            }),
+            context_row("copy", "Copy its address", move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+            }),
+            context_row("trash-2", "Remove", move |this, _, cx| {
+                this.forget_web_page(&remove, cx)
+            }),
+        ];
+        self.open_context(at, rows, cx);
+    }
+
     /// Plays a folder in the background, or as music if it holds only
     /// sound files.
     fn play_media_folder(&mut self, name: String, files: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -926,14 +976,7 @@ impl OperatorWindow {
                 .min_w(px(160.0))
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
-                .map(|d| {
-                    if web {
-                        let field = Field::WebPageName(media.path.clone());
-                        d.flex().child(self.field(field, &name, "Name", cx))
-                    } else {
-                        d.child(name)
-                    }
-                }),
+                .child(name),
         );
         if web {
             bar = bar.child(self.remove_web_page(media.path.clone(), cx));

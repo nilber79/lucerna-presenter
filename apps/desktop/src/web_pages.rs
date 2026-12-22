@@ -7,7 +7,9 @@ use gpui::{Context, Div, Stateful, div, prelude::*};
 use lucerna_storage::settings::WebPageSetting;
 
 use crate::{
+    icons::icon,
     operator::OperatorWindow,
+    theme,
     ui::{Field, detail, icon_button, push_button},
 };
 
@@ -26,6 +28,16 @@ pub(crate) fn remember(pages: &[WebPageSetting]) {
     }
 }
 
+/// Whether to look if someone is signed in to SongSelect: only for those
+/// who have lyric videos, and until someone is.
+pub(crate) fn check_needed() -> bool {
+    let names = NAMES.read().unwrap_or_else(|e| e.into_inner());
+    lucerna_media::account() != lucerna_media::Account::SignedIn
+        && names
+            .iter()
+            .any(|p| lucerna_media::is_lyric_video(&p.address))
+}
+
 /// Whether `path` is a web address.
 pub(crate) fn is_web(path: &str) -> bool {
     path.starts_with("https://") || path.starts_with("http://")
@@ -41,7 +53,7 @@ pub(crate) fn name(address: &str) -> String {
         return page.name.clone();
     }
     if lucerna_media::is_lyric_video(address) {
-        return "Lyric video".into();
+        return lucerna_media::lyric_video_name(address).unwrap_or_else(|| "Lyric video".into());
     }
     address
         .split_once("://")
@@ -106,26 +118,96 @@ impl OperatorWindow {
                                 })),
                         )
                     })
-                    .child(
-                        push_button("web-sign-in", Some("external-link"), LYRIC_VIDEOS, false)
-                            .tooltip(|_, cx| {
-                                crate::present::tooltip_view(
-                                    "Sign in to SongSelect and make setlists".into(),
-                                    cx,
-                                )
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
-                    ),
+                    .child(crate::present::info(
+                        "web-pages",
+                        "Paste the address of a web page or a SongSelect lyric video setlist, \
+                         then drag it onto a slide in Prepare. A lyric video plays when its slide \
+                         goes live, and goes back to its start when the slide leaves. Right-click \
+                         a page to rename it.",
+                    )),
             )
-            .child(div().max_w(gpui::px(620.0)).child(detail(
-                "Paste the address of a web page or a SongSelect lyric video setlist. A lyric \
-                 video plays when its slide goes live, and pauses and goes back to its start \
-                 when the slide leaves.",
-            )))
+            .children(lucerna_media::WEB.then(|| self.lyric_account(cx)))
             .children(
                 (!lucerna_media::WEB)
                     .then(|| detail("Web pages don\u{2019}t show in this build of Lucerna.")),
             )
+    }
+
+    /// Whether lyric videos can play: signed in or not, with the button
+    /// that changes it.
+    fn lyric_account(&self, cx: &mut Context<Self>) -> Div {
+        use lucerna_media::Account;
+        let account = lucerna_media::account();
+        let (icon_name, color, words, button) = match account {
+            Account::SignedIn => ("check", theme::meter_green(), "Signed in", "Open"),
+            Account::SignedOut => ("triangle-alert", theme::alert(), "Not signed in", "Sign in"),
+            Account::Checking => ("clock", theme::mist(), "Checking\u{2026}", "Sign in"),
+            Account::Unknown => ("circle", theme::mist(), "Not checked yet", "Sign in"),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(icon(icon_name, 16.0, color))
+            .child(format!("{LYRIC_VIDEOS}: {words}"))
+            .child(
+                push_button("web-sign-in", Some("external-link"), button, false)
+                    .tooltip(|_, cx| {
+                        crate::present::tooltip_view(
+                            "Opens SongSelect in a window: sign in there, or make setlists. Close \
+                             it when you are done."
+                                .into(),
+                            cx,
+                        )
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+            )
+            .child(
+                icon_button("web-check", "refresh-cw", "Check again", false, true).on_click(
+                    cx.listener(|_, _, _, cx| {
+                        lucerna_media::check_account();
+                        cx.notify();
+                    }),
+                ),
+            )
+    }
+
+    /// In Present, when the run of show has a lyric video and nobody is
+    /// signed in.
+    pub(crate) fn lyric_warning(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if lucerna_media::account() != lucerna_media::Account::SignedOut {
+            return None;
+        }
+        let used = self
+            .document
+            .read(cx)
+            .presentation()
+            .items
+            .iter()
+            .flat_map(|item| &item.slides)
+            .filter_map(|slide| slide.background.as_ref())
+            .any(|media| lucerna_media::is_lyric_video(&media.path));
+        used.then(|| {
+            div()
+                .id("lyric-warning")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme::alert())
+                .child(icon("triangle-alert", 16.0, theme::alert()))
+                .child(div().flex_1().min_w_0().child(format!(
+                    "{LYRIC_VIDEOS} won\u{2019}t play: nobody is signed in"
+                )))
+                .child(
+                    push_button("warning-sign-in", None, "Sign in", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+                )
+        })
     }
 
     /// Opens the window to sign in to SongSelect in.
@@ -184,19 +266,21 @@ impl OperatorWindow {
             false,
             true,
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.settings.update(cx, |s, cx| {
-                s.update(|s| s.web_pages.retain(|p| p.address != address), cx)
-            });
-            this.media_library.update(cx, |l, cx| l.deselect(cx));
-        }))
+        .on_click(cx.listener(move |this, _, _, cx| this.forget_web_page(&address, cx)))
+    }
+
+    pub(crate) fn forget_web_page(&mut self, address: &str, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| {
+            s.update(|s| s.web_pages.retain(|p| p.address != address), cx)
+        });
+        self.media_library.update(cx, |l, cx| l.deselect(cx));
     }
 }
 
 /// The icon and tag of a web address.
 pub(crate) fn tag(path: &str) -> &'static str {
     if lucerna_media::is_lyric_video(path) {
-        "LYRICS"
+        "LYRIC VIDEO"
     } else {
         "WEB"
     }

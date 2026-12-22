@@ -36,7 +36,8 @@ pub(crate) fn title(name: &'static str, about: &'static str) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name),
         )
-        .child(detail(about).flex_1().min_w_0())
+        .child(crate::present::info(name, about))
+        .child(div().flex_1())
 }
 
 /// A setting with its name above it.
@@ -411,8 +412,9 @@ impl OperatorWindow {
         let mut col = div().flex().flex_col().gap_3().child(
             title(
                 "Looks",
-                "One click sets every output: on or off, and what it shows. An action can use \
-                 one too.",
+                "A look keeps how every output is set: on or off, its display, what it shows, its \
+                 size and its fade. Set the outputs above, then save them as a look. Use puts them \
+                 all back that way; an action can do it too.",
             )
             .child(
                 push_button("add-look", Some("plus"), "Save how it is now", false).on_click(
@@ -435,24 +437,55 @@ impl OperatorWindow {
                 ),
             ),
         );
-        let now = self.outputs.read(cx).current_look();
+        let displays = self.outputs.read(cx).displays().to_vec();
         for look in looks {
             let id = look.id;
-            let sets = look
-                .outputs
-                .iter()
-                .filter_map(|o| {
-                    let name = &outputs.iter().find(|x| x.id == o.id)?.name;
-                    Some(if o.on {
-                        let layout = crate::layouts::find(&o.layout, cx).name;
-                        format!("{name}: {layout}")
-                    } else {
-                        format!("{name}: off")
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let on = look.outputs == now;
+            // Each output on a line of its own, with everything the look
+            // sets.
+            let mut sets = div().flex_1().min_w_0().flex().flex_col().gap_1();
+            for o in &look.outputs {
+                let Some(name) = outputs.iter().find(|x| x.id == o.id).map(|x| &x.name) else {
+                    continue;
+                };
+                let mut words = vec![if o.on { "on" } else { "off" }.to_string()];
+                if let Some(key) = &o.display {
+                    words.push(
+                        displays
+                            .iter()
+                            .find(|d| &d.key == key)
+                            .map_or("a display that isn\u{2019}t connected".into(), |d| {
+                                d.name.clone()
+                            }),
+                    );
+                }
+                words.push(crate::layouts::find(&o.layout, cx).name);
+                if let Some(fade) = o.fade_ms {
+                    words.push(resolution_label(o.resolution.map(|[w, h]| (w, h))));
+                    words.push(fade_label(fade));
+                }
+                sets = sets.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .text_size(px(12.0))
+                        .child(
+                            div()
+                                .w(px(110.0))
+                                .flex_none()
+                                .truncate()
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme::mist())
+                                .child(words.join(" \u{00b7} ")),
+                        ),
+                );
+            }
+            let on = self.outputs.read(cx).is_look(&look);
             let use_it = look.clone();
             col = col.child(
                 div()
@@ -477,7 +510,7 @@ impl OperatorWindow {
                             .font_weight(FontWeight::MEDIUM)
                             .child(self.field(Field::LookName(id), &look.name, "Name", cx)),
                     )
-                    .child(detail(sets).flex_1().min_w_0().truncate())
+                    .child(sets)
                     .child(
                         push_button(format!("look-keep-{id}"), None, "Update", false)
                             .tooltip(|_, cx| {
