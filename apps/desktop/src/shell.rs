@@ -14,6 +14,7 @@ use crate::{
     present::tooltip_view,
     theme,
     ui::{Field, Popover, detail, float, heading, push_button, search_box},
+    updates::{Known, VERSION},
 };
 
 /// Height of the top bar.
@@ -177,6 +178,13 @@ impl OperatorWindow {
             );
         }
 
+        // Nobody updates during a service.
+        let update = match self.updates.read(cx).known() {
+            Known::Newer(newer) if !self.live.read(cx).snapshot().is_live() => {
+                Some(newer.version.clone())
+            }
+            _ => None,
+        };
         let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();
 
         div()
@@ -199,6 +207,16 @@ impl OperatorWindow {
             .child(name_button)
             .child(tabs)
             .child(div().flex_1())
+            .children(update.map(|version| {
+                crate::ui::icon_button(
+                    "update-out",
+                    "download",
+                    format!("Version {version} is out"),
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))
+            }))
             .child(
                 crate::ui::icon_button(
                     "find",
@@ -402,6 +420,55 @@ impl OperatorWindow {
                             })),
                     ),
             )
+            .child(self.version_row(cx))
+    }
+
+    /// This version, and whether there is a newer one.
+    fn version_row(&self, cx: &mut Context<Self>) -> Div {
+        let updates = self.updates.read(cx);
+        let known = updates.known().clone();
+        let asking = updates.asking();
+        let daily = self.settings.read(cx).get().check_updates;
+        let text = match &known {
+            _ if asking => "Looking for a newer version\u{2026}".to_string(),
+            Known::Newer(newer) => format!("Version {} is out", newer.version),
+            Known::Newest => format!("Lucerna {VERSION}, the newest version"),
+            Known::NoAnswer => "Could not check for updates".into(),
+            Known::Nothing => format!("Lucerna {VERSION}"),
+        };
+        let button = match known {
+            Known::Newer(newer) => push_button("update-get", Some("download"), "Download", true)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ui.popover = None;
+                    cx.open_url(&newer.page);
+                    cx.notify();
+                })),
+            _ => crate::ui::icon_button(
+                "update-check",
+                "refresh-cw",
+                "Check for a newer version",
+                false,
+                !asking,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.updates.update(cx, |u, cx| u.ask(cx));
+            })),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(detail(text).flex_1().min_w_0())
+            .child(
+                crate::ui::switch("update-daily", "Check daily", daily).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.check_updates = !s.check_updates, cx)
+                        });
+                    },
+                )),
+            )
+            .child(button)
     }
 
     /// What Present and Prepare show with no run of show open.

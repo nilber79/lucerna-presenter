@@ -53,6 +53,7 @@ mod text_edit;
 mod theme;
 mod timers;
 mod ui;
+mod updates;
 mod usage;
 mod variables;
 mod watchdog;
@@ -163,6 +164,7 @@ fn main() -> std::process::ExitCode {
             });
             let usage =
                 cx.new(|cx| usage::Usage::new(live.clone(), outputs.clone(), document.clone(), cx));
+            let updates = cx.new(|cx| updates::Updates::new(settings.clone(), cx));
             let own = settings.read(cx).get().clone();
             shortcuts::bind_all(&own, cx);
             on_keys(cx, &live, &media, &sequences);
@@ -233,6 +235,7 @@ fn main() -> std::process::ExitCode {
                             sequences,
                             music,
                             usage,
+                            updates,
                         },
                         cx,
                     )

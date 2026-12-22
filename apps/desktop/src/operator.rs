@@ -76,6 +76,7 @@ pub struct OperatorWindow {
     pub(crate) music: Entity<crate::music::Music>,
     /// What was shown when.
     pub(crate) usage: Entity<crate::usage::Usage>,
+    pub(crate) updates: Entity<crate::updates::Updates>,
     /// Where one thing of the library is edited on its own, and whether
     /// Prepare shows that instead of the run of show.
     pub(crate) bench: Entity<Document>,
@@ -149,7 +150,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 17],
+    _observers: [Subscription; 18],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -181,6 +182,8 @@ pub struct Parts {
     pub music: Entity<crate::music::Music>,
     /// The usage log.
     pub usage: Entity<crate::usage::Usage>,
+    /// Newer versions.
+    pub updates: Entity<crate::updates::Updates>,
 }
 
 impl OperatorWindow {
@@ -202,6 +205,7 @@ impl OperatorWindow {
             sequences,
             music,
             usage,
+            updates,
         } = parts;
         let focus = cx.focus_handle();
         let words_editor = cx.new(|cx| {
@@ -253,6 +257,7 @@ impl OperatorWindow {
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
             cx.observe(&usage, |_, _, cx| cx.notify()),
+            cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -286,6 +291,7 @@ impl OperatorWindow {
             sequences,
             music,
             usage,
+            updates,
             bench,
             benching: false,
             words_mode: false,

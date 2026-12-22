@@ -29,6 +29,8 @@ dirs = "6"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
 jiff = "0.2"
+# Asks whether a newer version is out (MIT/Apache-2.0).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 anyhow = "1"
 # Grapheme boundaries for the text box cursor (also used by GPUI).
 unicode-segmentation = "1"

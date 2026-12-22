@@ -52,6 +52,8 @@ pub struct Settings {
     pub loop_shuffle: bool,
     /// How long each image stays up in a media loop, in seconds.
     pub loop_image_seconds: u32,
+    /// Whether to ask once a day if a newer Lucerna is out.
+    pub check_updates: bool,
     /// Whether browsers on the network can reach the show (phone remote,
     /// stage screen, API).
     pub remote_enabled: bool,
@@ -394,6 +396,7 @@ impl Default for Settings {
             outputs: Vec::new(),
             loop_shuffle: false,
             loop_image_seconds: 8,
+            check_updates: true,
             remote_enabled: false,
             remote_port: 7380,
             remote_pin: String::new(),

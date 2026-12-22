@@ -3823,6 +3823,7 @@ dependencies = [
  "serde_json",
  "sysinfo 0.40.5",
  "unicode-segmentation",
+ "ureq",
  "windows 0.62.2",
  "winresource",
 ]
