@@ -61,15 +61,22 @@
 "use strict";
 let state = null, version = -1;
 const $ = (id) => document.getElementById(id);
+const ASK = "Enter the PIN from Lucerna\u2019s Outputs screen to control the show.";
 const pin = () => localStorage.getItem("lucerna-pin") || "";
 
 async function act(body) {
   try {
     const r = await fetch("/api/action", { method: "POST", headers: { "X-Pin": pin(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (r.status === 403) { $("pinbar").style.display = "flex"; $("msg").textContent = "Enter the PIN shown in Lucerna (Outputs screen)."; return; }
+    if (r.status === 403) { askPin(pin() ? "That PIN didn\u2019t match. Check it on Lucerna\u2019s Outputs screen." : ASK); return; }
     $("msg").textContent = r.ok ? "" : await r.text();
     poll();
   } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
+}
+
+// The PIN is asked for before anything else, not after a button fails.
+function askPin(text) {
+  $("pinbar").style.display = "flex";
+  $("msg").textContent = text;
 }
 
 function render() {
@@ -123,6 +130,8 @@ $("c-slide").addEventListener("click", () => act({ action: "clear_slide" }));
 $("c-all").addEventListener("click", () => act({ action: "clear_all" }));
 $("b-black").addEventListener("click", () => act({ action: "black", on: !(state && state.black) }));
 $("savepin").addEventListener("click", () => { localStorage.setItem("lucerna-pin", $("pin").value.trim()); $("pinbar").style.display = "none"; $("msg").textContent = ""; });
+$("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savepin").click(); });
+if (!pin()) askPin(ASK);
 poll();
 setInterval(poll, 400);
 </script>

@@ -93,7 +93,7 @@ pub struct SlideData {
     /// Video or web page behind the elements.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<MediaData>,
-    /// Colour behind everything (version 2).
+    /// Color behind everything (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<FillData>,
     /// The template the slide was made from (version 2).

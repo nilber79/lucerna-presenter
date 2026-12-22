@@ -85,7 +85,7 @@ pub struct OperatorWindow {
     pub(crate) design: Option<crate::slide_editor::Design>,
     /// The box for typing a text box's words on the slide editor's canvas.
     pub(crate) design_words: Entity<TextEditor>,
-    /// The box for typing a colour code in the slide editor.
+    /// The box for typing a color code in the slide editor.
     pub(crate) design_hex: Entity<TextEditor>,
     /// The box for a new template's name.
     pub(crate) design_template_name: Entity<TextEditor>,
@@ -95,6 +95,8 @@ pub struct OperatorWindow {
     pub(crate) font_names: Vec<String>,
     /// The window's size when last drawn, for sizing the slide editor.
     pub(crate) viewport: gpui::Size<gpui::Pixels>,
+    /// The dock edge being dragged, and its width so far.
+    pub(crate) dock_drag: Option<crate::docks::DockDrag>,
     /// Which variable's name or value is being typed, if any.
     pub(crate) editing_variable: Option<crate::variables_panel::VariableEdit>,
     pub(crate) media: Entity<Media>,
@@ -253,9 +255,10 @@ impl OperatorWindow {
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
-            cx.subscribe(&tags_editor, |this, _, event, cx| {
-                this.tags_event(*event, cx)
-            }),
+            cx.subscribe(
+                &tags_editor,
+                |this, _, _: &crate::text_edit::EditorEvent, cx| this.tags_event(cx),
+            ),
             cx.subscribe(&search_editor, |_, _, _, cx| cx.notify()),
             cx.observe(&media_library, |_, _, cx| cx.notify()),
             cx.subscribe(&output_name_editor, |this, _, event, cx| {
@@ -324,6 +327,7 @@ impl OperatorWindow {
             font_names: Vec::new(),
             design_clipboard: Vec::new(),
             design_template_name,
+            dock_drag: None,
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             editing_variable: None,
             media,

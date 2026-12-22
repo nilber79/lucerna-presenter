@@ -8,11 +8,11 @@ use lucerna_core::{Cursor, Item};
 use lucerna_media::{Meter, SourceKind};
 
 use crate::{
+    docks::Dock,
     operator::{OperatorWindow, Screen, meter, short, video_tag},
     slide, theme,
 };
 
-const ORDER_WIDTH: f32 = 260.0;
 const THUMB_WIDTH: f32 = 170.0;
 
 /// An arrangement entry being dragged to a new place.
@@ -60,7 +60,9 @@ impl OperatorWindow {
                     .min_h_0()
                     .flex()
                     .child(self.service_order(cx))
+                    .child(self.dock_edge(Dock::PresentLeft, cx))
                     .child(self.slide_area(cx))
+                    .child(self.dock_edge(Dock::PresentRight, cx))
                     .child(self.live_side(cx)),
             )
             .child(self.footer(cx))
@@ -127,7 +129,7 @@ impl OperatorWindow {
         }
         div()
             .id("service-order")
-            .w(px(ORDER_WIDTH))
+            .w(px(self.dock_width(Dock::PresentLeft, cx)))
             .flex_none()
             .flex()
             .flex_col()

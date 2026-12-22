@@ -64,6 +64,12 @@ pub struct Settings {
     pub sequences: Vec<SequenceSetting>,
     /// Variables, by name.
     pub variables: Vec<VariableSetting>,
+    /// The width of Present's left dock (the run of show), in pixels.
+    pub present_left_width: f32,
+    /// The width of Present's right dock (outputs), in pixels.
+    pub present_right_width: f32,
+    /// The width of Prepare's left dock, in pixels.
+    pub prepare_left_width: f32,
 }
 
 /// One sequence: steps run with one click.
@@ -254,6 +260,9 @@ impl Default for Settings {
             timers: Vec::new(),
             sequences: Vec::new(),
             variables: Vec::new(),
+            present_left_width: 260.0,
+            present_right_width: 400.0,
+            prepare_left_width: 400.0,
         }
     }
 }

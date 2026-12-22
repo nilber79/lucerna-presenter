@@ -24,6 +24,8 @@ pub struct Sequences {
     settings: Entity<AppSettings>,
     list: Vec<Sequence>,
     runs: HashMap<u32, SequenceRun>,
+    /// What came of each sequence's last run or step, to show beside it.
+    outcomes: HashMap<u32, String>,
     clock: Instant,
     _tick: Task<()>,
 }
@@ -59,6 +61,7 @@ impl Sequences {
             settings,
             list,
             runs: HashMap::new(),
+            outcomes: HashMap::new(),
             clock: Instant::now(),
             _tick: tick,
         }
@@ -78,6 +81,11 @@ impl Sequences {
         self.runs.get(&id)
     }
 
+    /// What came of the last run, or why a step could do nothing.
+    pub fn outcome(&self, id: u32) -> Option<&str> {
+        self.outcomes.get(&id).map(String::as_str)
+    }
+
     /// Milliseconds left of a timed wait, if the sequence is in one.
     pub fn wait_left_ms(&self, id: u32) -> Option<i64> {
         match self.runs.get(&id)?.state() {
@@ -89,6 +97,7 @@ impl Sequences {
     /// Runs a sequence from its first step (starting over if it runs).
     pub fn run(&mut self, id: u32, cx: &mut Context<Self>) {
         self.runs.insert(id, SequenceRun::start());
+        self.outcomes.remove(&id);
         self.tick(cx);
         cx.notify();
     }
@@ -117,7 +126,11 @@ impl Sequences {
             return;
         }
         let step = sequence.steps[index].clone();
-        self.carry_out(step, cx);
+        let outcome = self
+            .carry_out(step, cx)
+            .unwrap_or_else(|| format!("Step {} ran", index + 1));
+        self.outcomes.insert(id, outcome);
+        cx.notify();
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -130,13 +143,22 @@ impl Sequences {
         for sequence in &self.list {
             if let Some(run) = self.runs.get_mut(&sequence.id) {
                 let before = run.clone();
-                due.extend(run.poll(sequence, now));
+                due.extend(
+                    run.poll(sequence, now)
+                        .into_iter()
+                        .map(|s| (sequence.id, s)),
+                );
+                if run.is_done() {
+                    self.outcomes.insert(sequence.id, "Finished".into());
+                }
                 changed |= *run != before;
             }
         }
         self.runs.retain(|_, run| !run.is_done());
-        for step in due {
-            self.carry_out(step, cx);
+        for (id, step) in due {
+            if let Some(problem) = self.carry_out(step, cx) {
+                self.outcomes.insert(id, problem);
+            }
         }
         // Redraw while a timed wait counts down.
         if changed
@@ -149,11 +171,18 @@ impl Sequences {
         }
     }
 
-    fn carry_out(&mut self, step: Step, cx: &mut Context<Self>) {
+    /// Does a step. Returns why, if it could do nothing.
+    fn carry_out(&mut self, step: Step, cx: &mut Context<Self>) -> Option<String> {
         match step {
-            Step::ShowSlide { item, slide } => self
-                .live
-                .update(cx, |l, cx| l.show(Cursor::new(item, slide), cx)),
+            Step::ShowSlide { item, slide } => {
+                let problem = self.live.update(cx, |l, cx| {
+                    l.show(Cursor::new(item, slide), cx);
+                    l.last_error().map(str::to_string)
+                });
+                if let Some(problem) = problem {
+                    return Some(format!("Could not show a slide: {problem}"));
+                }
+            }
             Step::Next => self.live.update(cx, |l, cx| {
                 if l.snapshot().is_live() {
                     l.apply(Command::Next, cx)
@@ -180,6 +209,13 @@ impl Sequences {
                 let name = path
                     .file_name()
                     .map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
+                if files.is_empty() {
+                    return Some(if folder.is_empty() {
+                        "Start loop has no folder: add one on the Media screen".into()
+                    } else {
+                        format!("Nothing to loop in {name}")
+                    });
+                }
                 self.media.update(cx, |m, cx| m.start_loop(name, files, cx));
             }
             Step::StopLoop => self.media.update(cx, |m, cx| m.stop_loop(cx)),
@@ -190,6 +226,7 @@ impl Sequences {
             }
             Step::Wait(_) | Step::WaitForGo => {}
         }
+        None
     }
 
     /// Adds an empty sequence and returns its id.
@@ -198,7 +235,7 @@ impl Sequences {
         self.list.push(Sequence {
             id,
             name: format!("Sequence {id}"),
-            in_order: true,
+            in_order: false,
             steps: Vec::new(),
         });
         self.save(cx);
@@ -212,6 +249,7 @@ impl Sequences {
             change(sequence);
         }
         self.runs.remove(&id);
+        self.outcomes.remove(&id);
         self.save(cx);
     }
 

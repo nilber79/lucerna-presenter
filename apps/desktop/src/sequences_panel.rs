@@ -73,7 +73,13 @@ impl OperatorWindow {
         let count = sequence.steps.len();
 
         let status = match run.as_ref().map(|r| r.state()) {
-            None => format!("{count} step{}", if count == 1 { "" } else { "s" }),
+            None => {
+                let steps = format!("{count} step{}", if count == 1 { "" } else { "s" });
+                match sequences.outcome(id) {
+                    Some(outcome) => format!("{steps} \u{00b7} {outcome}"),
+                    None => steps,
+                }
+            }
             Some(RunState::WaitingForGo) => "Waiting for Go".into(),
             Some(RunState::WaitingUntil(_)) => {
                 format!("Waiting {} s", wait_left.map_or(0, |ms| (ms + 999) / 1000))

@@ -1,4 +1,4 @@
-//! Slide elements and fills as stored. Colours are `#rrggbb` (or
+//! Slide elements and fills as stored. Colors are `#rrggbb` (or
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
@@ -76,10 +76,10 @@ pub enum KindData {
     Shape {
         /// `rectangle`, `rounded_rectangle`, `ellipse` or `line`.
         shape: ShapeData,
-        /// Inside colour.
+        /// Inside color.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fill: Option<String>,
-        /// Edge colour.
+        /// Edge color.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         border: Option<String>,
         /// Edge thickness.
@@ -119,7 +119,7 @@ pub struct RunData {
     /// Size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
-    /// Colour.
+    /// Color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// Heavy.
@@ -142,7 +142,7 @@ pub struct TextStyleData {
     pub font: Option<String>,
     /// Size.
     pub size: f32,
-    /// Colour.
+    /// Color.
     pub color: String,
     /// Heavy.
     pub bold: bool,
@@ -201,16 +201,16 @@ pub enum ShapeData {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FillData {
-    /// One colour.
+    /// One color.
     Color {
-        /// The colour.
+        /// The color.
         color: String,
     },
-    /// A blend of two colours.
+    /// A blend of two colors.
     Gradient {
-        /// First colour.
+        /// First color.
         from: String,
-        /// Last colour.
+        /// Last color.
         to: String,
         /// Direction in degrees.
         angle: f32,

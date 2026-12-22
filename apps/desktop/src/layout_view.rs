@@ -229,7 +229,7 @@ fn words(text: &str, area: Size<Pixels>, screen: f32, style: Style) -> Div {
         Style::Quiet => (theme::slate(), FontWeight::NORMAL),
     };
     let left = matches!(style, Style::Label | Style::Notes | Style::Quiet);
-    // A clock in a header strip sits at the right; a big one is centred.
+    // A clock in a header strip sits at the right; a big one is centerd.
     let right = style == Style::Clock && height < screen * 0.15;
     div()
         .size_full()

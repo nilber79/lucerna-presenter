@@ -185,7 +185,24 @@ pub fn confirm_then(
     .detach();
 }
 
-/// Offers back the newest autosaved copy left by a crash.
+/// Opens the run of show that was used last, so Save goes straight to its
+/// file again. Does nothing if there is none or it has gone.
+fn reopen_last(document: Entity<Document>, cx: &mut App) {
+    let last = document
+        .read(cx)
+        .settings()
+        .read(cx)
+        .get()
+        .recent
+        .first()
+        .cloned();
+    if let Some(path) = last.filter(|path| path.is_file()) {
+        document.update(cx, |d, cx| d.open(&path, cx));
+    }
+}
+
+/// Offers back the newest autosaved copy left by a crash; with none, opens
+/// the last run of show.
 pub fn offer_recovery(document: Entity<Document>, window: &mut Window, cx: &mut App) {
     let (mut found, broken) = recovery::list(&folders::recovery());
     for (file, error) in broken {
@@ -195,6 +212,7 @@ pub fn offer_recovery(document: Entity<Document>, window: &mut Window, cx: &mut 
         );
     }
     if found.is_empty() {
+        reopen_last(document, cx);
         return;
     }
     let newest = found.remove(0);

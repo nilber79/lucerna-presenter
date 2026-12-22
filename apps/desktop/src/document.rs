@@ -126,6 +126,11 @@ impl Document {
         cx.notify();
     }
 
+    /// The app's settings.
+    pub fn settings(&self) -> &Entity<AppSettings> {
+        &self.settings
+    }
+
     /// The last thing to tell the operator about files.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()

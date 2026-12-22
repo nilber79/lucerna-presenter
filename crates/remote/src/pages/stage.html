@@ -5,38 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucerna stage</title>
 <style>
+  * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:#071629; color:#F4F6FA; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
-  #top { position:absolute; left:3vw; right:3vw; top:2vh; height:7vh; display:flex; justify-content:space-between; align-items:center; font-size:4vh; }
-  #item { color:#9fb0c8; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  #clock { font-weight:700; }
-  #timers { display:flex; gap:3vw; font-size:3.4vh; }
-  #timers b { margin-left:0.6vw; }
+  /* The page is one screen, whatever its shape: a bar, the current words, the next words. */
+  body { height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,2fr) auto minmax(0,1fr) auto; gap:1.5vmin; padding:2.5vmin 3vmin; }
+  #top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0.5vmin 4vmin; font-size:clamp(14px, 4vmin, 48px); }
+  #item { color:#9fb0c8; flex:1 1 0; min-width:40%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #clock { font-weight:700; font-variant-numeric:tabular-nums; }
+  #timers { display:flex; flex-wrap:wrap; gap:0 3vmin; order:3; flex-basis:100%; color:#9fb0c8; }
+  #timers:empty { display:none; }
+  #timers b { margin-left:1vmin; color:#F4F6FA; font-variant-numeric:tabular-nums; }
   #timers .over { color:#e85a5a; }
-  .box { position:absolute; left:3vw; right:3vw; display:flex; align-items:center; justify-content:center; text-align:center; white-space:pre-line; line-height:1.2; overflow:hidden; }
-  #current { top:11vh; height:53vh; font-weight:700; }
-  #next { top:67vh; height:30vh; color:#9fb0c8; font-weight:600; }
-  #black { position:absolute; right:3vw; bottom:1vh; font-size:2.5vh; color:#F5A623; }
-  #lost { position:absolute; left:3vw; bottom:1vh; font-size:2.5vh; color:#F5A623; }
+  .box { min-height:0; min-width:0; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.2; overflow:hidden; }
+  .box span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
+  #current { font-weight:700; }
+  #label { border-top:1px solid #1f3658; padding-top:1vmin; color:#5b9cf5; font-weight:600; font-size:clamp(11px, 2.4vmin, 28px); }
+  #next { color:#9fb0c8; font-weight:600; }
+  #foot { display:flex; justify-content:space-between; gap:2vmin; color:#F5A623; font-size:clamp(12px, 2.6vmin, 30px); }
 </style>
 </head>
 <body>
 <div id="top"><div id="item"></div><div id="timers"></div><div id="clock"></div></div>
-<div class="box" id="current"></div>
-<div class="box" id="next"></div>
-<div id="black"></div>
-<div id="lost"></div>
+<div class="box" id="current"><span></span></div>
+<div id="label">NEXT</div>
+<div class="box" id="next"><span></span></div>
+<div id="foot"><div id="lost"></div><div id="black"></div></div>
 <script>
 "use strict";
 let version = -1;
 const $ = (id) => document.getElementById(id);
 
-// Largest text that fits its box, never larger than `cap` (in vh).
+// Largest text that fits its box, never larger than `cap` of the screen's
+// shorter side.
 function fit(el, cap) {
-  let lo = 1, hi = cap * window.innerHeight / 100;
-  for (let i = 0; i < 18; i++) {
+  const words = el.firstElementChild;
+  let lo = 8, hi = cap * Math.min(window.innerHeight, window.innerWidth);
+  for (let i = 0; i < 16; i++) {
     const mid = (lo + hi) / 2;
     el.style.fontSize = mid + "px";
-    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) lo = mid; else hi = mid;
+    if (words.offsetHeight <= el.clientHeight && words.scrollWidth <= el.clientWidth) lo = mid; else hi = mid;
   }
   el.style.fontSize = lo + "px";
 }
@@ -55,11 +62,11 @@ function show(s) {
     span.appendChild(time);
     timers.appendChild(span);
   });
-  $("current").textContent = s.current_text || "";
-  $("next").textContent = s.next_text || "";
+  $("current").firstElementChild.textContent = s.current_text || "";
+  $("next").firstElementChild.textContent = s.next_text || "";
   $("black").textContent = s.black ? "Audience: black" : (!s.live || s.slide_cleared ? "Audience: nothing showing" : "");
-  fit($("current"), 12);
-  fit($("next"), 7);
+  fit($("current"), 0.2);
+  fit($("next"), 0.11);
 }
 
 async function poll() {

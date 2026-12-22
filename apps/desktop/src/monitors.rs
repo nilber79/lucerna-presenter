@@ -6,15 +6,13 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, s
 use lucerna_core::Command;
 
 use crate::{
+    docks::Dock,
     layout_view,
     operator::OperatorWindow,
     outputs::{OutputId, OutputInfo, Status},
     present::{info, tooltip_view},
     slide, theme,
 };
-
-/// Width of the right side.
-pub const SIDE_WIDTH: f32 = 400.0;
 
 /// What a monitor box can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +93,7 @@ impl OperatorWindow {
         let error = self.live.read(cx).last_error().map(str::to_string);
         let mut side = div()
             .id("live-side")
-            .w(px(SIDE_WIDTH))
+            .w(px(self.dock_width(Dock::PresentRight, cx)))
             .flex_none()
             .flex()
             .flex_col()
@@ -267,7 +265,7 @@ impl OperatorWindow {
         outputs: &[OutputInfo],
         cx: &mut Context<Self>,
     ) -> Div {
-        let width = SIDE_WIDTH - 36.0;
+        let width = self.dock_width(Dock::PresentRight, cx) - 36.0;
         let area = size(px(width), px(width / slide::ASPECT));
         let presentation = self.document.read(cx).presentation().clone();
         let live = self.live.read(cx);

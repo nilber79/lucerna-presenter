@@ -4,7 +4,7 @@
 
 use crate::model::Rect;
 
-/// An sRGB colour with alpha.
+/// An sRGB color with alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     /// Red, 0 to 255.
@@ -23,7 +23,7 @@ impl Color {
     /// Solid black.
     pub const BLACK: Color = Color::rgb(0, 0, 0);
 
-    /// A solid colour.
+    /// A solid color.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Color { r, g, b, a: 255 }
     }
@@ -66,7 +66,7 @@ impl Color {
 pub enum HAlign {
     /// Lines start at the left edge.
     Left,
-    /// Lines are centred.
+    /// Lines are centerd.
     #[default]
     Center,
     /// Lines end at the right edge.
@@ -108,7 +108,7 @@ pub struct TextStyle {
     pub font: Option<String>,
     /// Height of the words as a share of the slide's height.
     pub size: f32,
-    /// Colour of the words.
+    /// Color of the words.
     pub color: Color,
     /// Heavy words.
     pub bold: bool,
@@ -158,7 +158,7 @@ pub struct RunFormat {
     /// Size, as a share of the slide's height. A line takes the size of
     /// its largest words.
     pub size: Option<f32>,
-    /// Colour.
+    /// Color.
     pub color: Option<Color>,
     /// Heavy.
     pub bold: Option<bool>,
@@ -444,14 +444,14 @@ pub enum ShapeKind {
     Line,
 }
 
-/// A shape on a slide, mostly for colour bands and boxes behind words.
+/// A shape on a slide, mostly for color bands and boxes behind words.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     /// Its outline.
     pub kind: ShapeKind,
-    /// Its inside colour; `None` leaves it see-through.
+    /// Its inside color; `None` leaves it see-through.
     pub fill: Option<Color>,
-    /// The colour of its edge; `None` for no edge.
+    /// The color of its edge; `None` for no edge.
     pub border: Option<Color>,
     /// The edge's thickness (or the line's) as a share of the slide's
     /// height.
@@ -464,7 +464,7 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// A solid shape of one colour.
+    /// A solid shape of one color.
     pub fn filled(kind: ShapeKind, color: Color) -> Self {
         Shape {
             kind,
@@ -481,13 +481,13 @@ impl Shape {
 /// picture still goes on top of it).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fill {
-    /// One colour.
+    /// One color.
     Color(Color),
-    /// A blend from one colour to another.
+    /// A blend from one color to another.
     Gradient {
-        /// The first colour.
+        /// The first color.
         from: Color,
-        /// The last colour.
+        /// The last color.
         to: Color,
         /// Direction in degrees: 0 runs bottom to top, 90 left to right,
         /// 180 top to bottom.
@@ -520,7 +520,7 @@ mod tests {
     }
 
     #[test]
-    fn colours_read_and_write_as_hex() {
+    fn colors_read_and_write_as_hex() {
         assert_eq!(
             Color::from_hex("#f5a623"),
             Some(Color::rgb(0xf5, 0xa6, 0x23))

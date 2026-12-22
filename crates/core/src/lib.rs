@@ -2,7 +2,7 @@
 //!
 //! This crate owns what a presentation is and how it behaves when it is live.
 //! It has no user interface, no file or network I/O and no media code, so all
-//! of its behaviour can be tested headless. The desktop app, storage and media
+//! of its behavior can be tested headless. The desktop app, storage and media
 //! crates depend on it; it depends on none of them.
 //!
 //! - [`model`]: presentations, items and slides.

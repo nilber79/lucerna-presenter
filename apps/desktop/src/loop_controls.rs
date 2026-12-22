@@ -8,8 +8,8 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 
 use crate::{operator::OperatorWindow, present::tooltip_view, theme};
 
-/// How long images can stay up, in seconds; a click moves to the next.
-const IMAGE_SECONDS: [u32; 6] = [5, 8, 10, 15, 20, 30];
+/// The shortest and longest an image can stay up, in seconds.
+const IMAGE_SECONDS: (u32, u32) = (1, 600);
 
 impl OperatorWindow {
     /// The loop controls. `here` is the folder on screen, if any: then
@@ -138,25 +138,61 @@ impl OperatorWindow {
             })),
         );
         let seconds = settings.loop_image_seconds;
+        let step = |id: &'static str, arrow: &'static str, by: i32| {
+            div()
+                .id(id)
+                .px_1()
+                .text_size(px(8.0))
+                .line_height(px(10.0))
+                .text_color(theme::mist())
+                .cursor_pointer()
+                .hover(|d| d.text_color(theme::warm_gold()))
+                .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                    // Shift moves five at a time.
+                    let by = if e.modifiers().shift { by * 5 } else { by };
+                    let next = seconds
+                        .saturating_add_signed(by)
+                        .clamp(IMAGE_SECONDS.0, IMAGE_SECONDS.1);
+                    this.settings
+                        .update(cx, |s, cx| s.update(|s| s.loop_image_seconds = next, cx));
+                }))
+                .child(arrow)
+        };
+        let (up, down) = (
+            step("loop-seconds-up", "\u{25b2}", 1),
+            step("loop-seconds-down", "\u{25bc}", -1),
+        );
         row = row.child(
-            button("loop-seconds", format!("Images {seconds} s"), false)
+            div()
+                .id("loop-seconds")
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_color(theme::mist())
                 .tooltip(|_, cx| {
                     tooltip_view(
-                        "How long each image stays up. Videos play to their end. Click to \
-                         change."
+                        "Seconds each image stays up (Shift+click moves by 5). Videos play to \
+                         their end."
                             .into(),
                         cx,
                     )
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let next = IMAGE_SECONDS
-                        .iter()
-                        .copied()
-                        .find(|&s| s > seconds)
-                        .unwrap_or(IMAGE_SECONDS[0]);
-                    this.settings
-                        .update(cx, |s, cx| s.update(|s| s.loop_image_seconds = next, cx));
-                })),
+                .child("Images")
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .pl_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme::line_strong())
+                        .bg(theme::midnight_navy())
+                        .text_color(theme::soft_white())
+                        .child(format!("{seconds}"))
+                        .child(div().flex().flex_col().child(up).child(down)),
+                )
+                .child("s"),
         );
         row.children(pill)
     }

@@ -6,8 +6,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
     App, Bounds, Context, Div, ElementId, FontWeight, KeyBinding, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, SharedString, Stateful, Window,
-    actions, div, prelude::*, px, size,
+    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, Render, SharedString, Stateful,
+    Window, actions, div, prelude::*, px, size,
 };
 use lucerna_core::{
     Color, Cursor, Element, ElementKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect,
@@ -119,7 +119,7 @@ const NUDGE: f32 = 0.005;
 /// The smallest an element can be made, as a share of the slide.
 const SMALLEST: f32 = 0.01;
 
-/// Colours offered for words, shapes and slides.
+/// Colors offered for words, shapes and slides.
 const SWATCHES: [(u8, u8, u8, &str); 12] = [
     (255, 255, 255, "White"),
     (0, 0, 0, "Black"),
@@ -131,12 +131,12 @@ const SWATCHES: [(u8, u8, u8, &str); 12] = [
     (0x2e, 0x8b, 0x57, "Green"),
     (0x8b, 0x1e, 0x2d, "Deep red"),
     (0xc0, 0x39, 0x2b, "Red"),
-    (0x6c, 0x75, 0x7d, "Grey"),
+    (0x6c, 0x75, 0x7d, "Gray"),
     (0xf5, 0xf0, 0xe1, "Cream"),
 ];
 
-/// Two-colour blends offered for slides: (from, to, name).
-/// A colour as red, green and blue.
+/// Two-color blends offered for slides: (from, to, name).
+/// A color as red, green and blue.
 type Rgb = (u8, u8, u8);
 
 const GRADIENTS: [(Rgb, Rgb, &str); 4] = [
@@ -262,11 +262,11 @@ pub(crate) struct Design {
     /// only them until "Whole box".
     chosen: Option<(usize, std::ops::Range<usize>)>,
     font_menu_open: bool,
-    /// Which colour the "#" box sets.
+    /// Which color the "#" box sets.
     hex_target: Option<HexTarget>,
 }
 
-/// What a typed colour code changes.
+/// What a typed color code changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HexTarget {
     Words,
@@ -1083,7 +1083,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_3()
             .p_4()
-            .overflow_y_scroll();
+            .overflow_hidden();
         let (Some(design), Some(slide)) = (self.design.as_ref(), self.design_slide(cx)) else {
             return col.child("This slide is gone.");
         };
@@ -1092,17 +1092,30 @@ impl OperatorWindow {
         let count = item.slides.len();
         let at = design.cursor;
         let panel_w = 300.0;
-        let room_w = f32::from(self.viewport.width) - 420.0 - panel_w - 80.0;
+        let room_w = f32::from(self.viewport.width)
+            - self.dock_width(crate::docks::Dock::PrepareLeft, cx)
+            - panel_w
+            - 100.0;
         let room_h = f32::from(self.viewport.height) - 260.0;
         let canvas_size = slide::fit(size(px(room_w.max(320.0)), px(room_h.max(180.0))));
         col.child(self.design_toolbar(&item.name, at, count, cx))
             .child(
                 div()
+                    .flex_1()
+                    .min_h_0()
                     .flex()
                     .items_start()
                     .gap_4()
                     .child(self.design_canvas(&slide, canvas_size, cx))
-                    .child(self.design_panel(&slide, panel_w, cx)),
+                    .child(
+                        // Scrolls by itself, so the slide stays in view.
+                        div()
+                            .id("design-panel")
+                            .flex_none()
+                            .max_h_full()
+                            .overflow_y_scroll()
+                            .child(self.design_panel(&slide, panel_w, cx)),
+                    ),
             )
     }
 
@@ -1439,7 +1452,7 @@ impl OperatorWindow {
         if names.is_empty() {
             return div();
         }
-        row("Holder", items)
+        row("Placeholder", items)
     }
 
     fn design_canvas(&self, s: &Slide, canvas: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Div {
@@ -1656,6 +1669,7 @@ impl OperatorWindow {
             .rounded_md()
             .bg(theme::deep_navy());
         let picked = self.picked(cx);
+        let panel = panel.child(self.layer_list(s, &picked, cx));
         if picked.len() >= 2 {
             return self.many_settings(panel, s, &picked, cx);
         }
@@ -1940,7 +1954,7 @@ impl OperatorWindow {
             ))
             .child(self.swatches(
                 "text-color",
-                "Colour",
+                "Color",
                 Some(look.color),
                 false,
                 HexTarget::Words,
@@ -1985,7 +1999,7 @@ impl OperatorWindow {
                 "Across",
                 [
                     (HAlign::Left, "Left"),
-                    (HAlign::Center, "Centre"),
+                    (HAlign::Center, "Center"),
                     (HAlign::Right, "Right"),
                 ]
                 .into_iter()
@@ -2050,7 +2064,7 @@ impl OperatorWindow {
             ))
     }
 
-    /// A row of colour swatches, a "#" button for any colour by its code
+    /// A row of color swatches, a "#" button for any color by its code
     /// and, when `none`, a "None" choice.
     fn swatches(
         &self,
@@ -2112,7 +2126,7 @@ impl OperatorWindow {
                     custom.map_or("#".to_string(), Color::to_hex),
                     custom.is_some(),
                 )
-                .tooltip(|_, cx| tooltip_view("Any colour, by its code (like #f5a623)".into(), cx))
+                .tooltip(|_, cx| tooltip_view("Any color, by its code (like #f5a623)".into(), cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_hex(target, current, window, cx)
                 }))
@@ -2122,7 +2136,7 @@ impl OperatorWindow {
         row(label, items)
     }
 
-    /// Line-up buttons: with each other, or with the slide for one thing.
+    /// Align buttons: to each other, or to the slide for one thing.
     fn align_rows(&self, panel: Div, count: usize, cx: &mut Context<Self>) -> Div {
         let buttons = |list: [(Align, &'static str); 3], cx: &mut Context<Self>| {
             list.into_iter()
@@ -2138,7 +2152,7 @@ impl OperatorWindow {
         let across = buttons(
             [
                 (Align::Left, "Left"),
-                (Align::Centre, "Centre"),
+                (Align::Center, "Center"),
                 (Align::Right, "Right"),
             ],
             cx,
@@ -2153,29 +2167,35 @@ impl OperatorWindow {
         );
         let panel = panel
             .child(caption_text(if count < 2 {
-                "Line up with the slide".to_string()
+                "Align to the slide".to_string()
             } else {
-                "Line up with each other".to_string()
+                "Align to each other".to_string()
             }))
-            .child(row("Across", across))
-            .child(row("Down", down));
-        if count < 3 {
-            return panel;
+            .child(row("Horizontal", across))
+            .child(row("Vertical", down));
+        // Shown even when it can't work yet, so it is easy to find.
+        let spread = count >= 3;
+        let hint = |_: &mut Window, cx: &mut App| {
+            tooltip_view("Select three or more things to distribute".into(), cx)
+        };
+        let mut across = tool("spread-across", "Horizontally", spread);
+        let mut down = tool("spread-down", "Vertically", spread);
+        if spread {
+            across =
+                across.on_click(cx.listener(|this, _, _, cx| {
+                    this.arrange(cx, |rects| space_evenly(rects, true))
+                }));
+            down =
+                down.on_click(cx.listener(|this, _, _, cx| {
+                    this.arrange(cx, |rects| space_evenly(rects, false))
+                }));
+        } else {
+            across = across.tooltip(hint);
+            down = down.tooltip(hint);
         }
         panel.child(row(
-            "Spread",
-            vec![
-                tool("spread-across", "Evenly across", true)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.arrange(cx, |rects| space_evenly(rects, true))
-                    }))
-                    .into_any_element(),
-                tool("spread-down", "Evenly down", true)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.arrange(cx, |rects| space_evenly(rects, false))
-                    }))
-                    .into_any_element(),
-            ],
+            "Distribute",
+            vec![across.into_any_element(), down.into_any_element()],
         ))
     }
 
@@ -2240,6 +2260,146 @@ impl OperatorWindow {
             )
     }
 
+    /// Everything on the slide, the front one first: click to select, drag
+    /// to change what is in front. Always in view, whatever is selected.
+    fn layer_list(&self, s: &Slide, picked: &[usize], cx: &mut Context<Self>) -> Div {
+        let line = |id: String, on: bool| {
+            div()
+                .id(ElementId::Name(id.into()))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py(px(3.0))
+                .rounded_sm()
+                .border_1()
+                .border_color(theme::deep_navy())
+                .text_size(px(12.0))
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme::line()).border_color(theme::warm_gold()))
+                .when(!on, |d| d.hover(|d| d.bg(theme::line())))
+        };
+        let mut layers = div().flex().flex_col().gap(px(2.0));
+        for (i, e) in s.elements.iter().enumerate().rev() {
+            let label = match &e.kind {
+                ElementKind::Text(t) => {
+                    let words: String = t.text().replace('\n', " ").chars().take(40).collect();
+                    if words.trim().is_empty() {
+                        "Text box".to_string()
+                    } else {
+                        words
+                    }
+                }
+                ElementKind::Picture(p) => file_name(&p.path),
+                ElementKind::Shape(shape) => match shape.kind {
+                    ShapeKind::Rectangle => "Rectangle",
+                    ShapeKind::RoundedRectangle => "Rounded rectangle",
+                    ShapeKind::Ellipse => "Ellipse",
+                    ShapeKind::Line => "Line",
+                }
+                .to_string(),
+            };
+            let kind = match &e.kind {
+                ElementKind::Text(_) => "Text",
+                ElementKind::Picture(_) => "Image",
+                ElementKind::Shape(_) => "Shape",
+            };
+            let flags = match (e.locked, e.hidden) {
+                (true, true) => "locked, hidden",
+                (true, false) => "locked",
+                (false, true) => "hidden",
+                _ => "",
+            };
+            let ghost = label.clone();
+            layers = layers.child(
+                line(format!("layer-{i}"), picked.contains(&i))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select(Some(i), cx)))
+                    .on_drag(LayerDrag { from: i }, move |_, _, _, cx| {
+                        let label = ghost.clone();
+                        cx.new(|_| LayerGhost(label))
+                    })
+                    .drag_over::<LayerDrag>(|d, _, _, _| d.border_color(theme::preview_blue()))
+                    .on_drop(cx.listener(move |this, drag: &LayerDrag, _, cx| {
+                        this.move_layer(drag.from, i, cx)
+                    }))
+                    .child(
+                        div()
+                            .text_color(theme::slate())
+                            .cursor_grab()
+                            .child("\u{2807}"),
+                    )
+                    .child(
+                        div()
+                            .w(px(38.0))
+                            .flex_none()
+                            .text_color(theme::mist())
+                            .child(kind),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(div().text_color(theme::slate()).child(flags)),
+            );
+        }
+        // The slide's own background is always at the back.
+        let at = self.design.as_ref().map(|d| d.cursor);
+        let background = match &s.background {
+            Some(media) => file_name(&media.path),
+            None => "Slide color".to_string(),
+        };
+        layers = layers.child(
+            line("layer-slide".into(), picked.is_empty())
+                .on_click(cx.listener(|this, _, _, cx| this.select(None, cx)))
+                .child(div().w(px(6.0)))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(theme::mist())
+                        .child("Background"),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(background))
+                .children(s.background.is_some().then(|| {
+                    div()
+                        .id("layer-background-remove")
+                        .px_1()
+                        .hover(|d| d.text_color(theme::warm_gold()))
+                        .tooltip(|_, cx| {
+                            tooltip_view("Remove the video or image behind this slide".into(), cx)
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(at) = at {
+                                this.document
+                                    .update(cx, |d, cx| d.remove_background(at, cx));
+                            }
+                        }))
+                        .child("\u{00d7}")
+                })),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pb_3()
+            .border_b_1()
+            .border_color(theme::line())
+            .child(caption("Layers"))
+            .child(layers)
+    }
+
+    /// Moves the element at `from` to where `to` is now.
+    fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let mut moved = false;
+        self.design_edit(cx, |slide, _| {
+            if from != to && from < slide.elements.len() && to < slide.elements.len() {
+                let element = slide.elements.remove(from);
+                slide.elements.insert(to, element);
+                moved = true;
+            }
+        });
+        if moved {
+            self.select(Some(to), cx);
+        }
+    }
+
     fn slide_settings(&self, panel: Div, s: &Slide, cx: &mut Context<Self>) -> Div {
         let current = match s.fill {
             Some(Fill::Color(c)) => Some(c),
@@ -2278,58 +2438,10 @@ impl OperatorWindow {
                     })),
             );
         }
-        let mut layers = div().flex().flex_col().gap_1();
-        for (i, e) in s.elements.iter().enumerate().rev() {
-            let label = match &e.kind {
-                ElementKind::Text(t) => {
-                    let words = t.text().replace('\n', " ");
-                    let short: String = words.chars().take(28).collect();
-                    format!("Text: {short}")
-                }
-                ElementKind::Picture(p) => format!(
-                    "Picture: {}",
-                    std::path::Path::new(&p.path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                ),
-                ElementKind::Shape(sh) => format!("Shape: {:?}", sh.kind),
-            };
-            let flags = match (e.locked, e.hidden) {
-                (true, true) => " (locked, hidden)",
-                (true, false) => " (locked)",
-                (false, true) => " (hidden)",
-                _ => "",
-            };
-            layers = layers.child(
-                div()
-                    .id(ElementId::Name(format!("layer-{i}").into()))
-                    .px_2()
-                    .py(px(3.0))
-                    .rounded_sm()
-                    .text_size(px(12.0))
-                    .truncate()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(theme::line()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.select(Some(i), cx)))
-                    .child(format!("{label}{flags}")),
-            );
-        }
         panel
             .child(caption("Slide"))
-            .child(self.swatches("slide-fill", "Colour", current, true, HexTarget::Slide, cx))
+            .child(self.swatches("slide-fill", "Color", current, true, HexTarget::Slide, cx))
             .child(row("Blend", vec![gradients.into_any_element()]))
-            .child(caption("On this slide (top first)"))
-            .child(if s.elements.is_empty() {
-                layers.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme::mist())
-                        .child("Nothing yet."),
-                )
-            } else {
-                layers
-            })
             .child(div().text_size(px(12.0)).text_color(theme::mist()).child(
                 "Click something on the slide to change it. Drag to move it, drag a \
                          gold corner to resize it, double-click words to type. Arrow keys \
@@ -2392,7 +2504,7 @@ fn picture_settings(panel: Div, p: &Picture, cx: &mut Context<OperatorWindow>) -
         ))
 }
 
-/// Zooms the crop in (`by` > 1) or out around its centre.
+/// Zooms the crop in (`by` > 1) or out around its center.
 fn zoom_crop(p: &mut Picture, by: f32) {
     let c = p.crop;
     let (cx, cy) = (c.x + c.width / 2.0, c.y + c.height / 2.0);
@@ -2422,7 +2534,7 @@ impl OperatorWindow {
                 toggle(format!("shape-{label}"), label, kind == k)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_shape(cx, |s| {
-                            // A line is drawn in its edge colour.
+                            // A line is drawn in its edge color.
                             if k == ShapeKind::Line && s.border.is_none() {
                                 s.border = s.fill;
                             }
@@ -2449,7 +2561,7 @@ impl OperatorWindow {
             .child(self.swatches(
                 "shape-border",
                 if kind == ShapeKind::Line {
-                    "Colour"
+                    "Color"
                 } else {
                     "Edge"
                 },
@@ -2507,6 +2619,40 @@ fn key_label(key: &str) -> String {
     }
 }
 
+/// A layer being dragged to another place in the list.
+#[derive(Debug, Clone, Copy)]
+struct LayerDrag {
+    from: usize,
+}
+
+/// What follows the pointer while a layer is dragged.
+struct LayerGhost(String);
+
+impl Render for LayerGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .max_w(px(220.0))
+            .truncate()
+            .rounded_sm()
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::preview_blue())
+            .font_family(theme::FONT)
+            .text_size(px(12.0))
+            .text_color(theme::soft_white())
+            .child(self.0.clone())
+    }
+}
+
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 fn caption_text(text: String) -> Div {
     div()
         .text_size(px(11.0))
@@ -2523,7 +2669,7 @@ fn row(label: &'static str, items: Vec<gpui::AnyElement>) -> Div {
         .gap_2()
         .child(
             div()
-                .w(px(52.0))
+                .w(px(74.0))
                 .flex_none()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
@@ -2669,7 +2815,7 @@ fn step_view(
         .into_any_element()
 }
 
-/// How far (in pixels) an edge or centre is pulled onto a guide.
+/// How far (in pixels) an edge or center is pulled onto a guide.
 const SNAP_PX: f32 = 6.0;
 
 /// The smallest shift that puts one of `edges` on one of `targets`, if
@@ -2687,7 +2833,7 @@ fn snap_axis(edges: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)>
     best
 }
 
-/// Left, centre and right of a box (or top, middle and bottom).
+/// Left, center and right of a box (or top, middle and bottom).
 fn edges_x(r: Rect) -> [f32; 3] {
     [r.x, r.x + r.width / 2.0, r.x + r.width]
 }
@@ -2719,7 +2865,7 @@ fn union(rects: &[Rect]) -> Option<Rect> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Align {
     Left,
-    Centre,
+    Center,
     Right,
     Top,
     Middle,
@@ -2737,7 +2883,7 @@ fn align(rects: &mut [Rect], how: Align) {
     for r in rects.iter_mut() {
         match how {
             Align::Left => r.x = area.x,
-            Align::Centre => r.x = area.x + (area.width - r.width) / 2.0,
+            Align::Center => r.x = area.x + (area.width - r.width) / 2.0,
             Align::Right => r.x = area.x + area.width - r.width,
             Align::Top => r.y = area.y,
             Align::Middle => r.y = area.y + (area.height - r.height) / 2.0,
@@ -2807,8 +2953,8 @@ mod tests {
     }
 
     #[test]
-    fn edges_and_centres_snap_to_the_nearest_guide() {
-        // The box's centre (0.49) is near the slide's middle.
+    fn edges_and_centers_snap_to_the_nearest_guide() {
+        // The box's center (0.49) is near the slide's middle.
         let snap = snap_axis(edges_x(r(0.39, 0.0, 0.2, 0.1)), &[0.0, 0.5, 1.0], 0.02);
         let (shift, line) = snap.unwrap();
         assert!((shift - 0.01).abs() < 1e-6 && line == 0.5);

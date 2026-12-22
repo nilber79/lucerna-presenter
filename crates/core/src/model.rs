@@ -179,7 +179,7 @@ pub struct Slide {
     pub stage_notes: String,
     /// Video behind the elements, if any.
     pub background: Option<MediaRef>,
-    /// Colour behind everything; `None` is black.
+    /// Color behind everything; `None` is black.
     pub fill: Option<Fill>,
     /// The name of the template the slide was made from, if any.
     pub template: Option<String>,

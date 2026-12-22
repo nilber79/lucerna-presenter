@@ -64,7 +64,7 @@ pub struct AudienceView {
     /// The live slide's background video. It stays when the slide is
     /// cleared (only the text goes) and goes when the output is blanked.
     pub background: Option<MediaRef>,
-    /// The live slide's colour behind everything; like the background, it
+    /// The live slide's color behind everything; like the background, it
     /// stays when the slide is cleared.
     pub fill: Option<Fill>,
 }
@@ -106,7 +106,7 @@ pub struct StageSlide {
     pub elements: Vec<Element>,
     /// The slide's stage notes.
     pub notes: String,
-    /// The slide's colour behind everything.
+    /// The slide's color behind everything.
     pub fill: Option<Fill>,
 }
 

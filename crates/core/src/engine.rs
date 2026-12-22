@@ -218,8 +218,15 @@ impl Engine {
     /// changed.
     pub fn apply(&mut self, command: Command) -> Result<Vec<Event>, EngineError> {
         let mut next = (*self.state).clone();
+        let edit = matches!(command, Command::Update(_) | Command::UpdateAt(..));
         let mut events = step(&mut next, command)?;
-        if follow_background(&mut next) {
+        if edit && next.cursor == self.state.cursor {
+            // Editing the slide on screen never starts its new media: that
+            // waits until the slide is shown again.
+            if follow_edited_background(&mut next) {
+                events.push(Event::BackgroundChanged);
+            }
+        } else if follow_background(&mut next) {
             events.push(Event::BackgroundChanged);
         }
         if !events.is_empty() {
@@ -384,6 +391,27 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
     }
 }
 
+/// After an edit of the live slide: a changed setting of the media already
+/// playing (its trim) reaches the layer; other media is only noted, so it
+/// doesn't start by itself. Returns whether the layer changed.
+fn follow_edited_background(state: &mut LiveSnapshot) -> bool {
+    let Some(slide) = state.current_slide() else {
+        return false;
+    };
+    let wanted = slide.background.clone();
+    if wanted == state.requested_background {
+        return false;
+    }
+    state.requested_background = wanted.clone();
+    match (&wanted, &state.background) {
+        (Some(new), Some(playing)) if new.same_source(playing) && new != playing => {
+            state.background = wanted;
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Puts the live slide's background on the layer when it asks for a
 /// different one than the slide before. Returns whether the layer changed.
 fn follow_background(state: &mut LiveSnapshot) -> bool {
@@ -420,6 +448,9 @@ fn move_to(state: &mut LiveSnapshot, to: Cursor) -> Result<Vec<Event>, EngineErr
     if from != to {
         state.cursor = Some(to);
         events.push(Event::Moved { from, to });
+    } else {
+        // Showing the same slide again brings back a cleared background.
+        state.requested_background = None;
     }
     if state.slide_cleared {
         state.slide_cleared = false;
@@ -837,6 +868,37 @@ mod layer_tests {
         engine.apply(Command::Next).unwrap();
         engine.apply(Command::Next).unwrap();
         assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+    }
+
+    #[test]
+    fn showing_the_same_slide_again_brings_its_background_back() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        engine.apply(Command::SetBackground(None)).unwrap();
+        engine.apply(Command::GoTo(Cursor::new(0, 0))).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+    }
+
+    #[test]
+    fn media_put_on_the_live_slide_waits_until_it_is_shown_again() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        let mut edited = (*engine.snapshot().presentation.clone().unwrap()).clone();
+        edited.items[0].slides[0].background = Some(MediaRef::looping("new.mp4"));
+        engine.apply(Command::Update(edited)).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+        engine.apply(Command::GoTo(Cursor::new(0, 0))).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("new.mp4"));
+    }
+
+    #[test]
+    fn a_trim_change_on_the_live_slide_is_heard_at_once() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        let mut edited = (*engine.snapshot().presentation.clone().unwrap()).clone();
+        edited.items[0].slides[0].background = Some(MediaRef::looping("a.mp4").with_trim(-6));
+        engine.apply(Command::Update(edited)).unwrap();
+        assert_eq!(engine.snapshot().background.as_ref().unwrap().trim_db, -6);
     }
 
     #[test]

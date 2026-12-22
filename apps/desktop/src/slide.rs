@@ -2,7 +2,7 @@
 //! output, the stage display and the operator's thumbnails, so what the
 //! operator sees is what the audience gets.
 
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 use gpui::{
     App, Bounds, Div, FontStyle, FontWeight, Hsla, ImageSource, ObjectFit, PathBuilder, Pixels,
@@ -91,7 +91,7 @@ pub fn canvas_with_video(
     )
 }
 
-/// A core colour for GPUI.
+/// A core color for GPUI.
 pub fn hsla(c: Color) -> Hsla {
     gpui::Rgba {
         r: f32::from(c.r) / 255.0,
@@ -231,15 +231,40 @@ fn ellipse_points(bounds: Bounds<Pixels>) -> Vec<gpui::Point<Pixels>> {
 struct LineRuns {
     text: String,
     runs: Vec<TextRun>,
-    /// The largest words' size, as a share of the slide's height.
+    /// Each run's size, as a share of the slide's height.
+    sizes: Vec<f32>,
+    /// The size of an empty line.
     size: f32,
+}
+
+/// A line of a text box shaped at the box's width.
+struct ShapedRows {
+    /// The height of all its rows.
+    height: f32,
+    rows: Rows,
+}
+
+enum Rows {
+    /// Words of one size, wrapped by GPUI.
+    Even(Pixels, Vec<gpui::WrappedLine>),
+    /// Words of several sizes, wrapped here: GPUI shapes a line in one
+    /// size only.
+    Mixed(Vec<MixedRow>),
+}
+
+struct MixedRow {
+    height: f32,
+    /// Its width without the spaces at its end.
+    width: f32,
+    /// Each piece and how far from the row's left edge it starts.
+    pieces: Vec<(f32, gpui::ShapedLine)>,
 }
 
 /// The smallest a box's words shrink to fit: a fifth of their size.
 const SMALLEST_SHRINK: f32 = 0.2;
 
-/// Draws a text box: lines take the size of their largest words, wrap at
-/// the box's width, and shrink together when they don't fit and the box
+/// Draws a text box: rows are as tall as their largest words, wrap at the
+/// box's width, and shrink together when they don't fit and the box
 /// asks for that.
 fn paint_text(
     text: &TextBox,
@@ -257,7 +282,7 @@ fn paint_text(
     let mut shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
     if style.shrink_to_fit {
         for _ in 0..6 {
-            let used: f32 = shaped.iter().map(|(h, _, _)| *h).sum();
+            let used: f32 = shaped.iter().map(|line| line.height).sum();
             if used <= room || scale <= SMALLEST_SHRINK {
                 break;
             }
@@ -265,7 +290,7 @@ fn paint_text(
             shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
         }
     }
-    let used: f32 = shaped.iter().map(|(h, _, _)| *h).sum();
+    let used: f32 = shaped.iter().map(|line| line.height).sum();
     let top = f32::from(bounds.origin.y)
         + pad
         + match style.valign {
@@ -292,39 +317,73 @@ fn paint_text(
         };
         let dark = line_runs(text, Some(shade));
         let shadow = shape_lines(&dark, scale, slide_h, width, style.line_spacing, window);
-        let mut y = top;
-        for (h, line_height, wrapped) in &shadow {
-            let offset = f32::from(*line_height) * 0.05;
-            for line in wrapped {
-                let _ = line.paint(
-                    point(left + px(offset), px(y + offset)),
-                    *line_height,
-                    align,
-                    Some(area(y + offset)),
-                    window,
-                    cx,
-                );
-            }
-            y += h;
-        }
+        let offset = style.size * slide_h * scale * style.line_spacing * 0.05;
+        paint_rows(
+            &shadow,
+            point(left + px(offset), px(top + offset)),
+            area(top + offset).size,
+            align,
+            window,
+            cx,
+        );
     }
-    let mut y = top;
-    for (h, line_height, wrapped) in &shaped {
-        for line in wrapped {
-            let _ = line.paint(
-                point(left, px(y)),
-                *line_height,
-                align,
-                Some(area(y)),
-                window,
-                cx,
-            );
+    paint_rows(
+        &shaped,
+        point(left, px(top)),
+        area(top).size,
+        align,
+        window,
+        cx,
+    );
+}
+
+/// Paints shaped lines one under another from `origin`.
+fn paint_rows(
+    lines: &[ShapedRows],
+    origin: gpui::Point<Pixels>,
+    room: Size<Pixels>,
+    align: TextAlign,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut y = origin.y;
+    for line in lines {
+        match &line.rows {
+            Rows::Even(line_height, wrapped) => {
+                let at = point(origin.x, y);
+                for words in wrapped {
+                    let area = Bounds {
+                        origin: at,
+                        size: room,
+                    };
+                    let _ = words.paint(at, *line_height, align, Some(area), window, cx);
+                }
+            }
+            Rows::Mixed(rows) => {
+                let mut row_y = y;
+                for row in rows {
+                    let spare = f32::from(room.width) - row.width;
+                    let left = match align {
+                        TextAlign::Left => 0.0,
+                        TextAlign::Center => spare / 2.0,
+                        TextAlign::Right => spare,
+                    };
+                    // Every piece sits on the baseline of the tallest one.
+                    let base = |p: &gpui::ShapedLine| f32::from(p.ascent - p.descent) / 2.0;
+                    let lowest = row.pieces.iter().map(|(_, p)| base(p)).fold(0.0, f32::max);
+                    for (x, piece) in &row.pieces {
+                        let at = point(origin.x + px(left + x), row_y + px(lowest - base(piece)));
+                        let _ = piece.paint(at, px(row.height), TextAlign::Left, None, window, cx);
+                    }
+                    row_y += px(row.height);
+                }
+            }
         }
-        y += h;
+        y += px(line.height);
     }
 }
 
-/// Shapes each line at `scale`: its height, line height and shaped text.
+/// Shapes each line at `scale`.
 fn shape_lines(
     lines: &[LineRuns],
     scale: f32,
@@ -332,14 +391,21 @@ fn shape_lines(
     width: f32,
     spacing: f32,
     window: &mut Window,
-) -> Vec<(f32, Pixels, Vec<gpui::WrappedLine>)> {
+) -> Vec<ShapedRows> {
     lines
         .iter()
         .map(|line| {
-            let font_size = (line.size * slide_h * scale).max(1.0);
+            let size = line.sizes.first().copied().unwrap_or(line.size);
+            if line.sizes.iter().any(|s| (s - size).abs() > 1e-5) {
+                return shape_mixed(line, scale * slide_h, width, spacing, window);
+            }
+            let font_size = (size * slide_h * scale).max(1.0);
             let line_height = px(font_size * spacing);
             if line.text.is_empty() {
-                return (f32::from(line_height), line_height, Vec::new());
+                return ShapedRows {
+                    height: f32::from(line_height),
+                    rows: Rows::Even(line_height, Vec::new()),
+                };
             }
             let shaped: Vec<gpui::WrappedLine> = window
                 .text_system()
@@ -353,16 +419,123 @@ fn shape_lines(
                 .map(|lines| lines.into_iter().collect())
                 .unwrap_or_default();
             let rows: usize = shaped.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
-            (
-                f32::from(line_height) * rows.max(1) as f32,
-                line_height,
-                shaped,
-            )
+            ShapedRows {
+                height: f32::from(line_height) * rows.max(1) as f32,
+                rows: Rows::Even(line_height, shaped),
+            }
         })
         .collect()
 }
 
-/// Each line's words as GPUI runs; `color` replaces every colour (for the
+/// Shapes a line whose words have several sizes: each word piece by piece,
+/// moving to a new row when the next word doesn't fit.
+fn shape_mixed(
+    line: &LineRuns,
+    unit: f32,
+    width: f32,
+    spacing: f32,
+    window: &mut Window,
+) -> ShapedRows {
+    let mut rows: Vec<MixedRow> = Vec::new();
+    let mut row = MixedRow {
+        height: 0.0,
+        width: 0.0,
+        pieces: Vec::new(),
+    };
+    // Where the next word starts, after the spaces before it.
+    let mut x = 0.0;
+    for word in words(&line.text) {
+        let mut pieces = Vec::new();
+        let (mut word_w, mut inked, mut tallest) = (0.0_f32, 0.0_f32, 0.0_f32);
+        for (range, index) in split_by_runs(word, &line.runs) {
+            let text = &line.text[range];
+            let font_size = (line.sizes[index] * unit).max(1.0);
+            let run = TextRun {
+                len: text.len(),
+                ..line.runs[index].clone()
+            };
+            let shape = |text: &str, run: TextRun| {
+                window.text_system().shape_line(
+                    text.to_string().into(),
+                    px(font_size),
+                    &[run],
+                    None,
+                )
+            };
+            let bare = text.trim_end();
+            if !bare.is_empty() {
+                let run = TextRun {
+                    len: bare.len(),
+                    ..run.clone()
+                };
+                inked = word_w + f32::from(shape(bare, run).width);
+            }
+            let piece = shape(text, run);
+            let piece_w = f32::from(piece.width);
+            pieces.push((word_w, piece));
+            word_w += piece_w;
+            tallest = tallest.max(font_size * spacing);
+        }
+        if x + inked > width && !row.pieces.is_empty() {
+            rows.push(std::mem::replace(
+                &mut row,
+                MixedRow {
+                    height: 0.0,
+                    width: 0.0,
+                    pieces: Vec::new(),
+                },
+            ));
+            x = 0.0;
+        }
+        row.pieces
+            .extend(pieces.into_iter().map(|(at, piece)| (x + at, piece)));
+        row.height = row.height.max(tallest);
+        if inked > 0.0 {
+            row.width = x + inked;
+        }
+        x += word_w;
+    }
+    rows.push(row);
+    ShapedRows {
+        height: rows.iter().map(|r| r.height).sum(),
+        rows: Rows::Mixed(rows),
+    }
+}
+
+/// The byte ranges of `text`'s words, each with the spaces after it.
+fn words(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut after_space = false;
+    for (at, c) in text.char_indices() {
+        if after_space && !c.is_whitespace() {
+            out.push(start..at);
+            start = at;
+        }
+        after_space = c.is_whitespace();
+    }
+    if start < text.len() {
+        out.push(start..text.len());
+    }
+    out
+}
+
+/// Splits `range` where the runs change: each part and its run's index.
+fn split_by_runs(range: Range<usize>, runs: &[TextRun]) -> Vec<(Range<usize>, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (index, run) in runs.iter().enumerate() {
+        let end = start + run.len;
+        let part = start.max(range.start)..end.min(range.end);
+        if part.start < part.end {
+            out.push((part, index));
+        }
+        start = end;
+    }
+    out
+}
+
+/// Each line's words as GPUI runs; `color` replaces every color (for the
 /// shadow).
 fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
     let style = &text.style;
@@ -373,15 +546,12 @@ fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
             let mut out = LineRuns {
                 text: String::new(),
                 runs: Vec::new(),
+                sizes: Vec::new(),
                 size: style.size,
             };
             if runs.is_empty() {
                 return out;
             }
-            out.size = runs
-                .iter()
-                .map(|r| r.format.size.unwrap_or(style.size))
-                .fold(0.0, f32::max);
             let marker = match style.list {
                 ListKind::None => None,
                 ListKind::Bullets => Some("\u{2022}  ".to_string()),
@@ -420,6 +590,7 @@ fn push_run(line: &mut LineRuns, words: &str, run: &Run, text: &TextBox, color: 
     }
     let color = hsla(color.unwrap_or(f.color.unwrap_or(style.color)));
     line.text.push_str(words);
+    line.sizes.push(f.size.unwrap_or(style.size));
     line.runs.push(TextRun {
         len: words.len(),
         font,
@@ -435,4 +606,34 @@ fn push_run(line: &mut LineRuns, words: &str, run: &Run, text: &TextBox, color: 
             }),
         strikethrough: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_keep_the_spaces_after_them() {
+        let text = "Come,  thou Fount";
+        let parts: Vec<&str> = words(text).into_iter().map(|r| &text[r]).collect();
+        assert_eq!(parts, ["Come,  ", "thou ", "Fount"]);
+        assert!(words("").is_empty());
+    }
+
+    #[test]
+    fn a_word_splits_where_its_format_changes() {
+        let run = |len| TextRun {
+            len,
+            font: gpui::font("Inter"),
+            color: gpui::white(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let runs = [run(3), run(2), run(4)];
+        assert_eq!(
+            split_by_runs(1..7, &runs),
+            [(1..3, 0), (3..5, 1), (5..7, 2)]
+        );
+    }
 }

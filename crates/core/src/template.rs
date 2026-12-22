@@ -1,6 +1,6 @@
 //! Templates: a slide design with named placeholders. Slides and songs made
 //! from a template keep their own words and pictures in the placeholders
-//! and take everything else (places, looks, colours, decorations) from the
+//! and take everything else (places, looks, colors, decorations) from the
 //! template, so changing the template changes them all.
 
 use crate::model::{Element, ElementKind, Slide};

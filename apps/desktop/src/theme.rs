@@ -1,4 +1,4 @@
-//! Brand colours and type from the Lucerna Presenter brand kit v0.1
+//! Brand colors and type from the Lucerna Presenter brand kit v0.1
 //! (`brand/BRAND_GUIDELINES.md`). Navy and neutral surfaces carry the
 //! interface; gold marks live and selected states only.
 
@@ -69,7 +69,7 @@ pub fn raised() -> Hsla {
 
 /// The slide lined up in Preview, and selections that aren't live. Blue
 /// against live gold, and lighter, so the two are told apart without
-/// colour vision.
+/// color vision.
 pub fn preview_blue() -> Hsla {
     rgb(0x6FA8FF).into()
 }

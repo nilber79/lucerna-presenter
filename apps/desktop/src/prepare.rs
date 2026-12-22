@@ -8,6 +8,7 @@ use gpui::{
 use lucerna_core::{Cursor, Item, MediaRef, Song, SongPart};
 
 use crate::{
+    docks::Dock,
     media_library::MediaDrag,
     operator::{OperatorWindow, video_tag},
     present::{caption, caption_info, info, item_kind, live_badge},
@@ -16,7 +17,6 @@ use crate::{
     theme,
 };
 
-const ORDER_WIDTH: f32 = 400.0;
 const SMALL_THUMB: f32 = 120.0;
 
 /// A service order item being dragged to a new place.
@@ -63,6 +63,11 @@ impl OperatorWindow {
         if switched {
             if self.words_pending {
                 self.apply_words(cx);
+            }
+            // The boxes may not have reported leaving yet: keep what was
+            // typed for the item they held.
+            if let Some(index) = self.editing_index(cx) {
+                self.save_library_copy(index, cx);
             }
             self.editing_item = Some(item.id);
             self.lines_menu_open = false;
@@ -114,7 +119,7 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    pub(crate) fn tags_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
+    pub(crate) fn tags_event(&mut self, cx: &mut Context<Self>) {
         let Some(index) = self.editing_index(cx) else {
             return;
         };
@@ -124,9 +129,7 @@ impl OperatorWindow {
         let tags = self.tags_editor.read(cx).text().to_string();
         self.document
             .update(cx, |d, cx| d.set_tags(index, &tags, cx));
-        if event != EditorEvent::Changed {
-            self.save_library_copy(index, cx);
-        }
+        self.save_library_copy(index, cx);
         cx.notify();
     }
 
@@ -192,6 +195,7 @@ impl OperatorWindow {
             } else {
                 self.order_editor(cx)
             })
+            .child(self.dock_edge(Dock::PrepareLeft, cx))
             .child(
                 if self
                     .design
@@ -208,7 +212,6 @@ impl OperatorWindow {
     fn order_editor(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let presentation = self.document.read(cx).presentation().clone();
         let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
-        let count = presentation.items.len();
         let mut list = div().flex().flex_col().gap_1();
         for (index, item) in presentation.items.iter().enumerate() {
             let selected = index == self.selected_item;
@@ -281,28 +284,6 @@ impl OperatorWindow {
                     )
                     .children(is_live.then(live_badge))
                     .child(small_button(
-                        ElementId::Name(format!("up-{index}").into()),
-                        "\u{25b2}",
-                        index > 0,
-                        cx,
-                        move |this, cx| {
-                            this.document
-                                .update(cx, |d, cx| d.move_item(index, index - 1, cx));
-                            this.selected_item = index - 1;
-                        },
-                    ))
-                    .child(small_button(
-                        ElementId::Name(format!("down-{index}").into()),
-                        "\u{25bc}",
-                        index + 1 < count,
-                        cx,
-                        move |this, cx| {
-                            this.document
-                                .update(cx, |d, cx| d.move_item(index, index + 1, cx));
-                            this.selected_item = index + 1;
-                        },
-                    ))
-                    .child(small_button(
                         ElementId::Name(format!("remove-{index}").into()),
                         "\u{00d7}",
                         !is_live,
@@ -316,7 +297,7 @@ impl OperatorWindow {
         let message = self.document.read(cx).message().map(str::to_string);
         div()
             .id("prep-order")
-            .w(px(ORDER_WIDTH))
+            .w(px(self.dock_width(Dock::PrepareLeft, cx)))
             .flex_none()
             .flex()
             .flex_col()
@@ -447,7 +428,7 @@ impl OperatorWindow {
         } else {
             "Each line here is a line on the slide. A blank line starts the next slide. \
              These are each slide's first text box: click a slide on the right to design \
-             it, with more text boxes, pictures, shapes and colours."
+             it, with more text boxes, pictures, shapes and colors."
         };
         let words = div()
             .flex_1()
@@ -474,7 +455,7 @@ impl OperatorWindow {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(caption("Slides this makes"))
+                .child(caption("Slides"))
                 .child(self.slide_strip(item, index, cx)),
         };
         col.child(
@@ -580,7 +561,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(caption("Slides this makes"))
+                    .child(caption("Slides"))
                     .child(self.slide_strip(item, index, cx)),
             )
     }
@@ -782,7 +763,7 @@ impl OperatorWindow {
     fn media_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("prep-media")
-            .w(px(ORDER_WIDTH))
+            .w(px(self.dock_width(Dock::PrepareLeft, cx)))
             .flex_none()
             .flex()
             .flex_col()
@@ -840,7 +821,20 @@ impl OperatorWindow {
                     .child(
                         slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
                             .rounded_sm()
-                            .children(s.background.as_ref().map(|b| video_tag(&b.path))),
+                            .children(s.background.as_ref().map(|b| video_tag(&b.path)))
+                            .children(s.background.is_some().then(|| {
+                                remove_media(
+                                    format!("strip-remove-{index}-{slide_index}"),
+                                    item.song.is_some(),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.document
+                                            .update(cx, |d, cx| d.remove_background(cursor, cx));
+                                    },
+                                ))
+                            })),
                     ),
             );
         }
@@ -1032,7 +1026,7 @@ impl OperatorWindow {
         let message = self.document.read(cx).message().map(str::to_string);
         div()
             .id("prep-library")
-            .w(px(ORDER_WIDTH))
+            .w(px(self.dock_width(Dock::PrepareLeft, cx)))
             .flex_none()
             .flex()
             .flex_col()
@@ -1054,7 +1048,38 @@ impl OperatorWindow {
     }
 }
 
-/// The item's slides as small thumbnails.
+/// The × on a thumbnail that takes its video or image off again.
+fn remove_media(id: String, song: bool) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .absolute()
+        .top(px(4.0))
+        .right(px(4.0))
+        .size(px(18.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .bg(theme::midnight_navy())
+        .text_size(px(12.0))
+        .text_color(theme::soft_white())
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::warm_gold()).text_color(theme::ink()))
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .tooltip(move |_, cx| {
+            crate::present::tooltip_view(
+                if song {
+                    "Remove the background from this song"
+                } else {
+                    "Remove the background from this slide"
+                }
+                .into(),
+                cx,
+            )
+        })
+        .child("\u{00d7}")
+}
+
 fn small_button(
     id: ElementId,
     label: &'static str,

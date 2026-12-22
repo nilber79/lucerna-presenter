@@ -1,5 +1,5 @@
 //! Opens a small web page through Chromium offscreen and checks that
-//! frames come out at the page size with the page's colours.
+//! frames come out at the page size with the page's colors.
 //!
 //! Chromium starts helper processes by running this program again, so it
 //! has its own `main` (`harness = false` in Cargo.toml).
