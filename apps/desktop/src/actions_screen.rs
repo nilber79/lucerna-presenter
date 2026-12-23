@@ -71,6 +71,11 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
                     "file-text",
                     Step::ShowPresentation(String::new()),
                 ),
+                offer(
+                    "Show a Bible passage",
+                    "book-open",
+                    Step::ShowPassage("John 3:16".into()),
+                ),
             ],
         ),
         (
@@ -286,6 +291,7 @@ impl OperatorWindow {
             Step::OpenShow(_) => format!("Open {name}"),
             Step::StartShow(_) => format!("Start the run of show {name}"),
             Step::ShowPresentation(_) => format!("Show {name}"),
+            Step::ShowPassage(reference) => format!("Show {reference}"),
             Step::Next => "Next slide".into(),
             Step::Previous => "Back a slide".into(),
             Step::ClearSlide => "Clear the slide".into(),
@@ -593,6 +599,12 @@ impl OperatorWindow {
                         this.set_step(home, index, Step::SetFader(strip.clone(), db), cx)
                     },
                 ))
+            }
+            Step::ShowPassage(reference) => {
+                let Home::Action(id) = home else {
+                    return controls;
+                };
+                controls.child(self.field(Field::StepText(id, index), reference, "John 3:16", cx))
             }
             Step::SetVariable(_, value) => {
                 let Home::Action(id) = home else {
@@ -1158,21 +1170,20 @@ impl OperatorWindow {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        match field {
-            Field::StepText(id, index) => {
-                self.sequences.update(cx, |s, cx| {
-                    s.edit(
-                        id,
-                        |q| {
-                            if let Some(Step::SetVariable(_, value)) = q.steps.get_mut(index) {
-                                *value = text;
-                            }
-                        },
-                        cx,
-                    )
-                });
-            }
-            _ => {}
+        if let Field::StepText(id, index) = field {
+            self.sequences.update(cx, |s, cx| {
+                s.edit(
+                    id,
+                    |q| {
+                        if let Some(Step::SetVariable(_, value) | Step::ShowPassage(value)) =
+                            q.steps.get_mut(index)
+                        {
+                            *value = text;
+                        }
+                    },
+                    cx,
+                )
+            });
         }
     }
 }

@@ -298,7 +298,18 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .justify_between()
-            .child(heading("Run of show"))
+            .child(heading("Run of show").flex_1())
+            // Only with a Bible: not every show has scripture.
+            .children((!crate::scripture::list(cx).is_empty()).then(|| {
+                icon_button(
+                    "show-passage",
+                    "book-open",
+                    "Show a Bible passage",
+                    self.ui.popover == Some(Popover::Scripture),
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_scripture(window, cx)))
+            }))
             .child(
                 icon_button(
                     "add-row",

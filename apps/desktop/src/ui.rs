@@ -37,6 +37,8 @@ pub(crate) enum Popover {
     Import,
     /// Finding anything.
     Search,
+    /// Showing a Bible passage.
+    Scripture,
 }
 
 /// The tabs at the bottom right of Present.
@@ -142,6 +144,8 @@ pub(crate) struct UiState {
     /// The calendar's month, as months from this one, and the day picked.
     pub calendar: i32,
     pub picked_day: Option<String>,
+    /// A translation being fetched or read, or why that failed.
+    pub(crate) bible_work: Option<Result<String, String>>,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
     /// The result Enter takes in the search box, and the media files to
@@ -524,6 +528,7 @@ impl OperatorWindow {
                 self.ui.search_at = (self.ui.search_at + 1).min(last);
             }
             (EditorEvent::Entered, Some(Popover::Search)) => self.take_search(cx),
+            (event, Some(Popover::Scripture)) => self.scripture_event(event, cx),
             (EditorEvent::Entered, Some(Popover::Switcher)) => {
                 let first = self
                     .switcher_shows(cx)
@@ -632,6 +637,7 @@ impl OperatorWindow {
             Popover::Tags => self.tags_popover(cx),
             Popover::Import => self.import_popover(cx),
             Popover::Search => self.search_popover(cx),
+            Popover::Scripture => self.scripture_popover(cx),
         };
         Some(
             div()

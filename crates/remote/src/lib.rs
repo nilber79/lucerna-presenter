@@ -65,6 +65,8 @@ pub struct Lists {
     pub playlists: Vec<(u32, String)>,
     pub messages: Vec<(u32, String)>,
     pub overlays: Vec<(u32, String)>,
+    /// Whether there is a Bible to show passages from.
+    pub scripture: bool,
     pub looks: Vec<(u32, String)>,
     /// And whether each is on.
     pub outputs: Vec<(u32, String, bool)>,
@@ -83,6 +85,7 @@ impl Lists {
             "playlists": named(&self.playlists),
             "messages": named(&self.messages),
             "overlays": named(&self.overlays),
+            "scripture": self.scripture,
             "looks": named(&self.looks),
             "outputs": self
                 .outputs

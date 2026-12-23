@@ -336,7 +336,7 @@ impl OperatorWindow {
             .read(cx)
             .templates()
             .iter()
-            .filter(|t| t.placeholders().iter().any(|p| *p == lucerna_core::WORDS))
+            .filter(|t| t.placeholders().contains(&lucerna_core::WORDS))
             .map(|t| t.name.clone())
             .collect();
         let looks = !templates.is_empty();

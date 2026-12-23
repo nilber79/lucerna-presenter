@@ -574,6 +574,11 @@ impl Render for OperatorWindow {
                     this.open_search(window, cx)
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &crate::shortcuts::FindPassage, window, cx| {
+                    this.open_scripture(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_show(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFile, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SaveFile, _, cx| {

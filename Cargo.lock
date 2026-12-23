@@ -3794,12 +3794,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lucerna-bible"
+version = "0.1.0"
+dependencies = [
+ "roxmltree",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lucerna-core"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "lucerna-desktop"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3807,6 +3816,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "jiff",
+ "lucerna-bible",
  "lucerna-core",
  "lucerna-import",
  "lucerna-media",
@@ -3824,7 +3834,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-import"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -3840,7 +3850,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-media"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "cef",
  "gstreamer",
@@ -3852,7 +3862,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-remote"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "lucerna-core",
  "rosc",
@@ -3863,7 +3873,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-storage"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "lucerna-core",
  "serde",

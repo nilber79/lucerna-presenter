@@ -72,6 +72,8 @@ pub struct Settings {
     pub sequences: Vec<SequenceSetting>,
     /// What Lucerna does by itself on a day and at a time.
     pub events: Vec<EventSetting>,
+    /// How Bible passages are shown.
+    pub scripture: ScriptureSetting,
     /// The displays the operator named.
     pub displays: Vec<DisplaySetting>,
     /// Saved looks of the outputs.
@@ -536,6 +538,7 @@ impl Default for Settings {
             timers: Vec::new(),
             sequences: Vec::new(),
             events: Vec::new(),
+            scripture: ScriptureSetting::default(),
             variables: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
@@ -680,6 +683,31 @@ impl Settings {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT_LIMIT);
+    }
+}
+
+/// How Bible passages are shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScriptureSetting {
+    /// The translation in use, by its file's name; empty is the first.
+    pub bible: String,
+    /// How many verses go on a slide; 0 is as many as fit.
+    pub each: u8,
+    /// Whether verses have their numbers.
+    pub numbers: bool,
+    /// The template passages are made in; empty is none.
+    pub template: String,
+}
+
+impl Default for ScriptureSetting {
+    fn default() -> Self {
+        ScriptureSetting {
+            bible: String::new(),
+            each: 0,
+            numbers: true,
+            template: String::new(),
+        }
     }
 }
 

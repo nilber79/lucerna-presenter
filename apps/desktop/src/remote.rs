@@ -215,6 +215,7 @@ impl Remote {
                 .iter()
                 .map(|m| (m.id, m.name.clone()))
                 .collect(),
+            scripture: !crate::scripture::list(cx).is_empty(),
             overlays: settings
                 .overlays
                 .iter()
@@ -260,6 +261,7 @@ impl Remote {
             Action::PlayPlaylist(which) => Step::PlayPlaylist(id(which, &lists.playlists)?),
             Action::StopMusic => Step::StopMusic,
             Action::ShowMessage(which) => Step::ShowMessage(id(which, &lists.messages)?),
+            Action::ShowPassage(reference) => Step::ShowPassage(reference.clone()),
             Action::HideMessages => Step::HideMessages,
             Action::Overlay(which, on) => Step::OverlayOn(id(which, &lists.overlays)?, *on),
             Action::HideOverlays => Step::HideOverlays,

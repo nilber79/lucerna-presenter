@@ -31,6 +31,8 @@
   .slide.live { border:2px solid var(--gold); }
   .slide.next { border:2px solid var(--blue); }
   #pinbar { display:none; margin-top:8px; }
+  #passage { margin-top:8px; }
+  #passage input { font:inherit; flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--navy); color:var(--white); }
   #pinbar input { font:inherit; width:120px; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--navy); color:var(--white); }
   #msg { color:var(--gold); font-size:12px; }
 </style>
@@ -57,6 +59,10 @@
     <button id="c-all">Clear all</button>
     <button id="b-black">Black</button>
   </div>
+  <form class="row" id="passage" hidden>
+    <input id="ref" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Bible passage, such as John 3 16">
+    <button>Show</button>
+  </form>
   <div class="more" id="more"></div>
   <div class="now" id="now"></div>
 </header>
@@ -76,6 +82,13 @@ async function act(body) {
     poll();
   } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
 }
+
+$("passage").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const reference = $("ref").value.trim();
+  if (reference) act({ action: "show_passage", reference });
+  $("ref").blur();
+});
 
 // The PIN is asked for before anything else, not after a button fails.
 function askPin(text) {
@@ -111,6 +124,7 @@ function render() {
   (lists.overlays || []).forEach((o) => add("\u25a3 " + o.name, { action: "overlay", which: o.id, on: true }));
   if ((lists.overlays || []).length) add("Hide overlays", { action: "hide_overlays" });
   more.scrollLeft = at;
+  $("passage").style.display = lists.scripture ? "flex" : "none";
   const list = $("list");
   list.replaceChildren();
   (s.items || []).forEach((item, i) => {

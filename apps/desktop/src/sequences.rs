@@ -308,6 +308,10 @@ impl Sequences {
                     None => Some("That presentation is gone".into()),
                 };
             }
+            Step::ShowPassage(reference) => {
+                return crate::scripture::show(&self.document, &self.live, &reference, 0, None, cx)
+                    .err();
+            }
             Step::Next => self.live.update(cx, |l, cx| {
                 if l.snapshot().is_live() {
                     l.apply(Command::Next, cx)
@@ -707,6 +711,7 @@ pub(crate) fn to_step_setting(s: &Step) -> StepSetting {
         Step::OpenShow(path) => step("open_show", 0, 0, path),
         Step::StartShow(path) => step("start_show", 0, 0, path),
         Step::ShowPresentation(path) => step("show_presentation", 0, 0, path),
+        Step::ShowPassage(reference) => step("show_passage", 0, 0, reference),
         Step::Previous => step("previous", 0, 0, ""),
         Step::PlayBackground(path) => step("play_background", 0, 0, path),
         Step::PlayPlaylist(id) => step("play_playlist", u64::from(*id), 0, ""),
@@ -786,6 +791,7 @@ pub(crate) fn to_step(s: &StepSetting) -> Option<Step> {
         },
         "open_show" => Step::OpenShow(s.text.clone()),
         "start_show" => Step::StartShow(s.text.clone()),
+        "show_passage" => Step::ShowPassage(s.text.clone()),
         "show_presentation" => Step::ShowPresentation(s.text.clone()),
         "previous" => Step::Previous,
         "play_background" => Step::PlayBackground(s.text.clone()),
@@ -868,6 +874,7 @@ mod tests {
                 Step::OverlayOn(3, true),
                 Step::StartShow("/shows/a.lucerna".into()),
                 Step::ShowPresentation("/library/b.lucitem".into()),
+                Step::ShowPassage("John 3:16".into()),
                 Step::HideOverlays,
                 Step::WaitForGo,
                 Step::Next,

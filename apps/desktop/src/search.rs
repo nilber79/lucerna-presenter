@@ -132,6 +132,17 @@ impl OperatorWindow {
             act: Act::Add(e.path.clone()),
         }));
 
+        if let Some(found) = crate::scripture::look(&query, cx) {
+            out.push(Found {
+                group: "Scripture",
+                icon: "book-open",
+                name: found.label.clone(),
+                about: found.text(),
+                does: "Show",
+                act: Act::Do(Step::ShowPassage(query.clone())),
+            });
+        }
+
         let step = |group, icon, name: String, does, step| Found {
             group,
             icon,

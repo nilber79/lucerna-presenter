@@ -21,6 +21,7 @@ pub(crate) enum Section {
     Shows,
     Calendar,
     Presentations,
+    Bibles,
     Media,
     Playlists,
     Templates,
@@ -35,10 +36,11 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 14] = [
+    const ALL: [Section; 15] = [
         Section::Shows,
         Section::Calendar,
         Section::Presentations,
+        Section::Bibles,
         Section::Media,
         Section::Playlists,
         Section::Templates,
@@ -57,6 +59,7 @@ impl Section {
             Section::Shows => "Runs of show",
             Section::Calendar => "Calendar",
             Section::Presentations => "Presentations",
+            Section::Bibles => "Bibles",
             Section::Media => "Media",
             Section::Playlists => "Playlists",
             Section::Templates => "Templates",
@@ -76,6 +79,7 @@ impl Section {
             Section::Shows => "list-ordered",
             Section::Calendar => "calendar",
             Section::Presentations => "file-text",
+            Section::Bibles => "book-open",
             Section::Media => "image",
             Section::Playlists => "list-video",
             Section::Templates => "palette",
@@ -174,6 +178,7 @@ impl OperatorWindow {
             Section::Shows => self.shows_section(cx).into_any_element(),
             Section::Calendar => self.calendar_section(cx).into_any_element(),
             Section::Presentations => self.presentations_section(cx).into_any_element(),
+            Section::Bibles => self.bibles_section(cx).into_any_element(),
             Section::Media => self.media_screen(cx).into_any_element(),
             Section::Playlists => self.playlists_section(cx).into_any_element(),
             Section::Templates => self.templates_section(cx).into_any_element(),
@@ -245,6 +250,7 @@ impl OperatorWindow {
             Section::Shows => document.shows().len(),
             Section::Calendar => settings.events.len(),
             Section::Presentations => document.library().len(),
+            Section::Bibles => crate::scripture::list(cx).len(),
             Section::Media | Section::Usage | Section::Shortcuts => return None,
             Section::Playlists => settings.playlists.len(),
             Section::Templates => document.templates().len(),

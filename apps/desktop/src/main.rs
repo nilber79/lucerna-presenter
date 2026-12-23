@@ -45,6 +45,8 @@ mod prepare;
 mod present;
 mod remote;
 mod run_list;
+mod scripture;
+mod scripture_page;
 mod search;
 mod sequences;
 mod session;
@@ -130,6 +132,7 @@ fn main() -> std::process::ExitCode {
             layouts::load(cx);
             let settings = cx.new(|_| AppSettings::load());
             overlays::load(&settings, cx);
+            scripture::start(&settings, cx);
             let presentation = demo::presentation();
             let live = cx.new(|_| Live::new(presentation.clone()));
             let document =

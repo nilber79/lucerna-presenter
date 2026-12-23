@@ -35,6 +35,8 @@ pub enum Step {
     /// Show the library presentation in this file, from its first slide. It
     /// joins the run of show if it isn't in it.
     ShowPresentation(String),
+    /// Show the Bible passage with this reference, such as "John 3:16".
+    ShowPassage(String),
     /// The next slide.
     Next,
     /// The slide before.

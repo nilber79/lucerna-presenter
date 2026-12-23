@@ -130,28 +130,15 @@ impl OperatorWindow {
                     ),
             );
         };
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex_shrink_1()
-                    .min_w(px(60.0))
-                    .truncate()
-                    .text_size(px(20.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(item.name.clone()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.0))
-                    .text_color(theme::mist())
-                    .child(item_kind(item)),
-            );
+        let header = div().flex().items_center().gap_3().child(
+            div()
+                .flex_1()
+                .min_w(px(60.0))
+                .truncate()
+                .text_size(px(20.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(item.name.clone()),
+        );
         if let ItemKind::Action(id) = item.kind {
             return area.child(header).child(self.action_card(id, cx));
         }
@@ -489,16 +476,6 @@ pub(crate) fn seconds_text(ms: u32) -> String {
         format!("{}:{:02}", ms / 60_000, rest)
     } else {
         format!("{}:{rest:05.2}", ms / 60_000)
-    }
-}
-
-/// "Song, 8 slides", "Presentation, 1 slide".
-pub(crate) fn item_kind(item: &Item) -> String {
-    match (item.kind, item.slides.len()) {
-        (ItemKind::Slides, 1) if item.is_video() => "Video".into(),
-        (ItemKind::Slides, 1) => format!("{}, 1 slide", item.kind_name()),
-        (ItemKind::Slides, count) => format!("{}, {count} slides", item.kind_name()),
-        _ => item.kind_name().to_string(),
     }
 }
 

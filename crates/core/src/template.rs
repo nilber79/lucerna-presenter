@@ -20,6 +20,9 @@ pub enum Slot {
 /// words editor edits, when a template has it.
 pub const WORDS: &str = "Words";
 
+/// The placeholder a Bible passage's reference goes into.
+pub const REFERENCE: &str = "Reference";
+
 /// The placeholder a song's credits go into, on the slide that shows them.
 pub const CREDITS: &str = "Credits";
 

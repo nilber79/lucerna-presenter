@@ -34,6 +34,8 @@ gpui::actions!(
         ClearBackground,
         /// Find anything.
         QuickSearch,
+        /// Show a Bible passage.
+        FindPassage,
     ]
 );
 
@@ -50,7 +52,7 @@ const FIND: &str = "cmd-f";
 #[cfg(not(target_os = "macos"))]
 const FIND: &str = "ctrl-f";
 
-const COMMANDS: [Command; 8] = [
+const COMMANDS: [Command; 9] = [
     Command {
         id: "next",
         label: "Next slide",
@@ -85,6 +87,11 @@ const COMMANDS: [Command; 8] = [
         id: "black",
         label: "Black on or off",
         usual: &["b"],
+    },
+    Command {
+        id: "scripture",
+        label: "Show a Bible passage",
+        usual: &["s"],
     },
     Command {
         id: "search",
@@ -163,6 +170,7 @@ pub fn bind_all(settings: &Settings, cx: &mut App) {
             "clear_background" => &ClearBackground,
             "clear_all" => &ClearEverything,
             "black" => &ToggleBlank,
+            "scripture" => &FindPassage,
             _ => &QuickSearch,
         };
         add(keys_of(command.id, settings), action, cx);

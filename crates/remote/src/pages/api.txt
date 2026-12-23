@@ -65,6 +65,7 @@ ACTIONS
   stop_music
   show_message       which
   hide_messages
+  show_passage       reference            such as John 3:16-18
   overlay            which, on
   hide_overlays
   use_look           which
@@ -87,7 +88,8 @@ STATE
   lists              everything "which" can name:
                      {actions, timers, playlists, messages, overlays, looks,
                      outputs},
-                     each [{id, name}], outputs also with "on"
+                     each [{id, name}], outputs also with "on"; and
+                     scripture, whether there is a Bible to show
 
 
 PAGES

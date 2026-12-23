@@ -54,6 +54,8 @@ pub enum Action {
     StopMusic,
     /// Show a message over the slides.
     ShowMessage(Which),
+    /// Show a Bible passage, by its reference.
+    ShowPassage(String),
     /// Take the messages off.
     HideMessages,
     /// Show an overlay, or take it off.
@@ -76,6 +78,7 @@ fn values_of(action: &str) -> &'static [&'static str] {
         "goto" => &["item", "slide"],
         "black" => &["on"],
         "set_variable" => &["name", "value"],
+        "show_passage" => &["reference"],
         "timer_on_screen" | "output" | "overlay" => &["which", "on"],
         "mute" => &["strip", "on"],
         "fader" => &["strip", "db"],
@@ -202,6 +205,7 @@ impl Action {
             "play_playlist" => Action::PlayPlaylist(which()?),
             "stop_music" => Action::StopMusic,
             "show_message" => Action::ShowMessage(which()?),
+            "show_passage" => Action::ShowPassage(text("reference")?),
             "hide_messages" => Action::HideMessages,
             "overlay" => Action::Overlay(which()?, on("on")?),
             "hide_overlays" => Action::HideOverlays,

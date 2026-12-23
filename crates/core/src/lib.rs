@@ -41,5 +41,5 @@ pub use song::{
     Credits, NamedArrangement, ParsedSong, PartExtra, Song, SongDetails, SongPart, SongSlide,
     parts_from_text,
 };
-pub use template::{CREDITS, Slot, Template, WORDS, main_text};
+pub use template::{CREDITS, REFERENCE, Slot, Template, WORDS, main_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};
