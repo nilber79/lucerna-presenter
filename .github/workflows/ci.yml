@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries for GPUI, GStreamer and Chromium
@@ -39,15 +39,9 @@ jobs:
             ninja-build xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
             libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libasound2t64
       - uses: actions/cache@v4
-        if: runner.os != 'macOS'
         with:
           path: ${{ env.CEF_PATH }}
           key: cef-158.1.1-${{ runner.os }}
-      - name: GStreamer (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install gstreamer
-          echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: GStreamer (Windows)
@@ -62,9 +56,6 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        if: runner.os == 'macOS'
-        run: cargo test --workspace
       - name: Test (Linux, with a virtual display for Chromium)
         if: runner.os == 'Linux'
         run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace
@@ -75,6 +66,26 @@ jobs:
           # Test programs live in target\debug\deps; Chromium's DLLs are one up.
           $env:PATH = "$PWD\target\debug;$env:PATH"
           cargo test --workspace
+
+  # Apart from the others: there is no macOS download yet, so a release
+  # doesn't wait for a macOS machine to come free.
+  check-macos:
+    name: macos-latest
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GStreamer
+        run: |
+          brew install gstreamer
+          echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
 
   clips:
     name: Test clips

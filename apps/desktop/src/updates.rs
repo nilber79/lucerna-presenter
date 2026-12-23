@@ -9,7 +9,10 @@ use serde_json::Value;
 
 use crate::settings::AppSettings;
 
-const LATEST: &str = "https://api.github.com/repos/nilber79/lucerna-presenter/releases/latest";
+/// The latest releases. Not `releases/latest`, which leaves out pre-releases,
+/// and the first versions are all that.
+const RELEASES: &str =
+    "https://api.github.com/repos/nilber79/lucerna-presenter/releases?per_page=20";
 /// Where the browser may be sent; an answer pointing elsewhere is ignored.
 const PAGES: &str = "https://github.com/nilber79/lucerna-presenter/releases/";
 /// Starting up comes first.
@@ -111,7 +114,7 @@ fn look() -> Known {
         .build()
         .into();
     let answer = agent
-        .get(LATEST)
+        .get(RELEASES)
         .header("User-Agent", "Lucerna-Presenter")
         .header("Accept", "application/vnd.github+json")
         .call();
@@ -129,16 +132,29 @@ fn look() -> Known {
     }
 }
 
-/// The release in GitHub's answer, if it is newer than `version`.
+/// The newest release in GitHub's answer, if it is newer than `version`.
 fn newer(answer: &str, version: &str) -> Option<Newer> {
     let answer: Value = serde_json::from_str(answer).ok()?;
-    let tag = answer["tag_name"].as_str()?;
-    let page = answer["html_url"].as_str()?;
-    let found = tag.trim_start_matches(['v', 'V']);
-    (numbers(found)? > numbers(version)? && page.starts_with(PAGES)).then(|| Newer {
-        version: found.to_string(),
-        page: page.to_string(),
-    })
+    let own = numbers(version)?;
+    answer
+        .as_array()?
+        .iter()
+        .filter_map(|release| {
+            let found = release["tag_name"].as_str()?.trim_start_matches(['v', 'V']);
+            let page = release["html_url"].as_str()?;
+            let at = numbers(found)?;
+            (at > own && page.starts_with(PAGES)).then(|| {
+                (
+                    at,
+                    Newer {
+                        version: found.to_string(),
+                        page: page.to_string(),
+                    },
+                )
+            })
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, newer)| newer)
 }
 
 /// "1.10.2" as numbers that compare the right way.
@@ -161,7 +177,7 @@ mod tests {
     #[test]
     fn only_a_newer_release_counts() {
         let answer = |tag: &str, page: &str| {
-            serde_json::json!({"tag_name": tag, "html_url": page}).to_string()
+            serde_json::json!([{"tag_name": tag, "html_url": page}]).to_string()
         };
         let page = format!("{PAGES}tag/v1.10.0");
         assert_eq!(
@@ -175,5 +191,16 @@ mod tests {
             None
         );
         assert_eq!(newer("not json", "1.0.0"), None);
+        assert_eq!(newer("[]", "1.0.0"), None);
+        // The newest counts, wherever it is in the list, pre-releases too.
+        let several = serde_json::json!([
+            {"tag_name": "v0.1.1", "html_url": page, "prerelease": true},
+            {"tag_name": "v0.10.0", "html_url": page, "prerelease": true},
+            {"tag_name": "v0.2.0", "html_url": page, "prerelease": true},
+        ]);
+        assert_eq!(
+            newer(&several.to_string(), "0.1.0").map(|n| n.version),
+            Some("0.10.0".into())
+        );
     }
 }
