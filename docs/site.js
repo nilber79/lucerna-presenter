@@ -65,15 +65,20 @@
     film.replaceChildren(frame);
   }
 
-  // Point the buttons at the newest Windows download. Without an answer
-  // from GitHub they keep leading to the Releases page.
-  fetch("https://api.github.com/repos/nilber79/lucerna-presenter/releases?per_page=10")
+  // Point the buttons at the newest finished Windows version: its installer,
+  // or its zip for versions without one. Test versions such as v0.2.0-test.1
+  // are passed over. Without an answer from GitHub the buttons keep leading
+  // to the Releases page.
+  fetch("https://api.github.com/repos/nilber79/lucerna-presenter/releases?per_page=100")
     .then((answer) => (answer.ok ? answer.json() : []))
     .then((releases) => {
       for (const release of releases) {
-        const file = release.assets.find((a) => /windows.*\.zip$/i.test(a.name));
-        if (release.draft || !file) continue;
-        const note = `Early version ${release.tag_name.replace(/^v/, "")} for Windows, ${Math.round(file.size / 1e6)} MB zip.`;
+        if (release.draft || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) continue;
+        const setup = release.assets.find((a) => /setup\.exe$/i.test(a.name));
+        const file = setup || release.assets.find((a) => /windows.*\.zip$/i.test(a.name));
+        if (!file) continue;
+        const note = `Early version ${release.tag_name.replace(/^v/, "")} for Windows, ${Math.round(file.size / 1e6)} MB ${setup ? "installer" : "zip"}.`;
+        document.querySelectorAll("[data-steps]").forEach((list) => (list.hidden = (list.dataset.steps === "setup") !== !!setup));
         document.querySelectorAll("[data-download]").forEach((a) => (a.href = file.browser_download_url));
         document.querySelectorAll("[data-release]").forEach((p) => (p.textContent = note));
         return;
