@@ -238,7 +238,6 @@ impl OperatorWindow {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.leave_bench(cx);
                 this.selected_item = index;
-                this.add_part_open = false;
                 this.design = None;
                 this.live.update(cx, |live, cx| {
                     if !live.snapshot().is_live() {

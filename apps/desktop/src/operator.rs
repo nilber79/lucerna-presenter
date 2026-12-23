@@ -134,8 +134,6 @@ pub struct OperatorWindow {
         std::collections::HashMap<crate::outputs::OutputId, crate::output_window::Follower>,
     >,
     pub(crate) previews_moving: std::cell::Cell<bool>,
-    /// Whether the "add a part" list under the arrangement is open.
-    pub(crate) add_part_open: bool,
     /// Which monitor box's source list is open (`monitors::ADD` for the
     /// add-a-box list).
     pub(crate) box_menu: Option<usize>,
@@ -339,7 +337,6 @@ impl OperatorWindow {
             last_live_item: None,
             previews: Default::default(),
             previews_moving: Default::default(),
-            add_part_open: false,
             box_menu: None,
             sound_menu: None,
             fader_drag: std::rc::Rc::default(),
@@ -644,7 +641,6 @@ impl OperatorWindow {
         if live_item != self.last_live_item {
             if let Some(item) = live_item {
                 self.selected_item = item;
-                self.add_part_open = false;
             }
             self.last_live_item = live_item;
         }

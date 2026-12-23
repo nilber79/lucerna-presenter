@@ -451,22 +451,43 @@ enum Style {
     Quiet,
 }
 
-/// Words sized to fill their box: as large as fits both the number of
-/// lines and the longest line, and never larger than the style allows.
+/// How large words may be to fit a box `width` by `height`, given how many
+/// letters each of their lines has. Lines stay whole, as lyrics should,
+/// unless breaking them makes the words much larger, as in a Bible verse.
+fn size_to_fit(lines: &[usize], width: f32, height: f32) -> f32 {
+    // Inter's average letter is about half its size wide.
+    const LETTER: f32 = 0.52;
+    let longest = lines.iter().copied().max().unwrap_or(1).max(1) as f32;
+    let count = lines.len().max(1) as f32;
+    let by_height = height * 0.95 / (count * 1.2);
+    let whole = by_height.min(width * 0.95 / (longest * LETTER));
+    let fits = |size: f32| {
+        // A line breaks between words, so it is never quite full.
+        let room = (width * 0.95 / (size * LETTER) - 4.0).max(1.0);
+        let rows: f32 = lines
+            .iter()
+            .map(|n| (*n as f32 / room).ceil().max(1.0))
+            .sum();
+        rows * size * 1.2 <= height * 0.95
+    };
+    let (mut low, mut high) = (0.0, by_height);
+    for _ in 0..12 {
+        let middle = (low + high) / 2.0;
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    if low > whole * 1.5 { low } else { whole }
+}
+
+/// Words sized to fill their box, and never larger than the style allows.
 fn words(text: &str, area: Size<Pixels>, screen: f32, style: Style) -> Div {
     let width = f32::from(area.width);
     let height = f32::from(area.height);
     let lines: Vec<&str> = text.lines().collect();
-    let count = lines.len().max(1) as f32;
-    let longest = lines
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(1)
-        .max(1) as f32;
-    // Inter's average letter is about half its size wide.
-    let by_width = width * 0.95 / (longest * 0.52);
-    let by_height = height * 0.95 / (count * 1.2);
+    let letters: Vec<usize> = lines.iter().map(|l| l.chars().count()).collect();
     let cap = match style {
         Style::Current => screen * 0.12,
         Style::Next => screen * 0.07,
@@ -474,7 +495,7 @@ fn words(text: &str, area: Size<Pixels>, screen: f32, style: Style) -> Div {
         Style::Clock => height * 0.8,
         Style::Label | Style::Quiet => (height * 0.7).min(screen * 0.05),
     };
-    let text_size = by_width.min(by_height).min(cap).max(6.0);
+    let text_size = size_to_fit(&letters, width, height).min(cap).max(6.0);
     let (color, weight) = match style {
         Style::Current => (theme::soft_white(), FontWeight::BOLD),
         Style::Next => (theme::mist(), FontWeight::SEMIBOLD),
@@ -499,5 +520,27 @@ fn words(text: &str, area: Size<Pixels>, screen: f32, style: Style) -> Div {
         .line_height(relative(1.2))
         .font_weight(weight)
         .text_color(color)
-        .children(lines.into_iter().map(|line| div().child(line.to_string())))
+        .children(
+            lines
+                .into_iter()
+                .map(|line| div().max_w_full().child(line.to_string())),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size_to_fit;
+
+    #[test]
+    fn lyrics_keep_their_lines_and_a_verse_is_broken() {
+        let (width, height) = (1800.0, 560.0);
+        // Four lines of a song: as large as the box is high.
+        let song = size_to_fit(&[25, 21, 26, 22], width, height);
+        assert!((song - height * 0.95 / 4.8).abs() < 0.1);
+        // One verse of 200 letters: far larger than on one line.
+        let verse = size_to_fit(&[200], width, height);
+        assert!(verse > 60.0 && verse < 100.0, "{verse}");
+        // A very long one still fits.
+        assert!(size_to_fit(&[1200], width, height) < verse / 2.0);
+    }
 }

@@ -318,78 +318,23 @@ impl OperatorWindow {
             );
         }
         let insert_at = live_entry.map_or(song.arrangement.len(), |e| e + 1);
-        chips = chips.child(
-            div()
-                .id("add-part")
-                .h(px(30.0))
-                .px_3()
-                .flex()
-                .items_center()
-                .rounded_md()
-                .border_1()
-                .border_dashed()
-                .border_color(theme::slate())
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .cursor_pointer()
-                .hover(|s| s.text_color(theme::soft_white()))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.add_part_open = !this.add_part_open;
-                    cx.notify();
-                }))
-                .child("+ Part"),
-        );
-        let mut strip = div().relative().flex().flex_col().gap_1().child(chips);
-        if self.add_part_open {
-            let mut menu = div()
-                .absolute()
-                .top(px(36.0))
-                .left_0()
-                .w(px(220.0))
-                .p_1()
-                .flex()
-                .flex_col()
-                .rounded_lg()
-                .bg(theme::raised())
-                .border_1()
-                .border_color(theme::line_strong())
-                .shadow_lg()
-                .occlude()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .text_size(px(11.0))
-                        .text_color(theme::mist())
-                        .child(if live_entry.is_some() {
-                            "Add after the live part"
-                        } else {
-                            "Add at the end"
-                        }),
-                );
-            for (part, p) in song.parts.iter().enumerate() {
-                menu = menu.child(
-                    div()
-                        .id(ElementId::Name(format!("add-part-{part}").into()))
-                        .px_2()
-                        .py(px(6.0))
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::line()))
-                        .on_click(cx.listener({
-                            let document = document.clone();
-                            move |this, _, _, cx| {
-                                this.add_part_open = false;
-                                document
-                                    .update(cx, |d, cx| d.song_insert(index, insert_at, part, cx));
-                            }
-                        }))
-                        .child(p.name.clone()),
-                );
-            }
-            strip = strip.child(gpui::deferred(menu).with_priority(1));
-        }
-        strip
+        let choices = song
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(part, p)| {
+                let document = document.clone();
+                crate::ui::choice(p.name.clone(), move |_: &mut Self, _, cx| {
+                    document.update(cx, |d, cx| d.song_insert(index, insert_at, part, cx));
+                })
+            })
+            .collect();
+        let label = if live_entry.is_some() {
+            "Add after live"
+        } else {
+            "Add a part"
+        };
+        chips.child(self.dropdown("add-part", label, 140.0, choices, cx))
     }
 
     /// What plays in the background, and a meter per kind of sound.
