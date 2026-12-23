@@ -151,11 +151,10 @@ jobs:
           $gst = Get-ChildItem $env:GSTREAMER_ROOT -Recurse -Directory -Filter licenses | Select-Object -First 1
           if ($gst) { Copy-Item -Recurse $gst.FullName package/licenses/gstreamer }
           else { Write-Host "::warning::GStreamer brought no license files" }
-          foreach ($name in @("LICENSE.txt", "CREDITS.html")) {
-            $file = Get-ChildItem $env:CEF_PATH -Recurse -File -Filter $name | Select-Object -First 1
-            if ($file) { Copy-Item $file.FullName "package/licenses/Chromium-$name" }
-            else { Write-Host "::warning::Chromium brought no $name" }
-          }
+          Copy-Item scripts/licenses/*.txt package/licenses/
+          $credits = Get-ChildItem $env:CEF_PATH -Recurse -File -Filter CREDITS.html | Select-Object -First 1
+          if ($credits) { Copy-Item $credits.FullName package/licenses/Chromium-credits.html }
+          else { Write-Host "::warning::Chromium brought no CREDITS.html" }
           $total = (Get-ChildItem -Recurse -File package | Measure-Object Length -Sum).Sum
           Write-Host ("Package size: {0:N0} MB" -f ($total / 1MB))
           Get-ChildItem -Recurse -File package | Sort-Object Length -Descending |
