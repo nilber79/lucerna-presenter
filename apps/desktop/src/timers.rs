@@ -396,7 +396,14 @@ pub fn weekday() -> u8 {
 
 /// "10:30", for a time of day in seconds after midnight.
 pub fn time_of_day(seconds: u32) -> String {
-    format!("{}:{:02}", seconds / 3600, (seconds / 60) % 60)
+    let (hour, minute, second) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = (hour + 11) % 12 + 1;
+    if second == 0 {
+        format!("{hour}:{minute:02} {half}")
+    } else {
+        format!("{hour}:{minute:02}:{second:02} {half}")
+    }
 }
 
 fn kind_of(kind: &str, seconds: u32) -> TimerKind {

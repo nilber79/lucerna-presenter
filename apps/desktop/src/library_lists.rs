@@ -1039,6 +1039,9 @@ impl OperatorWindow {
             | Field::MediaTime(_)
             | Field::NextAfter(None) => self.design_field_typed(field, &text, cx),
             Field::TemplateName(_) | Field::LayoutName(_) => self.rename_design(&field, &text, cx),
+            Field::EventName(_) | Field::EventTime(_) | Field::EventDate(_) => {
+                self.event_field_typed(field, text, cx)
+            }
             other => self.action_field_typed(other, text, cx),
         }
     }

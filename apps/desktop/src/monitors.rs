@@ -123,6 +123,7 @@ impl OperatorWindow {
                     .text_color(theme::gold_light())
                     .child(e)
             }))
+            .children(self.coming_up(cx))
             .child(self.side_tabs(cx))
     }
 

@@ -36,7 +36,7 @@ pub use model::{
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};
-pub use sequence::{EVERY_DAY, RunState, Sequence, SequenceRun, Step, Trigger, may_run_alone};
+pub use sequence::{RunState, Sequence, SequenceRun, Step, Trigger, may_run_alone};
 pub use song::{
     Credits, NamedArrangement, ParsedSong, PartExtra, Song, SongDetails, SongPart, SongSlide,
     parts_from_text,

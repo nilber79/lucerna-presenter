@@ -30,6 +30,11 @@ pub enum Step {
     },
     /// Open the run of show in this file.
     OpenShow(String),
+    /// Open the run of show in this file and show its first slide.
+    StartShow(String),
+    /// Show the library presentation in this file, from its first slide. It
+    /// joins the run of show if it isn't in it.
+    ShowPresentation(String),
     /// The next slide.
     Next,
     /// The slide before.
@@ -107,15 +112,6 @@ impl Step {
 /// Something that runs a sequence by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trigger {
-    /// A time of day.
-    At {
-        /// Seconds after midnight.
-        seconds: u32,
-        /// The days it runs, a bit each from Monday (1) to Sunday (64).
-        days: u8,
-        /// Only on this date ("2026-12-24"), whatever the days say.
-        date: Option<String>,
-    },
     /// A timer (by id) reaches its end.
     TimerEnds(u32),
     /// A playlist (by id) reaches its end.
@@ -124,33 +120,6 @@ pub enum Trigger {
     VideoEnds(String),
     /// Lucerna starts.
     AppStarts,
-}
-
-/// Every day of the week, for [`Trigger::At`].
-pub const EVERY_DAY: u8 = 0b111_1111;
-
-impl Trigger {
-    /// Whether a time trigger's moment lies after `from` and up to `to`
-    /// (seconds after midnight) on a day of the week (0 is Monday) and
-    /// date.
-    pub fn due(&self, from: u32, to: u32, weekday: u8, today: &str) -> bool {
-        match self {
-            Trigger::At {
-                seconds,
-                days,
-                date,
-            } => {
-                let day = match date {
-                    Some(date) => date == today,
-                    None => days & (1 << weekday) != 0,
-                };
-                // Past midnight the clock starts over.
-                let from = if to < from { None } else { Some(from) };
-                day && *seconds <= to && from.is_none_or(|f| *seconds > f)
-            }
-            _ => false,
-        }
-    }
 }
 
 /// A named list of steps.
@@ -319,26 +288,5 @@ mod tests {
         // Waits are never run alone.
         assert!(!may_run_alone(&free, 2));
         assert!(!may_run_alone(&free, 9));
-    }
-
-    #[test]
-    fn a_time_trigger_is_due_once_on_its_days() {
-        let sunday = Trigger::At {
-            seconds: 36_000,
-            days: 0b100_0000,
-            date: None,
-        };
-        assert!(sunday.due(35_999, 36_000, 6, "2026-12-27"));
-        assert!(!sunday.due(36_000, 36_001, 6, "2026-12-27"));
-        assert!(!sunday.due(35_999, 36_000, 5, "2026-12-26"));
-        let eve = Trigger::At {
-            seconds: 0,
-            days: 0,
-            date: Some("2026-12-24".into()),
-        };
-        // Just past midnight, though the last look was the day before.
-        assert!(eve.due(86_399, 1, 3, "2026-12-24"));
-        assert!(!eve.due(86_399, 1, 4, "2026-12-25"));
-        assert!(!Trigger::AppStarts.due(0, 86_000, 0, "2026-12-24"));
     }
 }

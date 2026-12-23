@@ -82,10 +82,10 @@ pub(crate) enum Field {
     PlaylistItemSeconds(u32, usize),
     /// A step's words, by action and step.
     StepText(u32, usize),
-    /// An action's time of day, by its place among what runs it.
-    TriggerTime(u32, usize),
-    /// Its date.
-    TriggerDate(u32, usize),
+    /// A calendar event's name, time and first day.
+    EventName(u32),
+    EventTime(u32),
+    EventDate(u32),
     /// How long a slide stays up: this one in Present, or the one in the
     /// designer.
     NextAfter(Option<lucerna_core::Cursor>),
@@ -139,8 +139,9 @@ pub(crate) struct UiState {
     pub(crate) trying: Option<std::time::Instant>,
     /// The delete button that was clicked once and asks to be sure.
     pub(crate) sure: Option<String>,
-    /// The calendar's month, as months from this one; `None` for the table.
-    pub calendar: Option<i32>,
+    /// The calendar's month, as months from this one, and the day picked.
+    pub calendar: i32,
+    pub picked_day: Option<String>,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
     /// The result Enter takes in the search box, and the media files to

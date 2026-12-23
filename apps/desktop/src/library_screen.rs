@@ -19,6 +19,7 @@ use crate::{
 pub(crate) enum Section {
     #[default]
     Shows,
+    Calendar,
     Presentations,
     Media,
     Playlists,
@@ -34,8 +35,9 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 13] = [
+    const ALL: [Section; 14] = [
         Section::Shows,
+        Section::Calendar,
         Section::Presentations,
         Section::Media,
         Section::Playlists,
@@ -53,6 +55,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::Shows => "Runs of show",
+            Section::Calendar => "Calendar",
             Section::Presentations => "Presentations",
             Section::Media => "Media",
             Section::Playlists => "Playlists",
@@ -70,7 +73,8 @@ impl Section {
 
     fn icon(self) -> &'static str {
         match self {
-            Section::Shows => "calendar",
+            Section::Shows => "list-ordered",
+            Section::Calendar => "calendar",
             Section::Presentations => "file-text",
             Section::Media => "image",
             Section::Playlists => "list-video",
@@ -152,6 +156,7 @@ impl OperatorWindow {
         self.ui.section = section;
         self.ui.popover = None;
         self.ui.picked_id = None;
+        self.ui.picked_day = None;
         self.ui.picked_name = None;
         self.ui.show_filter = None;
         self.ui.keys_note = None;
@@ -167,6 +172,7 @@ impl OperatorWindow {
     pub(crate) fn library_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let body: AnyElement = match self.ui.section {
             Section::Shows => self.shows_section(cx).into_any_element(),
+            Section::Calendar => self.calendar_section(cx).into_any_element(),
             Section::Presentations => self.presentations_section(cx).into_any_element(),
             Section::Media => self.media_screen(cx).into_any_element(),
             Section::Playlists => self.playlists_section(cx).into_any_element(),
@@ -237,6 +243,7 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get();
         Some(match section {
             Section::Shows => document.shows().len(),
+            Section::Calendar => settings.events.len(),
             Section::Presentations => document.library().len(),
             Section::Media | Section::Usage | Section::Shortcuts => return None,
             Section::Playlists => settings.playlists.len(),
@@ -260,7 +267,6 @@ impl OperatorWindow {
         let mut tags: Vec<String> = all.iter().flat_map(|s| s.tags.clone()).collect();
         tags.sort_by_key(|t| t.to_lowercase());
         tags.dedup();
-        let calendar = self.ui.calendar;
 
         let mut pills = div().flex().flex_wrap().gap_2();
         let choices = [
@@ -285,25 +291,8 @@ impl OperatorWindow {
         )
         .child(search_box(&self.show_search))
         .child(
-            icon_button("shows-table", "list", "As a list", calendar.is_none(), true).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.ui.calendar = None;
-                    cx.notify();
-                }),
-            ),
-        )
-        .child(
-            icon_button(
-                "shows-calendar",
-                "calendar",
-                "As a calendar",
-                calendar.is_some(),
-                true,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.ui.calendar.get_or_insert(0);
-                cx.notify();
-            })),
+            icon_button("shows-calendar", "calendar", "On the calendar", false, true)
+                .on_click(cx.listener(|this, _, _, cx| this.go_to(Section::Calendar, cx))),
         )
         .child(
             push_button("shows-new", Some("plus"), "New run of show", true)
@@ -331,12 +320,7 @@ impl OperatorWindow {
             .iter()
             .find(|s| Some(&s.path) == picked.as_ref())
             .cloned();
-        let list = match calendar {
-            Some(month) => self.show_calendar(month, &found, cx).into_any_element(),
-            None => self
-                .show_table(&found, picked.as_deref(), cx)
-                .into_any_element(),
-        };
+        let list = self.show_table(&found, picked.as_deref(), cx);
         div()
             .size_full()
             .flex()
@@ -453,164 +437,6 @@ impl OperatorWindow {
             );
         }
         table
-    }
-
-    /// A month with the runs of show and the timed actions on their days.
-    fn show_calendar(
-        &self,
-        month: i32,
-        found: &[ShowEntry],
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        use jiff::{ToSpan, civil::Date};
-        let today: Date = jiff::Zoned::now().date();
-        let first = today
-            .first_of_month()
-            .checked_add(month.months())
-            .unwrap_or(today.first_of_month());
-        // Weeks start on Sunday.
-        let lead = i64::from(first.weekday().to_sunday_zero_offset());
-        let start = first.checked_sub(lead.days()).unwrap_or(first);
-        let actions = self.sequences.read(cx).list().to_vec();
-        let mut grid = div()
-            .id("calendar")
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pb_3()
-                    .child(
-                        icon_button(
-                            "month-back",
-                            "chevron-left",
-                            "The month before",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ui.calendar = Some(month - 1);
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        div()
-                            .w(px(160.0))
-                            .flex()
-                            .justify_center()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(first.strftime("%B %Y").to_string()),
-                    )
-                    .child(
-                        icon_button("month-next", "chevron-right", "The next month", false, true)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ui.calendar = Some(month + 1);
-                                cx.notify();
-                            })),
-                    )
-                    .children((month != 0).then(|| {
-                        push_button("month-today", None, "Today", false).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.ui.calendar = Some(0);
-                                cx.notify();
-                            },
-                        ))
-                    })),
-            )
-            .child(
-                div().flex().children(
-                    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-                        .map(|d| detail(d).flex_1().px_2().pb_1()),
-                ),
-            );
-        for week in 0..6i64 {
-            let monday = start.checked_add((week * 7).days()).unwrap_or(start);
-            if week > 3 && monday.month() != first.month() && monday > first {
-                break;
-            }
-            let mut row = div().flex().flex_1().min_h(px(76.0));
-            for day in 0..7i64 {
-                let date = monday.checked_add(day.days()).unwrap_or(monday);
-                let text = date.strftime("%Y-%m-%d").to_string();
-                let inside = date.month() == first.month();
-                let mut cell = div()
-                    .flex_1()
-                    .min_w_0()
-                    .p_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .border_1()
-                    .border_color(theme::line())
-                    .when(date == today, |d| d.bg(theme::raised()))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(if inside {
-                                theme::soft_white()
-                            } else {
-                                theme::slate()
-                            })
-                            .child(date.day().to_string()),
-                    );
-                for show in found.iter().filter(|s| s.date.as_deref() == Some(&text)) {
-                    let path = show.path.clone();
-                    cell = cell.child(
-                        calendar_entry(format!("cal-{}", path.display()), "list-video", &show.name)
-                            .bg(theme::selected())
-                            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
-                                this.ui.picked_show = Some(path.clone());
-                                if e.click_count() >= 2 {
-                                    this.open_show(&path, cx);
-                                    this.screen = Screen::Present;
-                                }
-                                cx.notify();
-                            })),
-                    );
-                }
-                let weekday = 1u8 << date.weekday().to_monday_zero_offset();
-                for action in &actions {
-                    let id = action.id;
-                    let at = action.triggers.iter().find_map(|t| match t {
-                        lucerna_core::Trigger::At {
-                            seconds,
-                            days,
-                            date,
-                        } if match date {
-                            Some(date) => *date == text,
-                            None => days & weekday != 0,
-                        } =>
-                        {
-                            Some(crate::timers::time_of_day(*seconds))
-                        }
-                        _ => None,
-                    });
-                    if let Some(at) = at {
-                        cell = cell.child(
-                            calendar_entry(
-                                format!("cal-{text}-{id}"),
-                                "zap",
-                                &format!("{at} {}", action.name),
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.go_to(Section::Actions, cx);
-                                    this.ui.picked_id = Some(id);
-                                },
-                            )),
-                        );
-                    }
-                }
-                row = row.child(cell);
-            }
-            grid = grid.child(row);
-        }
-        grid
     }
 
     /// The picked run of show: what it is called, when it is, and what is
@@ -1162,23 +988,6 @@ impl OperatorWindow {
             .children((!used.is_empty()).then(|| labeled("Used in", detail(used.join(", ")))))
             .child(slides)
     }
-}
-
-fn calendar_entry(id: String, name: &'static str, label: &str) -> Stateful<Div> {
-    let full = label.to_string();
-    div()
-        .id(ElementId::Name(id.into()))
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_1()
-        .rounded_sm()
-        .text_size(px(11.0))
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::line()))
-        .tooltip(move |_, cx| crate::present::tooltip_view(full.clone(), cx))
-        .child(icon(name, 12.0, theme::mist()))
-        .child(div().truncate().child(label.to_string()))
 }
 
 /// A date as people type it ("12/27", "Dec 27", "2026-12-27"), as

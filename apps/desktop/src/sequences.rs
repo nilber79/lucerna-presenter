@@ -9,7 +9,7 @@ use std::{
 
 use gpui::{Context, Entity, Task};
 use lucerna_core::{Command, Cursor, MediaRef, OverlayKind, Sequence, SequenceRun, Step, Trigger};
-use lucerna_storage::settings::{SequenceSetting, StepSetting, TriggerSetting};
+use lucerna_storage::settings::{EventSetting, SequenceSetting, StepSetting, TriggerSetting};
 
 use crate::{
     document::Document,
@@ -57,8 +57,8 @@ pub struct Sequences {
     next_slide: Option<Task<()>>,
     /// Whether its "next slide after" has been done.
     advanced: bool,
-    /// The time of day when last looked at.
-    last_seconds: Option<u32>,
+    /// When the clock was last looked at.
+    looked: Option<jiff::civil::DateTime>,
     clock: Instant,
     _tick: Task<()>,
 }
@@ -93,7 +93,7 @@ impl Sequences {
         // At once, so a slide's sound starts with it. Until the first look
         // around, what is on the screens may be from before a crash.
         cx.observe(&live, |this, _, cx| {
-            if this.last_seconds.is_some() {
+            if this.looked.is_some() {
                 this.watch_slide(cx);
             }
         })
@@ -114,7 +114,7 @@ impl Sequences {
             shows: 0,
             next_slide: None,
             advanced: false,
-            last_seconds: None,
+            looked: None,
             clock: Instant::now(),
             _tick: tick,
         }
@@ -206,7 +206,7 @@ impl Sequences {
         self.shown = shown_slide(&snapshot);
         self.shows = self.live.read(cx).shows();
         self.shown_at = Instant::now();
-        self.last_seconds = Some(seconds_of_day());
+        self.looked = Some(jiff::Zoned::now().datetime());
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -280,6 +280,33 @@ impl Sequences {
                         d.open(path, cx);
                     }
                 });
+            }
+            Step::StartShow(path) => {
+                if let Some(problem) = self.carry_out(Step::OpenShow(path), cx) {
+                    return Some(problem);
+                }
+                let items = &self.document.read(cx).presentation().items;
+                return match items.iter().position(|i| !i.slides.is_empty()) {
+                    Some(first) => self.show(first, 0, cx),
+                    None => Some("That run of show has no slides".into()),
+                };
+            }
+            Step::ShowPresentation(path) => {
+                let path = Path::new(&path);
+                let at = self.document.update(cx, |d, cx| {
+                    let known = d.library().iter().find(|e| e.path == path);
+                    let there = known.map(|e| e.library_id.clone()).and_then(|id| {
+                        let items = &d.presentation().items;
+                        items
+                            .iter()
+                            .position(|i| i.library_id.as_ref() == Some(&id))
+                    });
+                    there.or_else(|| d.add_from_library(None, path, cx))
+                });
+                return match at {
+                    Some(at) => self.show(at, 0, cx),
+                    None => Some("That presentation is gone".into()),
+                };
             }
             Step::Next => self.live.update(cx, |l, cx| {
                 if l.snapshot().is_live() {
@@ -516,19 +543,14 @@ impl Sequences {
     fn watch(&mut self, cx: &mut Context<Self>) {
         self.watch_slide(cx);
         let mut due = Vec::new();
-        let now = jiff::Zoned::now();
-        let seconds = seconds_of_day();
-        let last = self.last_seconds.replace(seconds);
-        let today = now.strftime("%Y-%m-%d").to_string();
-        let weekday = now.weekday().to_monday_zero_offset() as u8;
+        let now = jiff::Zoned::now().datetime();
+        let last = self.looked.replace(now);
         let timers = self.timers.update(cx, |t, _| t.take_ended());
         let mut playlists = self.media.update(cx, |m, _| m.take_ended_playlists());
         playlists.extend(self.music.update(cx, |m, _| m.take_ended()));
         let files = self.media.update(cx, |m, _| m.take_ended_files());
         for sequence in &self.list {
             let runs = sequence.triggers.iter().any(|t| match t {
-                Trigger::At { .. } => last
-                    .is_some_and(|last| last != seconds && t.due(last, seconds, weekday, &today)),
                 Trigger::TimerEnds(id) => timers.contains(id),
                 Trigger::PlaylistEnds(id) => playlists.contains(id),
                 Trigger::VideoEnds(path) => files.contains(path),
@@ -541,6 +563,37 @@ impl Sequences {
         for id in due {
             self.run(id, cx);
         }
+        if let Some(last) = last {
+            let events: Vec<EventSetting> = self
+                .settings
+                .read(cx)
+                .get()
+                .events
+                .iter()
+                .filter(|e| crate::calendar::due(e, last, now))
+                .cloned()
+                .collect();
+            for event in events {
+                self.run_event(&event, cx);
+            }
+        }
+    }
+
+    /// Does what a calendar event does, now.
+    pub fn run_event(&mut self, event: &EventSetting, cx: &mut Context<Self>) {
+        let problems: Vec<String> = event
+            .steps
+            .iter()
+            .filter_map(to_step)
+            .filter_map(|step| self.carry_out(step, cx))
+            .collect();
+        let told = if problems.is_empty() {
+            format!("The calendar ran {}", event.name)
+        } else {
+            format!("{}: {}", event.name, problems.join(". "))
+        };
+        self.document.update(cx, |d, cx| d.tell(told, cx));
+        cx.notify();
     }
 
     /// Adds an empty sequence and returns its id.
@@ -608,11 +661,6 @@ fn shown_slide(snapshot: &lucerna_core::LiveSnapshot) -> Option<(Option<u64>, Cu
     Some((snapshot.presentation.as_ref().map(|p| p.id.0), cursor))
 }
 
-fn seconds_of_day() -> u32 {
-    let now = jiff::Zoned::now();
-    now.hour() as u32 * 3600 + now.minute() as u32 * 60 + now.second() as u32
-}
-
 /// Plays the playlist with this id: music on the music layer, videos and
 /// pictures on the background layer. Returns why, if it could not.
 pub fn play_playlist(
@@ -644,7 +692,8 @@ pub fn play_playlist(
     }
 }
 
-fn to_setting(sequence: &Sequence) -> SequenceSetting {
+/// A step as the settings keep it.
+pub(crate) fn to_step_setting(s: &Step) -> StepSetting {
     let step = |kind: &str, a: u64, b: u64, text: &str| StepSetting {
         kind: kind.into(),
         a,
@@ -652,59 +701,57 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
         text: text.into(),
         value: String::new(),
     };
+    match s {
+        Step::ShowSlide { item, slide } => step("show_slide", *item as u64, *slide as u64, ""),
+        Step::ShowRow { row, slide } => step("show_row", 0, *slide as u64, row),
+        Step::OpenShow(path) => step("open_show", 0, 0, path),
+        Step::StartShow(path) => step("start_show", 0, 0, path),
+        Step::ShowPresentation(path) => step("show_presentation", 0, 0, path),
+        Step::Previous => step("previous", 0, 0, ""),
+        Step::PlayBackground(path) => step("play_background", 0, 0, path),
+        Step::PlayPlaylist(id) => step("play_playlist", u64::from(*id), 0, ""),
+        Step::PauseBackground => step("pause_background", 0, 0, ""),
+        Step::PlaySound(path) => step("play_sound", 0, 0, path),
+        Step::PauseMusic => step("pause_music", 0, 0, ""),
+        Step::NextSong => step("next_song", 0, 0, ""),
+        Step::StopMusic => step("stop_music", 0, 0, ""),
+        // Kept from 0 up: 0 is -60 dB.
+        Step::SetFader(strip, db) => step("set_fader", (*db + 60).max(0) as u64, 0, strip),
+        Step::Mute(strip, on) => step("mute", u64::from(*on), 0, strip),
+        Step::PauseTimer(id) => step("pause_timer", u64::from(*id), 0, ""),
+        Step::ResetTimer(id) => step("reset_timer", u64::from(*id), 0, ""),
+        Step::ShowMessage(id) => step("show_message", u64::from(*id), 0, ""),
+        Step::HideMessages => step("hide_messages", 0, 0, ""),
+        Step::OverlayOn(id, on) => step("overlay_on", u64::from(*id), u64::from(*on), ""),
+        Step::HideOverlays => step("hide_overlays", 0, 0, ""),
+        Step::OutputOn(id, on) => step("output_on", u64::from(*id), u64::from(*on), ""),
+        Step::UseLook(id) => step("use_look", u64::from(*id), 0, ""),
+        Step::RunAction(id) => step("run_action", u64::from(*id), 0, ""),
+        Step::Next => step("next", 0, 0, ""),
+        Step::ClearSlide => step("clear_slide", 0, 0, ""),
+        Step::ClearBackground => step("clear_background", 0, 0, ""),
+        Step::ClearAll => step("clear_all", 0, 0, ""),
+        Step::Black(on) => step("black", u64::from(*on), 0, ""),
+        Step::StartLoop(folder) => step("start_loop", 0, 0, folder),
+        Step::StopLoop => step("stop_loop", 0, 0, ""),
+        Step::StartTimer(id) => step("start_timer", u64::from(*id), 0, ""),
+        Step::TimerOnScreen(id, on) => step("timer_on_screen", u64::from(*id), u64::from(*on), ""),
+        Step::SetVariable(name, value) => StepSetting {
+            value: value.clone(),
+            ..step("set_variable", 0, 0, name)
+        },
+        Step::Wait(seconds) => step("wait", u64::from(*seconds), 0, ""),
+        Step::WaitForGo => step("wait_for_go", 0, 0, ""),
+    }
+}
+
+fn to_setting(sequence: &Sequence) -> SequenceSetting {
     SequenceSetting {
         id: sequence.id,
         name: sequence.name.clone(),
         in_order: sequence.in_order,
         hidden: sequence.hidden,
-        steps: sequence
-            .steps
-            .iter()
-            .map(|s| match s {
-                Step::ShowSlide { item, slide } => {
-                    step("show_slide", *item as u64, *slide as u64, "")
-                }
-                Step::ShowRow { row, slide } => step("show_row", 0, *slide as u64, row),
-                Step::OpenShow(path) => step("open_show", 0, 0, path),
-                Step::Previous => step("previous", 0, 0, ""),
-                Step::PlayBackground(path) => step("play_background", 0, 0, path),
-                Step::PlayPlaylist(id) => step("play_playlist", u64::from(*id), 0, ""),
-                Step::PauseBackground => step("pause_background", 0, 0, ""),
-                Step::PlaySound(path) => step("play_sound", 0, 0, path),
-                Step::PauseMusic => step("pause_music", 0, 0, ""),
-                Step::NextSong => step("next_song", 0, 0, ""),
-                Step::StopMusic => step("stop_music", 0, 0, ""),
-                // Kept from 0 up: 0 is -60 dB.
-                Step::SetFader(strip, db) => step("set_fader", (*db + 60).max(0) as u64, 0, strip),
-                Step::Mute(strip, on) => step("mute", u64::from(*on), 0, strip),
-                Step::PauseTimer(id) => step("pause_timer", u64::from(*id), 0, ""),
-                Step::ResetTimer(id) => step("reset_timer", u64::from(*id), 0, ""),
-                Step::ShowMessage(id) => step("show_message", u64::from(*id), 0, ""),
-                Step::HideMessages => step("hide_messages", 0, 0, ""),
-                Step::OverlayOn(id, on) => step("overlay_on", u64::from(*id), u64::from(*on), ""),
-                Step::HideOverlays => step("hide_overlays", 0, 0, ""),
-                Step::OutputOn(id, on) => step("output_on", u64::from(*id), u64::from(*on), ""),
-                Step::UseLook(id) => step("use_look", u64::from(*id), 0, ""),
-                Step::RunAction(id) => step("run_action", u64::from(*id), 0, ""),
-                Step::Next => step("next", 0, 0, ""),
-                Step::ClearSlide => step("clear_slide", 0, 0, ""),
-                Step::ClearBackground => step("clear_background", 0, 0, ""),
-                Step::ClearAll => step("clear_all", 0, 0, ""),
-                Step::Black(on) => step("black", u64::from(*on), 0, ""),
-                Step::StartLoop(folder) => step("start_loop", 0, 0, folder),
-                Step::StopLoop => step("stop_loop", 0, 0, ""),
-                Step::StartTimer(id) => step("start_timer", u64::from(*id), 0, ""),
-                Step::TimerOnScreen(id, on) => {
-                    step("timer_on_screen", u64::from(*id), u64::from(*on), "")
-                }
-                Step::SetVariable(name, value) => StepSetting {
-                    value: value.clone(),
-                    ..step("set_variable", 0, 0, name)
-                },
-                Step::Wait(seconds) => step("wait", u64::from(*seconds), 0, ""),
-                Step::WaitForGo => step("wait_for_go", 0, 0, ""),
-            })
-            .collect(),
+        steps: sequence.steps.iter().map(to_step_setting).collect(),
         triggers: sequence
             .triggers
             .iter()
@@ -716,16 +763,6 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
                     text: text.into(),
                 };
                 match t {
-                    Trigger::At {
-                        seconds,
-                        days,
-                        date,
-                    } => trigger(
-                        "time",
-                        u64::from(*seconds),
-                        u64::from(*days),
-                        date.as_deref().unwrap_or(""),
-                    ),
                     Trigger::TimerEnds(id) => trigger("timer", u64::from(*id), 0, ""),
                     Trigger::PlaylistEnds(id) => trigger("playlist", u64::from(*id), 0, ""),
                     Trigger::VideoEnds(path) => trigger("video", 0, 0, path),
@@ -736,71 +773,67 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
     }
 }
 
+/// `None` for a step a newer version added.
+pub(crate) fn to_step(s: &StepSetting) -> Option<Step> {
+    Some(match s.kind.as_str() {
+        "show_slide" => Step::ShowSlide {
+            item: s.a as usize,
+            slide: s.b as usize,
+        },
+        "show_row" => Step::ShowRow {
+            row: s.text.clone(),
+            slide: s.b as usize,
+        },
+        "open_show" => Step::OpenShow(s.text.clone()),
+        "start_show" => Step::StartShow(s.text.clone()),
+        "show_presentation" => Step::ShowPresentation(s.text.clone()),
+        "previous" => Step::Previous,
+        "play_background" => Step::PlayBackground(s.text.clone()),
+        "play_playlist" => Step::PlayPlaylist(s.a as u32),
+        "pause_background" => Step::PauseBackground,
+        "play_sound" => Step::PlaySound(s.text.clone()),
+        "pause_music" => Step::PauseMusic,
+        "next_song" => Step::NextSong,
+        "stop_music" => Step::StopMusic,
+        "set_fader" => Step::SetFader(s.text.clone(), (s.a as i32).min(70) - 60),
+        "mute" => Step::Mute(s.text.clone(), s.a != 0),
+        "pause_timer" => Step::PauseTimer(s.a as u32),
+        "reset_timer" => Step::ResetTimer(s.a as u32),
+        "show_message" => Step::ShowMessage(s.a as u32),
+        "hide_messages" => Step::HideMessages,
+        "overlay_on" => Step::OverlayOn(s.a as u32, s.b != 0),
+        "hide_overlays" => Step::HideOverlays,
+        "output_on" => Step::OutputOn(s.a as u32, s.b != 0),
+        "use_look" => Step::UseLook(s.a as u32),
+        "run_action" => Step::RunAction(s.a as u32),
+        "next" => Step::Next,
+        "clear_slide" => Step::ClearSlide,
+        "clear_background" => Step::ClearBackground,
+        "clear_all" => Step::ClearAll,
+        "black" => Step::Black(s.a != 0),
+        "start_loop" => Step::StartLoop(s.text.clone()),
+        "stop_loop" => Step::StopLoop,
+        "start_timer" => Step::StartTimer(s.a as u32),
+        "timer_on_screen" => Step::TimerOnScreen(s.a as u32, s.b != 0),
+        "set_variable" => Step::SetVariable(s.text.clone(), s.value.clone()),
+        "wait" => Step::Wait(s.a as u32),
+        "wait_for_go" => Step::WaitForGo,
+        _ => return None,
+    })
+}
+
 fn from_setting(setting: &SequenceSetting) -> Sequence {
     Sequence {
         id: setting.id,
         name: setting.name.clone(),
         in_order: setting.in_order,
-        steps: setting
-            .steps
-            .iter()
-            .filter_map(|s| {
-                Some(match s.kind.as_str() {
-                    "show_slide" => Step::ShowSlide {
-                        item: s.a as usize,
-                        slide: s.b as usize,
-                    },
-                    "show_row" => Step::ShowRow {
-                        row: s.text.clone(),
-                        slide: s.b as usize,
-                    },
-                    "open_show" => Step::OpenShow(s.text.clone()),
-                    "previous" => Step::Previous,
-                    "play_background" => Step::PlayBackground(s.text.clone()),
-                    "play_playlist" => Step::PlayPlaylist(s.a as u32),
-                    "pause_background" => Step::PauseBackground,
-                    "play_sound" => Step::PlaySound(s.text.clone()),
-                    "pause_music" => Step::PauseMusic,
-                    "next_song" => Step::NextSong,
-                    "stop_music" => Step::StopMusic,
-                    "set_fader" => Step::SetFader(s.text.clone(), (s.a as i32).min(70) - 60),
-                    "mute" => Step::Mute(s.text.clone(), s.a != 0),
-                    "pause_timer" => Step::PauseTimer(s.a as u32),
-                    "reset_timer" => Step::ResetTimer(s.a as u32),
-                    "show_message" => Step::ShowMessage(s.a as u32),
-                    "hide_messages" => Step::HideMessages,
-                    "overlay_on" => Step::OverlayOn(s.a as u32, s.b != 0),
-                    "hide_overlays" => Step::HideOverlays,
-                    "output_on" => Step::OutputOn(s.a as u32, s.b != 0),
-                    "use_look" => Step::UseLook(s.a as u32),
-                    "run_action" => Step::RunAction(s.a as u32),
-                    "next" => Step::Next,
-                    "clear_slide" => Step::ClearSlide,
-                    "clear_background" => Step::ClearBackground,
-                    "clear_all" => Step::ClearAll,
-                    "black" => Step::Black(s.a != 0),
-                    "start_loop" => Step::StartLoop(s.text.clone()),
-                    "stop_loop" => Step::StopLoop,
-                    "start_timer" => Step::StartTimer(s.a as u32),
-                    "timer_on_screen" => Step::TimerOnScreen(s.a as u32, s.b != 0),
-                    "set_variable" => Step::SetVariable(s.text.clone(), s.value.clone()),
-                    "wait" => Step::Wait(s.a as u32),
-                    "wait_for_go" => Step::WaitForGo,
-                    _ => return None,
-                })
-            })
-            .collect(),
+        steps: setting.steps.iter().filter_map(to_step).collect(),
         hidden: setting.hidden,
         triggers: setting
             .triggers
             .iter()
             .filter_map(|t| {
                 Some(match t.kind.as_str() {
-                    "time" => Trigger::At {
-                        seconds: t.a as u32,
-                        days: t.b as u8,
-                        date: (!t.text.is_empty()).then(|| t.text.clone()),
-                    },
                     "timer" => Trigger::TimerEnds(t.a as u32),
                     "playlist" => Trigger::PlaylistEnds(t.a as u32),
                     "video" => Trigger::VideoEnds(t.text.clone()),
@@ -833,6 +866,8 @@ mod tests {
                 Step::SetVariable("Speaker".into(), "Pastor Ann".into()),
                 Step::StartTimer(7),
                 Step::OverlayOn(3, true),
+                Step::StartShow("/shows/a.lucerna".into()),
+                Step::ShowPresentation("/library/b.lucitem".into()),
                 Step::HideOverlays,
                 Step::WaitForGo,
                 Step::Next,
@@ -846,15 +881,7 @@ mod tests {
                 Step::PlayPlaylist(3),
                 Step::OutputOn(2, true),
             ],
-            triggers: vec![
-                Trigger::At {
-                    seconds: 36_000,
-                    days: 64,
-                    date: None,
-                },
-                Trigger::TimerEnds(7),
-                Trigger::AppStarts,
-            ],
+            triggers: vec![Trigger::TimerEnds(7), Trigger::AppStarts],
         };
         assert_eq!(from_setting(&to_setting(&sequence)), sequence);
     }

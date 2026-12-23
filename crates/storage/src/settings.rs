@@ -70,6 +70,8 @@ pub struct Settings {
     pub timers: Vec<TimerSetting>,
     /// The operator's sequences, in order.
     pub sequences: Vec<SequenceSetting>,
+    /// What Lucerna does by itself on a day and at a time.
+    pub events: Vec<EventSetting>,
     /// The displays the operator named.
     pub displays: Vec<DisplaySetting>,
     /// Saved looks of the outputs.
@@ -133,8 +135,58 @@ pub struct SequenceSetting {
     pub hidden: bool,
 }
 
-/// Something that runs an action by itself: "time" (`a` seconds after
-/// midnight, `b` the days as bits, `text` a date), "timer" or "playlist"
+/// Something the calendar does at a time.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EventSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// The time, in seconds after midnight.
+    pub seconds: u32,
+    /// The days.
+    pub repeat: RepeatSetting,
+    /// What it does, in order.
+    pub steps: Vec<StepSetting>,
+    /// Switched off.
+    pub off: bool,
+    /// Days it is left out ("2026-12-27").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
+}
+
+/// The days of a calendar event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatSetting {
+    /// One day ("2026-12-24").
+    Once(String),
+    /// Days of the week.
+    Weekly {
+        /// The days, a bit each from Monday (1) to Sunday (64).
+        days: u8,
+        /// Every so many weeks.
+        every: u32,
+        /// From this day on; empty is always.
+        from: String,
+    },
+    /// One day of a week of every month.
+    Monthly {
+        /// First (1) to fourth (4), or last (0).
+        week: u8,
+        /// The day, from Monday (0).
+        day: u8,
+    },
+}
+
+impl Default for RepeatSetting {
+    fn default() -> Self {
+        RepeatSetting::Once(String::new())
+    }
+}
+
+/// Something that runs an action by itself: "timer" or "playlist"
 /// (`a` its id), "video" (`text` its file) or "start".
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -483,6 +535,7 @@ impl Default for Settings {
             osc_enabled: false,
             timers: Vec::new(),
             sequences: Vec::new(),
+            events: Vec::new(),
             variables: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
@@ -571,8 +624,46 @@ impl Settings {
     pub fn load(path: &Path) -> Settings {
         std::fs::read(path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
+            .map(Settings::with_events)
             .unwrap_or_default()
+    }
+
+    /// Times that actions had of their own, before there was a calendar,
+    /// as events.
+    fn with_events(mut self) -> Settings {
+        for sequence in &mut self.sequences {
+            for t in std::mem::take(&mut sequence.triggers) {
+                if t.kind != "time" {
+                    sequence.triggers.push(t);
+                    continue;
+                }
+                let repeat = if t.text.is_empty() {
+                    RepeatSetting::Weekly {
+                        days: t.b as u8,
+                        every: 1,
+                        from: String::new(),
+                    }
+                } else {
+                    RepeatSetting::Once(t.text)
+                };
+                self.events.push(EventSetting {
+                    id: self.events.iter().map(|e| e.id).max().unwrap_or(0) + 1,
+                    name: sequence.name.clone(),
+                    seconds: t.a as u32,
+                    repeat,
+                    steps: vec![StepSetting {
+                        kind: "run_action".into(),
+                        a: u64::from(sequence.id),
+                        b: 0,
+                        text: String::new(),
+                        value: String::new(),
+                    }],
+                    ..Default::default()
+                });
+            }
+        }
+        self
     }
 
     /// Writes settings safely, creating the folder if needed.
@@ -595,6 +686,23 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_actions_own_time_moves_to_the_calendar() {
+        let old = r#"{"sequences": [{"id": 4, "name": "Pre-service", "triggers": [
+            {"kind": "time", "a": 37800, "b": 64},
+            {"kind": "start"}
+        ]}]}"#;
+        let s = serde_json::from_str::<Settings>(old).unwrap().with_events();
+        assert_eq!(s.sequences[0].triggers.len(), 1);
+        assert_eq!(s.events.len(), 1);
+        assert_eq!(s.events[0].seconds, 37_800);
+        assert_eq!(s.events[0].steps[0].a, 4);
+        assert!(matches!(
+            s.events[0].repeat,
+            RepeatSetting::Weekly { days: 64, .. }
+        ));
+    }
 
     #[test]
     fn mixes_are_added_named_and_removed() {

@@ -9,6 +9,8 @@
 mod actions_screen;
 mod arrange;
 mod background_bar;
+mod calendar;
+mod calendar_page;
 mod demo;
 mod design_pages;
 mod designer;

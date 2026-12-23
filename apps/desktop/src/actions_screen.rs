@@ -2,20 +2,17 @@
 //! or by themselves at a time or when something ends.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
-use lucerna_core::{EVERY_DAY, Sequence, Step, Trigger, may_run_alone};
+use lucerna_core::{Sequence, Step, Trigger, may_run_alone};
 
 use crate::{
     arrange::Arranged,
     background_bar::media_name,
     icons::icon,
-    library_lists::parse_time,
-    library_screen::{page, parse_date},
+    library_screen::page,
     operator::OperatorWindow,
     run_list::Ghost,
-    shell::show_date,
     theme,
-    timers::time_of_day,
-    ui::{Choice, Field, choice, detail, heading, icon_button, pill, push_button, stepper, switch},
+    ui::{Choice, Field, choice, detail, heading, icon_button, push_button, stepper, switch},
 };
 
 /// A step being dragged to a new place.
@@ -63,6 +60,16 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
                     "Open a run of show",
                     "calendar",
                     Step::OpenShow(String::new()),
+                ),
+                offer(
+                    "Start a run of show",
+                    "calendar",
+                    Step::StartShow(String::new()),
+                ),
+                offer(
+                    "Show a presentation",
+                    "file-text",
+                    Step::ShowPresentation(String::new()),
                 ),
             ],
         ),
@@ -152,7 +159,7 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
 
 pub(crate) const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-fn step_icon(step: &Step) -> &'static str {
+pub(crate) fn step_icon(step: &Step) -> &'static str {
     catalog()
         .into_iter()
         .flat_map(|(_, offers)| offers)
@@ -165,6 +172,35 @@ fn strip_name(id: &str) -> &'static str {
         .iter()
         .find(|(k, _)| *k == id)
         .map_or("Main", |(_, name)| name)
+}
+
+/// What a list of steps belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Home {
+    /// An action, by id.
+    Action(u32),
+    /// A calendar event, by id.
+    Event(u32),
+}
+
+/// What a calendar event can do: anything that starts something.
+pub(crate) fn event_steps() -> Vec<(&'static str, Step)> {
+    vec![
+        ("Run an action", Step::RunAction(0)),
+        ("Show a presentation", Step::ShowPresentation(String::new())),
+        ("Start a run of show", Step::StartShow(String::new())),
+        (
+            "Open a run of show, showing nothing yet",
+            Step::OpenShow(String::new()),
+        ),
+        ("Play a playlist", Step::PlayPlaylist(0)),
+        ("Show an overlay", Step::OverlayOn(0, true)),
+        ("Show a message", Step::ShowMessage(0)),
+        ("Use a look", Step::UseLook(0)),
+        ("Turn an output on or off", Step::OutputOn(0, true)),
+        ("Fade out the music", Step::StopMusic),
+        ("Clear everything", Step::ClearAll),
+    ]
 }
 
 impl OperatorWindow {
@@ -218,9 +254,17 @@ impl OperatorWindow {
                     .map(|s| s.name.clone()),
                 Step::ShowRow { row, .. } => (!row.is_empty()).then(|| row.clone()),
                 Step::SetVariable(name, _) => (!name.is_empty()).then(|| name.clone()),
-                Step::OpenShow(path) | Step::PlayBackground(path) | Step::PlaySound(path) => {
-                    (!path.is_empty()).then(|| media_name(path))
-                }
+                Step::ShowPresentation(path) => self
+                    .document
+                    .read(cx)
+                    .library()
+                    .iter()
+                    .find(|e| e.path == std::path::Path::new(path))
+                    .map(|e| e.name.clone()),
+                Step::OpenShow(path)
+                | Step::StartShow(path)
+                | Step::PlayBackground(path)
+                | Step::PlaySound(path) => (!path.is_empty()).then(|| media_name(path)),
                 _ => return None,
             }
             .unwrap_or_else(|| "(choose)".into()),
@@ -240,6 +284,8 @@ impl OperatorWindow {
             }
             Step::ShowRow { slide, .. } => format!("Show {name}, slide {}", slide + 1),
             Step::OpenShow(_) => format!("Open {name}"),
+            Step::StartShow(_) => format!("Start the run of show {name}"),
+            Step::ShowPresentation(_) => format!("Show {name}"),
             Step::Next => "Next slide".into(),
             Step::Previous => "Back a slide".into(),
             Step::ClearSlide => "Clear the slide".into(),
@@ -282,7 +328,22 @@ impl OperatorWindow {
         }
     }
 
-    fn set_step(&mut self, id: u32, index: usize, step: Step, cx: &mut Context<Self>) {
+    fn set_step(&mut self, home: Home, index: usize, step: Step, cx: &mut Context<Self>) {
+        let id = match home {
+            Home::Action(id) => id,
+            Home::Event(id) => {
+                self.change_event(
+                    id,
+                    |e| {
+                        if let Some(at) = e.steps.get_mut(index) {
+                            *at = crate::sequences::to_step_setting(&step);
+                        }
+                    },
+                    cx,
+                );
+                return;
+            }
+        };
         self.sequences.update(cx, |s, cx| {
             s.edit(
                 id,
@@ -300,14 +361,14 @@ impl OperatorWindow {
     /// What a step can act on: the choices for its drop-down list.
     fn step_choices(
         &self,
-        id: u32,
+        home: Home,
         index: usize,
         step: &Step,
         cx: &Context<Self>,
     ) -> Option<Vec<Choice>> {
         let pick = |label: String, step: Step| {
             choice(label, move |this, _, cx| {
-                this.set_step(id, index, step.clone(), cx)
+                this.set_step(home, index, step.clone(), cx)
             })
         };
         let settings = self.settings.read(cx).get();
@@ -336,16 +397,28 @@ impl OperatorWindow {
                     )
                 })
                 .collect(),
-            Step::OpenShow(_) => self
+            Step::OpenShow(_) | Step::StartShow(_) => self
                 .document
                 .read(cx)
                 .shows()
                 .iter()
                 .map(|s| {
-                    pick(
-                        s.name.clone(),
-                        Step::OpenShow(s.path.to_string_lossy().into_owned()),
-                    )
+                    let path = s.path.to_string_lossy().into_owned();
+                    let step = match step {
+                        Step::StartShow(_) => Step::StartShow(path),
+                        _ => Step::OpenShow(path),
+                    };
+                    pick(s.name.clone(), step)
+                })
+                .collect(),
+            Step::ShowPresentation(_) => self
+                .document
+                .read(cx)
+                .library()
+                .iter()
+                .map(|e| {
+                    let path = e.path.to_string_lossy().into_owned();
+                    pick(e.name.clone(), Step::ShowPresentation(path))
                 })
                 .collect(),
             Step::PlayPlaylist(_) => settings
@@ -392,7 +465,7 @@ impl OperatorWindow {
                 .read(cx)
                 .list()
                 .iter()
-                .filter(|s| s.id != id)
+                .filter(|s| home != Home::Action(s.id))
                 .map(|s| pick(s.name.clone(), Step::RunAction(s.id)))
                 .collect(),
             Step::SetVariable(_, value) => self
@@ -416,7 +489,7 @@ impl OperatorWindow {
     }
 
     /// Asks for the file a step plays.
-    fn choose_step_file(&mut self, id: u32, index: usize, sound: bool, cx: &mut Context<Self>) {
+    fn choose_step_file(&mut self, home: Home, index: usize, sound: bool, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
@@ -434,7 +507,7 @@ impl OperatorWindow {
                     } else {
                         Step::PlayBackground(path)
                     };
-                    this.set_step(id, index, step, cx);
+                    this.set_step(home, index, step, cx);
                 });
             }
         })
@@ -442,9 +515,15 @@ impl OperatorWindow {
     }
 
     /// The controls that change what a step does.
-    fn step_controls(&self, id: u32, index: usize, step: &Step, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn step_controls(
+        &self,
+        home: Home,
+        index: usize,
+        step: &Step,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut controls = div().flex().flex_none().items_center().gap_2();
-        if let Some(choices) = self.step_choices(id, index, step, cx) {
+        if let Some(choices) = self.step_choices(home, index, step, cx) {
             let shown = match step {
                 Step::SetFader(strip, _) | Step::Mute(strip, _) => strip_name(strip).to_string(),
                 _ => self.name_of(step, cx).unwrap_or_else(|| "(choose)".into()),
@@ -461,16 +540,17 @@ impl OperatorWindow {
             _ => None,
         };
         if let Some((on, other)) = toggled {
-            controls = controls.child(
-                switch(
-                    format!("step-on-{index}"),
-                    if on { "On" } else { "Off" },
-                    on,
-                )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.set_step(id, index, other.clone(), cx)),
-                ),
-            );
+            controls =
+                controls.child(
+                    switch(
+                        format!("step-on-{index}"),
+                        if on { "On" } else { "Off" },
+                        on,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_step(home, index, other.clone(), cx)
+                    })),
+                );
         }
         match step {
             Step::Wait(seconds) => {
@@ -481,7 +561,7 @@ impl OperatorWindow {
                     cx,
                     move |this, by, cx| {
                         let n = seconds.saturating_add_signed(by).max(1);
-                        this.set_step(id, index, Step::Wait(n), cx)
+                        this.set_step(home, index, Step::Wait(n), cx)
                     },
                 ))
             }
@@ -494,7 +574,7 @@ impl OperatorWindow {
                     move |this, by, cx| {
                         let slide = slide.saturating_add_signed(by as isize);
                         let row = row.clone();
-                        this.set_step(id, index, Step::ShowRow { row, slide }, cx)
+                        this.set_step(home, index, Step::ShowRow { row, slide }, cx)
                     },
                 ))
             }
@@ -510,11 +590,14 @@ impl OperatorWindow {
                     cx,
                     move |this, by, cx| {
                         let db = (db + by).clamp(-60, 10);
-                        this.set_step(id, index, Step::SetFader(strip.clone(), db), cx)
+                        this.set_step(home, index, Step::SetFader(strip.clone(), db), cx)
                     },
                 ))
             }
             Step::SetVariable(_, value) => {
+                let Home::Action(id) = home else {
+                    return controls;
+                };
                 controls.child(self.field(Field::StepText(id, index), value, "Value", cx))
             }
             Step::PlayBackground(_) | Step::PlaySound(_) => {
@@ -527,7 +610,7 @@ impl OperatorWindow {
                         false,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choose_step_file(id, index, sound, cx)
+                        this.choose_step_file(home, index, sound, cx)
                     })),
                 )
             }
@@ -669,7 +752,7 @@ impl OperatorWindow {
 
     /// A new step already pointing at the first timer, playlist and so on,
     /// when there is one.
-    fn with_first_choice(&self, step: Step, cx: &Context<Self>) -> Step {
+    pub(crate) fn with_first_choice(&self, step: Step, cx: &Context<Self>) -> Step {
         let settings = self.settings.read(cx).get();
         let timer = self.timers.read(cx).list().first().map_or(0, |t| t.id);
         match step {
@@ -758,7 +841,7 @@ impl OperatorWindow {
                             .when(now, |d| d.text_color(theme::warm_gold()))
                             .child(label),
                     )
-                    .child(self.step_controls(id, index, step, cx))
+                    .child(self.step_controls(Home::Action(id), index, step, cx))
                     .child(
                         icon_button(
                             format!("step-try-{index}"),
@@ -924,91 +1007,6 @@ impl OperatorWindow {
                 .gap_3()
                 .min_h(px(38.0));
             let row = match trigger {
-                Trigger::At {
-                    seconds,
-                    days,
-                    date,
-                } => {
-                    let (seconds, days) = (*seconds, *days);
-                    let mut row = row
-                        .child(icon("clock", 16.0, theme::mist()))
-                        .child("At")
-                        .child(self.field(
-                            Field::TriggerTime(id, index),
-                            &time_of_day(seconds),
-                            "10:00",
-                            cx,
-                        ));
-                    match date {
-                        Some(date) => {
-                            row = row
-                                .child("on")
-                                .child(self.field(
-                                    Field::TriggerDate(id, index),
-                                    &show_date(date),
-                                    "Set a date",
-                                    cx,
-                                ))
-                                .child(
-                                    pill(format!("trigger-weekly-{index}"), "Every week", false)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.edit_triggers(
-                                                id,
-                                                |t| {
-                                                    t[index] = Trigger::At {
-                                                        seconds,
-                                                        days: 0b100_0000,
-                                                        date: None,
-                                                    }
-                                                },
-                                                cx,
-                                            )
-                                        })),
-                                );
-                        }
-                        None => {
-                            for (day, name) in DAYS.into_iter().enumerate() {
-                                let bit = 1u8 << day;
-                                let on = days & bit != 0;
-                                row = row.child(
-                                    pill(format!("trigger-day-{index}-{day}"), name, on).on_click(
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.edit_triggers(
-                                                id,
-                                                |t| {
-                                                    t[index] = Trigger::At {
-                                                        seconds,
-                                                        days: days ^ bit,
-                                                        date: None,
-                                                    }
-                                                },
-                                                cx,
-                                            )
-                                        }),
-                                    ),
-                                );
-                            }
-                            row = row.child(
-                                pill(format!("trigger-once-{index}"), "One date", false).on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.edit_triggers(
-                                            id,
-                                            |t| {
-                                                t[index] = Trigger::At {
-                                                    seconds,
-                                                    days: EVERY_DAY,
-                                                    date: Some(crate::shell::today()),
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    }),
-                                ),
-                            );
-                        }
-                    }
-                    row
-                }
                 Trigger::TimerEnds(timer) => {
                     let list = self.timers.read(cx).list();
                     let name = list
@@ -1097,14 +1095,6 @@ impl OperatorWindow {
             .first()
             .map_or(0, |p| p.id);
         let choices = vec![
-            add(
-                "At a time",
-                Trigger::At {
-                    seconds: 10 * 3600,
-                    days: 0b100_0000,
-                    date: None,
-                },
-            ),
             add("When a timer reaches zero", Trigger::TimerEnds(timer)),
             add("When a playlist ends", Trigger::PlaylistEnds(playlist)),
             add("When a video ends", Trigger::VideoEnds(String::new())),
@@ -1124,7 +1114,13 @@ impl OperatorWindow {
                 }),
             )
             .child(list)
-            .child(self.dropdown("trigger-add", "Add a time or event", 230.0, choices, cx))
+            .child(self.dropdown(
+                "trigger-add",
+                "Add something that runs it",
+                230.0,
+                choices,
+                cx,
+            ))
     }
 
     fn choose_trigger_file(&mut self, id: u32, index: usize, cx: &mut Context<Self>) {
@@ -1175,32 +1171,6 @@ impl OperatorWindow {
                         cx,
                     )
                 });
-            }
-            Field::TriggerTime(id, index) => {
-                if let Some(time) = parse_time(&text) {
-                    self.edit_triggers(
-                        id,
-                        |t| {
-                            if let Some(Trigger::At { seconds, .. }) = t.get_mut(index) {
-                                *seconds = time;
-                            }
-                        },
-                        cx,
-                    );
-                }
-            }
-            Field::TriggerDate(id, index) => {
-                if let Some(day) = parse_date(&text, jiff::Zoned::now().date()) {
-                    self.edit_triggers(
-                        id,
-                        |t| {
-                            if let Some(Trigger::At { date, .. }) = t.get_mut(index) {
-                                *date = Some(day);
-                            }
-                        },
-                        cx,
-                    );
-                }
             }
             _ => {}
         }
