@@ -240,7 +240,10 @@ pub fn run(setup: &Path) -> std::io::Result<()> {
 }
 
 /// Downloads an installer and checks that it is the one GitHub has.
-fn download(setup: &Setup, here: &AtomicU64) -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
+fn download(
+    setup: &Setup,
+    here: &AtomicU64,
+) -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
     let folder = crate::folders::updates();
     std::fs::create_dir_all(&folder)?;
     let path = folder.join("Lucerna-Presenter-setup.exe");

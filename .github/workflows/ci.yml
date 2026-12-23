@@ -20,7 +20,7 @@ concurrency:
 env:
   # Chromium (CEF) runtime, downloaded once by the cef-dll-sys build script
   # and kept between runs by actions/cache.
-  CEF_PATH: ${{ github.workspace }}/../cef
+  CEF_PATH: ${{ github.workspace }}-cef
 
 jobs:
   check:
