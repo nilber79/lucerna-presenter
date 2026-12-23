@@ -105,6 +105,10 @@ pub enum EditorEvent {
     Up,
     /// See [`EditorEvent::Up`].
     Down,
+    /// The left arrow in an empty box above a list.
+    Back,
+    /// The right arrow in an empty box above a list.
+    Forward,
     /// The box lost the keyboard, for whatever reason.
     Left,
 }
@@ -236,6 +240,20 @@ impl TextEditor {
         cx.notify();
     }
 
+    /// Puts `text` in and leaves the cursor about where it was, for undo.
+    pub fn set_text_in_place(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.content == text {
+            return;
+        }
+        let was = self.selected_range.end;
+        self.set_text(text, cx);
+        let mut at = was.min(self.content.len());
+        while !self.content.is_char_boundary(at) {
+            at -= 1;
+        }
+        self.selected_range = at..at;
+    }
+
     /// Types on a slide: `text` is the box as the slide shows it, on a slide
     /// `slide_h` pixels tall.
     pub fn set_on_slide(&mut self, text: TextBox, slide_h: f32) {
@@ -322,6 +340,9 @@ impl TextEditor {
     // Keys.
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.over_a_list && self.content.is_empty() {
+            return cx.emit(EditorEvent::Back);
+        }
         self.goal_x = None;
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), cx);
@@ -331,6 +352,9 @@ impl TextEditor {
     }
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.over_a_list && self.content.is_empty() {
+            return cx.emit(EditorEvent::Forward);
+        }
         self.goal_x = None;
         if self.selected_range.is_empty() {
             self.move_to(self.next_boundary(self.selected_range.end), cx);

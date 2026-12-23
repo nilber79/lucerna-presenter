@@ -46,6 +46,8 @@ pub(crate) enum Popover {
     Search,
     /// Showing a Bible passage.
     Scripture,
+    /// The outputs, when the top bar has no room for them.
+    Outputs,
 }
 
 /// The tabs at the bottom right of Present.
@@ -159,6 +161,9 @@ pub(crate) struct UiState {
     /// The calendar's month, as months from this one, and the day picked.
     pub calendar: i32,
     pub picked_day: Option<String>,
+    /// Whether a section's left column shows what goes into the open thing
+    /// (media, steps) instead of the things.
+    pub from_parts: bool,
     /// The book and chapter the passage box is at, and the verses picked.
     pub(crate) bible_at: Option<(usize, usize)>,
     pub(crate) bible_picked: Option<(usize, usize)>,
@@ -655,6 +660,7 @@ impl OperatorWindow {
             Popover::Switcher => self.switcher(cx),
             Popover::Fader(channel) => self.fader_popover(*channel, cx),
             Popover::Mixer => self.mixer_popover(cx),
+            Popover::Outputs => self.outputs_popover(cx),
             Popover::AddRow => self.add_row_menu(cx),
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),
@@ -756,12 +762,27 @@ impl OperatorWindow {
         choices: Vec<Choice>,
         cx: &mut Context<Self>,
     ) -> Div {
+        self.menu_button(id, shown, width, false, choices, cx)
+    }
+
+    /// A [`dropdown`](Self::dropdown), in gold when it is what a page is
+    /// for, such as making something new.
+    pub(crate) fn menu_button(
+        &self,
+        id: impl Into<String>,
+        shown: impl Into<SharedString>,
+        width: f32,
+        primary: bool,
+        choices: Vec<Choice>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id: String = id.into();
+        let ink = if primary { theme::ink() } else { theme::mist() };
         let open = self.ui.menu.as_ref() == Some(&id);
         let click = id.clone();
         let button = div()
             .id(ElementId::Name(format!("drop-{id}").into()))
-            .h(px(32.0))
+            .h(px(if primary { 34.0 } else { 32.0 }))
             .w(px(width))
             .px_3()
             .flex()
@@ -771,19 +792,36 @@ impl OperatorWindow {
             .border_1()
             .border_color(if open {
                 theme::preview_blue()
+            } else if primary {
+                theme::warm_gold()
             } else {
                 theme::line_strong()
             })
-            .bg(theme::raised())
-            .text_size(px(13.0))
+            .bg(if primary {
+                theme::warm_gold()
+            } else {
+                theme::raised()
+            })
+            .when(!primary, |d| d.text_size(px(13.0)))
+            .when(primary, |d| {
+                d.text_color(ink)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(icon("plus", 16.0, ink))
+            })
             .cursor_pointer()
-            .hover(|s| s.border_color(theme::mist()))
+            .hover(move |s| {
+                s.border_color(if primary {
+                    theme::gold_light()
+                } else {
+                    theme::mist()
+                })
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_menu(&click, cx);
             }))
             .child(div().flex_1().min_w_0().truncate().child(shown.into()))
-            .child(icon("chevron-down", 14.0, theme::mist()));
+            .child(icon("chevron-down", 14.0, ink));
         let mut holder = div().relative().flex().flex_col().flex_none().child(button);
         if open {
             let mut list = div()

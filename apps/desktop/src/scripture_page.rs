@@ -147,6 +147,11 @@ impl OperatorWindow {
                 self.ui.search_at = 0;
                 self.follow_typed(cx);
             }
+            EditorEvent::Back | EditorEvent::Forward => {
+                if self.live.read(cx).snapshot().aside.is_some() {
+                    self.step_passage(event == EditorEvent::Forward, cx);
+                }
+            }
             EditorEvent::Up | EditorEvent::Down => {
                 let down = matches!(event, EditorEvent::Down);
                 if let Results::Hits(hits) = self.scripture_results(cx) {
@@ -247,12 +252,21 @@ impl OperatorWindow {
         })
     }
 
+    /// How many verses were picked in the list, to go on together.
+    fn picked_together(&self, cx: &Context<Self>) -> usize {
+        match (self.scripture_results(cx), self.ui.bible_picked) {
+            (Results::Browse, Some((from, to))) => to - from + 1,
+            _ => 1,
+        }
+    }
+
     /// Shows the picked verses. The box empties for the next passage.
     fn show_picked(&mut self, cx: &mut Context<Self>) {
         let Some(reference) = self.picked_reference(cx) else {
             return;
         };
-        let done = scripture::show(&self.document, &self.live, &reference, cx);
+        let together = self.picked_together(cx) > 1;
+        let done = scripture::show(&self.document, &self.live, &reference, together, cx);
         self.after_showing(done, cx);
         self.passage_search.update(cx, |e, cx| e.set_text("", cx));
     }
@@ -277,9 +291,10 @@ impl OperatorWindow {
         let Some(typed) = self.picked_reference(cx) else {
             return;
         };
+        let together = self.picked_together(cx) > 1;
         let after = self.after_selected(cx);
         self.leave_bench(cx);
-        match scripture::add(&self.document, &typed, after, cx) {
+        match scripture::add(&self.document, &typed, together, after, cx) {
             Ok(at) => {
                 self.selected_item = at;
                 self.design = None;
@@ -338,8 +353,8 @@ impl OperatorWindow {
                 .child(
                     icon_button(
                         "passage-back",
-                        "chevron-up",
-                        "The verse before (Up)",
+                        "chevron-left",
+                        "The verse before (Left)",
                         false,
                         true,
                     )
@@ -348,8 +363,8 @@ impl OperatorWindow {
                 .child(
                     icon_button(
                         "passage-next",
-                        "chevron-down",
-                        "The next verse (Down)",
+                        "chevron-right",
+                        "The next verse (Right)",
                         false,
                         true,
                     )
@@ -365,13 +380,17 @@ impl OperatorWindow {
                     ),
                 );
         }
+        let show = match self.picked_together(cx) {
+            1 => "Show".to_string(),
+            n => format!("Show {n} verses together"),
+        };
         foot = foot
             .child(
                 push_button("passage-add", Some("plus"), "Add to run of show", false)
                     .on_click(cx.listener(|this, _, _, cx| this.add_passage(cx))),
             )
             .child(
-                push_button("passage-show", Some("play"), "Show", true)
+                push_button("passage-show", Some("play"), show, true)
                     .on_click(cx.listener(|this, _, _, cx| this.show_picked(cx))),
             );
         let width = 860.0_f32.min(f32::from(self.viewport.width) - 24.0);
@@ -397,9 +416,11 @@ impl OperatorWindow {
                     .child(crate::present::info(
                         "passage-info",
                         "Type a reference such as john 3 16 and press Enter, type words from a \
-                         verse, or pick a book, a chapter and a verse. A click on a verse shows \
-                         it. Down goes on to the next verse. Shift and a click picks several. \
-                         Nothing here is put in the run of show unless you add it.",
+                         verse, or pick a book, a chapter and a verse. A click picks a verse; a \
+                         double-click or Enter puts it on the screens. While a passage is on, \
+                         one click moves to another verse, and Left and Right go back and on. \
+                         Shift and a click picks several verses, to show together on one slide \
+                         or to add to the run of show. Nothing here is put in the run of show unless you add it.",
                     ))
                     .child(self.dropdown("passage-version", short, 100.0, versions, cx))
                     .child(self.dropdown(
@@ -600,8 +621,16 @@ impl OperatorWindow {
                             this.passage_search.update(cx, |e, cx| e.set_text("", cx));
                             this.ui.bible_picked = Some((start.min(verse), start.max(verse)));
                             cx.notify();
-                        } else {
+                        } else if e.click_count() >= 2
+                            || this.live.read(cx).snapshot().aside.is_some()
+                        {
                             this.show_verse(book, chapter, verse, cx);
+                        } else {
+                            // Nothing of the Bible is on yet: one click must
+                            // not take over the screens.
+                            this.passage_search.update(cx, |e, cx| e.set_text("", cx));
+                            this.ui.bible_picked = Some((verse, verse));
+                            cx.notify();
                         }
                     })),
             );
@@ -618,13 +647,10 @@ impl OperatorWindow {
 
     /// The templates passages can be made in, as choices.
     fn template_choices(&self, cx: &mut Context<Self>) -> Vec<crate::ui::Choice> {
-        let names: Vec<String> = self
-            .document
-            .read(cx)
-            .templates()
-            .iter()
-            .map(|t| t.name.clone())
-            .collect();
+        // Those made for verses come first.
+        let mut templates = self.document.read(cx).templates().to_vec();
+        templates.sort_by_key(|t| !crate::design_pages::for_verses(t));
+        let names: Vec<String> = templates.into_iter().map(|t| t.name).collect();
         std::iter::once(String::new())
             .chain(names)
             .map(|name| {
@@ -634,18 +660,22 @@ impl OperatorWindow {
                     name.clone()
                 };
                 choice(label, move |this: &mut Self, _, cx| {
-                    let name = name.clone();
-                    this.set_scripture(cx, |s| s.template = name);
-                    // Once the setting has reached everyone.
-                    let window = cx.entity();
-                    cx.defer(move |cx| window.update(cx, |this, cx| this.passage_again(cx)));
+                    this.choose_passage_template(name.clone(), cx)
                 })
             })
             .collect()
     }
 
+    /// Makes passages in another template, the one on the screens too.
+    pub(crate) fn choose_passage_template(&mut self, name: String, cx: &mut Context<Self>) {
+        self.set_scripture(cx, |s| s.template = name);
+        // Once the setting has reached everyone.
+        let window = cx.entity();
+        cx.defer(move |cx| window.update(cx, |this, cx| this.passage_again(cx)));
+    }
+
     /// Makes a template for passages, chooses it, and opens it to change.
-    fn new_passage_template(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn new_passage_template(&mut self, cx: &mut Context<Self>) {
         let taken: Vec<String> = self
             .document
             .read(cx)
@@ -874,17 +904,41 @@ impl OperatorWindow {
             ))
             .child(labeled(
                 "Template",
-                self.dropdown(
-                    "bible-template",
-                    if setting.template.is_empty() {
-                        "Plain look".to_string()
-                    } else {
-                        setting.template.clone()
-                    },
-                    170.0,
-                    self.template_choices(cx),
-                    cx,
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.dropdown(
+                        "bible-template",
+                        if setting.template.is_empty() {
+                            "Plain look".to_string()
+                        } else {
+                            setting.template.clone()
+                        },
+                        138.0,
+                        self.template_choices(cx),
+                        cx,
+                    ))
+                    .child({
+                        let name = setting.template.clone();
+                        icon_button(
+                            "bible-template-edit",
+                            "pencil",
+                            if name.is_empty() {
+                                "The plain look can't be changed. Choose or make a template."
+                                    .to_string()
+                            } else {
+                                format!("Edit \u{201c}{name}\u{201d}")
+                            },
+                            false,
+                            !name.is_empty(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !name.is_empty() {
+                                this.edit_template(&name, cx)
+                            }
+                        }))
+                    }),
             ))
             .child(
                 switch("bible-numbers", "Verse numbers", setting.numbers).on_click(
@@ -910,15 +964,5 @@ impl OperatorWindow {
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.new_passage_template(cx))),
             )
-            .children((!setting.template.is_empty()).then(|| {
-                let name = setting.template.clone();
-                push_button(
-                    "bible-template-edit",
-                    Some("pencil"),
-                    "Edit this template",
-                    false,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.edit_template(&name, cx)))
-            }))
     }
 }

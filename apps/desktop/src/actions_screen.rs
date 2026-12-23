@@ -8,7 +8,7 @@ use crate::{
     arrange::Arranged,
     background_bar::media_name,
     icons::icon,
-    library_screen::page,
+    library_screen::{page, pick_side, side},
     operator::OperatorWindow,
     run_list::Ghost,
     theme,
@@ -637,7 +637,15 @@ impl OperatorWindow {
             .find(|a| Some(a.id) == self.ui.picked_id)
             .or(actions.first())
             .cloned();
-        let mut list = div().flex().flex_col().gap_1();
+        let mut list = div()
+            .id("action-list")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_4()
+            .overflow_y_scroll();
         for (index, action) in actions.iter().enumerate() {
             let id = action.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
@@ -677,35 +685,79 @@ impl OperatorWindow {
             .size_full()
             .flex()
             .child(
-                div()
-                    .id("action-list")
-                    .w(px(230.0))
-                    .flex_none()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_4()
-                    .border_r_1()
-                    .border_color(theme::line())
-                    .overflow_y_scroll()
-                    .child(page(
-                        "Actions",
-                        "Several things done with one click. Run an action from Present, put \
-                         it in the run of show, have a slide run it, or give it a time.",
-                    ))
+                pick_side("action-from")
                     .child(
-                        push_button("action-new", Some("plus"), "New action", actions.is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let id = this.sequences.update(cx, |s, cx| s.add(cx));
-                                this.ui.picked_id = Some(id);
-                                this.edit_field(Field::ActionName(id), "New action", window, cx);
-                            })),
+                        page(
+                            "Actions",
+                            "Several things done with one click. Run an action from Present, \
+                             put it in the run of show, have a slide run it, or give it a time.",
+                        )
+                        .px_4()
+                        .child(div().flex_1())
+                        .child(
+                            icon_button("action-new", "plus", "New action", false, true).on_click(
+                                cx.listener(|this, _, window, cx| this.name_new_action(window, cx)),
+                            ),
+                        ),
                     )
-                    .child(list),
+                    .child(self.pick_tabs(("zap", "Actions"), ("plus", "Steps"), cx))
+                    .child(if self.ui.from_parts {
+                        self.step_catalog(picked.as_ref().map(|a| a.id), cx)
+                    } else {
+                        list
+                    }),
             )
-            .children(picked.map(|a| self.action_editor(a, cx)))
-            .child(self.step_catalog(self.ui.picked_id.or(actions.first().map(|a| a.id)), cx))
+            .children(picked.clone().map(|a| self.action_editor(a, cx)))
+            .children(picked.map(|a| self.action_side(&a, cx)))
+            .when(actions.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(detail("No actions yet."))
+                        .child(
+                            push_button("action-first", Some("plus"), "New action", true).on_click(
+                                cx.listener(|this, _, window, cx| this.name_new_action(window, cx)),
+                            ),
+                        ),
+                )
+            })
+    }
+
+    /// Makes an action with its name ready to type, and the steps beside it.
+    fn name_new_action(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let id = self.sequences.update(cx, |s, cx| s.add(cx));
+        self.ui.picked_id = Some(id);
+        self.ui.from_parts = true;
+        self.edit_field(Field::ActionName(id), "New action", window, cx);
+    }
+
+    /// What runs an action, and how.
+    fn action_side(&self, action: &Sequence, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (id, in_order) = (action.id, action.in_order);
+        side("action-side", 310.0)
+            .child(heading("This action"))
+            .child(
+                switch("action-in-order", "Only run in order", in_order)
+                    .tooltip(|_, cx| {
+                        crate::present::tooltip_view(
+                            "The steps only run from the top, one after another. No step can be \
+                             run by itself."
+                                .into(),
+                            cx,
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sequences
+                            .update(cx, |s, cx| s.edit(id, |q| q.in_order = !in_order, cx));
+                    })),
+            )
+            .child(self.action_triggers(action, cx))
     }
 
     /// The steps there are, to click into the open action.
@@ -713,21 +765,16 @@ impl OperatorWindow {
         let query = self.show_search.read(cx).text().to_lowercase();
         let mut list = div()
             .id("step-catalog")
-            .w(px(290.0))
-            .flex_none()
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_1()
-            .p_4()
-            .bg(theme::deep_navy())
-            .border_l_1()
-            .border_color(theme::line())
+            .px_4()
             .overflow_y_scroll()
-            .child(heading("Add a step"))
             .child(
                 div()
-                    .py_2()
+                    .pb_1()
                     .flex()
                     .child(crate::ui::search_box(&self.show_search)),
             );
@@ -901,9 +948,8 @@ impl OperatorWindow {
             );
         }
         if action.steps.is_empty() {
-            steps = steps.child(detail("Click steps at the right to add them.").p_3());
+            steps = steps.child(detail("Click steps under Steps at the left to add them.").p_3());
         }
-        let in_order = action.in_order;
         div()
             .id("action-editor")
             .flex_1()
@@ -976,18 +1022,6 @@ impl OperatorWindow {
             )
             .children(outcome.map(detail))
             .child(steps)
-            .child(
-                switch(
-                    "action-in-order",
-                    "Only run the steps in order, from the top",
-                    in_order,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.sequences
-                        .update(cx, |s, cx| s.edit(id, |q| q.in_order = !in_order, cx));
-                })),
-            )
-            .child(self.action_triggers(&action, cx))
     }
 
     fn edit_triggers(
@@ -1113,9 +1147,6 @@ impl OperatorWindow {
             add("When Lucerna starts", Trigger::AppStarts),
         ];
         div()
-            .pt_4()
-            .border_t_1()
-            .border_color(theme::line())
             .flex()
             .flex_col()
             .gap_3()

@@ -7,14 +7,20 @@ use lucerna_core::{Cursor, Item, Layout, Slide, Song, SongPart, Template};
 use crate::{
     document::{Bench, Document},
     layout_view,
-    library_screen::{labeled, page, side},
+    library_screen::{Section, labeled, side},
     operator::{OperatorWindow, Screen},
     slide, theme,
-    ui::{Field, choice, detail, push_button, search_box},
+    ui::{Field, choice, detail, push_button, switch},
 };
 
 /// Width of a card in the galleries.
-const CARD: f32 = 230.0;
+pub(crate) const CARD: f32 = 230.0;
+
+/// Whether a template is made for Bible passages: it has a place for the
+/// reference.
+pub(crate) fn for_verses(template: &Template) -> bool {
+    template.placeholders().contains(&lucerna_core::REFERENCE)
+}
 
 impl OperatorWindow {
     /// The document Prepare works on: the run of show, or the bench.
@@ -101,6 +107,15 @@ impl OperatorWindow {
         }
     }
 
+    /// The page a template is on.
+    pub(crate) fn template_page(&self, name: &str, cx: &Context<Self>) -> Section {
+        let templates = self.document.read(cx).templates();
+        match templates.iter().find(|t| t.name == name) {
+            Some(t) if for_verses(t) => Section::Verses,
+            _ => Section::Templates,
+        }
+    }
+
     pub(crate) fn edit_layout(&mut self, name: &str, cx: &mut Context<Self>) {
         let found = crate::layouts::custom(cx)
             .iter()
@@ -137,12 +152,14 @@ impl OperatorWindow {
     }
 
     pub(crate) fn templates_section(&self, cx: &mut Context<Self>) -> Div {
+        let verses = self.ui.section == Section::Verses;
         let query = self.show_search.read(cx).text().to_lowercase();
         let templates: Vec<Template> = self
             .document
             .read(cx)
             .templates()
             .iter()
+            .filter(|t| for_verses(t) == verses)
             .filter(|t| t.name.to_lowercase().contains(query.trim()))
             .cloned()
             .collect();
@@ -154,9 +171,13 @@ impl OperatorWindow {
         let thumb = size(px(CARD), px(CARD / slide::ASPECT));
         let mut grid = div().flex().flex_wrap().gap_4();
         if templates.is_empty() {
-            grid = grid.child(detail(
-                "No templates yet. Make one here, or save any slide as one while you design it.",
-            ));
+            grid = grid.child(detail(if !query.trim().is_empty() {
+                "Nothing matches."
+            } else if verses {
+                "None yet. A new one has a box for the verses and one for the reference."
+            } else {
+                "No templates yet. Make one here, or save any slide as one while you design it."
+            }));
         }
         for template in &templates {
             let name = template.name.clone();
@@ -193,24 +214,30 @@ impl OperatorWindow {
                     .gap_4()
                     .p_5()
                     .overflow_y_scroll()
-                    .child(
-                        page(
-                            "Templates",
+                    .child(self.looks_head(
+                        if verses {
+                            "How Bible passages look: a template with a box for the verses and \
+                             one for the reference. Choose which one passages use here or in \
+                             Bibles."
+                        } else {
                             "A design for slides. A Placeholder is a box each slide fills with \
                              its own words or picture; everything else is the same on every \
-                             slide. Change a template and all its slides change.",
-                        )
-                        .child(search_box(&self.show_search))
-                        .child(
-                            push_button("template-new", Some("plus"), "New template", true)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.new_template("New template", None, cx);
-                                    if let Some(name) = this.ui.picked_name.clone() {
-                                        this.edit_template(&name, cx);
-                                    }
-                                })),
+                             slide. Change a template and all its slides change."
+                        },
+                        push_button("template-new", Some("plus"), "New template", true).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                if verses {
+                                    this.new_passage_template(cx);
+                                    return;
+                                }
+                                this.new_template("New template", None, cx);
+                                if let Some(name) = this.ui.picked_name.clone() {
+                                    this.edit_template(&name, cx);
+                                }
+                            }),
                         ),
-                    )
+                        cx,
+                    ))
                     .child(grid),
             )
             .children(picked.map(|t| self.template_side(t, cx)))
@@ -234,7 +261,12 @@ impl OperatorWindow {
                 None => i.slides.iter().any(|s| s.template.as_ref() == Some(&name)),
             })
             .count();
-        let shown = sample.map(|s| template.apply(&s));
+        // The words of a slide say nothing about a passage.
+        let verses = for_verses(&template);
+        let shown = match sample {
+            _ if verses => Some(template.slide.clone()),
+            sample => sample.map(|s| template.apply(&s)),
+        };
         let width = 290.0;
         let (edit, copy, delete) = (name.clone(), template.clone(), name.clone());
         side("template-side", 330.0)
@@ -288,7 +320,7 @@ impl OperatorWindow {
                         backdrop,
                         size(px(width), px(width / slide::ASPECT)),
                     ))
-                    .child(detail("With the words of the selected row"))
+                    .children((!verses).then(|| detail("With the words of the selected row")))
             }))
             .child(labeled(
                 "Placeholders",
@@ -303,8 +335,20 @@ impl OperatorWindow {
                         p if p.is_empty() => "None".to_string(),
                         p => p,
                     },
-                ),
+                )
+                .flex_1()
+                .min_w_0(),
             ))
+            .children(verses.then(|| {
+                let chosen = self.settings.read(cx).get().scripture.template == name;
+                let pick = name.clone();
+                switch("template-passages", "Bible passages use it", chosen).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let to = if chosen { String::new() } else { pick.clone() };
+                        this.choose_passage_template(to, cx)
+                    },
+                ))
+            }))
             .child(labeled(
                 "Used by",
                 detail(match used {
@@ -390,7 +434,9 @@ impl OperatorWindow {
     }
 
     pub(crate) fn layouts_section(&self, cx: &mut Context<Self>) -> Div {
-        let layouts = crate::layouts::all(cx);
+        let query = self.show_search.read(cx).text().to_lowercase();
+        let mut layouts = crate::layouts::all(cx);
+        layouts.retain(|l| l.name.to_lowercase().contains(query.trim()));
         let picked = layouts
             .iter()
             .find(|l| Some(&l.id) == self.ui.picked_name.as_ref())
@@ -432,29 +478,24 @@ impl OperatorWindow {
                     .gap_4()
                     .p_5()
                     .overflow_y_scroll()
-                    .child(
-                        page(
-                            "Layouts",
-                            "What a screen shows. Design one like a slide: each box can show the \
-                             current or next words, a picture of a slide, another output, a \
-                             timer, the clock, or your own words. Then choose it for an output.",
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            push_button("layout-new", Some("plus"), "New layout", true).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    let empty = Layout::custom(
-                                        "New layout",
-                                        &Layout::to_design(&lucerna_core::layout("stage-words")),
-                                    );
-                                    let mut start = empty;
-                                    start.design = None;
-                                    start.name = "layout".into();
-                                    this.copy_layout(&start, cx);
-                                }),
-                            ),
+                    .child(self.looks_head(
+                        "What a screen shows. Design one like a slide: each box can show the \
+                         current or next words, a picture of a slide, another output, a timer, \
+                         the clock, or your own words. Then choose it for an output.",
+                        push_button("layout-new", Some("plus"), "New layout", true).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let empty = Layout::custom(
+                                    "New layout",
+                                    &Layout::to_design(&lucerna_core::layout("stage-words")),
+                                );
+                                let mut start = empty;
+                                start.design = None;
+                                start.name = "layout".into();
+                                this.copy_layout(&start, cx);
+                            }),
                         ),
-                    )
+                        cx,
+                    ))
                     .child(grid),
             )
             .children(picked.map(|l| self.layout_side(l, cx)))
@@ -598,7 +639,8 @@ pub(crate) fn free(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .unwrap_or_default()
 }
 
-fn card(id: String, name: &str, on: bool) -> Stateful<Div> {
+/// A card in a gallery, with room for its picture above its name.
+pub(crate) fn card(id: String, name: &str, on: bool) -> Stateful<Div> {
     div()
         .id(ElementId::Name(id.into()))
         .flex()

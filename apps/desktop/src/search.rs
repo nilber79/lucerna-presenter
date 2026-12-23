@@ -132,7 +132,7 @@ impl OperatorWindow {
             act: Act::Add(e.path.clone()),
         }));
 
-        if let Some(found) = crate::scripture::look(&query, cx) {
+        if let Some(found) = crate::scripture::look(&query, false, cx) {
             out.push(Found {
                 group: "Scripture",
                 icon: "book-open",

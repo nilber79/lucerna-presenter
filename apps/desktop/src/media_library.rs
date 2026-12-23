@@ -473,9 +473,12 @@ impl OperatorWindow {
                 (true, _) => 56.0,
                 // Two beside each other in the dock.
                 (false, Use::Drag) => {
-                    ((self.dock_width(crate::docks::Dock::PrepareLeft, cx) - 54.0) / 2.0 - 12.0)
-                        .floor()
-                        .max(110.0)
+                    let dock = if self.screen == crate::operator::Screen::Library {
+                        crate::library_screen::PICK_WIDTH
+                    } else {
+                        self.dock_width(crate::docks::Dock::PrepareLeft, cx)
+                    };
+                    ((dock - 54.0) / 2.0 - 12.0).floor().max(100.0)
                 }
                 (false, Use::Choose) => CARD_WIDTH,
             };
@@ -577,7 +580,16 @@ impl OperatorWindow {
             all = all.child(match purpose {
                 Use::Drag => {
                     let full = file_name(path);
+                    let add = path.clone();
+                    let playlists = self.screen == crate::operator::Screen::Library;
                     card.cursor_grab()
+                        .when(playlists, |d| {
+                            d.on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                                if e.click_count() == 2 {
+                                    this.add_to_open_playlist(add.clone(), cx);
+                                }
+                            }))
+                        })
                         .tooltip(move |_, cx| crate::present::tooltip_view(full.clone(), cx))
                         .on_drag(drag, |drag, _, _, cx| {
                             let name = file_name(&drag.path);
@@ -775,6 +787,7 @@ impl OperatorWindow {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let (folder_index, files) = self.open_media(&folders, cx);
         let folder = folders.get(folder_index).cloned();
+        let side = self.media_side(cx);
         div()
             .flex_1()
             .min_w_0()
@@ -787,9 +800,9 @@ impl OperatorWindow {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(self.media_grid(folder.as_deref(), &files, cx))
-                    .child(self.media_actions(cx)),
+                    .child(self.media_grid(folder.as_deref(), &files, cx)),
             )
+            .children(side)
     }
 
     fn media_folders(
@@ -1014,19 +1027,21 @@ impl OperatorWindow {
                         let list_name = name.clone();
                         div()
                             .flex()
-                            .gap_2()
+                            .flex_none()
+                            .gap_1()
                             .child(
-                                push_button("folder-play", Some("play"), "Play this folder", false)
+                                icon_button("folder-play", "play", "Play this folder", false, true)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.play_media_folder(name.clone(), play.clone(), cx)
                                     })),
                             )
                             .child(
-                                push_button(
+                                icon_button(
                                     "folder-playlist",
-                                    Some("list-video"),
-                                    "New playlist from it",
+                                    "list-video",
+                                    "Make a playlist of this folder",
                                     false,
+                                    true,
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
@@ -1115,156 +1130,149 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    /// What to do with the chosen file: put it behind the selected
-    /// presentation (the usual way, before the show), or play it now.
-    fn media_actions(&self, cx: &mut Context<Self>) -> Div {
-        let (selected, looping) = {
+    /// The chosen file at the right: what it is, and what to do with it.
+    fn media_side(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let (path, looping) = {
             let l = self.media_library.read(cx);
-            (l.selected.clone(), l.looping)
-        };
-        let target = self
-            .document
-            .read(cx)
-            .presentation()
-            .items
-            .get(self.selected_item)
-            .map(|item| item.name.clone());
-        let bar = div()
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_3()
-            .px_5()
-            .py_3()
-            .border_t_1()
-            .border_color(theme::line())
-            .bg(theme::deep_navy());
-        let Some(path) = selected else {
-            return bar.child(
-                div()
-                    .text_color(theme::mist())
-                    .child("Choose something to use it."),
-            );
+            (l.selected.clone()?, l.looping)
         };
         let media = MediaRef {
             looping,
             ..MediaRef::once(path.to_string_lossy().into_owned())
         };
-        let name = file_name(&path);
-        let web = is_web(&path);
-        let mut bar = bar.child(
-            div()
-                .flex_1()
-                .min_w(px(160.0))
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
-        );
-        if web {
-            bar = bar.child(self.remove_web_page(media.path.clone(), cx));
-        }
-        if is_sound(&path) {
-            return bar.child(
-                push_button("sound-play-now", Some("play"), "Play now", true).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        let path = path.to_string_lossy().into_owned();
-                        this.music.update(cx, |m, cx| m.play_file(&path, cx));
-                    }),
+        let (web, sound, live) = (is_web(&path), is_sound(&path), media.is_live());
+        let (image, time) = self
+            .media_library
+            .update(cx, |l, cx| match l.still(&path, cx) {
+                Some(Still::Ready(image, time)) => (image.clone(), *time),
+                _ => (None, None),
+            });
+        let (width, height) = (270.0, 270.0 * 9.0 / 16.0);
+        let still = div()
+            .w(px(width))
+            .h(px(height))
+            .flex_none()
+            .rounded_sm()
+            .overflow_hidden()
+            .bg(theme::output_black())
+            .flex()
+            .items_center()
+            .justify_center()
+            .map(|d| match image {
+                Some(image) => d.child(
+                    img(image)
+                        .w(px(width))
+                        .h(px(height))
+                        .object_fit(ObjectFit::Contain),
                 ),
-            );
+                None => d.child(waiting(&path, 36.0)),
+            });
+        let mut about = kind(&path).to_string();
+        if let Some(time) = time {
+            about = format!("{about} \u{00b7} {}", length(time));
         }
-        let live = media.is_live();
-        bar = bar.children(
-            (!live && !web && !crate::media::is_image(&media.path)).then(|| {
+        let play = path.clone();
+        let mut side = crate::library_screen::side("media-side", 310.0)
+            .child(
                 div()
-                    .id("media-loop")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.media_library.update(cx, |l, cx| {
-                            l.looping = !l.looping;
-                            cx.notify();
-                        });
-                    }))
-                    .child(
-                        div()
-                            .size(px(16.0))
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(theme::mist())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(11.0))
-                            .when(looping, |d| {
-                                d.bg(theme::soft_white()).text_color(theme::ink())
-                            })
-                            .child(if looping { "\u{2713}" } else { "" }),
-                    )
-                    .child("Loop")
-            }),
-        );
-        if let Some(target) = target {
-            let index = self.selected_item;
-            let for_target = media.clone();
-            bar = bar.child(
-                div()
-                    .id("media-use-background")
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(theme::preview_blue())
-                    .text_color(theme::midnight_navy())
+                    .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .tooltip({
-                        let target = target.clone();
-                        move |_, cx| {
+                    .child(file_name(&path)),
+            )
+            .child(still)
+            .child(crate::ui::detail(about))
+            .child(
+                push_button("media-play-now", Some("play"), "Play now", true)
+                    .when(!sound, |d| {
+                        d.tooltip(|_, cx| {
                             crate::present::tooltip_view(
-                                format!(
-                                    "Put it behind every slide of \u{201c}{target}\u{201d}. \
-                                     Choose the presentation in Prepare or Present."
-                                ),
+                                "Show it behind the live slides now, until a slide with its own \
+                                 background goes live."
+                                    .into(),
                                 cx,
                             )
-                        }
+                        })
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let media = for_target.clone();
-                        this.document
-                            .update(cx, |d, cx| d.set_item_background(index, media, cx));
-                        cx.notify();
-                    }))
-                    .child(format!("Background for {target}")),
+                        let path = play.clone();
+                        if sound {
+                            let path = path.to_string_lossy().into_owned();
+                            this.music.update(cx, |m, cx| m.play_file(&path, cx));
+                        } else {
+                            this.media.update(cx, |m, cx| m.replace_with(path, cx));
+                        }
+                    })),
             );
-        }
-        bar.child(
-            div()
-                .id("media-play-now")
-                .px_4()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme::warm_gold())
-                .text_color(theme::warm_gold())
-                .cursor_pointer()
-                .tooltip(|_, cx| {
+        let index = self.selected_item;
+        let target = self
+            .document
+            .read(cx)
+            .presentation()
+            .items
+            .get(index)
+            .filter(|_| !sound)
+            .map(|item| item.name.clone());
+        if let Some(target) = target {
+            let for_target = media.clone();
+            side = side.child(
+                push_button(
+                    "media-use-background",
+                    Some("image"),
+                    "Use as background",
+                    false,
+                )
+                .tooltip(move |_, cx| {
                     crate::present::tooltip_view(
-                        "Show it behind the live slides now, until a slide with its own \
-                         background goes live."
-                            .into(),
+                        format!(
+                            "Put it behind every slide of \u{201c}{target}\u{201d}. Choose \
+                                 the presentation in Prepare or Present."
+                        ),
                         cx,
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    let media = for_target.clone();
+                    this.document
+                        .update(cx, |d, cx| d.set_item_background(index, media, cx));
+                    cx.notify();
+                })),
+            );
+        }
+        if !live && !web && !sound && !crate::media::is_image(&media.path) {
+            side = side.child(crate::ui::switch("media-loop", "Loop", looping).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.media_library.update(cx, |l, cx| {
+                        l.looping = !l.looping;
+                        cx.notify();
+                    });
+                }),
+            ));
+        }
+        let playlists = self.settings.read(cx).get().playlists.clone();
+        if !live && !web && !playlists.is_empty() {
+            let choices = playlists
+                .into_iter()
+                .map(|p| {
                     let path = path.clone();
-                    this.media.update(cx, |m, cx| m.replace_with(path, cx));
-                }))
-                .child("Play now"),
-        )
+                    crate::ui::choice(p.name.clone(), move |this: &mut Self, _, cx| {
+                        this.add_file_to_playlist(p.id, path.clone(), cx);
+                        let said = format!("Added to {}", p.name);
+                        this.document.update(cx, |d, cx| d.tell(said, cx));
+                    })
+                })
+                .collect();
+            side = side.child(self.dropdown(
+                "media-to-playlist",
+                "Add to a playlist\u{2026}",
+                200.0,
+                choices,
+                cx,
+            ));
+        }
+        if web {
+            side = side.child(self.remove_web_page(media.path.clone(), cx));
+        }
+        Some(side)
     }
 }
 

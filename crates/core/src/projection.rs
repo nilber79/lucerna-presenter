@@ -130,8 +130,8 @@ impl StageSlide {
 /// What the stage output shows.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StageView {
-    /// The live slide, shown even when it is cleared or blanked for the
-    /// audience, so the people on stage keep their place.
+    /// The live slide, shown even while the audience has black, so the
+    /// people on stage keep their place. A cleared slide goes here too.
     pub current: Option<StageSlide>,
     /// The slide `Next` would show.
     pub next: Option<StageSlide>,
@@ -161,7 +161,7 @@ impl StageView {
         else {
             return StageView::default();
         };
-        if snapshot.all_cleared {
+        if snapshot.slide_cleared {
             return StageView::default();
         }
         let at = |c: Cursor| {
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn audience_is_empty_when_cleared_or_blanked_but_stage_keeps_its_place() {
+    fn a_clear_empties_every_screen_and_black_leaves_the_stage_its_place() {
         let mut e = engine();
         e.apply(Command::GoLive(None)).unwrap();
         assert_eq!(AudienceView::from_snapshot(&e.snapshot()).elements.len(), 1);
@@ -274,7 +274,7 @@ mod tests {
         let s = e.snapshot();
         assert!(AudienceView::from_snapshot(&s).elements.is_empty());
         let stage = StageView::from_snapshot(&s);
-        assert!(stage.current.is_some());
+        assert!(stage.current.is_none() && stage.next.is_none());
         assert!(!stage.audience_sees_slide);
 
         e.apply(Command::Next).unwrap();

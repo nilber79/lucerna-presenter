@@ -100,7 +100,7 @@ impl Timer {
             name: name.to_string(),
             run: TimerRun::new(kind),
             on_screen: false,
-            days: 0x7f,
+            days: 0,
             hidden: false,
             over: true,
         }
@@ -192,6 +192,11 @@ impl Timers {
     /// Sets what a timer counts.
     pub fn set_kind(&mut self, id: u32, kind: TimerKind, cx: &mut Context<Self>) {
         if let Some(t) = self.find(id) {
+            // The days are the operator's to pick: none are lit to begin with.
+            let until = |kind| matches!(kind, TimerKind::Until(_));
+            if until(kind) && !until(t.run.kind()) {
+                t.days = 0;
+            }
             t.run.set_kind(kind);
             t.over = true;
         }

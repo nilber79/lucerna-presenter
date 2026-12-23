@@ -106,16 +106,21 @@ impl OperatorWindow {
     }
 
     /// Opens or closes the details of a song in a playlist.
-    pub(crate) fn toggle_song(&mut self, playlist: u32, index: usize, cx: &mut Context<Self>) {
+    pub(crate) fn pick_song(&mut self, playlist: u32, index: usize, cx: &mut Context<Self>) {
         let at = Some((playlist, index));
-        let open = self.ui.song.at != at;
+        if self.ui.song.at == at {
+            return;
+        }
         self.ui.song = OpenSong::default();
         cx.notify();
-        let Some(path) = self.song_path(playlist, index, cx).filter(|_| open) else {
+        let Some(path) = self.song_path(playlist, index, cx) else {
             return;
         };
         self.ui.song.at = at;
         let file = path.to_string_lossy().into_owned();
+        if !crate::music::is_audio(&file) {
+            return;
+        }
         let read = cx.background_spawn(async move { lucerna_media::sound_tags(&file) });
         cx.spawn(async move |this, cx| {
             let tags = read.await;
@@ -139,15 +144,7 @@ impl OperatorWindow {
     /// The details of the song that is open, to change.
     pub(crate) fn song_details(&self, path: &Path, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .ml(px(24.0))
-            .mb_2()
-            .p_3()
-            .rounded_md()
-            .bg(theme::raised());
+        let mut list = div().flex().flex_col().gap_1();
         for (name, value) in of(&settings, path, &self.ui.song.tags) {
             let own = !USUAL.contains(&name.as_str());
             let tip = format!("In any text box, {{{}}} shows this", variable(&name));
@@ -157,14 +154,15 @@ impl OperatorWindow {
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .h(px(30.0))
+                    .gap_2()
+                    .h(px(32.0))
                     .child(
                         div()
                             .id(gpui::ElementId::Name(format!("song-name-{name}").into()))
                             .tooltip(move |_, cx| crate::present::tooltip_view(tip.clone(), cx))
-                            .w(px(90.0))
+                            .w(px(74.0))
                             .flex_none()
+                            .text_size(px(13.0))
                             .truncate()
                             .text_color(theme::mist())
                             .child(name.clone()),

@@ -409,16 +409,8 @@ impl OperatorWindow {
         let overlays = has(OverlayKind::Design);
         let timers = self.timers.read(cx).any_on_screen();
         let music = self.music.read(cx).active();
-        // The stage keeps the words of a cleared slide, until all is cleared.
-        let stage = snapshot.stage_slide().is_some();
-        let any = background
-            || slide
-            || stage
-            || messages
-            || overlays
-            || timers
-            || music
-            || snapshot.blanked;
+        let any =
+            background || slide || messages || overlays || timers || music || snapshot.blanked;
         div()
             .flex_none()
             .flex()
@@ -434,7 +426,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-slide",
                 "type",
-                "Clear the slide (C). The background keeps playing, and the stage keeps its words.",
+                "Clear the slide (C), on the stage too. The background keeps playing.",
                 slide,
                 cx,
                 |this, cx| {
@@ -531,6 +523,8 @@ impl OperatorWindow {
 
     fn side_tabs(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.ui.side_tab;
+        // The words matter more than the icons when there is little room.
+        let icons = self.dock_width(crate::docks::Dock::PresentRight, cx) >= 440.0;
         let mut tabs = tab_row();
         for (which, picture, name) in [
             (SideTab::Timers, "timer", "Timers"),
@@ -539,12 +533,16 @@ impl OperatorWindow {
             (SideTab::Overlays, "layers", "Overlays"),
         ] {
             tabs = tabs.child(
-                tab(format!("side-{name}"), Some(picture), name, chosen == which).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.ui.side_tab = which;
-                        cx.notify();
-                    }),
-                ),
+                tab(
+                    format!("side-{name}"),
+                    icons.then_some(picture),
+                    name,
+                    chosen == which,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ui.side_tab = which;
+                    cx.notify();
+                })),
             );
         }
         let (list, section) = match chosen {

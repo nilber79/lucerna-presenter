@@ -21,7 +21,7 @@ pub enum BoxContent {
     /// including clear and black.
     Slide,
     /// The live slide's words and boxes, without the background, shown even
-    /// when the audience's slide is cleared, so the stage keeps its place.
+    /// while the audience has black, so the stage keeps its place.
     CurrentSlide,
     /// The slide that would show next.
     NextSlide,
@@ -303,7 +303,7 @@ impl BoxContent {
         let presentation = snapshot
             .presentation
             .as_deref()
-            .filter(|_| !snapshot.all_cleared);
+            .filter(|_| !snapshot.slide_cleared);
         let slide_at = |cursor: Option<crate::engine::Cursor>| {
             let (presentation, cursor) = (presentation?, cursor?);
             presentation.slide(cursor.item, cursor.slide)
@@ -342,7 +342,7 @@ impl BoxContent {
                         item.slides.len()
                     )
                 }
-                _ if snapshot.all_cleared => String::new(),
+                _ if snapshot.slide_cleared => String::new(),
                 _ => snapshot.item_name().unwrap_or_default().to_string(),
             }),
             BoxContent::AudienceStatus => Some(

@@ -575,10 +575,26 @@ impl OperatorWindow {
         };
         let now = items[index].clone();
         to.push((Cursor::new(index, design.cursor.slide), now));
+        let was = design.cursor;
         design.cursor = Cursor::new(index, cursor.slide.min(item.slides.len().max(1) - 1));
-        design.selected = None;
-        design.also.clear();
-        design.editing_words = None;
+        // What was selected stays selected, and typing goes on, while it is
+        // still there.
+        let slide = item.slides.get(design.cursor.slide);
+        let same = was == design.cursor;
+        let there = |i: &usize| same && slide.is_some_and(|s| *i < s.elements.len());
+        design.selected = design.selected.filter(there);
+        design.also.retain(there);
+        design.chosen = None;
+        design.editing_words = design.editing_words.filter(there);
+        let words = design
+            .editing_words
+            .and_then(|i| slide?.elements.get(i)?.words());
+        match words {
+            Some(words) => self
+                .design_words
+                .update(cx, |e, cx| e.set_text_in_place(&words, cx)),
+            None => design.editing_words = None,
+        }
         document.update(cx, |d, cx| d.set_item(index, item, cx));
         if !self.benching {
             self.selected_item = index;
@@ -709,6 +725,8 @@ impl OperatorWindow {
             design.chosen = None;
         } else if handle == Handle::Move {
             design.selected = Some(index);
+            // Taking hold of the box means the whole box.
+            design.chosen = None;
         }
         let others: Vec<(usize, Rect)> = if handle == Handle::Move {
             design

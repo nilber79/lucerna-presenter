@@ -9,13 +9,13 @@ use crate::{
     arrange::Arranged,
     background_bar::{file_icon, media_name},
     icons::icon,
-    library_screen::page,
+    library_screen::{labeled, page, pick_side, side},
     media_library::MediaDrag,
     operator::OperatorWindow,
     run_list::Ghost,
     theme,
     timers::time_of_day,
-    ui::{Field, choice, detail, icon_button, pill, push_button, stepper, switch},
+    ui::{Field, choice, detail, heading, icon_button, pill, push_button, stepper, switch},
 };
 
 /// A playlist item being dragged to a new place.
@@ -442,7 +442,15 @@ impl OperatorWindow {
             .find(|p| Some(p.id) == self.ui.picked_id)
             .or(playlists.first())
             .cloned();
-        let mut list = div().flex().flex_col().gap_1();
+        let mut list = div()
+            .id("playlist-list")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_4()
+            .overflow_y_scroll();
         for playlist in &playlists {
             let id = playlist.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
@@ -485,61 +493,187 @@ impl OperatorWindow {
             .size_full()
             .flex()
             .child(
-                div()
-                    .id("playlist-list")
-                    .w(px(230.0))
-                    .flex_none()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_4()
-                    .border_r_1()
-                    .border_color(theme::line())
-                    .overflow_y_scroll()
-                    .child(page(
-                        "Playlists",
-                        "Music, videos and pictures from any folder, played one after another. \
-                         A playlist of only music plays on the Music fader and goes on under \
-                         the slides; any other plays on the background.",
-                    ))
+                pick_side("playlist-from")
                     .child(
-                        push_button(
-                            "playlist-new",
-                            Some("plus"),
-                            "New playlist",
-                            playlists.is_empty(),
+                        page(
+                            "Playlists",
+                            "Music, videos and pictures from any folder, played one after \
+                             another. A playlist of only music plays on the Music fader and goes \
+                             on under the slides; any other plays on the background.",
                         )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let id = this.new_playlist("New playlist".into(), Vec::new(), cx);
-                            this.edit_field(Field::PlaylistName(id), "New playlist", window, cx);
-                        })),
+                        .px_4()
+                        .child(div().flex_1())
+                        .child(
+                            icon_button("playlist-new", "plus", "New playlist", false, true)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.name_new_playlist(window, cx)
+                                })),
+                        ),
                     )
-                    .child(list),
+                    .child(self.pick_tabs(("list-video", "Playlists"), ("image", "Media"), cx))
+                    .child(if self.ui.from_parts {
+                        self.media_picker(
+                            "Drag files onto the playlist, or double-click one to add it at the \
+                             end.",
+                            cx,
+                        )
+                    } else {
+                        list
+                    }),
             )
-            .children(picked.map(|p| self.playlist_editor(p, cx)))
-            .child(
-                div()
-                    .id("playlist-media")
-                    .w(px(360.0))
-                    .flex_none()
-                    .h_full()
-                    .p_4()
-                    .bg(theme::deep_navy())
-                    .border_l_1()
-                    .border_color(theme::line())
-                    .overflow_y_scroll()
-                    .child(self.media_picker("Drag files onto the playlist.", cx)),
-            )
+            .children(picked.clone().map(|p| self.playlist_editor(p, cx)))
+            .children(picked.map(|p| self.playlist_side(p, cx)))
+            .when(playlists.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(detail("No playlists yet."))
+                        .child(
+                            push_button("playlist-first", Some("plus"), "New playlist", true)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.name_new_playlist(window, cx)
+                                })),
+                        ),
+                )
+            })
+    }
+
+    /// Makes a playlist with its name ready to type, and the media beside
+    /// it.
+    fn name_new_playlist(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let id = self.new_playlist("New playlist".into(), Vec::new(), cx);
+        self.ui.from_parts = true;
+        self.edit_field(Field::PlaylistName(id), "New playlist", window, cx);
+    }
+
+    /// Adds a file at the end of the open playlist.
+    pub(crate) fn add_to_open_playlist(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let first = self.settings.read(cx).get().playlists.first().map(|p| p.id);
+        if let Some(id) = self.ui.picked_id.or(first) {
+            self.add_file_to_playlist(id, path, cx);
+        }
+    }
+
+    pub(crate) fn add_file_to_playlist(
+        &mut self,
+        id: u32,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_playlist(id, |p| p.items.push(playlist_item(path)), cx);
+    }
+
+    /// The settings of a playlist, and of what is picked in it.
+    fn playlist_side(&self, playlist: PlaylistSetting, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = playlist.id;
+        let music = crate::music::is_music(&playlist);
+        let (repeat, shuffle) = (playlist.repeat, playlist.shuffle);
+        let open = playlist
+            .items
+            .iter()
+            .enumerate()
+            .find(|(n, _)| self.song_open(id, *n));
+        let item = open.map(|(index, item)| {
+            let path = item.path.to_string_lossy().into_owned();
+            let seconds = item.seconds.unwrap_or(playlist.picture_seconds);
+            div()
+                .pt_4()
+                .border_t_1()
+                .border_color(theme::line())
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(heading(media_name(&path)).truncate())
+                .children(
+                    (!crate::media::is_image(&path) && !crate::music::is_audio(&path))
+                        .then(|| detail("Plays to its end, then the next one starts.")),
+                )
+                .children(crate::media::is_image(&path).then(|| {
+                    labeled(
+                        "Shown for",
+                        div()
+                            .flex()
+                            .when(item.seconds.is_none(), |d| d.text_color(theme::mist()))
+                            .child(self.field(
+                                Field::PlaylistItemSeconds(id, index),
+                                &format!("{seconds} s"),
+                                "8 s",
+                                cx,
+                            )),
+                    )
+                }))
+                .children(crate::music::is_audio(&path).then(|| self.song_details(&item.path, cx)))
+        });
+        side("playlist-side", 310.0)
+            .child(heading("This playlist"))
+            .child(switch("pl-repeat", "Loop", repeat).on_click(
+                cx.listener(move |this, _, _, cx| this.playlist_modes(id, None, Some(!repeat), cx)),
+            ))
+            .child(switch("pl-shuffle", "Shuffle", shuffle).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.playlist_modes(id, Some(!shuffle), None, cx)
+                }),
+            ))
+            .children((!music).then(|| {
+                labeled(
+                    "Each picture",
+                    stepper(
+                        "pl-seconds",
+                        format!("{} s", playlist.picture_seconds),
+                        cx,
+                        move |this, by, cx| {
+                            this.change_playlist(
+                                id,
+                                |p| {
+                                    p.picture_seconds =
+                                        p.picture_seconds.saturating_add_signed(by).clamp(1, 3600)
+                                },
+                                cx,
+                            )
+                        },
+                    ),
+                )
+            }))
+            .children(music.then(|| {
+                labeled(
+                    "Crossfade",
+                    stepper(
+                        "pl-fade",
+                        if playlist.fade_seconds == 0 {
+                            "Off".to_string()
+                        } else {
+                            format!("{} s", playlist.fade_seconds)
+                        },
+                        cx,
+                        move |this, by, cx| {
+                            this.change_playlist(
+                                id,
+                                |p| {
+                                    p.fade_seconds =
+                                        p.fade_seconds.saturating_add_signed(by).min(20)
+                                },
+                                cx,
+                            )
+                        },
+                    ),
+                )
+            }))
+            .children(item)
     }
 
     fn playlist_editor(&self, playlist: PlaylistSetting, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = playlist.id;
         let music = crate::music::is_music(&playlist);
-        let pictures = playlist
-            .items
-            .iter()
-            .any(|i| crate::media::is_image(&i.path.to_string_lossy()));
         let now = self
             .media
             .read(cx)
@@ -560,6 +694,7 @@ impl OperatorWindow {
             let is_now = now.as_ref() == Some(&path) || song.as_ref() == Some(&name);
             let image = crate::media::is_image(&path);
             let ghost = name.clone();
+            let on = self.song_open(id, index);
             let seconds = item
                 .seconds
                 .map(|s| format!("{s} s"))
@@ -577,7 +712,10 @@ impl OperatorWindow {
                     .border_1()
                     .border_color(gpui::transparent_black())
                     .border_b_1()
-                    .hover(|s| s.bg(theme::raised()))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| d.hover(|s| s.bg(theme::raised())))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_song(id, index, cx)))
                     .on_drag(PlaylistDrag { from: index }, move |_, _, _, cx| {
                         let label = ghost.clone();
                         cx.new(|_| Ghost(label))
@@ -644,18 +782,7 @@ impl OperatorWindow {
                             .text_color(theme::alert())
                             .child("File is missing")
                     }))
-                    .children(image.then(|| {
-                        div()
-                            .flex()
-                            .text_size(px(12.0))
-                            .when(item.seconds.is_none(), |d| d.text_color(theme::mist()))
-                            .child(self.field(
-                                Field::PlaylistItemSeconds(id, index),
-                                &seconds,
-                                "8 s",
-                                cx,
-                            ))
-                    }))
+                    .children(image.then(|| detail(seconds)))
                     .children((!music).then(|| {
                         icon_button(
                             format!("pl-play-{index}"),
@@ -666,6 +793,7 @@ impl OperatorWindow {
                         )
                         .size(px(28.0))
                         .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
                             let list = this
                                 .settings
                                 .read(cx)
@@ -680,19 +808,6 @@ impl OperatorWindow {
                             }
                         }))
                     }))
-                    .children(crate::music::is_audio(&path).then(|| {
-                        icon_button(
-                            format!("pl-details-{index}"),
-                            "info",
-                            "Title, artist and other details",
-                            self.song_open(id, index),
-                            true,
-                        )
-                        .size(px(28.0))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.toggle_song(id, index, cx)),
-                        )
-                    }))
                     .child(
                         icon_button(
                             format!("pl-remove-{index}"),
@@ -703,6 +818,8 @@ impl OperatorWindow {
                         )
                         .size(px(28.0))
                         .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.ui.song = Default::default();
                             this.change_playlist(
                                 id,
                                 |p| {
@@ -715,15 +832,12 @@ impl OperatorWindow {
                         })),
                     ),
             );
-            if self.song_open(id, index) {
-                items = items.child(self.song_details(&item.path, cx));
-            }
         }
         if playlist.items.is_empty() {
-            items = items
-                .child(detail("Drag files here from the right, or use the buttons above.").p_4());
+            items = items.child(
+                detail("Drag files here from Media at the left, or use the buttons above.").p_4(),
+            );
         }
-        let (repeat, shuffle) = (playlist.repeat, playlist.shuffle);
         div()
             .id("playlist-editor")
             .flex_1()
@@ -789,65 +903,6 @@ impl OperatorWindow {
                     .flex_wrap()
                     .items_center()
                     .gap_4()
-                    .child(switch("pl-repeat", "Loop", repeat).on_click(cx.listener(
-                        move |this, _, _, cx| this.playlist_modes(id, None, Some(!repeat), cx),
-                    )))
-                    .child(
-                        switch("pl-shuffle", "Shuffle", shuffle).on_click(cx.listener(
-                            move |this, _, _, cx| this.playlist_modes(id, Some(!shuffle), None, cx),
-                        )),
-                    )
-                    .children((pictures || !music).then(|| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(detail("Each picture"))
-                            .child(stepper(
-                                "pl-seconds",
-                                format!("{} s", playlist.picture_seconds),
-                                cx,
-                                move |this, by, cx| {
-                                    this.change_playlist(
-                                        id,
-                                        |p| {
-                                            p.picture_seconds = p
-                                                .picture_seconds
-                                                .saturating_add_signed(by)
-                                                .clamp(1, 3600)
-                                        },
-                                        cx,
-                                    )
-                                },
-                            ))
-                    }))
-                    .children(music.then(|| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(detail("Crossfade"))
-                            .child(stepper(
-                                "pl-fade",
-                                if playlist.fade_seconds == 0 {
-                                    "Off".to_string()
-                                } else {
-                                    format!("{} s", playlist.fade_seconds)
-                                },
-                                cx,
-                                move |this, by, cx| {
-                                    this.change_playlist(
-                                        id,
-                                        |p| {
-                                            p.fade_seconds =
-                                                p.fade_seconds.saturating_add_signed(by).min(20)
-                                        },
-                                        cx,
-                                    )
-                                },
-                            ))
-                    }))
-                    .child(div().flex_1())
                     .child(
                         push_button("pl-add-files", Some("plus"), "Files\u{2026}", false).on_click(
                             cx.listener(move |this, _, _, cx| this.add_to_playlist(id, false, cx)),

@@ -1228,17 +1228,17 @@ impl OperatorWindow {
         let one = design.selected.and_then(|i| s.elements.get(i));
         let hint = if design.editing_words.is_some() {
             if self.chosen_words(cx).is_some() {
-                "Typing: the toolbar changes the selected words. Esc selects the whole box."
+                "The toolbar changes the selected words."
             } else {
-                "Typing: select words to change only them. Esc selects the whole box."
+                "The toolbar changes the whole text box. Select words to change only those."
             }
         } else if design.chosen.is_some() {
-            "The toolbar changes the selected words. Esc selects the whole box."
+            "The toolbar changes the selected words. Click the box to change all of it."
         } else {
             match one {
                 Some(e) if e.locked => "This layer is locked. Unlock it in the list to move it.",
                 Some(e) if e.words().is_some() && e.source.is_none() => {
-                    "The toolbar changes the whole box. Click in it to type, drag to move it."
+                    "The toolbar changes the whole text box. Click in it to type, drag to move it."
                 }
                 Some(_) => {
                     "Drag to move it, or a corner to resize it. Arrow keys move it a little."
@@ -1975,7 +1975,15 @@ impl OperatorWindow {
                 ),
             ))
             .children(formatted.then(|| {
-                crate::ui::push_button("text-plain", None, "Make all words look the same", false)
+                crate::ui::push_button("text-plain", None, "Clear formatting", false)
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                            "Some words here have a font, size or color of their own. This \
+                             gives them the look of the rest of the box. Undo brings it back."
+                                .into(),
+                            cx,
+                        )
+                    })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.edit_text(cx, |t| {
                             for run in &mut t.runs {

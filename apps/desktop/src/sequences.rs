@@ -309,7 +309,8 @@ impl Sequences {
                 };
             }
             Step::ShowPassage(reference) => {
-                return crate::scripture::show(&self.document, &self.live, &reference, cx).err();
+                return crate::scripture::show(&self.document, &self.live, &reference, false, cx)
+                    .err();
             }
             Step::Next => self.live.update(cx, |l, cx| {
                 if l.snapshot().is_live() || l.snapshot().aside.is_some() {

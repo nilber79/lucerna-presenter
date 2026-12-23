@@ -11,7 +11,10 @@ use crate::{
     operator::{OperatorWindow, Screen},
     shell::{changed_on, show_date, today},
     slide, theme,
-    ui::{Field, context_row, detail, heading, icon_button, pill, push_button, search_box},
+    ui::{
+        Field, context_row, detail, heading, icon_button, pill, push_button, search_box, tab,
+        tab_row,
+    },
 };
 
 /// The Library's sections, in order.
@@ -25,6 +28,8 @@ pub(crate) enum Section {
     Media,
     Playlists,
     Templates,
+    /// The templates made for Bible passages.
+    Verses,
     Layouts,
     Timers,
     Messages,
@@ -52,13 +57,18 @@ const LIBRARY: Groups = &[
             Section::Playlists,
         ],
     ),
+    ("How it looks", &[Section::Templates]),
+];
+
+/// The kinds of templates, on tabs of one page.
+const LOOKS: &[Section] = &[
+    Section::Templates,
+    Section::Verses,
+    Section::Overlays,
+    Section::Layouts,
 ];
 
 const SETUP: Groups = &[
-    (
-        "Looks",
-        &[Section::Templates, Section::Layouts, Section::Overlays],
-    ),
     (
         "Tools",
         &[
@@ -91,6 +101,7 @@ impl Section {
             Section::Media => "Media",
             Section::Playlists => "Playlists",
             Section::Templates => "Templates",
+            Section::Verses => "Bible verses",
             Section::Layouts => "Stage layouts",
             Section::Timers => "Timers",
             Section::Messages => "Messages",
@@ -111,6 +122,7 @@ impl Section {
             Section::Media => "image",
             Section::Playlists => "list-video",
             Section::Templates => "palette",
+            Section::Verses => "book-open",
             Section::Layouts => "layout-dashboard",
             Section::Timers => "timer",
             Section::Messages => "message-square",
@@ -157,6 +169,26 @@ pub(crate) fn side(id: &'static str, width: f32) -> Stateful<Div> {
         .overflow_y_scroll()
 }
 
+/// Width of [`pick_side`].
+pub(crate) const PICK_WIDTH: f32 = 290.0;
+
+/// A column at the left of a section, for what its work is picked from.
+/// Everywhere in Lucerna: pick at the left, work in the middle, settings at
+/// the right.
+pub(crate) fn pick_side(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(PICK_WIDTH))
+        .flex_none()
+        .h_full()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .py_4()
+        .border_r_1()
+        .border_color(theme::line())
+}
+
 /// A setting's name with the setting beside it.
 pub(crate) fn labeled(label: &'static str, setting: impl IntoElement) -> Div {
     div()
@@ -182,12 +214,77 @@ pub(crate) fn labeled(label: &'static str, setting: impl IntoElement) -> Div {
 }
 
 impl OperatorWindow {
+    /// The two tabs over the left column of a section: the things it is
+    /// about, and what goes into the open one.
+    pub(crate) fn pick_tabs(
+        &self,
+        things: (&'static str, &'static str),
+        parts: (&'static str, &'static str),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut row = tab_row().mx_4();
+        for (parts_tab, (icon, label)) in [(false, things), (true, parts)] {
+            row = row.child(
+                tab(
+                    format!("from-{label}"),
+                    Some(icon),
+                    label,
+                    self.ui.from_parts == parts_tab,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ui.from_parts = parts_tab;
+                    this.show_search.update(cx, |e, cx| e.set_text("", cx));
+                    cx.notify();
+                })),
+            );
+        }
+        row
+    }
+
+    /// The top of the Templates page: its name, the search, the button for a
+    /// new one, and the kinds of templates as tabs.
+    pub(crate) fn looks_head(
+        &self,
+        tip: &'static str,
+        new: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut kinds = tab_row();
+        for &section in LOOKS {
+            let label = match section {
+                Section::Templates => "Slides",
+                other => other.label(),
+            };
+            kinds = kinds.child(
+                tab(
+                    format!("looks-{section:?}"),
+                    Some(section.icon()),
+                    label,
+                    self.ui.section == section,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.go_to(section, cx))),
+            );
+        }
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap_4()
+            .child(
+                page("Templates", tip)
+                    .child(search_box(&self.show_search))
+                    .child(new),
+            )
+            .child(kinds.max_w(px(560.0)))
+    }
+
     /// Opens a section of the Library.
     pub(crate) fn go_to(&mut self, section: Section, cx: &mut Context<Self>) {
         self.screen = section.screen();
         self.ui.section = section;
         self.ui.popover = None;
         self.ui.picked_id = None;
+        self.ui.from_parts = false;
         self.ui.picked_day = None;
         self.ui.picked_name = None;
         self.ui.show_filter = None;
@@ -205,7 +302,7 @@ impl OperatorWindow {
     pub(crate) fn open_sections(&mut self, screen: Screen, cx: &mut Context<Self>) {
         let last = self.ui.sections;
         let section = match screen {
-            Screen::Setup => last.1.unwrap_or(Section::Templates),
+            Screen::Setup => last.1.unwrap_or(Section::Timers),
             _ => last.0.unwrap_or(Section::Shows),
         };
         if self.ui.section == section {
@@ -231,7 +328,7 @@ impl OperatorWindow {
             Section::Bibles => self.bibles_section(cx).into_any_element(),
             Section::Media => self.media_screen(cx).into_any_element(),
             Section::Playlists => self.playlists_section(cx).into_any_element(),
-            Section::Templates => self.templates_section(cx).into_any_element(),
+            Section::Templates | Section::Verses => self.templates_section(cx).into_any_element(),
             Section::Layouts => self.layouts_section(cx).into_any_element(),
             Section::Timers => self.timers_section(cx).into_any_element(),
             Section::Messages => self.messages_section(cx).into_any_element(),
@@ -273,7 +370,8 @@ impl OperatorWindow {
             if n == 0 {
                 nav = nav.child(crate::ui::heading(*heading).px_3().pt_3().pb_1());
             }
-            let on = self.ui.section == section;
+            let looks = section == Section::Templates;
+            let on = self.ui.section == section || looks && LOOKS.contains(&self.ui.section);
             let count = self.section_count(section, cx);
             nav = nav.child(
                 div()
@@ -314,7 +412,9 @@ impl OperatorWindow {
             Section::Bibles => crate::scripture::list(cx).len(),
             Section::Media | Section::Usage | Section::Shortcuts => return None,
             Section::Playlists => settings.playlists.len(),
-            Section::Templates => document.templates().len(),
+            Section::Templates | Section::Verses => {
+                document.templates().len() + settings.overlays.len() + crate::layouts::all(cx).len()
+            }
             Section::Layouts => crate::layouts::all(cx).len(),
             Section::Timers => self.timers.read(cx).list().len(),
             Section::Messages => settings.messages.len(),

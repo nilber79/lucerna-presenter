@@ -254,13 +254,17 @@ impl OperatorWindow {
             };
             all = all.child(self.slide_works(card, cursor, cx));
         }
-        // Ctrl and the wheel zoom instead of scrolling.
-        all.on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
-            if let Some(by) = wheel_zoom(e, cx) {
-                cx.stop_propagation();
-                this.zoom_present(Some(by), cx);
-            }
-        }))
+        // Ctrl and the wheel zoom instead of scrolling, also over the empty
+        // room below small slides.
+        all.flex_grow(1.)
+            .flex_shrink_0()
+            .content_start()
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                if let Some(by) = wheel_zoom(e, cx) {
+                    cx.stop_propagation();
+                    this.zoom_present(Some(by), cx);
+                }
+            }))
     }
 
     /// What a click, a right click and a dropped file do with a slide.

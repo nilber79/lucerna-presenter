@@ -1,22 +1,22 @@
 //! Messages and overlays for the operator: their pages in the Library and
 //! their tabs in Present.
 
-use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
+use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Item, OverlayKind, OverlayPlace, Slide, Template};
 use lucerna_storage::settings::{MessageSetting, OverlaySetting, PlaceSetting};
 
 use crate::{
     arrange::{Arranged, hidden_note, listed_button},
+    design_pages::{CARD, card},
     document::Bench,
-    icons::icon,
     layout_view,
     library_lists::{listing, name_cell, new_id, row},
-    library_screen::{labeled, page},
+    library_screen::{labeled, page, side},
     messages,
     operator::OperatorWindow,
     overlays::Start,
     slide, theme,
-    ui::{Field, choice, detail, heading, icon_button, push_button, stepper},
+    ui::{Field, choice, detail, icon_button, push_button, stepper},
 };
 
 /// What a message without a template looks like.
@@ -556,47 +556,39 @@ impl OperatorWindow {
     }
 
     pub(crate) fn overlays_section(&self, cx: &mut Context<Self>) -> Div {
-        let all = self.settings.read(cx).get().overlays.clone();
+        let query = self.show_search.read(cx).text().to_lowercase();
+        let mut all = self.settings.read(cx).get().overlays.clone();
+        all.retain(|o| o.name.to_lowercase().contains(query.trim()));
         let picked = all
             .iter()
             .find(|o| Some(o.id) == self.ui.picked_id)
             .or(all.first())
             .cloned();
-        let mut list = div().flex().flex_col().gap_1();
-        for (index, o) in all.iter().enumerate() {
-            let id = o.id;
+        let mut grid = div().flex().flex_wrap().gap_4();
+        if all.is_empty() {
+            grid = grid.child(detail(if query.trim().is_empty() {
+                "No overlays yet: a logo, a lower third, a clock."
+            } else {
+                "Nothing matches."
+            }));
+        }
+        for o in &all {
+            let (id, name) = (o.id, o.name.clone());
             let on = picked.as_ref().is_some_and(|p| p.id == id);
-            let lit = messages::is_shown(&self.live, OverlayKind::Design, id, cx);
-            let row = div().child(
-                div()
-                    .id(ElementId::Name(format!("overlay-{id}").into()))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(theme::selected()))
-                    .when(!on, |d| d.hover(|s| s.bg(theme::raised())))
+            let design = crate::overlays::design(&o.name, cx).unwrap_or_else(|| Slide::text(1, ""));
+            let picture = self.overlay_picture(&design, CARD, cx);
+            grid = grid.child(
+                card(format!("overlay-{id}"), &o.name, on)
                     .when(o.hidden, |d| d.text_color(theme::mist()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_id = Some(id);
+                        if e.click_count() >= 2 {
+                            this.edit_overlay(&name, cx);
+                        }
                         cx.notify();
                     }))
-                    .child(icon(
-                        "layers",
-                        16.0,
-                        if lit {
-                            theme::warm_gold()
-                        } else {
-                            theme::mist()
-                        },
-                    ))
-                    .child(div().flex_1().min_w_0().truncate().child(o.name.clone()))
-                    .children(o.hidden.then(|| icon("eye-off", 14.0, theme::mist()))),
+                    .child(picture),
             );
-            list = list.child(self.arranged(Arranged::Overlays, index, &o.name, row, cx));
         }
         let starts = Start::ALL
             .into_iter()
@@ -610,81 +602,57 @@ impl OperatorWindow {
                 })
             })
             .collect();
+        let new = self.menu_button("overlay-new", "New overlay", 164.0, true, starts, cx);
         div()
             .size_full()
             .flex()
             .child(
                 div()
-                    .id("overlay-list")
-                    .w(px(250.0))
-                    .flex_none()
+                    .id("overlays")
+                    .flex_1()
+                    .min_w_0()
                     .h_full()
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .p_4()
-                    .border_r_1()
-                    .border_color(theme::line())
+                    .gap_4()
+                    .p_5()
                     .overflow_y_scroll()
-                    .child(page(
-                        "Overlays",
+                    .child(self.looks_head(
                         "Designs that lie over the slides or a stage screen, and stay while the \
                          slides change: a logo, a speaker\u{2019}s name, a clock, the credits of \
                          the music that plays. Show them from Present, or with an action.",
+                        new,
+                        cx,
                     ))
-                    .child(self.dropdown("overlay-new", "New overlay", 200.0, starts, cx))
-                    .child(list),
+                    .child(grid),
             )
-            .children(match picked {
-                Some(o) => Some(self.overlay_editor(o, cx)),
-                None => Some(
-                    div()
-                        .id("overlay-editor")
-                        .flex_1()
-                        .p_5()
-                        .child(detail("No overlays yet. Make one at the left.")),
-                ),
-            })
+            .children(picked.map(|o| self.overlay_side(o, cx)))
     }
 
-    fn overlay_editor(&self, o: OverlaySetting, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn overlay_side(&self, o: OverlaySetting, cx: &mut Context<Self>) -> Stateful<Div> {
         let (kind, id) = (OverlayKind::Design, o.id);
         let design = crate::overlays::design(&o.name, cx);
         let (edit, copy, name) = (o.name.clone(), design.clone(), o.name.clone());
         let copied = format!("{} copy", o.name);
-        div()
-            .id("overlay-editor")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_5()
-            .overflow_y_scroll()
+        side("overlay-side", 330.0)
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .child(self.field(Field::OverlayName(id), &o.name, "Name", cx)),
+            )
             .child(
                 div()
                     .flex()
-                    .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::OverlayName(id), &o.name, "Name", cx)),
-                    )
-                    .child(self.show_button(kind, id, cx))
-                    .child(self.listed(kind, id, o.hidden, cx))
                     .child(
                         push_button("overlay-edit", Some("pencil"), "Edit", true).on_click(
                             cx.listener(move |this, _, _, cx| this.edit_overlay(&edit, cx)),
                         ),
                     )
                     .child(
-                        icon_button("overlay-copy", "copy", "Make a copy", false, true).on_click(
+                        push_button("overlay-copy", Some("copy"), "Make a copy", false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 if let Some(slide) = copy.clone() {
                                     this.new_overlay(&copied, slide, cx);
@@ -694,7 +662,7 @@ impl OperatorWindow {
                     )
                     .child(self.delete_button(
                         "overlay-delete",
-                        "Delete this overlay",
+                        "Delete it",
                         cx,
                         move |this, cx| {
                             messages::hide(&this.live, kind, id, cx);
@@ -708,17 +676,20 @@ impl OperatorWindow {
                     )),
             )
             .child(match design {
-                Some(slide) => div()
-                    .border_1()
-                    .border_color(theme::line_strong())
-                    .w(px(562.0))
-                    .child(self.overlay_picture(&slide, 560.0, cx)),
+                Some(slide) => self.overlay_picture(&slide, 290.0, cx),
                 None => detail("Its design is missing from the library folder."),
             })
-            .child(heading("When it is shown"))
+            .child(labeled(
+                "In Present",
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(self.show_button(kind, id, cx))
+                    .child(self.listed(kind, id, o.hidden, cx)),
+            ))
             .child(labeled(
                 "Where",
-                self.place_choice(kind, id, &o.place, 230.0, cx),
+                self.place_choice(kind, id, &o.place, 170.0, cx),
             ))
             .child(labeled(
                 "Goes away after",

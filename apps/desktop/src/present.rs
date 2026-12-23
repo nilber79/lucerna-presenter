@@ -130,10 +130,10 @@ impl OperatorWindow {
                     ),
             );
         };
-        let header = div().flex().items_center().gap_3().child(
+        let header = div().flex().flex_wrap().items_center().gap_3().child(
             div()
                 .flex_1()
-                .min_w(px(60.0))
+                .min_w(px(110.0))
                 .truncate()
                 .text_size(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -445,15 +445,6 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_t_1()
             .border_color(theme::line())
-            .child(self.background_bar(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(detail(message.unwrap_or_default()).truncate()),
-            )
-            .child(meters)
             // Only with a Bible: not every show has scripture.
             .children((!crate::scripture::list(cx).is_empty()).then(|| {
                 let on = self.live.read(cx).snapshot().aside.is_some();
@@ -467,6 +458,15 @@ impl OperatorWindow {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_scripture(window, cx)))
             }))
+            .child(self.background_bar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(detail(message.unwrap_or_default()).truncate()),
+            )
+            .child(meters)
             .child(
                 icon_button(
                     "open-mixer",

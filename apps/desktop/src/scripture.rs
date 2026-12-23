@@ -326,23 +326,28 @@ pub fn words(verses: &[Verse]) -> String {
 }
 
 /// Looks up what was typed, if it is a reference to verses that exist.
-pub fn look(typed: &str, cx: &App) -> Option<Looked> {
+pub fn look(typed: &str, together: bool, cx: &App) -> Option<Looked> {
     let bible = bible(cx)?;
     let passage = bible.passage(&bible.reference(typed)?)?;
-    let each = usize::from(cx.global::<Scripture>().settings.each);
+    let each = if together {
+        0
+    } else {
+        usize::from(cx.global::<Scripture>().settings.each)
+    };
     Some(Looked::new(passage, each, &bible.short))
 }
 
 /// The chapter of what was typed, cut so that a slide starts where the
-/// passage does. The rest goes verse by verse, or as many together as the
-/// operator chose. Also its book and chapter. A passage from more than one
+/// passage does. With `together` the passage goes on as few slides as it fits.
+/// The rest goes verse by verse, or as many together as the operator chose. Also its book and chapter. A passage from more than one
 /// chapter is only itself.
-fn around(typed: &str, cx: &App) -> Option<(usize, usize, Looked)> {
+fn around(typed: &str, together: bool, cx: &App) -> Option<(usize, usize, Looked)> {
     let bible = bible(cx)?;
     let reference = bible.reference(typed)?;
     let asked = bible.passage(&reference)?;
     let each = usize::from(cx.global::<Scripture>().settings.each);
-    let mut looked = Looked::new(asked, each, &bible.short);
+    let asked_each = if together { 0 } else { each };
+    let mut looked = Looked::new(asked, asked_each, &bible.short);
     let (book, parts) = (reference.book, reference.parts);
     let chapter = looked.slides.first()?.first()?.chapter;
     let verses: Vec<&Verse> = looked.slides.iter().flatten().collect();
@@ -436,12 +441,17 @@ fn item(looked: &Looked, setting: &ScriptureSetting, template: Option<&Template>
     Item::new(0, format!("{} {}", looked.label, looked.short), slides)
 }
 
-fn made(typed: &str, document: &Entity<Document>, cx: &App) -> Result<Item, String> {
+fn made(
+    typed: &str,
+    together: bool,
+    document: &Entity<Document>,
+    cx: &App,
+) -> Result<Item, String> {
     if list(cx).is_empty() {
         return Err("There is no Bible yet. Get one in Library, Bibles".into());
     }
-    let looked =
-        look(typed, cx).ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
+    let looked = look(typed, together, cx)
+        .ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
     let setting = &cx.global::<Scripture>().settings;
     let template = template(document, setting, cx);
     Ok(item(&looked, setting, template.as_ref()))
@@ -476,10 +486,11 @@ pub fn new_template(name: &str) -> Template {
 pub fn add(
     document: &Entity<Document>,
     typed: &str,
+    together: bool,
     after: Option<usize>,
     cx: &mut App,
 ) -> Result<usize, String> {
-    let item = made(typed, document, cx)?;
+    let item = made(typed, together, document, cx)?;
     Ok(document.update(cx, |d, cx| d.add_item(after, item, cx)))
 }
 
@@ -489,13 +500,14 @@ pub fn show(
     document: &Entity<Document>,
     live: &Entity<Live>,
     typed: &str,
+    together: bool,
     cx: &mut App,
 ) -> Result<(), String> {
     if list(cx).is_empty() {
         return Err("There is no Bible yet. Get one in Library, Bibles".into());
     }
-    let (book, chapter, looked) =
-        around(typed, cx).ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
+    let (book, chapter, looked) = around(typed, together, cx)
+        .ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
     let look = cx.global::<Scripture>().settings.clone();
     let template = template(document, &look, cx);
     let mut item = item(&looked, &look, template.as_ref());
@@ -545,7 +557,10 @@ pub fn show_verse(
     if let Some((shown, _)) = on_screen(live, cx)
         && (shown.book, shown.chapter) == (book, chapter)
         && shown.look == cx.global::<Scripture>().settings
-        && let Some(slide) = shown.slides.iter().position(|(from, _)| *from == verse)
+        && let Some(slide) = shown.slides.iter().position(|(from, to)| {
+            // Verses put together on a slide are not one verse.
+            *from == verse && (shown.look.each != 1 || to == from)
+        })
     {
         let shown = shown.clone();
         return show_slide(live, &shown, slide, cx);
@@ -553,7 +568,13 @@ pub fn show_verse(
     let name = bible(cx)
         .and_then(|b| b.books.get(book).map(|b| b.name.clone()))
         .ok_or("The Bible isn\u{2019}t read yet")?;
-    show(document, live, &format!("{name} {chapter}:{verse}"), cx)
+    show(
+        document,
+        live,
+        &format!("{name} {chapter}:{verse}"),
+        false,
+        cx,
+    )
 }
 
 /// The passage on the screens outside the run of show, and its slide.

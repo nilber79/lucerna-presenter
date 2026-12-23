@@ -3,14 +3,15 @@
 //! presentation is open.
 
 use gpui::{
-    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Window, div, img, prelude::*, px,
+    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Stateful, Window, div, img,
+    prelude::*, px,
 };
 use lucerna_storage::shows::ShowEntry;
 
 use crate::{
     icons::icon,
     operator::{OperatorWindow, Screen},
-    outputs::Status,
+    outputs::{OutputInfo, Status},
     present::tooltip_view,
     theme,
     ui::{Field, Popover, detail, float, heading, push_button, search_box},
@@ -20,7 +21,141 @@ use crate::{
 /// Height of the top bar.
 const BAR_HEIGHT: f32 = 52.0;
 
+/// Width of the run-of-show switcher in a narrow and in a wide window.
+const SWITCHER: (f32, f32) = (150.0, 236.0);
+
 impl OperatorWindow {
+    /// Whether the window has room for everything in the top bar.
+    fn wide_bar(&self) -> bool {
+        f32::from(self.viewport.width) >= 1240.0
+    }
+
+    /// An output's name with a light: a click turns it on or off.
+    fn output_pill(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = output.id;
+        let name = output.name.clone();
+        let has_display = output.target.is_some();
+        let tip = match (&output.status, has_display) {
+            (_, false) => format!(
+                "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
+                crate::layouts::find(&output.layout, cx).name.to_lowercase()
+            ),
+            (Status::Off, true) => {
+                format!("Click to turn {name} on. Right-click for output settings.")
+            }
+            _ => format!("Click to turn {name} off. Right-click for output settings."),
+        };
+        let (on, text) = match output.status {
+            Status::Off => (false, name),
+            Status::Opening => (false, format!("{name} opening")),
+            Status::Live(_) => (true, name),
+            Status::Lost => (false, format!("{name} lost")),
+        };
+        div()
+            .id(ElementId::Name(format!("pill-{id}").into()))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .border_1()
+            .border_color(if on {
+                theme::warm_gold()
+            } else {
+                theme::line_strong()
+            })
+            .cursor_pointer()
+            .text_size(px(12.0))
+            .text_color(if on {
+                theme::soft_white()
+            } else {
+                theme::mist()
+            })
+            .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if has_display {
+                    this.outputs.update(cx, |o, cx| o.toggle(id, cx));
+                } else {
+                    this.screen = Screen::Outputs;
+                    this.ui.popover = None;
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.screen = Screen::Outputs;
+                    this.ui.popover = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .size(px(8.0))
+                    .rounded_full()
+                    .when(on, |d| d.bg(theme::warm_gold()))
+                    .when(!on, |d| d.border_1().border_color(theme::mist())),
+            )
+            .child(text)
+    }
+
+    /// Turns every output that has a display on, or all of them off when
+    /// they are all on. Only with more than one: a single output has its own
+    /// button.
+    fn all_outputs_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let mut ready = self.outputs.read(cx).list();
+        ready.retain(|o| o.target.is_some());
+        if ready.len() < 2 {
+            return None;
+        }
+        let off: Vec<_> = ready
+            .iter()
+            .filter(|o| matches!(o.status, Status::Off))
+            .map(|o| o.id)
+            .collect();
+        let all_on = off.is_empty();
+        let ids: Vec<_> = ready.iter().map(|o| o.id).collect();
+        Some(
+            crate::ui::icon_button(
+                "outputs-all",
+                "monitor",
+                if all_on {
+                    "Turn every output off"
+                } else {
+                    "Turn every output on"
+                },
+                all_on,
+                true,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.outputs.update(cx, |o, cx| {
+                    for id in if all_on { &ids } else { &off } {
+                        o.toggle(*id, cx);
+                    }
+                });
+                cx.notify();
+            })),
+        )
+    }
+
+    /// The outputs, when the top bar has no room for them.
+    pub(crate) fn outputs_popover(&self, cx: &mut Context<Self>) -> Div {
+        let outputs = self.outputs.read(cx).list();
+        let mut list = float()
+            .top(px(BAR_HEIGHT))
+            .right(px(12.0))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2();
+        for output in &outputs {
+            list = list.child(self.output_pill(output, cx));
+        }
+        list
+    }
+
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let document = self.document.read(cx);
         let closed = document.is_closed();
@@ -36,11 +171,16 @@ impl OperatorWindow {
         } else {
             ("Saved", theme::mist())
         };
+        let document_saving = !closed && document.dirty();
         let open = self.ui.popover == Some(Popover::Switcher);
         let name_button = div()
             .id("show-switcher")
             .h(px(38.0))
-            .w(px(236.0))
+            .w(px(if self.wide_bar() {
+                SWITCHER.1
+            } else {
+                SWITCHER.0
+            }))
             .flex_none()
             .flex()
             .items_center()
@@ -111,75 +251,42 @@ impl OperatorWindow {
         }
 
         let outputs = self.outputs.read(cx).list();
-        let mut pills = div().flex().items_center().gap_2();
-        for output in outputs {
-            let id = output.id;
-            let name = output.name.clone();
-            let has_display = output.target.is_some();
-            let tip = match (&output.status, has_display) {
-                (_, false) => format!(
-                    "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
-                    crate::layouts::find(&output.layout, cx).name.to_lowercase()
-                ),
-                (Status::Off, true) => {
-                    format!("Click to turn {name} on. Right-click for output settings.")
-                }
-                _ => format!("Click to turn {name} off. Right-click for output settings."),
+        // Room for the logo, the tabs, the search, the clock and the gaps.
+        let width = f32::from(self.viewport.width);
+        let rest = 660.0
+            + if self.wide_bar() {
+                SWITCHER.1 + 60.0
+            } else {
+                SWITCHER.0
             };
-            let (on, text) = match output.status {
-                Status::Off => (false, name.clone()),
-                Status::Opening => (false, format!("{name} opening")),
-                Status::Live(_) => (true, name.clone()),
-                Status::Lost => (false, format!("{name} lost")),
-            };
-            pills = pills.child(
-                div()
-                    .id(ElementId::Name(format!("pill-{id}").into()))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if on {
-                        theme::warm_gold()
-                    } else {
-                        theme::line_strong()
-                    })
-                    .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(if on {
-                        theme::soft_white()
-                    } else {
-                        theme::mist()
-                    })
-                    .tooltip(move |_, cx| crate::present::tooltip_view(tip.clone(), cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if has_display {
-                            this.outputs.update(cx, |o, cx| o.toggle(id, cx));
-                        } else {
-                            this.screen = Screen::Outputs;
-                        }
-                        cx.notify();
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|this, _, _, cx| {
-                            this.screen = Screen::Outputs;
-                            cx.notify();
-                        }),
-                    )
-                    .child(
-                        div()
-                            .size(px(8.0))
-                            .rounded_full()
-                            .when(on, |d| d.bg(theme::warm_gold()))
-                            .when(!on, |d| d.border_1().border_color(theme::mist())),
-                    )
-                    .child(text),
-            );
-        }
+        let wanted: f32 = outputs
+            .iter()
+            .map(|o| 52.0 + 7.0 * o.name.chars().count() as f32)
+            .sum();
+        let pills = if rest + wanted <= width {
+            outputs
+                .iter()
+                .fold(div().flex().flex_none().gap_2(), |row, output| {
+                    row.child(self.output_pill(output, cx))
+                })
+        } else {
+            let on = outputs
+                .iter()
+                .filter(|o| matches!(o.status, Status::Live(_)))
+                .count();
+            div().flex_none().child(
+                push_button(
+                    "outputs-menu",
+                    None,
+                    format!("{on} of {} on", outputs.len()),
+                    false,
+                )
+                .text_size(px(12.0))
+                .tooltip(|_, cx| tooltip_view("Turn single outputs on or off".into(), cx))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_popover(Popover::Outputs, cx)))
+                .child(icon("chevron-down", 14.0, theme::mist())),
+            )
+        };
 
         // Nobody updates during a service.
         let update = match self.updates.read(cx).known() {
@@ -230,12 +337,14 @@ impl OperatorWindow {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
             )
-            .child(
+            .children((self.wide_bar() || document_saving).then(|| {
                 div()
+                    .flex_none()
                     .text_size(px(12.0))
                     .text_color(state_color)
-                    .child(state),
-            )
+                    .child(state)
+            }))
+            .children(self.all_outputs_button(cx))
             .child(pills)
             .child(
                 div()

@@ -134,7 +134,11 @@ impl OperatorWindow {
                 }
                 self.save_library_copy(index, cx);
             }
-            EditorEvent::Entered | EditorEvent::Up | EditorEvent::Down => {}
+            EditorEvent::Entered
+            | EditorEvent::Up
+            | EditorEvent::Down
+            | EditorEvent::Back
+            | EditorEvent::Forward => {}
         }
         cx.notify();
     }
@@ -494,7 +498,7 @@ impl OperatorWindow {
             Some(Bench::Template(name)) => Some((
                 name,
                 "Template. Every slide made from it changes with it.",
-                crate::library_screen::Section::Templates,
+                self.template_page(name, cx),
             )),
             Some(Bench::Layout(name)) => Some((
                 name,
@@ -694,7 +698,7 @@ impl OperatorWindow {
             d.save_template(template, cx);
             d.tell(
                 format!(
-                    "Saved as the template \u{201c}{name}\u{201d}. Rename it in Setup, Templates."
+                    "Saved as the template \u{201c}{name}\u{201d}. Rename it in Library, Templates."
                 ),
                 cx,
             );

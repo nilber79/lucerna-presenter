@@ -251,8 +251,7 @@ pub struct LiveSnapshot {
     /// Whether the slide has been taken off the audience output.
     pub slide_cleared: bool,
     /// Whether everything was cleared at once: then nothing of the live
-    /// slide shows anywhere, its color and the stage's words included, until
-    /// a slide is shown again.
+    /// slide shows anywhere, its color included, until a slide is shown again.
     pub all_cleared: bool,
     /// Whether the audience output is black.
     pub blanked: bool,
@@ -301,10 +300,10 @@ impl LiveSnapshot {
         self.current_slide().is_some() && !self.slide_cleared
     }
 
-    /// The live slide as the stage follows it: also while it is cleared or
-    /// black for the audience, but not once everything was cleared.
+    /// The live slide as the stage follows it: also while the audience has
+    /// black, but not once it was cleared.
     pub fn stage_slide(&self) -> Option<&Slide> {
-        self.current_slide().filter(|_| !self.all_cleared)
+        self.current_slide().filter(|_| !self.slide_cleared)
     }
 
     /// How long the live slide takes to fade in, in milliseconds, if it or
