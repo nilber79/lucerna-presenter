@@ -60,7 +60,10 @@ fn a_broken_pdf_says_so() {
     assert!(decks::as_pictures(&file, &folder.path().join("out")).is_err());
 }
 
-fn pptx(path: &std::path::Path) {
+/// `size` is the page's; `title` goes into the title's `spPr`, and `map`
+/// after slide 1's drawings.
+fn pptx(path: &std::path::Path, size: (u32, u32), title: &str, map: &str) {
+    let (wide, high) = size;
     const A: &str = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" \
                      xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
                      xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"";
@@ -86,7 +89,7 @@ fn pptx(path: &std::path::Path) {
             "ppt/presentation.xml",
             format!(
                 "<p:presentation {A}><p:sldIdLst><p:sldId id=\"256\" r:id=\"a\"/><p:sldId id=\"257\" r:id=\"b\"/>\
-                 </p:sldIdLst><p:sldSz cx=\"1000\" cy=\"500\"/></p:presentation>"
+                 </p:sldIdLst><p:sldSz cx=\"{wide}\" cy=\"{high}\"/></p:presentation>"
             ),
         ),
         (
@@ -100,7 +103,7 @@ fn pptx(path: &std::path::Path) {
             "ppt/slides/slide1.xml",
             format!(
                 "<p:sld {A}><p:cSld><p:spTree>\
-                 <p:sp>{}<p:spPr/><p:txBody><a:bodyPr lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\"/><a:p><a:r><a:t>Hello </a:t></a:r>\
+                 <p:sp>{}<p:spPr>{title}</p:spPr><p:txBody><a:bodyPr lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\"/><a:p><a:r><a:t>Hello </a:t></a:r>\
                  <a:r><a:rPr b=\"1\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:rPr><a:t>you</a:t></a:r></a:p></p:txBody></p:sp>\
                  <p:grpSp><p:grpSpPr><a:xfrm><a:off x=\"500\" y=\"0\"/><a:ext cx=\"200\" cy=\"200\"/>\
                  <a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"100\" cy=\"100\"/></a:xfrm></p:grpSpPr>\
@@ -110,7 +113,7 @@ fn pptx(path: &std::path::Path) {
                  <a:tblGrid><a:gridCol w=\"1\"/><a:gridCol w=\"3\"/></a:tblGrid><a:tr h=\"5\"><a:tc><a:txBody><a:p><a:r><a:t>Sunday</a:t></a:r></a:p></a:txBody></a:tc>\
                  <a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Potluck</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>\
                  <p:graphicFrame><p:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"4\" cy=\"1\"/></p:xfrm></p:graphicFrame>\
-                 </p:spTree></p:cSld></p:sld>",
+                 </p:spTree></p:cSld>{map}</p:sld>",
                 holder("title"),
                 frame(50, 0, 50, 50),
             ),
@@ -180,7 +183,7 @@ fn pptx(path: &std::path::Path) {
 fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Deck.pptx");
-    pptx(&file);
+    pptx(&file, (1000, 500), "", "");
     let (item, missing) = decks::as_slides(&file, &folder.path().join("out")).unwrap();
     assert_eq!(missing, 1, "the chart is counted");
     assert_eq!(item.slides.len(), 1, "the hidden slide is left out");
@@ -188,7 +191,9 @@ fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
     assert_eq!(slide.stage_notes, "Wave");
     assert_eq!(slide.fill, Some(Fill::Color(Color::rgb(0x10, 0x20, 0x30))));
     let title = &slide.elements[0];
-    assert!((title.bounds.x - 0.1).abs() < 1e-6 && (title.bounds.height - 0.2).abs() < 1e-6);
+    // The page is a little wider than a slide, so it is less high.
+    assert!((title.bounds.x - 0.1).abs() < 1e-6);
+    assert!((title.bounds.height - 0.2 * 8.0 / 9.0).abs() < 1e-6);
     let words = title.text_box().unwrap();
     assert_eq!(words.text(), "Hello you");
     assert_eq!(words.style.align, HAlign::Right);
@@ -209,4 +214,32 @@ fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
     assert_eq!(cells[0].0, "Sunday");
     assert_eq!(cells[1].0, "Potluck");
     assert!((cells[1].1 - 0.1).abs() < 0.02, "a quarter of the table in");
+}
+
+#[test]
+fn a_powerpoint_page_keeps_its_shape_fills_and_swapped_colors() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Letter.pptx");
+    // A page as wide as high, a filled title that doesn't say what shape
+    // it is, and a slide that swaps dark and light.
+    pptx(
+        &file,
+        (900, 900),
+        "<a:solidFill><a:schemeClr val=\"accent1\"/></a:solidFill>",
+        "<p:clrMapOvr><a:overrideClrMapping bg1=\"lt1\" tx1=\"dk1\"/></p:clrMapOvr>",
+    );
+    let (item, _) = decks::as_slides(&file, &folder.path().join("out")).unwrap();
+    let slide = &item.slides[0];
+    assert_eq!(slide.fill, Some(Fill::Color(Color::rgb(0xF0, 0xF0, 0xF0))));
+    let ElementKind::Shape(behind) = &slide.elements[0].kind else {
+        panic!("the title's box");
+    };
+    assert_eq!(behind.fill, Some(Color::rgb(0, 0, 255)));
+    let words = slide.elements[1].text_box().unwrap();
+    assert_eq!(words.style.color, Color::rgb(0x10, 0x20, 0x30));
+    // The circle is 100 by 100 on the page, so it must stay round on a
+    // slide of 16 by 9.
+    let circle = slide.elements[2].bounds;
+    let (width, height) = (circle.width * 16.0, circle.height * 9.0);
+    assert!((width - height).abs() < 1e-4, "{width} by {height}");
 }

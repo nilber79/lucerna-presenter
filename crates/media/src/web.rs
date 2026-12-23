@@ -694,7 +694,13 @@ wrap_dev_tools_message_observer! {
             if page.signed_out {
                 *locked(&ACCOUNT) = Account::SignedOut;
             } else if page.controls {
-                *locked(&ACCOUNT) = Account::SignedIn;
+                // A page that was open before someone signed out keeps
+                // playing, so it doesn't overrule what a check found.
+                let mut account = locked(&ACCOUNT);
+                if *account == Account::Unknown {
+                    *account = Account::SignedIn;
+                }
+                drop(account);
                 if let Some(name) = lyric::setlist_name(&page.title) {
                     let mut titles = locked(&TITLES);
                     titles.retain(|(url, _)| *url != lyric.url);

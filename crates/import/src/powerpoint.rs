@@ -236,13 +236,14 @@ impl Sheet {
 }
 
 /// The theme's colors, by the names slides use for them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Theme {
     colors: HashMap<String, Color>,
 }
 
 impl Theme {
-    fn read(xml: &str, master: Node) -> Theme {
+    /// `roots` are the slide, its layout and its master.
+    fn read(xml: &str, roots: [Node; 3]) -> Theme {
         let mut colors = HashMap::new();
         if let Ok(document) = Document::parse(xml)
             && let Some(scheme) = find(document.root_element(), "clrScheme")
@@ -258,8 +259,13 @@ impl Theme {
                 }
             }
         }
-        // The master says which theme color is the background and so on.
-        if let Some(map) = find(master, "clrMap") {
+        // The master says which theme color is the background and so on,
+        // unless the slide or its layout swaps them, as dark slides do.
+        let map = roots[..2]
+            .iter()
+            .find_map(|root| find(*root, "overrideClrMapping"))
+            .or_else(|| find(roots[2], "clrMap"));
+        if let Some(map) = map {
             let named: Vec<(String, Color)> = map
                 .attributes()
                 .filter_map(|a| Some((a.name().to_string(), *colors.get(a.value())?)))
@@ -269,8 +275,28 @@ impl Theme {
         Theme { colors }
     }
 
-    /// The color in `holder`, such as a `solidFill`. `own` is what "phClr"
-    /// stands for.
+    /// The same colors, with `own` for what the theme's fills call "phClr".
+    fn with_own(&self, own: Option<Color>) -> Theme {
+        let mut theme = self.clone();
+        theme.colors.extend(own.map(|c| ("phClr".to_string(), c)));
+        theme
+    }
+
+    /// The first and last color of a `gradFill`.
+    fn blend(&self, fill: Node) -> Option<(Color, Color)> {
+        let mut stops: Vec<(f32, Color)> = fill
+            .descendants()
+            .filter(|n| n.tag_name().name() == "gs")
+            .filter_map(|n| {
+                let at = n.attribute("pos").and_then(|p| p.parse().ok());
+                Some((at.unwrap_or(0.0), self.color(n)?))
+            })
+            .collect();
+        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some((stops.first()?.1, stops.last()?.1))
+    }
+
+    /// The color in `holder`, such as a `solidFill`.
     fn color(&self, holder: Node) -> Option<Color> {
         let stored = holder.children().find(Node::is_element)?;
         let value = stored.attribute("val").unwrap_or_default();
@@ -278,6 +304,15 @@ impl Theme {
             "srgbClr" => Color::from_hex(value)?,
             "sysClr" => Color::from_hex(stored.attribute("lastClr")?)?,
             "schemeClr" => *self.colors.get(value)?,
+            "scrgbClr" => {
+                let part = |name: &str| {
+                    let share = stored.attribute(name)?.trim_end_matches('%').parse::<f32>();
+                    // Light is counted evenly here, unlike in "FF8000".
+                    let light = (share.ok()? / 100_000.0).clamp(0.0, 1.0);
+                    Some((light.powf(1.0 / 2.2) * 255.0).round() as u8)
+                };
+                Color::rgb(part("r")?, part("g")?, part("b")?)
+            }
             "prstClr" => match value {
                 "black" => Color::BLACK,
                 "white" => Color::WHITE,
@@ -285,6 +320,14 @@ impl Theme {
                 "green" => Color::rgb(0, 128, 0),
                 "blue" => Color::rgb(0, 0, 255),
                 "yellow" => Color::rgb(255, 255, 0),
+                "orange" => Color::rgb(255, 165, 0),
+                "purple" => Color::rgb(128, 0, 128),
+                "gray" | "grey" => Color::rgb(128, 128, 128),
+                "ltGray" | "lightGray" => Color::rgb(211, 211, 211),
+                "dkGray" | "darkGray" => Color::rgb(169, 169, 169),
+                "navy" => Color::rgb(0, 0, 128),
+                "teal" => Color::rgb(0, 128, 128),
+                "maroon" => Color::rgb(128, 0, 0),
                 _ => return None,
             },
             _ => return None,
@@ -389,6 +432,8 @@ impl Look {
             .or(self.size);
         if let Some(fill) = child(node, "solidFill") {
             self.color = theme.color(fill).or(self.color);
+        } else if let Some(fill) = child(node, "gradFill") {
+            self.color = theme.blend(fill).map(|b| b.0).or(self.color);
         }
         if let Some(face) = child(node, "latin").and_then(|n| n.attribute("typeface"))
             // "+mj-lt" means the theme's font; Lucerna's own is used.
@@ -435,8 +480,12 @@ fn matching<'a>(
 struct Reader<'a> {
     zip: &'a mut Zip,
     folder: &'a Path,
+    /// The page's size in the deck's units.
     width: f32,
     height: f32,
+    /// Where the page lies on a slide here: a page of another shape keeps
+    /// its proportions, with room at its sides.
+    page: Rect,
     /// Pictures already written out, by their name in the file.
     pictures: HashMap<String, Option<PathBuf>>,
     /// Charts and diagrams that were left out.
@@ -458,6 +507,7 @@ pub fn as_slides(path: &Path, folder: &Path) -> Result<(Item, usize), String> {
         folder,
         width,
         height,
+        page: page(width / height),
         pictures: HashMap::new(),
         missing: 0,
     };
@@ -478,7 +528,27 @@ pub fn as_slides(path: &Path, folder: &Path) -> Result<(Item, usize), String> {
     Ok((Item::new(1, name, slides), missing))
 }
 
+/// The shape of Lucerna's slides.
+const ASPECT: f32 = 16.0 / 9.0;
+
+/// The largest place on a slide for a page `aspect` times as wide as high.
+fn page(aspect: f32) -> Rect {
+    let width = (aspect / ASPECT).min(1.0);
+    let height = (ASPECT / aspect).min(1.0);
+    Rect {
+        x: (1.0 - width) / 2.0,
+        y: (1.0 - height) / 2.0,
+        width,
+        height,
+    }
+}
+
 impl Reader<'_> {
+    /// The deck's units in the width and the height of a slide here.
+    fn units(&self) -> (f32, f32) {
+        (self.width / self.page.width, self.height / self.page.height)
+    }
+
     fn slide(&mut self, part: &str) -> Option<Slide> {
         let own = Sheet::read(self.zip, part)?;
         let empty = || Sheet {
@@ -493,16 +563,16 @@ impl Reader<'_> {
             .linked("slideMaster")
             .and_then(|p| Sheet::read(self.zip, &p))
             .unwrap_or_else(empty);
-        let theme = master
+        let theme_sheet = master
             .linked("theme")
-            .and_then(|p| text(self.zip, &p))
-            .unwrap_or_default();
+            .and_then(|p| Sheet::read(self.zip, &p))
+            .unwrap_or_else(empty);
         let documents = [&own, &layout, &master].map(|s| Document::parse(&s.xml));
         let [Ok(own_xml), Ok(layout_xml), Ok(master_xml)] = &documents else {
             return None;
         };
         let roots = [own_xml, layout_xml, master_xml].map(|d| d.root_element());
-        let theme = Theme::read(&theme, roots[2]);
+        let theme = Theme::read(&theme_sheet.xml, roots);
         let sheets = [&own, &layout, &master];
 
         let mut slide = Slide::text(1, "");
@@ -512,7 +582,7 @@ impl Reader<'_> {
         ));
         for (root, sheet) in roots.iter().zip(sheets) {
             if let Some(bg) = find(*root, "bg")
-                && self.background(bg, sheet, &theme, &mut slide)
+                && self.background(bg, sheet, &theme_sheet, &theme, &mut slide)
             {
                 break;
             }
@@ -532,52 +602,83 @@ impl Reader<'_> {
         Some(slide)
     }
 
-    fn background(&mut self, bg: Node, sheet: &Sheet, theme: &Theme, slide: &mut Slide) -> bool {
+    fn background(
+        &mut self,
+        bg: Node,
+        sheet: &Sheet,
+        theme_sheet: &Sheet,
+        theme: &Theme,
+        slide: &mut Slide,
+    ) -> bool {
         if let Some(reference) = child(bg, "bgRef") {
-            if let Some(color) = theme.color(reference) {
+            // One of the theme's own backgrounds, in the color given here.
+            let color = theme.color(reference);
+            let number = reference
+                .attribute("idx")
+                .and_then(|i| i.parse::<usize>().ok()?.checked_sub(1001));
+            let drawn = number.is_some_and(|number| {
+                Document::parse(&theme_sheet.xml).is_ok_and(|document| {
+                    find(document.root_element(), "bgFillStyleLst")
+                        .and_then(|list| list.children().filter(Node::is_element).nth(number))
+                        .is_some_and(|fill| {
+                            self.fill(fill, theme_sheet, &theme.with_own(color), slide)
+                        })
+                })
+            });
+            if !drawn && let Some(color) = color {
                 slide.fill = Some(Fill::Color(color));
             }
             return true;
         }
-        let Some(properties) = child(bg, "bgPr") else {
-            return false;
-        };
-        for inside in properties.children().filter(Node::is_element) {
-            match inside.tag_name().name() {
-                "solidFill" => {
-                    if let Some(color) = theme.color(inside) {
-                        slide.fill = Some(Fill::Color(color));
-                        return true;
-                    }
+        child(bg, "bgPr").is_some_and(|properties| {
+            properties
+                .children()
+                .filter(Node::is_element)
+                .any(|fill| self.fill(fill, sheet, theme, slide))
+        })
+    }
+
+    /// Fills the slide with a `solidFill`, `gradFill` or `blipFill`.
+    fn fill(&mut self, inside: Node, sheet: &Sheet, theme: &Theme, slide: &mut Slide) -> bool {
+        match inside.tag_name().name() {
+            "solidFill" => {
+                if let Some(color) = theme.color(inside) {
+                    slide.fill = Some(Fill::Color(color));
+                    return true;
                 }
-                "gradFill" => {
-                    let stops: Vec<Color> = inside
-                        .descendants()
-                        .filter(|n| n.tag_name().name() == "gs")
-                        .filter_map(|n| theme.color(n))
-                        .collect();
-                    if let (Some(from), Some(to)) = (stops.first(), stops.last()) {
-                        let angle = child(inside, "lin")
-                            .and_then(|n| n.attribute("ang")?.parse::<f32>().ok())
-                            .unwrap_or(5_400_000.0);
-                        slide.fill = Some(Fill::Gradient {
-                            from: *from,
-                            to: *to,
-                            // PowerPoint counts from left to right,
-                            // Lucerna from bottom to top.
-                            angle: (angle / 60_000.0 + 90.0) % 360.0,
-                        });
-                        return true;
-                    }
-                }
-                "blipFill" => {
-                    if let Some(path) = self.picture(inside, sheet) {
-                        slide.background = Some(MediaRef::once(path.to_string_lossy()));
-                        return true;
-                    }
-                }
-                _ => {}
             }
+            "gradFill" => {
+                if let Some((from, to)) = theme.blend(inside) {
+                    let angle = child(inside, "lin")
+                        .and_then(|n| n.attribute("ang")?.parse::<f32>().ok())
+                        .unwrap_or(5_400_000.0);
+                    slide.fill = Some(Fill::Gradient {
+                        from,
+                        to,
+                        // PowerPoint counts from left to right,
+                        // Lucerna from bottom to top.
+                        angle: (angle / 60_000.0 + 90.0) % 360.0,
+                    });
+                    return true;
+                }
+            }
+            "blipFill" => {
+                if let Some(path) = self.picture(inside, sheet) {
+                    if self.page.width > 0.99 && self.page.height > 0.99 {
+                        slide.background = Some(MediaRef::once(path.to_string_lossy()));
+                    } else {
+                        // Only as large as the page it was made for.
+                        let mut picture = Picture::new(path.to_string_lossy());
+                        picture.fit = PictureFit::Stretch;
+                        slide.fill = Some(Fill::Color(Color::BLACK));
+                        slide
+                            .elements
+                            .push(Element::new(ElementKind::Picture(picture), self.page));
+                    }
+                    return true;
+                }
+            }
+            _ => {}
         }
         false
     }
@@ -794,7 +895,7 @@ impl Reader<'_> {
                 };
                 slide.elements.push(Element::new(
                     ElementKind::Text(words),
-                    inset(place, body, self.width, self.height),
+                    inset(place, body, self.units()),
                 ));
             }
             y += heights[r] * bounds.height;
@@ -802,11 +903,12 @@ impl Reader<'_> {
     }
 
     fn rect(&self, place: Place, shift: Shift) -> Rect {
+        let (across, down) = self.units();
         Rect {
-            x: (shift.x + place.x * shift.scale_x) / self.width,
-            y: (shift.y + place.y * shift.scale_y) / self.height,
-            width: place.width * shift.scale_x / self.width,
-            height: place.height * shift.scale_y / self.height,
+            x: self.page.x + (shift.x + place.x * shift.scale_x) / across,
+            y: self.page.y + (shift.y + place.y * shift.scale_y) / down,
+            width: place.width * shift.scale_x / across,
+            height: place.height * shift.scale_y / down,
         }
     }
 
@@ -855,7 +957,7 @@ impl Reader<'_> {
                 slide
                     .elements
                     .push(Element::new(ElementKind::Picture(picture), bounds));
-            } else if let Some(shape) = self.outline(node, properties, theme) {
+            } else if let Some(shape) = self.outline(node, &chain, theme) {
                 let mut bounds = bounds;
                 // A line has no thickness of its own, but needs a box.
                 bounds.width = bounds.width.max(0.002);
@@ -913,7 +1015,7 @@ impl Reader<'_> {
                     .map_or(1.0, |s| s / 100_000.0);
             }
         }
-        let bounds = inset(bounds, body, self.width, self.height);
+        let bounds = inset(bounds, body, self.units());
         let words = self.words(body, look, shrink, theme);
         let mut words = words;
         words.style.valign = match anchor {
@@ -926,16 +1028,25 @@ impl Reader<'_> {
             .push(Element::new(ElementKind::Text(words), bounds));
     }
 
-    /// The shape itself, if it can be seen.
-    fn outline(&self, node: Node, properties: Node, theme: &Theme) -> Option<Shape> {
-        let geometry = child(properties, "prstGeom").and_then(|n| n.attribute("prst"));
+    /// The shape itself, if it can be seen. What the shape leaves out comes
+    /// from the placeholders it fills, before it in `chain`.
+    fn outline(&self, node: Node, chain: &[Node], theme: &Theme) -> Option<Shape> {
+        let given = |names: &[&str]| {
+            chain.iter().rev().find_map(|n| {
+                child(*n, "spPr")?
+                    .children()
+                    .find(|n| names.contains(&n.tag_name().name()))
+            })
+        };
+        let geometry = given(&["prstGeom"]).and_then(|n| n.attribute("prst"));
         let line = node.tag_name().name() == "cxnSp" || geometry == Some("line");
         let kind = match geometry {
             _ if line => ShapeKind::Line,
             Some("ellipse") => ShapeKind::Ellipse,
             Some(name) if name.starts_with("round") => ShapeKind::RoundedRectangle,
-            Some(_) => ShapeKind::Rectangle,
-            None => return None,
+            // Placeholders often don't say that they are rectangles, and
+            // shapes drawn by hand have no simpler outline.
+            _ => ShapeKind::Rectangle,
         };
         let style = child(node, "style");
         let from_style = |name: &str| {
@@ -944,16 +1055,15 @@ impl Reader<'_> {
                 .filter(|r| r.attribute("idx") != Some("0"))
                 .and_then(|r| theme.color(r))
         };
-        let fill = if child(properties, "noFill").is_some() {
-            None
-        } else if let Some(solid) = child(properties, "solidFill") {
-            theme.color(solid)
-        } else if let Some(stop) = child(properties, "gradFill").and_then(|g| find(g, "gs")) {
-            theme.color(stop)
-        } else {
-            from_style("fillRef")
+        let inside = given(&["noFill", "solidFill", "gradFill", "blipFill", "pattFill"]);
+        let fill = match inside.map(|n| (n, n.tag_name().name())) {
+            Some((n, "solidFill")) => theme.color(n),
+            Some((n, "gradFill")) => theme.blend(n).map(|b| b.0),
+            Some((n, "pattFill")) => child(n, "fgClr").and_then(|c| theme.color(c)),
+            Some(_) => None,
+            None => from_style("fillRef"),
         };
-        let edge = child(properties, "ln");
+        let edge = given(&["ln"]);
         let border = match edge {
             Some(ln) if child(ln, "noFill").is_some() => None,
             Some(ln) => child(ln, "solidFill")
@@ -971,14 +1081,14 @@ impl Reader<'_> {
             kind,
             fill: fill.filter(|_| !line),
             border,
-            border_width: thickness / self.height,
+            border_width: thickness / self.units().1,
             corner_radius: 0.03,
             opacity: 1.0,
         })
     }
 
     fn words(&self, body: Node, base: Look, shrink: f32, theme: &Theme) -> TextBox {
-        let size = |points: f32| points * shrink * 12_700.0 / self.height;
+        let size = |points: f32| points * shrink * 12_700.0 / self.units().1;
         let mut runs: Vec<(String, Look)> = Vec::new();
         let mut first: Option<Look> = None;
         let paragraphs: Vec<Node> = body
@@ -1055,7 +1165,7 @@ impl Reader<'_> {
 }
 
 /// PowerPoint keeps words a little away from their box's edges.
-fn inset(bounds: Rect, body: Node, width: f32, height: f32) -> Rect {
+fn inset(bounds: Rect, body: Node, (width, height): (f32, f32)) -> Rect {
     let properties = child(body, "bodyPr");
     let side = |name: &str, usual: f32| {
         properties
