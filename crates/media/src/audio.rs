@@ -78,14 +78,8 @@ fn device_channels(device: &gst::Device) -> u32 {
 
 fn monitor() -> Result<Vec<gst::Device>, OpenError> {
     crate::gst::init()?;
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Audio/Sink"), None);
-    monitor
-        .start()
-        .map_err(|_| OpenError("could not list audio devices".into()))?;
-    let devices = monitor.devices().into_iter().collect();
-    monitor.stop();
-    Ok(devices)
+    crate::gst::devices("Audio/Sink")
+        .ok_or_else(|| OpenError("could not list audio devices".into()))
 }
 
 fn device_id(device: &gst::Device) -> String {

@@ -39,18 +39,12 @@ pub fn cameras() -> Result<Vec<String>, OpenError> {
 /// Every camera with its name; two of a kind get numbers.
 fn devices() -> Result<Vec<(String, gst::Device)>, OpenError> {
     crate::gst::init()?;
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Video/Source"), None);
-    monitor
-        .start()
-        .map_err(|_| OpenError("could not list the cameras".into()))?;
-    let found: Vec<gst::Device> = monitor
-        .devices()
+    let found: Vec<gst::Device> = crate::gst::devices("Video/Source")
+        .ok_or_else(|| OpenError("could not list the cameras".into()))?
         .into_iter()
         // Screens are listed too on some systems.
         .filter(|d| !d.device_class().contains("Monitor"))
         .collect();
-    monitor.stop();
     let mut named: Vec<(String, gst::Device)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for device in found {

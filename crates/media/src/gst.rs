@@ -76,6 +76,35 @@ pub struct GstPlayer {
     bus_thread: Option<JoinHandle<()>>,
 }
 
+/// The devices of one kind, such as "Audio/Sink"; `None` if they can't be
+/// listed. Takes a moment.
+pub(crate) fn devices(class: &str) -> Option<Vec<gst::Device>> {
+    let monitor = gst::DeviceMonitor::new();
+    monitor.add_filter(Some(class), None);
+    monitor.start().ok()?;
+    // From 1.28 on it starts in a thread of its own. Until 1.28.3 the list
+    // isn't whole before it says it has started, and GStreamer crashes when
+    // it is stopped before that.
+    let (major, minor, ..) = gst::version();
+    if (major, minor) >= (1, 28) {
+        let bus = monitor.bus();
+        let until = Instant::now() + Duration::from_secs(5);
+        while let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(
+            until.saturating_duration_since(Instant::now()).as_millis() as u64,
+        )) {
+            if message
+                .structure()
+                .is_some_and(|s| s.name() == "GstMessageDeviceMonitorStarted")
+            {
+                break;
+            }
+        }
+    }
+    let devices = monitor.devices().into_iter().collect();
+    monitor.stop();
+    Some(devices)
+}
+
 /// Initialises GStreamer once. When the app ships GStreamer's plugins in a
 /// `gstreamer` folder beside it (the Windows test build), point GStreamer
 /// there before it loads anything.
