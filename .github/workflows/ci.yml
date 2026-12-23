@@ -1,16 +1,16 @@
 name: CI
 
+# Runs only for milestones: a version tag such as v0.2.0, or by hand from the
+# Actions page (Run workflow). Everyday changes are tested before they are
+# pushed.
 on:
-  # Branch pushes are covered by their pull request; running both doubled
-  # the Actions minutes.
   push:
-    branches: [main]
-  pull_request:
+    tags: ["v*"]
   workflow_dispatch:
 
 # A newer push to the same branch stops the older run.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
