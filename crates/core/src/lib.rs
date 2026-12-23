@@ -22,10 +22,13 @@ pub mod template;
 pub mod timer;
 
 pub use design::{
-    Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, Shape,
-    ShapeKind, TextBox, TextStyle, VAlign,
+    Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, Scroll,
+    Shape, ShapeKind, TextBox, TextStyle, VAlign,
 };
-pub use engine::{Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot, Overlay};
+pub use engine::{
+    Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot, Overlay, OverlayKind,
+    OverlayPlace,
+};
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,

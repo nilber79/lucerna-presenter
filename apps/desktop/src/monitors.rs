@@ -1,11 +1,12 @@
 //! The right side of Present: the operator view (the operator's own
 //! arrangement of what each output shows), the clear bar, and the
-//! Timers, Actions and Messages tabs.
+//! tabs under it.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
-use lucerna_core::Command;
+use lucerna_core::{Command, OverlayKind};
 
 use crate::{
+    arrange::{Arranged, hidden_note},
     docks::Dock,
     icons::icon,
     layout_view,
@@ -15,7 +16,7 @@ use crate::{
     present::tooltip_view,
     run_list::Ghost,
     slide, theme,
-    ui::{Field, SideTab, detail, float, icon_button, menu_row, tab, tab_row},
+    ui::{SideTab, detail, float, icon_button, menu_row, tab, tab_row},
 };
 
 /// What a box of the operator view shows.
@@ -402,10 +403,13 @@ impl OperatorWindow {
         let snapshot = self.live.read(cx).snapshot();
         let background = snapshot.background.is_some();
         let slide = snapshot.shows_slide();
-        let overlays = !snapshot.overlays.is_empty();
+        let has = |kind| snapshot.overlays.iter().any(|o| o.kind == kind);
+        let messages = has(OverlayKind::Message);
+        let overlays = has(OverlayKind::Design);
         let timers = self.timers.read(cx).any_on_screen();
         let music = self.music.read(cx).active();
-        let any = background || slide || overlays || timers || music || snapshot.blanked;
+        let any =
+            background || slide || messages || overlays || timers || music || snapshot.blanked;
         div()
             .flex_none()
             .flex()
@@ -430,14 +434,27 @@ impl OperatorWindow {
                 },
             ))
             .child(clear_button(
+                "clear-messages",
+                "message-square",
+                "Take every message off",
+                messages,
+                cx,
+                |this, cx| {
+                    this.live.update(cx, |l, cx| {
+                        l.apply(Command::ClearOverlays(OverlayKind::Message), cx)
+                    })
+                },
+            ))
+            .child(clear_button(
                 "clear-overlays",
                 "layers",
-                "Clear messages and logos",
+                "Take every overlay off",
                 overlays,
                 cx,
                 |this, cx| {
-                    this.live
-                        .update(cx, |l, cx| l.apply(Command::ClearOverlays, cx))
+                    this.live.update(cx, |l, cx| {
+                        l.apply(Command::ClearOverlays(OverlayKind::Design), cx)
+                    })
                 },
             ))
             .child(clear_button(
@@ -486,8 +503,8 @@ impl OperatorWindow {
                     })
                     .tooltip(|_, cx| {
                         tooltip_view(
-                            "Clear everything on every screen: slide, background, messages, timers \
-                             and music. Running actions stop too. Clocks and timers on stage \
+                            "Clear everything on every screen: slide, background, messages, \
+                             overlays, timers and music. Running actions stop too. Clocks and timers on stage \
                              keep going."
                                 .into(),
                             cx,
@@ -510,6 +527,7 @@ impl OperatorWindow {
             (SideTab::Timers, "timer", "Timers"),
             (SideTab::Actions, "zap", "Actions"),
             (SideTab::Messages, "message-square", "Messages"),
+            (SideTab::Overlays, "layers", "Overlays"),
         ] {
             tabs = tabs.child(
                 tab(format!("side-{name}"), Some(picture), name, chosen == which).on_click(
@@ -524,6 +542,7 @@ impl OperatorWindow {
             SideTab::Timers => (self.timer_rows(cx), Section::Timers),
             SideTab::Actions => (self.action_rows(cx), Section::Actions),
             SideTab::Messages => (self.message_rows(cx), Section::Messages),
+            SideTab::Overlays => (self.overlay_rows(cx), Section::Overlays),
         };
         div()
             .flex_1()
@@ -559,17 +578,19 @@ impl OperatorWindow {
 
     fn timer_rows(&self, cx: &mut Context<Self>) -> Div {
         let mut list = div().flex().flex_col();
-        for timer in self.timers.read(cx).list() {
+        let timers = self.timers.read(cx).list();
+        let hidden = timers.iter().filter(|t| t.hidden).count();
+        for (index, timer) in timers.into_iter().enumerate().filter(|(_, t)| !t.hidden) {
             let id = timer.id;
             let on = timer.on_screen;
-            list = list.child(
-                side_row(
-                    timer.name.clone(),
-                    timer.text.clone(),
-                    timer.running,
-                    timer.overtime,
-                )
-                .child(
+            let until = matches!(timer.kind, lucerna_core::TimerKind::Until(_));
+            let state = match (until, timer.off, timer.running) {
+                (true, true, _) => format!("{}, off", timer.text),
+                (true, false, false) => format!("{}, not counting now", timer.text),
+                _ => timer.text.clone(),
+            };
+            let row = side_row(timer.name.clone(), state, timer.running, timer.overtime)
+                .children((!until).then(|| {
                     icon_button(
                         format!("timer-reset-{id}"),
                         "skip-back",
@@ -579,8 +600,8 @@ impl OperatorWindow {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.timers.update(cx, |t, cx| t.reset(id, cx))
-                    })),
-                )
+                    }))
+                }))
                 .child(
                     icon_button(
                         format!("timer-screen-{id}"),
@@ -600,27 +621,35 @@ impl OperatorWindow {
                 .child(
                     icon_button(
                         format!("timer-run-{id}"),
-                        if timer.running { "pause" } else { "play" },
-                        if timer.running { "Pause" } else { "Start" },
+                        if timer.off { "play" } else { "pause" },
+                        match (until, timer.off) {
+                            (true, true) => "Turn it on",
+                            (true, false) => "Turn it off",
+                            (false, true) => "Start",
+                            (false, false) => "Pause",
+                        },
                         timer.running,
                         true,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
                     })),
-                ),
-            );
+                );
+            list = list.child(self.arranged(Arranged::Timers, index, &timer.name, row, cx));
         }
-        list
+        list.children(hidden_note(hidden))
     }
 
     fn action_rows(&self, cx: &mut Context<Self>) -> Div {
         let mut list = div().flex().flex_col();
         let sequences = self.sequences.read(cx);
+        let hidden = sequences.list().iter().filter(|s| s.hidden).count();
         let rows: Vec<_> = sequences
             .list()
             .iter()
-            .map(|s| {
+            .enumerate()
+            .filter(|(_, s)| !s.hidden)
+            .map(|(index, s)| {
                 let state = match (sequences.run_of(s.id), sequences.wait_left_ms(s.id)) {
                     (Some(_), Some(left)) => format!("Waiting {} s", left / 1000 + 1),
                     (Some(run), None) => {
@@ -645,110 +674,39 @@ impl OperatorWindow {
                     state,
                     sequences.run_of(s.id).is_some(),
                     held,
+                    index,
                 )
             })
             .collect();
-        if rows.is_empty() {
+        if rows.is_empty() && hidden == 0 {
             return list.child(detail("No actions yet.").py_2());
         }
-        for (id, name, state, running, held) in rows {
-            list = list.child(
-                side_row(name, state, running, false)
-                    .when(running, |d| {
-                        d.child(
-                            icon_button(format!("action-stop-{id}"), "square", "Stop", false, true)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.sequences.update(cx, |s, cx| s.stop(id, cx))
-                                })),
-                        )
-                    })
-                    .child(
-                        icon_button(
-                            format!("action-run-{id}"),
-                            "play",
-                            if held { "Go on" } else { "Run" },
-                            held,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.sequences
-                                .update(cx, |s, cx| if held { s.go(id, cx) } else { s.run(id, cx) })
-                        })),
-                    ),
-            );
-        }
-        list
-    }
-
-    fn message_rows(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = div().flex().flex_col();
-        let messages = self.settings.read(cx).get().messages.clone();
-        let shown: Vec<u32> = self
-            .live
-            .read(cx)
-            .snapshot()
-            .overlays
-            .iter()
-            .map(|o| o.id)
-            .collect();
-        if messages.is_empty() {
-            return list.child(detail("No messages yet.").py_2());
-        }
-        for message in messages {
-            let id = message.id;
-            let on = shown.contains(&id);
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(message.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .text_size(px(12.0))
-                                    .text_color(theme::mist())
-                                    .child(self.field(
-                                        Field::MessageText(id),
-                                        &message.text,
-                                        "Type the message",
-                                        cx,
-                                    )),
-                            ),
+        for (id, name, state, running, held, index) in rows {
+            let row = side_row(name.clone(), state, running, false)
+                .when(running, |d| {
+                    d.child(
+                        icon_button(format!("action-stop-{id}"), "square", "Stop", false, true)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.sequences.update(cx, |s, cx| s.stop(id, cx))
+                            })),
                     )
-                    .child(
-                        icon_button(
-                            format!("message-{id}"),
-                            if on { "eye-off" } else { "eye" },
-                            if on { "Take it off" } else { "Show it" },
-                            on,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if on {
-                                this.live
-                                    .update(cx, |l, cx| l.apply(Command::HideOverlay(id), cx));
-                            } else {
-                                crate::messages::show(&this.live, &this.settings, id, cx);
-                            }
-                            cx.notify();
-                        })),
-                    ),
-            );
+                })
+                .child(
+                    icon_button(
+                        format!("action-run-{id}"),
+                        "play",
+                        if held { "Go on" } else { "Run" },
+                        held,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sequences
+                            .update(cx, |s, cx| if held { s.go(id, cx) } else { s.run(id, cx) })
+                    })),
+                );
+            list = list.child(self.arranged(Arranged::Actions, index, &name, row, cx));
         }
-        list
+        list.children(hidden_note(hidden))
     }
 
     /// A small copy of what `output` shows, drawn from its layout at the
@@ -773,18 +731,14 @@ impl OperatorWindow {
         let screen = layout_view::screen_size(area, output.and_then(|o| o.resolution));
         let timers = self.timers.read(cx).list();
         // It moves as the output does.
-        let shows_slides = layout.boxes.iter().any(|b| {
-            matches!(
-                b.content,
-                lucerna_core::BoxContent::Slide | lucerna_core::BoxContent::OutputCopy(_)
-            )
-        });
+        let shows_slides = layout.shows_slides();
+        let id = output.map(|o| o.id);
         let motion = output.filter(|_| shows_slides).and_then(|o| {
             let mut followers = self.previews.borrow_mut();
             let follower = followers.entry(o.id).or_default();
             follower.follow(&snapshot, &backdrop, o.fade_ms, cx)
         });
-        if motion.is_some() {
+        if motion.is_some() || layout_view::scrolls(&layout, &snapshot, id) {
             self.previews_moving.set(true);
         }
         div()
@@ -802,6 +756,8 @@ impl OperatorWindow {
                     timers: &timers,
                     outputs: &outputs,
                     motion: motion.as_ref(),
+                    output: id,
+                    moving: true,
                 },
                 screen,
             ))

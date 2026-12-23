@@ -9,8 +9,8 @@ use gpui::{
 };
 use lucerna_core::{
     AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
-    ListKind, MediaRef, Picture, PictureFit, Rect, RunFormat, Shape, ShapeKind, Slide, Slot,
-    TextBox, TextStyle, VAlign, WORDS,
+    ListKind, MediaRef, Picture, PictureFit, Rect, RunFormat, Scroll, Shape, ShapeKind, Slide,
+    Slot, TextBox, TextStyle, VAlign, WORDS,
 };
 
 use crate::{
@@ -175,6 +175,7 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
         Some(BoxContent::AudienceStatus) => "Whether the screens are clear".into(),
         Some(BoxContent::Timers) => "All running timers".into(),
         Some(BoxContent::ScreenTimers) => "Timers on screen".into(),
+        Some(BoxContent::Message) => "Messages to this screen".into(),
         Some(BoxContent::Timer(id)) => this
             .timers
             .read(cx)
@@ -285,9 +286,19 @@ fn add_tool(id: &'static str, icon_name: &'static str, label: &'static str) -> S
 }
 
 impl OperatorWindow {
-    /// Whether a stage layout is being designed.
-    fn designing_layout(&self, cx: &gpui::App) -> bool {
-        self.benching && matches!(self.work().read(cx).bench(), Some(Bench::Layout(_)))
+    /// Whether a layout or overlay is being designed, whose boxes can show
+    /// timers, the clock and so on.
+    pub(crate) fn designing_layout(&self, cx: &gpui::App) -> bool {
+        self.benching
+            && matches!(
+                self.work().read(cx).bench(),
+                Some(Bench::Layout(_) | Bench::Overlay(_))
+            )
+    }
+
+    /// Whether an overlay is being designed. It has no background.
+    pub(crate) fn designing_overlay(&self, cx: &gpui::App) -> bool {
+        self.benching && matches!(self.work().read(cx).bench(), Some(Bench::Overlay(_)))
     }
 
     /// Whether one design is being edited, without a strip of slides.
@@ -295,7 +306,7 @@ impl OperatorWindow {
         self.benching
             && matches!(
                 self.work().read(cx).bench(),
-                Some(Bench::Layout(_) | Bench::Template(_))
+                Some(Bench::Layout(_) | Bench::Template(_) | Bench::Overlay(_))
             )
     }
 
@@ -1480,6 +1491,16 @@ impl OperatorWindow {
                     ),
             );
         }
+        if self.designing_overlay(cx) {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_4()
+                .py_3()
+                .child(heading("Layers"))
+                .child(list);
+        }
         let (icon_name, about, name) = match (&s.background, s.fill) {
             (Some(media), _) if crate::media::is_image(&media.path) => {
                 ("image", "Background picture", file_name(&media.path))
@@ -1651,6 +1672,7 @@ impl OperatorWindow {
             Some(BoxContent::AudienceStatus),
             Some(BoxContent::Clock),
             Some(BoxContent::Timers),
+            Some(BoxContent::Message),
         ];
         sources.extend(
             self.timers
@@ -1832,6 +1854,51 @@ impl OperatorWindow {
                 ),
             )
             .child(line(
+                "Scroll",
+                self.dropdown(
+                    "text-scroll",
+                    match st.scroll {
+                        None => "No",
+                        Some(s) if s.up => "Up",
+                        Some(_) => "To the left",
+                    },
+                    128.0,
+                    [
+                        ("No", None),
+                        ("To the left", Some(false)),
+                        ("Up", Some(true)),
+                    ]
+                    .into_iter()
+                    .map(|(name, up)| {
+                        choice(name, move |this: &mut Self, _, cx| {
+                            this.edit_text(cx, |t| {
+                                let speed = t.style.scroll.map_or(0.1, |s| s.speed);
+                                t.style.scroll = up.map(|up| Scroll { up, speed });
+                            })
+                        })
+                    })
+                    .collect(),
+                    cx,
+                ),
+            ))
+            .children(st.scroll.map(|scroll| {
+                line(
+                    "Speed",
+                    stepper(
+                        "scroll-speed",
+                        format!("{:.0}", scroll.speed * 50.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_text(cx, |t| {
+                                if let Some(s) = &mut t.style.scroll {
+                                    s.speed = (s.speed + by as f32 * 0.02).clamp(0.02, 1.0);
+                                }
+                            })
+                        },
+                    ),
+                )
+            }))
+            .child(line(
                 "Line spacing",
                 stepper(
                     "line-spacing",
@@ -1971,6 +2038,12 @@ impl OperatorWindow {
 
     /// What is behind everything: a color or blend, and a video or picture.
     fn background_settings(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
+        if self.designing_overlay(cx) {
+            return part().child(detail(
+                "What is under the overlay shows wherever it has nothing. Click a box to change it, \
+                 or add one from the toolbar.",
+            ));
+        }
         let color = match s.fill {
             Some(Fill::Color(c)) => Some(c),
             _ => None,

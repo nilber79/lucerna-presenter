@@ -104,6 +104,11 @@ impl Music {
         self.running.is_some()
     }
 
+    /// The file of the song that plays.
+    pub fn song(&self) -> Option<&str> {
+        self.running.as_ref()?.list.current()
+    }
+
     /// Why the last song could not play.
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()

@@ -82,6 +82,9 @@ pub struct Settings {
     pub shortcuts: Vec<ShortcutSetting>,
     /// Messages the operator can show over the slides.
     pub messages: Vec<MessageSetting>,
+    /// Designs shown over the slides or the stage; each is a file in the
+    /// library with the same name.
+    pub overlays: Vec<OverlaySetting>,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
@@ -125,6 +128,9 @@ pub struct SequenceSetting {
     /// What runs it besides a click.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<TriggerSetting>,
+    /// Left out of Present.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// Something that runs an action by itself: "time" (`a` seconds after
@@ -273,6 +279,39 @@ pub struct MessageSetting {
     pub template: Option<String>,
     /// Seconds until it goes away by itself; 0 stays until taken off.
     pub hide_after: u32,
+    /// Left out of Present.
+    pub hidden: bool,
+    /// Which screens it is on.
+    pub place: PlaceSetting,
+}
+
+/// Which screens a message or overlay is on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceSetting {
+    /// Over the slides, wherever they show.
+    #[default]
+    Audience,
+    /// On outputs that show a stage layout.
+    Stage,
+    /// On these outputs, by id.
+    Outputs(Vec<u32>),
+}
+
+/// A design shown over the slides or the stage.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OverlaySetting {
+    /// Stable id.
+    pub id: u32,
+    /// Its name, and its design's file name.
+    pub name: String,
+    /// Which screens it is on.
+    pub place: PlaceSetting,
+    /// Seconds until it goes away by itself; 0 stays until taken off.
+    pub hide_after: u32,
+    /// Left out of Present.
+    pub hidden: bool,
 }
 
 /// One timer.
@@ -288,6 +327,15 @@ pub struct TimerSetting {
     /// midnight. Count up: unused.
     #[serde(default)]
     pub seconds: u32,
+    /// Until: the days it counts, as bits from Monday; 0 is every day.
+    #[serde(default)]
+    pub days: u8,
+    /// Until: switched off.
+    #[serde(default)]
+    pub off: bool,
+    /// Left out of Present.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// One output: a window on a display showing the audience or stage view.
@@ -438,6 +486,7 @@ impl Default for Settings {
             variables: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
+            overlays: Vec::new(),
             shortcuts: Vec::new(),
             displays: Vec::new(),
             looks: Vec::new(),

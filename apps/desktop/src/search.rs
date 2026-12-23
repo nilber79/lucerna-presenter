@@ -227,6 +227,22 @@ impl OperatorWindow {
         );
         out.extend(
             settings
+                .overlays
+                .iter()
+                .filter(|o| fits(&o.name))
+                .take(EACH)
+                .map(|o| {
+                    step(
+                        "Overlays",
+                        "layers",
+                        o.name.clone(),
+                        "Show",
+                        Step::OverlayOn(o.id, true),
+                    )
+                }),
+        );
+        out.extend(
+            settings
                 .looks
                 .iter()
                 .filter(|l| fits(&l.name))

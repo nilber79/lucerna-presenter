@@ -2,7 +2,7 @@
 //! the operator picks, with stills.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -17,9 +17,10 @@ use lucerna_core::{MediaRef, PictureFilter};
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
 use crate::{
+    icons::icon,
     operator::OperatorWindow,
     theme,
-    ui::{Field, context_row, heading, push_button},
+    ui::{Field, context_row, heading, icon_button, push_button, search_box},
 };
 
 /// File types the library lists besides sound: videos, then pictures.
@@ -40,7 +41,8 @@ const FOLDER_WIDTH: f32 = 260.0;
 /// A file's still, as far as it has got.
 enum Still {
     Making,
-    Ready(Arc<RenderImage>, Option<Duration>),
+    /// The picture, which sound has none of, and the length.
+    Ready(Option<Arc<RenderImage>>, Option<Duration>),
     Failed,
 }
 
@@ -57,8 +59,8 @@ struct MediaGhost(Option<Arc<RenderImage>>, String);
 impl gpui::Render for MediaGhost {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
         let mut card = div()
-            .w(px(PICK_WIDTH))
-            .h(px(PICK_WIDTH * 9.0 / 16.0))
+            .w(px(GHOST_WIDTH))
+            .h(px(GHOST_WIDTH * 9.0 / 16.0))
             .rounded_sm()
             .overflow_hidden()
             .border_2()
@@ -74,8 +76,8 @@ impl gpui::Render for MediaGhost {
         card = match &self.0 {
             Some(image) => card.child(
                 img(image.clone())
-                    .w(px(PICK_WIDTH))
-                    .h(px(PICK_WIDTH * 9.0 / 16.0))
+                    .w(px(GHOST_WIDTH))
+                    .h(px(GHOST_WIDTH * 9.0 / 16.0))
                     .object_fit(ObjectFit::Cover),
             ),
             None => card.child(self.1.clone()),
@@ -84,13 +86,15 @@ impl gpui::Render for MediaGhost {
     }
 }
 
-/// Width of a card in Prepare's media picker.
-const PICK_WIDTH: f32 = 160.0;
+/// Width of the picture that follows the pointer while media is dragged.
+const GHOST_WIDTH: f32 = 160.0;
 
 /// The media library's state: which folder and file are chosen, and the
 /// stills made so far.
 pub struct MediaLibrary {
     folder: usize,
+    /// The folders open in Prepare's picker, by their place.
+    open: HashSet<usize>,
     selected: Option<PathBuf>,
     looping: bool,
     files: HashMap<PathBuf, Vec<PathBuf>>,
@@ -108,6 +112,7 @@ impl MediaLibrary {
     pub fn new() -> Self {
         MediaLibrary {
             folder: 0,
+            open: HashSet::from([0]),
             selected: None,
             looping: true,
             files: HashMap::new(),
@@ -152,7 +157,7 @@ impl MediaLibrary {
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
         match self.still(path, cx) {
-            Some(Still::Ready(image, _)) => Some(image.clone()),
+            Some(Still::Ready(image, _)) => image.clone(),
             _ => None,
         }
     }
@@ -224,6 +229,20 @@ impl MediaLibrary {
         cx.notify();
     }
 
+    /// Opens a folder in Prepare's picker, or closes it.
+    fn toggle_folder(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.open.remove(&index) {
+            self.open.insert(index);
+            if index == LIVE {
+                self.list_cameras(cx);
+            }
+            if index == WEB && crate::web_pages::check_needed() {
+                lucerna_media::check_account();
+            }
+        }
+        cx.notify();
+    }
+
     /// Forgets the chosen file.
     pub(crate) fn deselect(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
@@ -247,15 +266,14 @@ impl MediaLibrary {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 let still = match result {
-                    Some((width, height, bgra, duration)) => {
-                        match RgbaImage::from_raw(width, height, bgra) {
-                            Some(buffer) => Still::Ready(
-                                Arc::new(RenderImage::new([Frame::new(buffer)])),
-                                duration,
-                            ),
-                            None => Still::Failed,
-                        }
-                    }
+                    Some((picture, duration)) => Still::Ready(
+                        picture
+                            .and_then(|(width, height, bgra)| {
+                                RgbaImage::from_raw(width, height, bgra)
+                            })
+                            .map(|buffer| Arc::new(RenderImage::new([Frame::new(buffer)]))),
+                        duration,
+                    ),
                     None => Still::Failed,
                 };
                 this.stills.insert(path, still);
@@ -268,55 +286,208 @@ impl MediaLibrary {
     }
 }
 
+/// How media shows where it is listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// In Prepare: drag it onto a slide.
+    Drag,
+    /// In the Library: click it to choose what to do with it.
+    Choose,
+}
+
 impl OperatorWindow {
-    /// Prepare's media picker: the library's folders and files, to drag
-    /// onto a slide.
+    /// Prepare's media: the library's folders, each opening in place, with
+    /// files to drag onto a slide.
     pub(crate) fn media_picker(&self, hint: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let folders = self.settings.read(cx).get().media_folders.clone();
-        let library = self.media_library.clone();
-        let (folder_index, files) = self.open_media(&folders, cx);
-        let (live, web) = (folder_index == LIVE, folder_index == WEB);
-        let mut chips = div().flex().flex_wrap().gap_1();
-        for (index, path) in folders.iter().enumerate() {
-            let on = index == folder_index;
-            chips = chips.child(
+        let query = self.show_search.read(cx).text().trim().to_lowercase();
+        let open = self.media_library.read(cx).open.clone();
+        let places = folders
+            .iter()
+            .enumerate()
+            .map(|(n, f)| (n, "folder", folder_name(f)))
+            .chain([
+                (LIVE, "camera", "Cameras and screens".to_string()),
+                (WEB, "globe", "Web pages".to_string()),
+            ]);
+        let mut list = div().flex().flex_col().gap(px(2.0));
+        let mut found = false;
+        for (place, picture, name) in places {
+            let files = found_in(self.media_in(place, &folders, cx), &query);
+            // Searching looks in every folder, and shows those with a find.
+            if !query.is_empty() && files.is_empty() {
+                continue;
+            }
+            found = true;
+            let on = open.contains(&place) || !query.is_empty();
+            let count = files.len();
+            list = list.child(
                 div()
-                    .id(ElementId::Name(format!("pick-folder-{index}").into()))
+                    .id(ElementId::Name(format!("pick-folder-{place}").into()))
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .px_2()
-                    .py(px(3.0))
+                    .h(px(36.0))
                     .rounded_md()
-                    .border_1()
-                    .border_color(if on {
-                        theme::preview_blue()
-                    } else {
-                        theme::line_strong()
-                    })
-                    .text_size(px(12.0))
-                    .text_color(if on {
-                        theme::soft_white()
-                    } else {
-                        theme::mist()
-                    })
                     .cursor_pointer()
+                    .hover(|s| s.bg(theme::raised()))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.media_library.update(cx, |l, cx| {
-                            l.open_folder(index, cx);
-                        });
+                        this.media_library
+                            .update(cx, |l, cx| l.toggle_folder(place, cx));
                     }))
-                    .child(folder_name(path)),
+                    .child(icon(
+                        if on { "chevron-down" } else { "chevron-right" },
+                        14.0,
+                        theme::mist(),
+                    ))
+                    .child(icon(
+                        if on && picture == "folder" {
+                            "folder-open"
+                        } else {
+                            picture
+                        },
+                        17.0,
+                        theme::mist(),
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(name),
+                    )
+                    .child(crate::ui::detail(format!("{count}")).flex_none()),
+            );
+            if on {
+                let inside = if files.is_empty() {
+                    crate::ui::detail(match place {
+                        LIVE => NO_LIVE,
+                        WEB => "No web pages yet. Add them in Library, Media.",
+                        _ => "No videos, pictures or sound files in this folder.",
+                    })
+                } else {
+                    self.media_files(&files, &format!("pick-{place}"), Use::Drag, cx)
+                };
+                list = list.child(inside.pl_4().pb_2());
+            }
+        }
+        if folders.is_empty() && query.is_empty() {
+            list = list
+                .child(crate::ui::detail("No media folders yet. Add one in Library, Media.").p_2());
+        } else if !found {
+            list = list.child(crate::ui::detail("Nothing matches.").p_2());
+        }
+        div()
+            .id("media-picker")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(search_box(&self.show_search).flex_1())
+                    .child(self.media_look(cx))
+                    .child(crate::present::info("media-picker-info", hint)),
+            )
+            .child(
+                div()
+                    .id("media-picker-list")
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
+    }
+
+    /// Tiles or a list, for media everywhere.
+    fn media_look(&self, cx: &mut Context<Self>) -> Div {
+        let as_list = self.settings.read(cx).get().media_as_list;
+        let mut row = div().flex().flex_none();
+        for (id, picture, tip, list) in [
+            ("media-tiles", "layout-grid", "Show pictures", false),
+            ("media-list", "list", "Show a list with lengths", true),
+        ] {
+            row = row.child(
+                icon_button(id, picture, tip, as_list == list, true)
+                    .size(px(30.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings
+                            .update(cx, |s, cx| s.update(|s| s.media_as_list = list, cx));
+                        cx.notify();
+                    })),
             );
         }
-        let mut grid = div().flex().flex_wrap().gap_2();
-        for (index, path) in files.iter().enumerate() {
-            let image = library.update(cx, |l, cx| l.still_image(path, cx));
-            let name = file_name(path);
+        row
+    }
+
+    /// `files` as tiles or as a list.
+    fn media_files(
+        &self,
+        files: &[PathBuf],
+        id: &str,
+        purpose: Use,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let as_list = self.settings.read(cx).get().media_as_list;
+        let library = self.media_library.clone();
+        let selected = library.read(cx).selected.clone();
+        let mut all = if as_list {
+            div().flex().flex_col()
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(if purpose == Use::Drag { 8.0 } else { 12.0 }))
+        };
+        if as_list && purpose == Use::Choose {
+            all = all.child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .px_2()
+                    .pb_1()
+                    .border_b_1()
+                    .border_color(theme::line())
+                    .child(div().w(px(56.0)).flex_none())
+                    .child(heading("Name").flex_1())
+                    .child(heading("Kind").w(px(90.0)).flex_none())
+                    .child(heading("Length").w(px(64.0)).flex_none().text_right()),
+            );
+        }
+        for (n, path) in files.iter().enumerate() {
+            let (image, duration, failed) = library.update(cx, |l, cx| match l.still(path, cx) {
+                Some(Still::Ready(image, duration)) => (image.clone(), *duration, false),
+                Some(Still::Failed) => (None, None, true),
+                _ => (None, None, false),
+            });
+            let on = purpose == Use::Choose && selected.as_deref() == Some(path.as_path());
+            let width = match (as_list, purpose) {
+                (true, _) => 56.0,
+                // Two beside each other in the dock.
+                (false, Use::Drag) => {
+                    ((self.dock_width(crate::docks::Dock::PrepareLeft, cx) - 54.0) / 2.0 - 12.0)
+                        .floor()
+                        .max(110.0)
+                }
+                (false, Use::Choose) => CARD_WIDTH,
+            };
+            let height = width * 9.0 / 16.0;
             let drag = MediaDrag {
                 path: path.clone(),
                 image: image.clone(),
             };
-            let thumb = div()
-                .w(px(PICK_WIDTH))
-                .h(px(PICK_WIDTH * 9.0 / 16.0))
+            let still = div()
+                .w(px(width))
+                .h(px(height))
+                .flex_none()
                 .rounded_sm()
                 .overflow_hidden()
                 .bg(theme::output_black())
@@ -328,72 +499,144 @@ impl OperatorWindow {
                 .map(|d| match image {
                     Some(image) => d.child(
                         img(image)
-                            .w(px(PICK_WIDTH))
-                            .h(px(PICK_WIDTH * 9.0 / 16.0))
+                            .w(px(width))
+                            .h(px(height))
                             .object_fit(ObjectFit::Contain),
                     ),
-                    None => d.child(waiting(path)),
+                    None if failed && !is_live(path) && !is_web(path) && !is_sound(path) => {
+                        d.child(if as_list { "" } else { "No picture" })
+                    }
+                    None => d.child(waiting(path, if as_list { 18.0 } else { 28.0 })),
                 });
-            grid = grid.child(
-                div()
-                    .id(ElementId::Name(format!("pick-file-{index}").into()))
-                    .w(px(PICK_WIDTH))
+            let name = self
+                .name_in_list(
+                    &Field::WebPageName(path.to_string_lossy().into_owned()),
+                    &file_name(path),
+                )
+                .flex_1()
+                .min_w_0();
+            let time = duration.map(length).unwrap_or_default();
+            let card = div()
+                .id(ElementId::Name(format!("{id}-file-{n}").into()))
+                .rounded_md()
+                .text_size(px(12.0));
+            let card = if as_list {
+                card.w_full()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_2()
+                    .py(px(3.0))
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| d.hover(|s| s.bg(theme::raised())))
+                    .child(still)
+                    .child(name)
+                    .when(purpose == Use::Choose, |d| {
+                        d.child(
+                            div()
+                                .w(px(90.0))
+                                .flex_none()
+                                .text_color(theme::mist())
+                                .child(kind(path)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .when(purpose == Use::Choose, |d| d.w(px(64.0)))
+                            .flex_none()
+                            .text_right()
+                            .text_color(theme::mist())
+                            .child(time),
+                    )
+            } else {
+                card.w(px(width + 12.0))
+                    .p(px(5.0))
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .cursor_grab()
-                    .on_drag(drag, |drag, _, _, cx| {
-                        let name = file_name(&drag.path);
-                        let image = drag.image.clone();
-                        cx.new(|_| MediaGhost(image, name))
+                    .border_1()
+                    .border_color(if on {
+                        theme::preview_blue()
+                    } else if purpose == Use::Choose {
+                        theme::line()
+                    } else {
+                        gpui::transparent_black()
                     })
-                    .child(thumb)
+                    .hover(|s| s.border_color(theme::mist()))
+                    .bg(theme::deep_navy())
+                    .child(still)
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(theme::mist())
-                            .truncate()
-                            .child(name),
-                    ),
-            );
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .child(name)
+                            .child(div().text_color(theme::mist()).child(time)),
+                    )
+            };
+            all = all.child(match purpose {
+                Use::Drag => {
+                    let full = file_name(path);
+                    card.cursor_grab()
+                        .tooltip(move |_, cx| crate::present::tooltip_view(full.clone(), cx))
+                        .on_drag(drag, |drag, _, _, cx| {
+                            let name = file_name(&drag.path);
+                            let image = drag.image.clone();
+                            cx.new(|_| MediaGhost(image, name))
+                        })
+                }
+                Use::Choose => {
+                    let picked = path.clone();
+                    card.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let picked = picked.clone();
+                            this.media_library.update(cx, |l, cx| {
+                                l.selected = Some(picked);
+                                cx.notify();
+                            });
+                        }))
+                        .when(is_web(path), |d| {
+                            let path = path.to_string_lossy().into_owned();
+                            d.on_mouse_down(
+                                gpui::MouseButton::Right,
+                                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                    this.web_page_menu(&path, e.position, cx)
+                                }),
+                            )
+                        })
+                }
+            });
         }
-        chips = chips.child({
-            let library = library.clone();
-            crate::ui::pill("pick-live", "Cameras and screens", live)
-                .on_click(move |_, _, cx| library.update(cx, |l, cx| l.open_folder(LIVE, cx)))
-        });
-        chips = chips.child({
-            let library = library.clone();
-            crate::ui::pill("pick-web", "Web pages", web)
-                .on_click(move |_, _, cx| library.update(cx, |l, cx| l.open_folder(WEB, cx)))
-        });
-        let body = if live && files.is_empty() {
-            crate::ui::detail(NO_LIVE)
-        } else if web && files.is_empty() {
-            crate::ui::detail("No web pages yet. Add them in Library, Media.")
-        } else if live || web {
-            grid
-        } else if folders.is_empty() {
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child("No media folders yet. Add one in Library, Media.")
-        } else if files.is_empty() {
-            div()
-                .text_size(px(12.0))
-                .text_color(theme::mist())
-                .child("No videos, pictures or sound files in this folder.")
-        } else {
-            grid
-        };
-        div()
-            .id("media-picker")
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(chips.child(crate::present::info("media-picker-info", hint).my(px(4.0))))
-            .child(body)
+        all
     }
+}
+
+/// What kind of media `path` is, for the list.
+fn kind(path: &Path) -> &'static str {
+    let text = path.to_string_lossy();
+    if text.starts_with(lucerna_media::CAMERA) {
+        "Camera"
+    } else if is_live(path) {
+        "Screen"
+    } else if lucerna_media::is_lyric_video(&text) {
+        "Lyric video"
+    } else if is_web(path) {
+        "Web page"
+    } else if is_sound(path) {
+        "Sound"
+    } else if crate::media::is_image(&text) {
+        "Picture"
+    } else {
+        "Video"
+    }
+}
+
+/// The files whose names have `query` in them.
+fn found_in(files: Vec<PathBuf>, query: &str) -> Vec<PathBuf> {
+    files
+        .into_iter()
+        .filter(|f| query.is_empty() || file_name(f).to_lowercase().contains(query))
+        .collect()
 }
 
 /// What the cameras and screens page says with nothing on it.
@@ -402,42 +645,54 @@ const NO_LIVE: &str = "No cameras found. Plug one in and click Look again.";
 impl OperatorWindow {
     /// The place of the open media folder, and what is in it.
     fn open_media(&self, folders: &[PathBuf], cx: &mut Context<Self>) -> (usize, Vec<PathBuf>) {
-        let index = self.media_library.read(cx).folder;
-        if index == LIVE {
-            let cameras = self.media_library.read(cx).cameras.clone();
-            let screens = self.outputs.read(cx).displays();
-            let files = cameras
-                .iter()
-                .map(|name| format!("{}{name}", lucerna_media::CAMERA))
-                .chain(
-                    screens
-                        .iter()
-                        .map(|d| format!("{}{}#{}", crate::media::SCREEN, d.key, d.name)),
-                )
+        let place = match self.media_library.read(cx).folder {
+            place @ (LIVE | WEB) => place,
+            index => index.min(folders.len().saturating_sub(1)),
+        };
+        (place, self.media_in(place, folders, cx))
+    }
+
+    /// What is in the media folder at `place`.
+    fn media_in(&self, place: usize, folders: &[PathBuf], cx: &mut Context<Self>) -> Vec<PathBuf> {
+        match place {
+            LIVE => {
+                let cameras = self.media_library.read(cx).cameras.clone();
+                let screens = self.outputs.read(cx).displays();
+                cameras
+                    .iter()
+                    .map(|name| format!("{}{name}", lucerna_media::CAMERA))
+                    .chain(
+                        screens
+                            .iter()
+                            .map(|d| format!("{}{}#{}", crate::media::SCREEN, d.key, d.name)),
+                    )
+                    .map(PathBuf::from)
+                    .collect()
+            }
+            WEB => self
+                .web_addresses(cx)
+                .into_iter()
                 .map(PathBuf::from)
-                .collect();
-            return (LIVE, files);
+                .collect(),
+            _ => folders
+                .get(place)
+                .map(|f| self.media_library.update(cx, |l, _| l.files(f)))
+                .unwrap_or_default(),
         }
-        if index == WEB {
-            let pages = self.web_addresses(cx);
-            return (WEB, pages.into_iter().map(PathBuf::from).collect());
-        }
-        let index = index.min(folders.len().saturating_sub(1));
-        let files = folders
-            .get(index)
-            .map(|f| self.media_library.update(cx, |l, _| l.files(f)))
-            .unwrap_or_default();
-        (index, files)
     }
 }
 
-/// A small picture of a video or image file, as BGRA pixels for GPUI, with
-/// the video's length.
-type StillPixels = (u32, u32, Vec<u8>, Option<Duration>);
+/// A small picture's width, height and BGRA pixels, as GPUI wants them.
+type StillPixels = (u32, u32, Vec<u8>);
 
-fn make_still(path: &Path) -> Option<StillPixels> {
-    if is_sound(path) || is_live(path) || is_web(path) {
+/// A small picture of a video or image file, and the length of a video or
+/// sound file.
+fn make_still(path: &Path) -> Option<(Option<StillPixels>, Option<Duration>)> {
+    if is_live(path) || is_web(path) {
         return None;
+    }
+    if is_sound(path) {
+        return Some((None, lucerna_media::length(&path.to_string_lossy())));
     }
     if crate::media::is_image(&path.to_string_lossy()) {
         let picture = image::open(path).ok()?;
@@ -447,10 +702,10 @@ fn make_still(path: &Path) -> Option<StillPixels> {
         for pixel in bgra.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
-        return Some((width, height, bgra, None));
+        return Some((Some((width, height, bgra)), None));
     }
     let t = lucerna_media::thumbnail(&path.to_string_lossy(), STILL_WIDTH).ok()?;
-    Some((t.width, t.height, t.bgra, t.duration))
+    Some((Some((t.width, t.height, t.bgra)), t.duration))
 }
 
 /// The video, picture and sound files directly in `folder`, by name.
@@ -477,10 +732,10 @@ fn is_sound(path: &Path) -> bool {
 }
 
 /// What stands where a still will be, or what sound files show.
-fn waiting(path: &Path) -> gpui::AnyElement {
+fn waiting(path: &Path, size: f32) -> gpui::AnyElement {
     if is_sound(path) || is_live(path) || is_web(path) {
         let name = crate::background_bar::file_icon(&path.to_string_lossy());
-        crate::icons::icon(name, 28.0, theme::mist()).into_any_element()
+        icon(name, size, theme::mist()).into_any_element()
     } else {
         "\u{2026}".into_any_element()
     }
@@ -610,7 +865,7 @@ impl OperatorWindow {
                     ),
             );
         }
-        let source = |id: &'static str, place, icon, label: &'static str| {
+        let source = |id: &'static str, place, picture, label: &'static str| {
             let on = selected == place;
             div()
                 .id(id)
@@ -632,7 +887,7 @@ impl OperatorWindow {
                     this.media_library
                         .update(cx, |l, cx| l.open_folder(place, cx));
                 }))
-                .child(crate::icons::icon(icon, 16.0, theme::mist()))
+                .child(crate::icons::icon(picture, 16.0, theme::mist()))
                 .child(label)
         };
         let sources = div()
@@ -706,96 +961,12 @@ impl OperatorWindow {
         files: &[PathBuf],
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let library = self.media_library.clone();
-        let selected = library.read(cx).selected.clone();
-        let place = library.read(cx).folder;
+        let place = self.media_library.read(cx).folder;
         let (live, web) = (place == LIVE, place == WEB);
-        let mut grid = div().flex().flex_wrap().gap_3();
-        for (index, path) in files.iter().enumerate() {
-            let (image, duration, failed) = library.update(cx, |l, cx| match l.still(path, cx) {
-                Some(Still::Ready(image, duration)) => (Some(image.clone()), *duration, false),
-                Some(Still::Failed) => (None, None, true),
-                _ => (None, None, false),
-            });
-            let on = selected.as_deref() == Some(path.as_path());
-            let picked = path.clone();
-            let thumb = div()
-                .w(px(CARD_WIDTH))
-                .h(px(CARD_WIDTH * 9.0 / 16.0))
-                .rounded_sm()
-                .overflow_hidden()
-                .bg(theme::output_black())
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(12.0))
-                .text_color(theme::slate())
-                .map(|d| match image {
-                    Some(image) => d.child(
-                        img(image)
-                            .w(px(CARD_WIDTH))
-                            .h(px(CARD_WIDTH * 9.0 / 16.0))
-                            .object_fit(ObjectFit::Contain),
-                    ),
-                    None if failed && !is_sound(path) && !is_live(path) && !is_web(path) => {
-                        d.child("No picture")
-                    }
-                    None => d.child(waiting(path)),
-                });
-            grid = grid.child(
-                div()
-                    .id(ElementId::Name(format!("media-file-{index}").into()))
-                    .w(px(CARD_WIDTH + 12.0))
-                    .p(px(5.0))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(if on {
-                        theme::preview_blue()
-                    } else {
-                        theme::line()
-                    })
-                    .bg(theme::deep_navy())
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let picked = picked.clone();
-                        this.media_library.update(cx, |l, cx| {
-                            l.selected = Some(picked);
-                            cx.notify();
-                        });
-                    }))
-                    .when(is_web(path), |d| {
-                        let path = path.to_string_lossy().into_owned();
-                        d.on_mouse_down(
-                            gpui::MouseButton::Right,
-                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                                this.web_page_menu(&path, e.position, cx)
-                            }),
-                        )
-                    })
-                    .child(thumb)
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .gap_2()
-                            .text_size(px(12.0))
-                            .child(
-                                self.name_in_list(
-                                    &Field::WebPageName(path.to_string_lossy().into_owned()),
-                                    &file_name(path),
-                                )
-                                .flex_1()
-                                .min_w_0(),
-                            )
-                            .children(
-                                duration.map(|d| div().text_color(theme::mist()).child(length(d))),
-                            ),
-                    ),
-            );
-        }
+        let query = self.show_search.read(cx).text().trim().to_lowercase();
+        let shown = found_in(files.to_vec(), &query);
+        let nothing_found = shown.is_empty() && !files.is_empty();
+        let grid = self.media_files(&shown, "media", Use::Choose, cx);
         let header = match folder {
             Some(folder) => format!(
                 "{} \u{00b7} {} file{}",
@@ -830,6 +1001,13 @@ impl OperatorWindow {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(header),
                     )
+                    .child(
+                        div()
+                            .w(px(220.0))
+                            .flex_none()
+                            .child(search_box(&self.show_search)),
+                    )
+                    .child(self.media_look(cx))
                     .children(folder.filter(|_| !files.is_empty()).map(|folder| {
                         let name = folder_name(folder);
                         let (play, list) = (files.to_vec(), files.to_vec());
@@ -865,6 +1043,7 @@ impl OperatorWindow {
             }))
             .children((live && files.is_empty()).then(|| crate::ui::detail(NO_LIVE)))
             .children(web.then(|| self.web_page_tools(cx)))
+            .children(nothing_found.then(|| crate::ui::detail("Nothing matches.")))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {

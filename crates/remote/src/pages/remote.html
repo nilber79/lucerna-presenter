@@ -108,6 +108,8 @@ function render() {
   (lists.actions || []).forEach((a) => add("\u26a1 " + a.name, { action: "run_action", which: a.id }));
   (lists.messages || []).forEach((m) => add("\u2709 " + m.name, { action: "show_message", which: m.id }));
   if ((lists.messages || []).length) add("Hide messages", { action: "hide_messages" });
+  (lists.overlays || []).forEach((o) => add("\u25a3 " + o.name, { action: "overlay", which: o.id, on: true }));
+  if ((lists.overlays || []).length) add("Hide overlays", { action: "hide_overlays" });
   more.scrollLeft = at;
   const list = $("list");
   list.replaceChildren();

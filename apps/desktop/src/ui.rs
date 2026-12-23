@@ -46,6 +46,7 @@ pub(crate) enum SideTab {
     Timers,
     Actions,
     Messages,
+    Overlays,
 }
 
 /// A name or value typed in place.
@@ -66,6 +67,7 @@ pub(crate) enum Field {
     VariableValue(String),
     MessageName(u32),
     MessageText(u32),
+    OverlayName(u32),
     /// A library presentation's name, by its file.
     LibraryName(std::path::PathBuf),
     /// A library presentation's tags, by its file.

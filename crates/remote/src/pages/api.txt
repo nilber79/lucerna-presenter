@@ -65,6 +65,8 @@ ACTIONS
   stop_music
   show_message       which
   hide_messages
+  overlay            which, on
+  hide_overlays
   use_look           which
   output             which, on
   mute               strip, on            strip: video, music, web or main
@@ -83,7 +85,8 @@ STATE
   run_of_show        its name
   items              [{name, kind, slides: [text]}]
   lists              everything "which" can name:
-                     {actions, timers, playlists, messages, looks, outputs},
+                     {actions, timers, playlists, messages, overlays, looks,
+                     outputs},
                      each [{id, name}], outputs also with "on"
 
 

@@ -2,8 +2,8 @@
 //! worked out here, so the page only places them.
 
 use lucerna_core::{
-    BoxContent, Element, Fill, HAlign, Layout, LiveSnapshot, TextStyle, VAlign, fill,
-    layout::slide_text,
+    BoxContent, Element, Fill, HAlign, Layout, LiveSnapshot, OverlayKind, OverlayPlace, TextStyle,
+    VAlign, fill, layout::slide_text,
 };
 use serde_json::{Value, json};
 
@@ -39,6 +39,7 @@ fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, timers: &[StageTimer]) 
         "id": layout.id,
         "name": layout.name,
         "background": background,
+        "message_box": layout.has_message_box(),
         "boxes": design
             .elements
             .iter()
@@ -46,6 +47,17 @@ fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, timers: &[StageTimer]) 
             .filter_map(|e| box_json(e, snapshot, timers))
             .collect::<Vec<_>>(),
     })
+}
+
+/// The words of the messages to every stage screen.
+pub(crate) fn stage_messages(snapshot: &LiveSnapshot) -> String {
+    snapshot
+        .overlays
+        .iter()
+        .filter(|o| o.kind == OverlayKind::Message && o.place == OverlayPlace::Stage)
+        .map(|o| fill(&slide_text(&o.slide, None), &snapshot.variables))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One box. Browsers get a slide's words in place of its picture.
@@ -80,6 +92,7 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
                 .map(|s| fill(&slide_text(s, None), &snapshot.variables))
                 .unwrap_or_default()
         }
+        Some(BoxContent::Message) => stage_messages(snapshot),
         Some(BoxContent::CurrentSlide) => {
             BoxContent::CurrentText { text_box: None }.text(snapshot)?
         }

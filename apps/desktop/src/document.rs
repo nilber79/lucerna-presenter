@@ -35,8 +35,10 @@ pub enum Bench {
     Presentation,
     /// The template with this name.
     Template(String),
-    /// The stage layout with this name.
+    /// The output layout with this name.
     Layout(String),
+    /// The overlay with this name.
+    Overlay(String),
 }
 
 /// The open presentation and its file.
@@ -211,6 +213,11 @@ impl Document {
                         templates::save(&templates_folder(), &design(name)).map(|_| ())
                     }
                     Bench::Layout(name) => crate::layouts::save(&design(name), cx),
+                    Bench::Overlay(name) => {
+                        let saved = crate::overlays::save(&design(name), cx);
+                        self.show_overlay_again(&name.clone(), cx);
+                        saved
+                    }
                 };
                 match saved {
                     Ok(()) => {
@@ -255,6 +262,22 @@ impl Document {
             }
         }
         cx.notify();
+    }
+
+    /// An overlay that is on the screens takes over its changed design.
+    fn show_overlay_again(&self, name: &str, cx: &mut Context<Self>) {
+        let id = self
+            .settings
+            .read(cx)
+            .get()
+            .overlays
+            .iter()
+            .find(|o| o.name == name)
+            .map(|o| o.id);
+        if let Some(id) = id {
+            let kind = lucerna_core::OverlayKind::Design;
+            crate::messages::refresh(&self.live, &self.settings, kind, id, cx);
+        }
     }
 
     /// Every run of show, as last read.

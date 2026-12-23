@@ -50,9 +50,9 @@ pub enum Command {
     /// replacing the one with its id.
     ShowOverlay(Overlay),
     /// Take one overlay off.
-    HideOverlay(u32),
-    /// Take every overlay off.
-    ClearOverlays,
+    HideOverlay(OverlayKind, u32),
+    /// Take every overlay of this kind off.
+    ClearOverlays(OverlayKind),
     /// Remove the prepared presentation. Refused while live.
     Unload,
     /// Start showing the presentation, at the given slide or, if `None`, at
@@ -160,13 +160,39 @@ impl fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
-/// Something shown over the slides: a logo, a lower third or a message.
+/// What an overlay is. Each kind is a layer of its own: it is cleared on
+/// its own, and its ids are its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayKind {
+    /// Words the operator types: a parked car, a word to the preacher.
+    Message,
+    /// A design kept ready: a logo, a lower third, credits.
+    Design,
+}
+
+/// Which screens an overlay is on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum OverlayPlace {
+    /// Over the slides, wherever they show.
+    #[default]
+    Audience,
+    /// On outputs that show a stage layout.
+    Stage,
+    /// On these outputs, by id.
+    Outputs(Vec<u32>),
+}
+
+/// Something shown over what outputs show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Overlay {
-    /// A stable id.
+    /// What it is.
+    pub kind: OverlayKind,
+    /// A stable id among its kind.
     pub id: u32,
     /// The operator's name for it.
     pub name: String,
+    /// Which screens show it.
+    pub place: OverlayPlace,
     /// What it shows. Its background and fill aren't used.
     pub slide: Slide,
 }
@@ -454,25 +480,30 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             Ok(vec![Event::BackgroundChanged])
         }
         Command::ShowOverlay(overlay) => {
-            state.overlays.retain(|o| o.id != overlay.id);
+            state
+                .overlays
+                .retain(|o| (o.kind, o.id) != (overlay.kind, overlay.id));
             state.overlays.push(Arc::new(overlay));
             Ok(vec![Event::OverlaysChanged])
         }
-        Command::HideOverlay(id) => {
+        Command::HideOverlay(kind, id) => {
             let before = state.overlays.len();
-            state.overlays.retain(|o| o.id != id);
+            state.overlays.retain(|o| (o.kind, o.id) != (kind, id));
             Ok(if state.overlays.len() == before {
                 vec![]
             } else {
                 vec![Event::OverlaysChanged]
             })
         }
-        Command::ClearOverlays => Ok(if state.overlays.is_empty() {
-            vec![]
-        } else {
-            state.overlays.clear();
-            vec![Event::OverlaysChanged]
-        }),
+        Command::ClearOverlays(kind) => {
+            let before = state.overlays.len();
+            state.overlays.retain(|o| o.kind != kind);
+            Ok(if state.overlays.len() == before {
+                Vec::new()
+            } else {
+                vec![Event::OverlaysChanged]
+            })
+        }
         Command::SetVariable(name, value) => {
             let name = name.trim().to_string();
             if name.is_empty() {
@@ -897,17 +928,31 @@ mod tests {
     #[test]
     fn overlays_stack_and_clear() {
         let mut engine = Engine::new();
-        let overlay = |id: u32| Overlay {
+        let overlay = |kind: OverlayKind, id: u32| Overlay {
+            kind,
+            place: OverlayPlace::Audience,
             id,
             name: format!("O{id}"),
             slide: Slide::text(1, "hi"),
         };
         for id in [1, 2, 1] {
-            engine.apply(Command::ShowOverlay(overlay(id))).unwrap();
+            engine
+                .apply(Command::ShowOverlay(overlay(OverlayKind::Message, id)))
+                .unwrap();
         }
         let ids: Vec<u32> = engine.snapshot().overlays.iter().map(|o| o.id).collect();
         assert_eq!(ids, [2, 1]);
-        engine.apply(Command::HideOverlay(2)).unwrap();
+        // A design with the same id is something else.
+        let logo = overlay(OverlayKind::Design, 2);
+        engine.apply(Command::ShowOverlay(logo)).unwrap();
+        engine
+            .apply(Command::HideOverlay(OverlayKind::Message, 2))
+            .unwrap();
+        assert_eq!(engine.snapshot().overlays.len(), 2);
+        engine
+            .apply(Command::ClearOverlays(OverlayKind::Message))
+            .unwrap();
+        assert_eq!(engine.snapshot().overlays[0].kind, OverlayKind::Design);
         engine.apply(Command::ClearAll).unwrap();
         assert!(engine.snapshot().overlays.is_empty());
     }

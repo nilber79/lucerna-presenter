@@ -7,6 +7,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions_screen;
+mod arrange;
 mod background_bar;
 mod demo;
 mod design_pages;
@@ -32,6 +33,8 @@ mod operator;
 mod output_window;
 mod outputs;
 mod outputs_screen;
+mod overlay_pages;
+mod overlays;
 mod picture_watch;
 mod pictures;
 #[cfg(windows)]
@@ -124,6 +127,7 @@ fn main() -> std::process::ExitCode {
 
             layouts::load(cx);
             let settings = cx.new(|_| AppSettings::load());
+            overlays::load(&settings, cx);
             let presentation = demo::presentation();
             let live = cx.new(|_| Live::new(presentation.clone()));
             let document =
@@ -142,6 +146,7 @@ fn main() -> std::process::ExitCode {
                 )
             });
             let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
+            variables::follow_music(&music, &live, cx);
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {

@@ -2,7 +2,14 @@
 //! output, the stage display and the operator's thumbnails, so what the
 //! operator sees is what the audience gets.
 
-use std::{ops::Range, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    ops::Range,
+    sync::Arc,
+    time::Instant,
+};
 
 use gpui::{
     App, Bounds, Div, FontStyle, FontWeight, Hsla, ImageSource, ObjectFit, PathBuilder, Pixels,
@@ -11,7 +18,7 @@ use gpui::{
 };
 use lucerna_core::{
     Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFilter,
-    PictureFit, Run, Shape, ShapeKind, TextBox, VAlign,
+    PictureFit, Run, Scroll, Shape, ShapeKind, TextBox, VAlign,
 };
 
 use crate::theme;
@@ -137,6 +144,15 @@ pub fn hsla(c: Color) -> Hsla {
 
 /// One element on a slide of this size.
 pub fn draw(element: &Element, width: f32, height: f32) -> Div {
+    draw_as(element, width, height, false)
+}
+
+/// One element on a screen that is being shown: words that scroll do.
+pub fn draw_moving(element: &Element, width: f32, height: f32) -> Div {
+    draw_as(element, width, height, true)
+}
+
+fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
     let b = element.bounds;
     let frame = div()
         .absolute()
@@ -150,7 +166,12 @@ pub fn draw(element: &Element, width: f32, height: f32) -> Div {
             frame.child(
                 gpui::canvas(
                     |_, _, _| {},
-                    move |bounds, (), window, cx| paint_text(&text, bounds, height, window, cx),
+                    move |bounds, (), window, cx| match text.style.scroll {
+                        Some(scroll) if moving => {
+                            paint_scrolling(&text, scroll, bounds, height, window, cx)
+                        }
+                        _ => paint_text(&text, bounds, height, window, cx),
+                    },
                 )
                 .size_full(),
             )
@@ -338,6 +359,19 @@ struct ShapedRows {
     rows: Rows,
 }
 
+impl ShapedRows {
+    /// How wide its widest row is.
+    fn width(&self) -> f32 {
+        match &self.rows {
+            Rows::Even(_, lines) => lines
+                .iter()
+                .map(|l| f32::from(l.width()))
+                .fold(0.0, f32::max),
+            Rows::Mixed(rows) => rows.iter().map(|r| r.width).fold(0.0, f32::max),
+        }
+    }
+}
+
 enum Rows {
     /// Words of one size, wrapped by GPUI.
     Even(Pixels, Vec<gpui::WrappedLine>),
@@ -384,7 +418,7 @@ fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Wi
     let lines = line_runs(text, None);
     let mut scale = 1.0;
     let mut shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
-    if style.shrink_to_fit {
+    if style.shrink_to_fit && style.scroll.is_none() {
         for _ in 0..6 {
             let used: f32 = shaped.iter().map(|line| line.height).sum();
             if used <= room || scale <= SMALLEST_SHRINK {
@@ -579,6 +613,72 @@ fn paint_text(
         window,
         cx,
     );
+}
+
+thread_local! {
+    /// Since when words have been scrolling, and when they were last
+    /// drawn, so every screen shows them in the same place.
+    static SCROLLING: RefCell<HashMap<u64, (Instant, Instant)>> = RefCell::default();
+}
+
+/// How far words of this kind have come, in seconds. They start over when
+/// they were away.
+fn scrolling_for(text: &TextBox, now: Instant) -> f32 {
+    let mut key = DefaultHasher::new();
+    text.text().hash(&mut key);
+    SCROLLING.with_borrow_mut(|all| {
+        all.retain(|_, (_, seen)| now.duration_since(*seen).as_secs() < 1);
+        let (since, seen) = all.entry(key.finish()).or_insert((now, now));
+        *seen = now;
+        now.duration_since(*since).as_secs_f32()
+    })
+}
+
+/// Draws a text box whose words run through it: to the left in one line,
+/// or up as credits do. They start over when they are through.
+fn paint_scrolling(
+    text: &TextBox,
+    scroll: Scroll,
+    bounds: Bounds<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    /// Wide enough that a line never wraps.
+    const ONE_LINE: f32 = 1e6;
+    let mut text = text.clone();
+    let gone = scrolling_for(&text, Instant::now()) * scroll.speed * slide_h;
+    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let mut room = bounds.size;
+    if scroll.up {
+        text.style.valign = VAlign::Top;
+    } else {
+        text.style.align = HAlign::Left;
+        for run in &mut text.runs {
+            run.text = run.text.replace('\n', "   \u{00b7}   ");
+        }
+        room.width = px(ONE_LINE);
+    }
+    let laid = lay_out(&text, room, slide_h, window);
+    let place = |length: f32, through: f32| length - gone % (length + through).max(1.0);
+    let at = if scroll.up {
+        let height: f32 = laid.shaped.iter().map(|l| l.height).sum();
+        point(px(0.0), px(place(h, height + laid.pad * 2.0)))
+    } else {
+        let width = laid
+            .shaped
+            .iter()
+            .map(ShapedRows::width)
+            .fold(0.0, f32::max);
+        point(px(place(w, width + laid.pad * 2.0)), px(0.0))
+    };
+    let area = Bounds {
+        origin: bounds.origin + at,
+        size: room,
+    };
+    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        paint_text(&text, area, slide_h, window, cx)
+    });
 }
 
 /// Paints shaped lines one under another from `origin`.

@@ -331,6 +331,8 @@ impl OperatorWindow {
                 timers: &timers,
                 outputs: &outputs,
                 motion: None,
+                output: None,
+                moving: false,
             },
             size(px(width), px(width / slide::ASPECT)),
         )
@@ -424,7 +426,7 @@ impl OperatorWindow {
                     .overflow_y_scroll()
                     .child(
                         page(
-                            "Stage layouts",
+                            "Layouts",
                             "What a screen shows. Design one like a slide: each box can show the \
                              current or next words, a picture of a slide, another output, a \
                              timer, the clock, or your own words. Then choose it for an output.",

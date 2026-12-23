@@ -26,6 +26,7 @@ pub(crate) enum Section {
     Layouts,
     Timers,
     Messages,
+    Overlays,
     Actions,
     Variables,
     Usage,
@@ -33,7 +34,7 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 12] = [
+    const ALL: [Section; 13] = [
         Section::Shows,
         Section::Presentations,
         Section::Media,
@@ -42,6 +43,7 @@ impl Section {
         Section::Layouts,
         Section::Timers,
         Section::Messages,
+        Section::Overlays,
         Section::Actions,
         Section::Variables,
         Section::Usage,
@@ -55,9 +57,10 @@ impl Section {
             Section::Media => "Media",
             Section::Playlists => "Playlists",
             Section::Templates => "Templates",
-            Section::Layouts => "Stage layouts",
+            Section::Layouts => "Layouts",
             Section::Timers => "Timers",
             Section::Messages => "Messages",
+            Section::Overlays => "Overlays",
             Section::Actions => "Actions",
             Section::Variables => "Variables",
             Section::Usage => "Song usage",
@@ -75,6 +78,7 @@ impl Section {
             Section::Layouts => "layout-dashboard",
             Section::Timers => "timer",
             Section::Messages => "message-square",
+            Section::Overlays => "layers",
             Section::Actions => "zap",
             Section::Variables => "variable",
             Section::Usage => "history",
@@ -170,6 +174,7 @@ impl OperatorWindow {
             Section::Layouts => self.layouts_section(cx).into_any_element(),
             Section::Timers => self.timers_section(cx).into_any_element(),
             Section::Messages => self.messages_section(cx).into_any_element(),
+            Section::Overlays => self.overlays_section(cx).into_any_element(),
             Section::Actions => self.actions_section(cx).into_any_element(),
             Section::Variables => self.variables_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
@@ -239,8 +244,9 @@ impl OperatorWindow {
             Section::Layouts => crate::layouts::all(cx).len(),
             Section::Timers => self.timers.read(cx).list().len(),
             Section::Messages => settings.messages.len(),
+            Section::Overlays => settings.overlays.len(),
             Section::Actions => self.sequences.read(cx).list().len(),
-            Section::Variables => self.live.read(cx).snapshot().variables.len(),
+            Section::Variables => settings.variables.len(),
         })
     }
 

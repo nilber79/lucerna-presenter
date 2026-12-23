@@ -11,9 +11,12 @@ pub enum TimerKind {
     /// Up from zero.
     CountUp,
     /// Down to this time of day, in seconds after midnight, then into
-    /// overtime. Always runs: it follows the clock, not a start button.
+    /// overtime for an hour. It follows the clock, and is only on or off.
     Until(u32),
 }
+
+/// How long a countdown to a time of day goes on after it, in seconds.
+const OVERTIME: i64 = 3600;
 
 /// A running or paused timer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +27,8 @@ pub struct TimerRun {
     started_ms: Option<i64>,
     /// Time counted before the last start, in milliseconds.
     banked_ms: i64,
+    /// Whether a countdown to a time of day is switched off.
+    off: bool,
 }
 
 impl TimerRun {
@@ -33,6 +38,7 @@ impl TimerRun {
             kind,
             started_ms: None,
             banked_ms: 0,
+            off: false,
         }
     }
 
@@ -43,16 +49,36 @@ impl TimerRun {
 
     /// Changes what it counts, starting over.
     pub fn set_kind(&mut self, kind: TimerKind) {
-        *self = TimerRun::new(kind);
+        *self = TimerRun {
+            off: self.off && matches!(kind, TimerKind::Until(_)),
+            ..TimerRun::new(kind)
+        };
     }
 
-    /// Whether it is counting now. A countdown to a time of day always is.
+    /// Whether it is counting. A countdown to a time of day does unless it
+    /// is off, but see [`TimerRun::counts_at`].
     pub fn running(&self) -> bool {
-        matches!(self.kind, TimerKind::Until(_)) || self.started_ms.is_some()
+        match self.kind {
+            TimerKind::Until(_) => !self.off,
+            _ => self.started_ms.is_some(),
+        }
+    }
+
+    /// Whether it is counting at this time of day: a countdown to a time is
+    /// over an hour after it.
+    pub fn counts_at(&self, seconds_of_day: u32) -> bool {
+        self.running()
+            && match self.kind {
+                TimerKind::Until(target) => {
+                    i64::from(seconds_of_day) - i64::from(target) <= OVERTIME
+                }
+                _ => true,
+            }
     }
 
     /// Starts or carries on counting.
     pub fn start(&mut self, now_ms: i64) {
+        self.off = false;
         if self.started_ms.is_none() {
             self.started_ms = Some(now_ms);
         }
@@ -60,6 +86,7 @@ impl TimerRun {
 
     /// Stops counting, keeping the time so far.
     pub fn pause(&mut self, now_ms: i64) {
+        self.off = true;
         if let Some(started) = self.started_ms.take() {
             self.banked_ms += now_ms - started;
         }
@@ -98,12 +125,7 @@ impl TimerRun {
                 }
             }
             TimerKind::CountUp => counted_ms.div_euclid(1000),
-            TimerKind::Until(target) => {
-                let left = i64::from(target) - i64::from(seconds_of_day);
-                // Past midnight a time earlier in the day is tomorrow's, unless
-                // it passed less than an hour ago (then it is overtime).
-                if left < -3600 { left + 86_400 } else { left }
-            }
+            TimerKind::Until(target) => i64::from(target) - i64::from(seconds_of_day),
         }
     }
 }
@@ -153,8 +175,14 @@ mod tests {
         assert!(t.running());
         assert_eq!(t.seconds(0, 10 * 3600 + 25 * 60), 300);
         assert_eq!(t.seconds(0, 10 * 3600 + 31 * 60), -60);
-        // 11 PM: 10:30 is tomorrow morning.
-        assert_eq!(t.seconds(0, 23 * 3600), 11 * 3600 + 30 * 60);
+        // It is over an hour later, and doesn't start on tomorrow's.
+        assert!(t.counts_at(11 * 3600));
+        assert!(!t.counts_at(23 * 3600));
+        let mut off = t;
+        off.pause(0);
+        assert!(!off.running() && !off.counts_at(10 * 3600));
+        off.start(0);
+        assert!(off.running());
     }
 
     #[test]

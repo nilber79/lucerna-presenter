@@ -41,7 +41,7 @@ pub use audio::{MAX_VOLUME, output_devices};
 #[cfg(feature = "gstreamer")]
 mod thumbnail;
 #[cfg(feature = "gstreamer")]
-pub use thumbnail::{Thumbnail, thumbnail};
+pub use thumbnail::{SoundTags, Thumbnail, length, tags as sound_tags, thumbnail};
 #[cfg(all(feature = "web", not(target_os = "macos")))]
 pub mod web;
 

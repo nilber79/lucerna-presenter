@@ -191,8 +191,8 @@ impl OperatorWindow {
                 tab(id, None, label, self.left_tab == value).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.left_tab = value;
+                        this.show_search.update(cx, |e, cx| e.set_text("", cx));
                         if value == LeftTab::Library {
-                            this.show_search.update(cx, |e, cx| e.set_text("", cx));
                             this.document.update(cx, |d, cx| d.reload_library(cx));
                         }
                         cx.notify();
@@ -234,16 +234,10 @@ impl OperatorWindow {
                 }
             }
             LeftTab::Library => self.library_dock(cx),
-            LeftTab::Media => div()
-                .id("prepare-media")
-                .flex_1()
-                .min_h_0()
-                .px_3()
-                .overflow_y_scroll()
-                .child(self.media_picker(
-                    "Drag a video, picture or sound onto a slide, or into the layers.",
-                    cx,
-                )),
+            LeftTab::Media => self.media_picker(
+                "Drag a video, picture or sound onto a slide, or into the layers.",
+                cx,
+            ),
         };
         div()
             .w(px(self.dock_width(Dock::PrepareLeft, cx)))
@@ -496,28 +490,36 @@ impl OperatorWindow {
             .border_b_1()
             .border_color(theme::line());
         let title = |d: Div| d.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD);
-        if let Some(Bench::Template(name) | Bench::Layout(name)) = &bench {
-            let layout = matches!(bench, Some(Bench::Layout(_)));
+        let one = match &bench {
+            Some(Bench::Template(name)) => Some((
+                name,
+                "Template. Every slide made from it changes with it.",
+                crate::library_screen::Section::Templates,
+            )),
+            Some(Bench::Layout(name)) => Some((
+                name,
+                "Layout. Every output that uses it changes with it.",
+                crate::library_screen::Section::Layouts,
+            )),
+            Some(Bench::Overlay(name)) => Some((
+                name,
+                "Overlay. A box can show your words, the clock, a timer and more.",
+                crate::library_screen::Section::Overlays,
+            )),
+            _ => None,
+        };
+        if let Some((name, about, section)) = one {
             return header
                 .child(title(div()).child(name.clone()))
-                .child(detail(if layout {
-                    "Stage layout. Every output that uses it changes with it."
-                } else {
-                    "Template. Every slide made from it changes with it."
-                }))
+                .child(detail(about))
                 .child(div().flex_1())
                 .child(
                     push_button("design-done", Some("check"), "Done", true).on_click(cx.listener(
                         move |this, _, _, cx| {
+                            let picked = this.ui.picked_id;
                             this.leave_bench(cx);
-                            this.go_to(
-                                if layout {
-                                    crate::library_screen::Section::Layouts
-                                } else {
-                                    crate::library_screen::Section::Templates
-                                },
-                                cx,
-                            );
+                            this.go_to(section, cx);
+                            this.ui.picked_id = picked;
                         },
                     )),
                 );

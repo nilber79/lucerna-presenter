@@ -3,7 +3,9 @@
 //! the preview is what the display shows.
 
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
-use lucerna_core::{AudienceView, BoxContent, Layout, LiveSnapshot, Slide, StageView};
+use lucerna_core::{
+    AudienceView, BoxContent, Element, Layout, LiveSnapshot, OverlayKind, OverlayPlace, StageView,
+};
 
 use crate::{slide, slide::Backdrop, theme, timers::TimerView};
 
@@ -20,6 +22,38 @@ pub struct Inputs<'a> {
     pub outputs: &'a [(u32, Layout)],
     /// The change of slide going on, if any.
     pub motion: Option<&'a Motion>,
+    /// The output's id, for what lies over this one only.
+    pub output: Option<u32>,
+    /// Whether words that scroll do so here.
+    pub moving: bool,
+}
+
+impl Inputs<'_> {
+    fn draw(&self, element: &Element, width: f32, height: f32) -> Div {
+        if self.moving {
+            slide::draw_moving(element, width, height)
+        } else {
+            slide::draw(element, width, height)
+        }
+    }
+}
+
+/// Whether words scroll on this output now, so it has to be drawn over and
+/// over.
+pub fn scrolls(layout: &Layout, snapshot: &LiveSnapshot, output: Option<u32>) -> bool {
+    let any = |elements: &[Element]| {
+        elements
+            .iter()
+            .any(|e| !e.hidden && e.text_box().is_some_and(|t| t.style.scroll.is_some()))
+    };
+    let slides = layout.shows_slides();
+    slides && snapshot.shows_slide() && snapshot.current_slide().is_some_and(|s| any(&s.elements))
+        || layout.design.as_ref().is_some_and(|d| any(&d.elements))
+        || snapshot.overlays.iter().any(|o| {
+            let here =
+                layout.takes_overlay(o, output) || slides && o.place == OverlayPlace::Audience;
+            here && any(&o.slide.elements)
+        })
 }
 
 /// A slide coming in after another on an output.
@@ -55,7 +89,10 @@ pub fn draw(layout: &Layout, inputs: Inputs<'_>, screen: Size<Pixels>) -> Div {
     let width = f32::from(screen.width);
     let height = f32::from(screen.height);
     if let Some(design) = &layout.design {
-        return draw_design(design, &inputs, screen);
+        let root = slide::canvas(&[], design.fill, screen)
+            .font_family(theme::FONT)
+            .children(design_elements(&design.elements, &inputs, screen));
+        return root.children(overlays_on(layout, &inputs, screen));
     }
     let mut root = div()
         .relative()
@@ -86,29 +123,54 @@ pub fn draw(layout: &Layout, inputs: Inputs<'_>, screen: Size<Pixels>) -> Div {
                 .child(content(&b.content, &inputs, area, height)),
         );
     }
-    root
+    root.children(overlays_on(layout, &inputs, screen))
 }
 
-/// A layout the operator made: each box shows its own words or picture, or
-/// its source in the box's own look.
-fn draw_design(design: &Slide, inputs: &Inputs<'_>, screen: Size<Pixels>) -> Div {
+/// What lies over the whole of this output.
+fn overlays_on(layout: &Layout, inputs: &Inputs<'_>, screen: Size<Pixels>) -> Vec<Div> {
+    let black = inputs.snapshot.blanked && layout.shows_slides();
+    let boxed = layout.has_message_box();
+    inputs
+        .snapshot
+        .overlays
+        .iter()
+        .filter(|o| !black && layout.takes_overlay(o, inputs.output))
+        .filter(|o| !(boxed && o.kind == OverlayKind::Message))
+        .map(|o| over(&o.slide.elements, inputs, screen))
+        .collect()
+}
+
+/// An overlay's elements over a screen of this size.
+pub fn over(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixels>) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .font_family(theme::FONT)
+        .children(design_elements(elements, inputs, screen))
+}
+
+/// The elements of a layout or overlay the operator made: each box shows
+/// its own words or picture, or its source in the box's own look.
+fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixels>) -> Vec<Div> {
     let width = f32::from(screen.width);
     let height = f32::from(screen.height);
-    let mut root = slide::canvas(&[], design.fill, screen).font_family(theme::FONT);
-    for element in design.elements.iter().filter(|e| !e.hidden) {
+    let mut drawn = Vec::new();
+    for element in elements.iter().filter(|e| !e.hidden) {
         let words = match &element.source {
             None => {
                 let filled = lucerna_core::fill_elements(
                     std::slice::from_ref(element),
                     &inputs.snapshot.variables,
                 );
-                root = root.children(filled.iter().map(|e| slide::draw(e, width, height)));
+                drawn.extend(filled.iter().map(|e| inputs.draw(e, width, height)));
                 continue;
             }
             Some(source) if source.is_picture() => {
                 let r = element.bounds;
                 let area = size(px(r.width * width), px(r.height * height));
-                root = root.child(
+                drawn.push(
                     div()
                         .absolute()
                         .left(px(r.x * width))
@@ -139,9 +201,9 @@ fn draw_design(design: &Slide, inputs: &Inputs<'_>, screen: Size<Pixels>) -> Div
                 text.style.color = lucerna_core::Color::rgb(235, 87, 87);
             }
         }
-        root = root.child(slide::draw(&shown, width, height));
+        drawn.push(inputs.draw(&shown, width, height));
     }
-    root
+    drawn
 }
 
 /// What a box shows as words.
@@ -164,8 +226,33 @@ pub(crate) fn source_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
             .map(|t| format!("{} {}", t.name, t.text))
             .collect::<Vec<_>>()
             .join("\n"),
+        BoxContent::Message => messages(inputs),
         other => other.text(inputs.snapshot).unwrap_or_default(),
     }
+}
+
+/// The words of the messages to this output, the newest last.
+fn messages(inputs: &Inputs<'_>) -> String {
+    let layout = inputs
+        .output
+        .and_then(|id| inputs.outputs.iter().find(|(o, _)| *o == id));
+    inputs
+        .snapshot
+        .overlays
+        .iter()
+        .filter(|o| o.kind == OverlayKind::Message)
+        .filter(|o| match (layout, &o.place) {
+            (Some((id, layout)), _) => layout.takes_overlay(o, Some(*id)),
+            (None, place) => *place == OverlayPlace::Stage,
+        })
+        .map(|o| {
+            lucerna_core::fill(
+                &lucerna_core::layout::slide_text(&o.slide, None),
+                &inputs.snapshot.variables,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen: f32) -> Div {
@@ -180,22 +267,8 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                     snapshot
                         .overlays
                         .iter()
-                        .filter(|_| !view.blanked)
-                        .map(|overlay| {
-                            let elements = lucerna_core::fill_elements(
-                                &overlay.slide.elements,
-                                &snapshot.variables,
-                            );
-                            div().absolute().size_full().children(
-                                elements.iter().filter(|e| !e.hidden).map(|e| {
-                                    slide::draw(
-                                        e,
-                                        f32::from(fitted.width),
-                                        f32::from(fitted.height),
-                                    )
-                                }),
-                            )
-                        }),
+                        .filter(|o| !view.blanked && o.place == OverlayPlace::Audience)
+                        .map(|o| over(&o.slide.elements, inputs, fitted)),
                 )
         }
         BoxContent::OutputCopy(id) => {
@@ -212,11 +285,14 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                     // copy each other don't go on forever.
                     outputs: &[],
                     motion: inputs.motion,
+                    output: Some(*id),
+                    moving: inputs.moving,
                 },
                 slide::fit(area),
             )
         }
         BoxContent::Timer(_) => words(&source_words(content, inputs), area, screen, Style::Clock),
+        BoxContent::Message => words(&messages(inputs), area, screen, Style::Current),
         BoxContent::CurrentSlide | BoxContent::NextSlide => {
             let view = StageView::from_snapshot(snapshot);
             let pick = if matches!(content, BoxContent::CurrentSlide) {
@@ -281,11 +357,11 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
 fn slide_coming_in(view: &AudienceView, inputs: &Inputs<'_>, fitted: Size<Pixels>) -> Div {
     let (w, h) = (f32::from(fitted.width), f32::from(fitted.height));
     let Some(motion) = inputs.motion else {
-        return slide::canvas_with_video(
-            &view.elements,
-            view.fill,
-            inputs.backdrop.clone(),
-            fitted,
+        return slide::canvas_with_video(&[], view.fill, inputs.backdrop.clone(), fitted).children(
+            view.elements
+                .iter()
+                .filter(|e| !e.hidden)
+                .map(|e| inputs.draw(e, w, h)),
         );
     };
     let fade = if motion.elapsed >= motion.fade {
@@ -316,7 +392,7 @@ fn slide_coming_in(view: &AudienceView, inputs: &Inputs<'_>, fitted: Size<Pixels
     }
     root.children(view.elements.iter().filter(|e| !e.hidden).map(|e| {
         if old.elements.contains(e) {
-            slide::draw(e, w, h)
+            inputs.draw(e, w, h)
         } else {
             slide::draw_coming_in(e, w, h, motion.elapsed, fade)
         }

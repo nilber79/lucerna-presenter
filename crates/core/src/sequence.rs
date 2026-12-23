@@ -78,6 +78,10 @@ pub enum Step {
     ShowMessage(u32),
     /// Take every message off.
     HideMessages,
+    /// Show an overlay (by id), or take it off.
+    OverlayOn(u32, bool),
+    /// Take every overlay off.
+    HideOverlays,
     /// Turn an output (by id) on or off.
     OutputOn(u32, bool),
     /// Put the outputs in a saved look (by id).
@@ -162,6 +166,8 @@ pub struct Sequence {
     pub steps: Vec<Step>,
     /// What runs it besides a click.
     pub triggers: Vec<Trigger>,
+    /// Left out of Present.
+    pub hidden: bool,
 }
 
 /// Where a running sequence is.
@@ -270,6 +276,7 @@ mod tests {
                 Step::StartTimer(1),
             ],
             triggers: Vec::new(),
+            hidden: false,
         }
     }
 

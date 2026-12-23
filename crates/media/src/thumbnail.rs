@@ -52,6 +52,76 @@ pub fn thumbnail(path: &str, width: u32) -> Result<Thumbnail, OpenError> {
     result
 }
 
+/// What a sound file says about itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SoundTags {
+    /// The song.
+    pub title: Option<String>,
+    /// Who plays it.
+    pub artist: Option<String>,
+    /// The album it is on.
+    pub album: Option<String>,
+}
+
+/// What the sound file at `path` says it is. Blocks: call it off the UI
+/// thread.
+pub fn tags(path: &str) -> SoundTags {
+    let mut found = SoundTags::default();
+    open_sound(path, |pipeline| {
+        let Some(bus) = pipeline.bus() else { return };
+        while let Some(message) = bus.pop_filtered(&[gst::MessageType::Tag]) {
+            let gst::MessageView::Tag(message) = message.view() else {
+                continue;
+            };
+            let tags = message.tags();
+            let keep = |to: &mut Option<String>, value: Option<String>| {
+                if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+                    to.get_or_insert(value);
+                }
+            };
+            keep(
+                &mut found.title,
+                tags.get::<gst::tags::Title>().map(|t| t.get().to_string()),
+            );
+            keep(
+                &mut found.artist,
+                tags.get::<gst::tags::Artist>().map(|t| t.get().to_string()),
+            );
+            keep(
+                &mut found.album,
+                tags.get::<gst::tags::Album>().map(|t| t.get().to_string()),
+            );
+        }
+    });
+    found
+}
+
+/// How long the sound file at `path` is, when it says. Blocks: call it off
+/// the UI thread.
+pub fn length(path: &str) -> Option<Duration> {
+    let mut found = None;
+    open_sound(path, |pipeline| {
+        found = pipeline.query_duration::<gst::ClockTime>();
+    });
+    found.map(|d| Duration::from_nanos(d.nseconds()))
+}
+
+/// Opens a sound file without playing it and lets `look` at it.
+fn open_sound(path: &str, look: impl FnOnce(&gst::Pipeline)) -> Option<()> {
+    crate::gst::init().ok()?;
+    let uri = crate::gst::uri_for(path).ok()?;
+    let pipeline = gst::parse::launch("uridecodebin name=src ! fakesink")
+        .ok()?
+        .downcast::<gst::Pipeline>()
+        .ok()?;
+    pipeline.by_name("src")?.set_property("uri", &uri);
+    let _ = pipeline.set_state(gst::State::Paused);
+    let _ = pipeline.state(WAIT);
+    look(&pipeline);
+    let _ = pipeline.set_state(gst::State::Null);
+    Some(())
+}
+
 fn grab(
     pipeline: &gst::Pipeline,
     sink: &gst_app::AppSink,

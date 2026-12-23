@@ -9,7 +9,7 @@
 
 use crate::{
     design::{Color, Fill, HAlign},
-    engine::LiveSnapshot,
+    engine::{LiveSnapshot, Overlay, OverlayPlace},
     model::{Element, Rect, Slide},
     projection::fill,
 };
@@ -51,6 +51,8 @@ pub enum BoxContent {
     ScreenTimers,
     /// One timer (by id), running or not.
     Timer(u32),
+    /// The words of the messages to this output, in place of a bar over it.
+    Message,
     /// What another output (by id) shows.
     OutputCopy(u32),
 }
@@ -117,6 +119,28 @@ impl Layout {
                 })
                 .collect(),
             design: Some(design.clone()),
+        }
+    }
+
+    /// Whether the slides show on it as the audience sees them.
+    pub fn shows_slides(&self) -> bool {
+        self.boxes
+            .iter()
+            .any(|b| matches!(b.content, BoxContent::Slide | BoxContent::OutputCopy(_)))
+    }
+
+    /// Whether it has a box for messages.
+    pub fn has_message_box(&self) -> bool {
+        self.boxes.iter().any(|b| b.content == BoxContent::Message)
+    }
+
+    /// Whether `overlay` lies over this layout on `output`. Those for the
+    /// audience belong to the slides: the box with the slides shows them.
+    pub fn takes_overlay(&self, overlay: &Overlay, output: Option<u32>) -> bool {
+        match &overlay.place {
+            OverlayPlace::Audience => false,
+            OverlayPlace::Stage => !self.shows_slides(),
+            OverlayPlace::Outputs(ids) => output.is_some_and(|id| ids.contains(&id)),
         }
     }
 
@@ -335,6 +359,7 @@ impl BoxContent {
             | BoxContent::Timers
             | BoxContent::ScreenTimers
             | BoxContent::Timer(_)
+            | BoxContent::Message
             | BoxContent::OutputCopy(_) => None,
         }
     }
@@ -403,6 +428,25 @@ mod tests {
             "Song \u{00b7} 1 of 2"
         );
         assert_eq!(BoxContent::Clock.text(&snapshot), None);
+    }
+
+    #[test]
+    fn a_word_to_the_stage_stays_off_the_audience() {
+        let overlay = |place| Overlay {
+            kind: crate::OverlayKind::Message,
+            id: 1,
+            name: "Wrap up".into(),
+            place,
+            slide: Slide::text(1, "Wrap up"),
+        };
+        let (slides, stage) = (layout("slides"), layout("stage-words"));
+        let to_stage = overlay(OverlayPlace::Stage);
+        assert!(!slides.takes_overlay(&to_stage, Some(1)));
+        assert!(stage.takes_overlay(&to_stage, Some(2)));
+        let to_one = overlay(OverlayPlace::Outputs(vec![2]));
+        assert!(stage.takes_overlay(&to_one, Some(2)));
+        assert!(!stage.takes_overlay(&to_one, Some(3)));
+        assert!(!stage.takes_overlay(&overlay(OverlayPlace::Audience), Some(2)));
     }
 
     #[test]

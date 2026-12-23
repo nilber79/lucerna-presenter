@@ -5,6 +5,7 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 use lucerna_core::{EVERY_DAY, Sequence, Step, Trigger, may_run_alone};
 
 use crate::{
+    arrange::Arranged,
     background_bar::media_name,
     icons::icon,
     library_lists::parse_time,
@@ -120,11 +121,17 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
                 offer("Show a message", "message-square", Step::ShowMessage(0)),
                 offer("Take messages off", "eye-off", Step::HideMessages),
                 offer(
+                    "Show or take off an overlay",
+                    "layers",
+                    Step::OverlayOn(0, true),
+                ),
+                offer("Take overlays off", "eye-off", Step::HideOverlays),
+                offer(
                     "Turn an output on or off",
                     "monitor",
                     Step::OutputOn(0, true),
                 ),
-                offer("Use a look", "layers", Step::UseLook(0)),
+                offer("Use a look", "layout-dashboard", Step::UseLook(0)),
             ],
         ),
         (
@@ -143,7 +150,7 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
     ]
 }
 
-const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn step_icon(step: &Step) -> &'static str {
     catalog()
@@ -180,6 +187,11 @@ impl OperatorWindow {
                     .into_iter()
                     .find(|t| t.id == *id)
                     .map(|t| t.name),
+                Step::OverlayOn(id, _) => settings
+                    .overlays
+                    .iter()
+                    .find(|o| o.id == *id)
+                    .map(|o| o.name.clone()),
                 Step::ShowMessage(id) => settings
                     .messages
                     .iter()
@@ -256,6 +268,9 @@ impl OperatorWindow {
             Step::TimerOnScreen(_, false) => format!("Take {name} off the screens"),
             Step::ShowMessage(_) => format!("Show the message {name}"),
             Step::HideMessages => "Take messages off".into(),
+            Step::OverlayOn(_, true) => format!("Show the overlay {name}"),
+            Step::OverlayOn(_, false) => format!("Take the overlay {name} off"),
+            Step::HideOverlays => "Take overlays off".into(),
             Step::OutputOn(_, true) => format!("Turn {name} on"),
             Step::OutputOn(_, false) => format!("Turn {name} off"),
             Step::UseLook(_) => format!("Use the look {name}"),
@@ -350,6 +365,11 @@ impl OperatorWindow {
             Step::TimerOnScreen(_, on) => timers()
                 .map(|(t, name)| pick(name, Step::TimerOnScreen(t, *on)))
                 .collect(),
+            Step::OverlayOn(_, on) => settings
+                .overlays
+                .iter()
+                .map(|o| pick(o.name.clone(), Step::OverlayOn(o.id, *on)))
+                .collect(),
             Step::ShowMessage(_) => settings
                 .messages
                 .iter()
@@ -436,6 +456,7 @@ impl OperatorWindow {
             Step::Black(on) => Some((*on, Step::Black(!on))),
             Step::Mute(s, on) => Some((*on, Step::Mute(s.clone(), !on))),
             Step::TimerOnScreen(t, on) => Some((*on, Step::TimerOnScreen(*t, !on))),
+            Step::OverlayOn(o, on) => Some((*on, Step::OverlayOn(*o, !on))),
             Step::OutputOn(o, on) => Some((*on, Step::OutputOn(*o, !on))),
             _ => None,
         };
@@ -522,11 +543,12 @@ impl OperatorWindow {
             .or(actions.first())
             .cloned();
         let mut list = div().flex().flex_col().gap_1();
-        for action in &actions {
+        for (index, action) in actions.iter().enumerate() {
             let id = action.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
             let timed = !action.triggers.is_empty();
-            list = list.child(
+            let hidden = action.hidden;
+            let row = div().child(
                 div()
                     .id(ElementId::Name(format!("action-{id}").into()))
                     .flex()
@@ -550,8 +572,11 @@ impl OperatorWindow {
                             .truncate()
                             .child(action.name.clone()),
                     )
-                    .children(timed.then(|| icon("clock", 14.0, theme::mist()))),
+                    .when(hidden, |d| d.text_color(theme::mist()))
+                    .children(timed.then(|| icon("clock", 14.0, theme::mist())))
+                    .children(hidden.then(|| icon("eye-off", 14.0, theme::mist()))),
             );
+            list = list.child(self.arranged(Arranged::Actions, index, &action.name, row, cx));
         }
         div()
             .size_full()
@@ -655,6 +680,9 @@ impl OperatorWindow {
             Step::PauseTimer(0) => Step::PauseTimer(timer),
             Step::ResetTimer(0) => Step::ResetTimer(timer),
             Step::TimerOnScreen(0, on) => Step::TimerOnScreen(timer, on),
+            Step::OverlayOn(0, on) => {
+                Step::OverlayOn(settings.overlays.first().map_or(0, |o| o.id), on)
+            }
             Step::ShowMessage(0) => {
                 Step::ShowMessage(settings.messages.first().map_or(0, |m| m.id))
             }
@@ -827,6 +855,15 @@ impl OperatorWindow {
                             cx.listener(move |this, _, _, cx| {
                                 let copy = this.sequences.update(cx, |s, cx| s.copy(id, cx));
                                 this.ui.picked_id = copy;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        crate::arrange::listed_button("action-listed", action.hidden).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.sequences
+                                    .update(cx, |s, cx| s.edit(id, |q| q.hidden = !q.hidden, cx));
                                 cx.notify();
                             }),
                         ),

@@ -27,6 +27,9 @@
   #layout > div { position:absolute; display:flex; overflow:hidden; line-height:1.2; }
   #layout > div.slide { background:#000; border:1px solid #1f3658; }
   #layout span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
+  /* A message to the stage, over everything. */
+  #message { position:fixed; left:0; right:0; bottom:4%; height:14%; display:none; align-items:center; justify-content:center; text-align:center; padding:0 3vmin; background:#F5A623; color:#071629; font-weight:700; line-height:1.2; z-index:1; }
+  #message span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
   /* The choice of layout, out of sight until the screen is touched. */
   #pick { position:fixed; right:12px; bottom:12px; z-index:2; padding:8px 10px; font:600 15px Inter, system-ui, sans-serif; color:#F4F6FA; background:#0D2038; border:1px solid #1f3658; border-radius:8px; transition:opacity .3s; }
   #pick.away { opacity:0; pointer-events:none; }
@@ -39,6 +42,7 @@
 <div class="box" id="next"><span></span></div>
 <div id="foot"><div id="lost"></div><div id="black"></div></div>
 <div id="layout"></div>
+<div id="message"><span></span></div>
 <select id="pick" aria-label="Stage layout" title="Choose what this screen shows"></select>
 <script>
 "use strict";
@@ -124,7 +128,12 @@ function show(s) {
   state = s;
   const layouts = s.stage_layouts || [];
   choices(layouts);
-  place(layouts.find((l) => l.id === chosen));
+  const layout = layouts.find((l) => l.id === chosen);
+  place(layout);
+  const said = layout && layout.message_box ? "" : s.stage_message || "";
+  $("message").style.display = said ? "flex" : "none";
+  $("message").firstElementChild.textContent = said;
+  if (said) fit($("message"), 0.07);
   const item = s.cursor && s.items[s.cursor.item];
   $("item").textContent = item ? item.name + " \u00b7 " + (s.cursor.slide + 1) + " of " + item.slides.length : "";
   const timers = $("timers");

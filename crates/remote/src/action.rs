@@ -56,6 +56,10 @@ pub enum Action {
     ShowMessage(Which),
     /// Take the messages off.
     HideMessages,
+    /// Show an overlay, or take it off.
+    Overlay(Which, bool),
+    /// Take the overlays off.
+    HideOverlays,
     /// Use a look of the outputs.
     UseLook(Which),
     /// Turn an output on or off.
@@ -72,7 +76,7 @@ fn values_of(action: &str) -> &'static [&'static str] {
         "goto" => &["item", "slide"],
         "black" => &["on"],
         "set_variable" => &["name", "value"],
-        "timer_on_screen" | "output" => &["which", "on"],
+        "timer_on_screen" | "output" | "overlay" => &["which", "on"],
         "mute" => &["strip", "on"],
         "fader" => &["strip", "db"],
         "run_action" | "start_timer" | "pause_timer" | "reset_timer" | "play_playlist"
@@ -199,6 +203,8 @@ impl Action {
             "stop_music" => Action::StopMusic,
             "show_message" => Action::ShowMessage(which()?),
             "hide_messages" => Action::HideMessages,
+            "overlay" => Action::Overlay(which()?, on("on")?),
+            "hide_overlays" => Action::HideOverlays,
             "use_look" => Action::UseLook(which()?),
             "output" => Action::Output(which()?, on("on")?),
             "mute" => Action::Mute(strip(&text("strip")?)?, on("on")?),

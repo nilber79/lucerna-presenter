@@ -215,6 +215,11 @@ impl Remote {
                 .iter()
                 .map(|m| (m.id, m.name.clone()))
                 .collect(),
+            overlays: settings
+                .overlays
+                .iter()
+                .map(|o| (o.id, o.name.clone()))
+                .collect(),
             looks: settings
                 .looks
                 .iter()
@@ -256,6 +261,8 @@ impl Remote {
             Action::StopMusic => Step::StopMusic,
             Action::ShowMessage(which) => Step::ShowMessage(id(which, &lists.messages)?),
             Action::HideMessages => Step::HideMessages,
+            Action::Overlay(which, on) => Step::OverlayOn(id(which, &lists.overlays)?, *on),
+            Action::HideOverlays => Step::HideOverlays,
             Action::UseLook(which) => Step::UseLook(id(which, &lists.looks)?),
             Action::Output(which, on) => {
                 let outputs: Vec<(u32, String)> = lists

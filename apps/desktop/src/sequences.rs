@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, MediaRef, Sequence, SequenceRun, Step, Trigger};
+use lucerna_core::{Command, Cursor, MediaRef, OverlayKind, Sequence, SequenceRun, Step, Trigger};
 use lucerna_storage::settings::{SequenceSetting, StepSetting, TriggerSetting};
 
 use crate::{
@@ -356,11 +356,32 @@ impl Sequences {
             Step::ResetTimer(id) => self.timers.update(cx, |t, cx| t.reset(id, cx)),
             Step::TimerOnScreen(id, on) => self.timers.update(cx, |t, cx| t.set_screen(id, on, cx)),
             Step::ShowMessage(id) => {
-                return crate::messages::show(&self.live, &self.settings, id, cx);
+                return crate::messages::show(
+                    &self.live,
+                    &self.settings,
+                    OverlayKind::Message,
+                    id,
+                    cx,
+                );
             }
-            Step::HideMessages => self
-                .live
-                .update(cx, |l, cx| l.apply(Command::ClearOverlays, cx)),
+            Step::HideMessages => self.live.update(cx, |l, cx| {
+                l.apply(Command::ClearOverlays(OverlayKind::Message), cx)
+            }),
+            Step::OverlayOn(id, true) => {
+                return crate::messages::show(
+                    &self.live,
+                    &self.settings,
+                    OverlayKind::Design,
+                    id,
+                    cx,
+                );
+            }
+            Step::OverlayOn(id, false) => {
+                crate::messages::hide(&self.live, OverlayKind::Design, id, cx)
+            }
+            Step::HideOverlays => self.live.update(cx, |l, cx| {
+                l.apply(Command::ClearOverlays(OverlayKind::Design), cx)
+            }),
             Step::OutputOn(id, on) => {
                 let status = self
                     .outputs
@@ -531,6 +552,7 @@ impl Sequences {
             in_order: false,
             steps: Vec::new(),
             triggers: Vec::new(),
+            hidden: false,
         });
         self.save(cx);
         id
@@ -560,6 +582,12 @@ impl Sequences {
     }
 
     /// Removes a sequence.
+    pub fn move_to(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        crate::arrange::reorder(&mut self.list, from, to);
+        self.save(cx);
+    }
+
+    /// Deletes a sequence.
     pub fn remove(&mut self, id: u32, cx: &mut Context<Self>) {
         self.list.retain(|s| s.id != id);
         self.runs.remove(&id);
@@ -628,6 +656,7 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
         id: sequence.id,
         name: sequence.name.clone(),
         in_order: sequence.in_order,
+        hidden: sequence.hidden,
         steps: sequence
             .steps
             .iter()
@@ -652,6 +681,8 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
                 Step::ResetTimer(id) => step("reset_timer", u64::from(*id), 0, ""),
                 Step::ShowMessage(id) => step("show_message", u64::from(*id), 0, ""),
                 Step::HideMessages => step("hide_messages", 0, 0, ""),
+                Step::OverlayOn(id, on) => step("overlay_on", u64::from(*id), u64::from(*on), ""),
+                Step::HideOverlays => step("hide_overlays", 0, 0, ""),
                 Step::OutputOn(id, on) => step("output_on", u64::from(*id), u64::from(*on), ""),
                 Step::UseLook(id) => step("use_look", u64::from(*id), 0, ""),
                 Step::RunAction(id) => step("run_action", u64::from(*id), 0, ""),
@@ -738,6 +769,8 @@ fn from_setting(setting: &SequenceSetting) -> Sequence {
                     "reset_timer" => Step::ResetTimer(s.a as u32),
                     "show_message" => Step::ShowMessage(s.a as u32),
                     "hide_messages" => Step::HideMessages,
+                    "overlay_on" => Step::OverlayOn(s.a as u32, s.b != 0),
+                    "hide_overlays" => Step::HideOverlays,
                     "output_on" => Step::OutputOn(s.a as u32, s.b != 0),
                     "use_look" => Step::UseLook(s.a as u32),
                     "run_action" => Step::RunAction(s.a as u32),
@@ -757,6 +790,7 @@ fn from_setting(setting: &SequenceSetting) -> Sequence {
                 })
             })
             .collect(),
+        hidden: setting.hidden,
         triggers: setting
             .triggers
             .iter()
@@ -788,6 +822,7 @@ mod tests {
             id: 4,
             name: "Start".into(),
             in_order: true,
+            hidden: true,
             steps: vec![
                 Step::StopLoop,
                 Step::StartLoop("/media/lobby".into()),
@@ -797,6 +832,8 @@ mod tests {
                 Step::TimerOnScreen(7, true),
                 Step::SetVariable("Speaker".into(), "Pastor Ann".into()),
                 Step::StartTimer(7),
+                Step::OverlayOn(3, true),
+                Step::HideOverlays,
                 Step::WaitForGo,
                 Step::Next,
                 Step::ClearAll,

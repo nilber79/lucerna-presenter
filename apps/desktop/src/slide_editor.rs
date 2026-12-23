@@ -13,13 +13,7 @@ use lucerna_core::{
     TextBox, TextStyle,
 };
 
-use crate::{
-    document::{Bench, Document},
-    operator::OperatorWindow,
-    slide,
-    text_edit::EditorEvent,
-    theme,
-};
+use crate::{document::Document, operator::OperatorWindow, slide, text_edit::EditorEvent, theme};
 
 /// The key context while a slide is being designed.
 pub const CONTEXT: &str = "SlideDesign";
@@ -1255,10 +1249,7 @@ impl OperatorWindow {
         }
         // The boxes of a stage layout can be empty just now, so they show
         // where they are.
-        if matches!(
-            self.work().read(cx).bench(),
-            Some(crate::document::Bench::Layout(_))
-        ) {
+        if self.designing_layout(cx) {
             for e in s.elements.iter().filter(|e| !e.hidden) {
                 let b = e.bounds;
                 overlay = overlay.child(
@@ -1411,7 +1402,9 @@ impl OperatorWindow {
                 }
             }
         }
-        let picture = if matches!(self.work().read(cx).bench(), Some(Bench::Layout(_))) {
+        let picture = if self.designing_overlay(cx) {
+            self.overlay_picture(s, width, cx)
+        } else if self.designing_layout(cx) {
             // A stage layout is shown with what it would show now.
             self.layout_picture(&lucerna_core::Layout::custom("", s), width, cx)
         } else {

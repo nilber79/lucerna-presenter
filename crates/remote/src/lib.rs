@@ -64,6 +64,7 @@ pub struct Lists {
     pub timers: Vec<(u32, String)>,
     pub playlists: Vec<(u32, String)>,
     pub messages: Vec<(u32, String)>,
+    pub overlays: Vec<(u32, String)>,
     pub looks: Vec<(u32, String)>,
     /// And whether each is on.
     pub outputs: Vec<(u32, String, bool)>,
@@ -81,6 +82,7 @@ impl Lists {
             "timers": named(&self.timers),
             "playlists": named(&self.playlists),
             "messages": named(&self.messages),
+            "overlays": named(&self.overlays),
             "looks": named(&self.looks),
             "outputs": self
                 .outputs
@@ -139,6 +141,7 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         "run_of_show": presentation.map(|p| p.name.clone()),
         "items": items,
         "lists": extra.lists.json(),
+        "stage_message": stage::stage_messages(snapshot),
         "stage_layouts": stage::layouts_json(snapshot, extra),
     })
     .to_string()

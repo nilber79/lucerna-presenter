@@ -18,6 +18,9 @@ struct Timer {
     name: String,
     run: TimerRun,
     on_screen: bool,
+    /// The days a countdown to a time counts, as bits; 0 is every day.
+    days: u8,
+    hidden: bool,
     /// Whether it had passed its end when last looked at.
     over: bool,
 }
@@ -39,6 +42,68 @@ pub struct TimerView {
     pub running: bool,
     /// Shown over the slides for the audience.
     pub on_screen: bool,
+    /// The days a countdown to a time counts, as bits; 0 is every day.
+    pub days: u8,
+    /// Switched off, or paused.
+    pub off: bool,
+    /// Left out of Present.
+    pub hidden: bool,
+}
+
+/// Sunday among [`Timer::days`].
+const SUNDAY: u8 = 1 << 6;
+
+impl Timer {
+    /// Whether it counts at this time of this day.
+    fn counts(&self, seconds: u32, weekday: u8) -> bool {
+        let today = self.days == 0 || self.days & (1 << weekday) != 0;
+        self.run.counts_at(seconds) && (today || !matches!(self.run.kind(), TimerKind::Until(_)))
+    }
+
+    fn setting(&self) -> TimerSetting {
+        let (kind, seconds) = match self.run.kind() {
+            TimerKind::Countdown(s) => ("countdown", s),
+            TimerKind::CountUp => ("countup", 0),
+            TimerKind::Until(s) => ("until", s),
+        };
+        TimerSetting {
+            id: self.id,
+            name: self.name.clone(),
+            kind: kind.to_string(),
+            seconds,
+            days: self.days,
+            off: seconds > 0 && kind == "until" && !self.run.running(),
+            hidden: self.hidden,
+        }
+    }
+
+    fn from_setting(t: TimerSetting) -> Self {
+        let mut run = TimerRun::new(kind_of(&t.kind, t.seconds));
+        if t.off {
+            run.pause(0);
+        }
+        Timer {
+            id: t.id,
+            name: t.name,
+            run,
+            on_screen: false,
+            days: t.days,
+            hidden: t.hidden,
+            over: true,
+        }
+    }
+
+    fn new(id: u32, name: &str, kind: TimerKind) -> Self {
+        Timer {
+            id,
+            name: name.to_string(),
+            run: TimerRun::new(kind),
+            on_screen: false,
+            days: 0,
+            hidden: false,
+            over: true,
+        }
+    }
 }
 
 /// All timers.
@@ -56,25 +121,18 @@ impl Timers {
     /// five-minute countdown, a countdown to 10:30 and a count up.
     pub fn new(settings: Entity<AppSettings>, cx: &mut Context<Self>) -> Self {
         let saved = settings.read(cx).get().timers.clone();
-        let saved = if saved.is_empty() {
+        let timers = if saved.is_empty() {
             vec![
-                setting(1, "Countdown", TimerKind::Countdown(300)),
-                setting(2, "Service starts", TimerKind::Until(10 * 3600 + 30 * 60)),
-                setting(3, "Sermon", TimerKind::CountUp),
+                Timer::new(1, "Countdown", TimerKind::Countdown(300)),
+                Timer {
+                    days: SUNDAY,
+                    ..Timer::new(2, "Service starts", TimerKind::Until(10 * 3600 + 30 * 60))
+                },
+                Timer::new(3, "Sermon", TimerKind::CountUp),
             ]
         } else {
-            saved
+            saved.into_iter().map(Timer::from_setting).collect()
         };
-        let timers = saved
-            .into_iter()
-            .map(|t| Timer {
-                id: t.id,
-                name: t.name,
-                run: TimerRun::new(kind_of(&t.kind, t.seconds)),
-                on_screen: false,
-                over: true,
-            })
-            .collect();
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -101,9 +159,9 @@ impl Timers {
     /// Notes countdowns that have just reached zero.
     fn look_for_ends(&mut self) {
         let now = self.now_ms();
-        let day = seconds_of_day();
+        let (day, weekday) = (seconds_of_day(), weekday());
         for t in &mut self.timers {
-            let counts = t.run.running() || matches!(t.run.kind(), TimerKind::Until(_));
+            let counts = t.counts(day, weekday);
             let over = !matches!(t.run.kind(), TimerKind::CountUp) && t.run.seconds(now, day) <= 0;
             // Counting down now, and over since the last look. A timer is
             // "over" until it has been seen above zero, so one that starts
@@ -146,19 +204,27 @@ impl Timers {
     /// Every timer, as screens show it.
     pub fn list(&self) -> Vec<TimerView> {
         let now = self.now_ms();
-        let day = seconds_of_day();
+        let (day, weekday) = (seconds_of_day(), weekday());
         self.timers
             .iter()
             .map(|t| {
                 let seconds = t.run.seconds(now, day);
+                let running = t.counts(day, weekday);
                 TimerView {
                     id: t.id,
                     name: t.name.clone(),
                     kind: t.run.kind(),
-                    text: format_seconds(seconds),
-                    overtime: seconds < 0,
-                    running: t.run.running(),
+                    text: match t.run.kind() {
+                        // Not today, over or off: only the time it is for.
+                        TimerKind::Until(at) if !running => time_of_day(at),
+                        _ => format_seconds(seconds),
+                    },
+                    overtime: running && seconds < 0,
+                    running,
                     on_screen: t.on_screen,
+                    days: t.days,
+                    off: !t.run.running(),
+                    hidden: t.hidden,
                 }
             })
             .collect()
@@ -183,8 +249,10 @@ impl Timers {
         let now = self.now_ms();
         for state in states {
             if let Some(t) = self.find(state.id) {
-                let away = if state.running { away } else { 0 };
-                t.run.carry_on(state.counted + away, state.running, now);
+                if !matches!(t.run.kind(), TimerKind::Until(_)) {
+                    let away = if state.running { away } else { 0 };
+                    t.run.carry_on(state.counted + away, state.running, now);
+                }
                 t.on_screen = state.on_screen;
             }
         }
@@ -205,8 +273,41 @@ impl Timers {
             } else {
                 t.run.start(now);
             }
+            // On or off is kept for a countdown to a time.
+            if matches!(t.run.kind(), TimerKind::Until(_)) {
+                self.save(cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Turns one day of a countdown to a time on or off. All days off is
+    /// every day.
+    pub fn toggle_day(&mut self, id: u32, day: u8, cx: &mut Context<Self>) {
+        if let Some(t) = self.find(id) {
+            t.days ^= 1 << day;
+            if t.days == 0x7f {
+                t.days = 0;
+            }
+        }
+        self.save(cx);
+    }
+
+    /// Shows a timer in Present, or leaves it out.
+    pub fn toggle_hidden(&mut self, id: u32, cx: &mut Context<Self>) {
+        if let Some(t) = self.find(id) {
+            t.hidden = !t.hidden;
+        }
+        self.save(cx);
+    }
+
+    /// Moves a timer to another place in the list.
+    pub fn move_to(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from < self.timers.len() && to < self.timers.len() {
+            let timer = self.timers.remove(from);
+            self.timers.insert(to, timer);
+        }
+        self.save(cx);
     }
 
     /// Starts a timer from the beginning.
@@ -255,13 +356,11 @@ impl Timers {
     /// Adds a five-minute countdown.
     pub fn add(&mut self, cx: &mut Context<Self>) -> u32 {
         let id = self.timers.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-        self.timers.push(Timer {
+        self.timers.push(Timer::new(
             id,
-            name: format!("Timer {id}"),
-            run: TimerRun::new(TimerKind::Countdown(300)),
-            on_screen: false,
-            over: true,
-        });
+            &format!("Timer {id}"),
+            TimerKind::Countdown(300),
+        ));
         self.save(cx);
         id
     }
@@ -277,11 +376,7 @@ impl Timers {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let list: Vec<TimerSetting> = self
-            .timers
-            .iter()
-            .map(|t| setting(t.id, &t.name, t.run.kind()))
-            .collect();
+        let list: Vec<TimerSetting> = self.timers.iter().map(Timer::setting).collect();
         self.settings
             .update(cx, |s, cx| s.update(|s| s.timers = list, cx));
         cx.notify();
@@ -294,23 +389,14 @@ fn seconds_of_day() -> u32 {
     (now.hour() as u32) * 3600 + (now.minute() as u32) * 60 + now.second() as u32
 }
 
+/// Today, counted from Monday (0).
+pub fn weekday() -> u8 {
+    jiff::Zoned::now().weekday().to_monday_zero_offset() as u8
+}
+
 /// "10:30", for a time of day in seconds after midnight.
 pub fn time_of_day(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 3600, (seconds / 60) % 60)
-}
-
-fn setting(id: u32, name: &str, kind: TimerKind) -> TimerSetting {
-    let (kind, seconds) = match kind {
-        TimerKind::Countdown(s) => ("countdown", s),
-        TimerKind::CountUp => ("countup", 0),
-        TimerKind::Until(s) => ("until", s),
-    };
-    TimerSetting {
-        id,
-        name: name.to_string(),
-        kind: kind.to_string(),
-        seconds,
-    }
 }
 
 fn kind_of(kind: &str, seconds: u32) -> TimerKind {

@@ -3,7 +3,8 @@
 
 use lucerna_core::{
     BoxContent, Color, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign, ListKind,
-    Picture, PictureFit, Rect, Run, RunFormat, Shape, ShapeKind, Slot, TextBox, TextStyle, VAlign,
+    Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, TextBox, TextStyle,
+    VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -107,6 +108,7 @@ impl SourceData {
             BoxContent::Timers => ("timers", None),
             BoxContent::ScreenTimers => ("screen_timers", None),
             BoxContent::Timer(id) => ("timer", Some(*id)),
+            BoxContent::Message => ("message", None),
             BoxContent::OutputCopy(id) => ("output", Some(*id)),
         };
         SourceData {
@@ -131,6 +133,7 @@ impl SourceData {
             "timers" => BoxContent::Timers,
             "screen_timers" => BoxContent::ScreenTimers,
             "timer" => BoxContent::Timer(self.which?),
+            "message" => BoxContent::Message,
             "output" => BoxContent::OutputCopy(self.which?),
             _ => return None,
         })
@@ -299,6 +302,12 @@ pub struct TextStyleData {
     pub shadow: bool,
     /// Smaller words when they don't fit.
     pub shrink_to_fit: bool,
+    /// How the words move on their own: "left" or "up"; empty is not.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scroll: String,
+    /// How fast, in slide heights a second.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scroll_speed: f32,
 }
 
 impl Default for TextStyleData {
@@ -352,6 +361,10 @@ pub enum FillData {
         /// Direction in degrees.
         angle: f32,
     },
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 fn is_false(value: &bool) -> bool {
@@ -426,6 +439,13 @@ impl From<&TextStyle> for TextStyleData {
             .into(),
             shadow: s.shadow,
             shrink_to_fit: s.shrink_to_fit,
+            scroll: match s.scroll {
+                None => "",
+                Some(s) if s.up => "up",
+                Some(_) => "left",
+            }
+            .into(),
+            scroll_speed: s.scroll.map_or(0.0, |s| s.speed),
         }
     }
 }
@@ -465,6 +485,13 @@ impl From<TextStyleData> for TextStyle {
             },
             shadow: s.shadow,
             shrink_to_fit: s.shrink_to_fit,
+            scroll: match s.scroll.as_str() {
+                "up" | "left" if s.scroll_speed > 0.0 => Some(Scroll {
+                    up: s.scroll == "up",
+                    speed: s.scroll_speed.min(2.0),
+                }),
+                _ => None,
+            },
         }
     }
 }

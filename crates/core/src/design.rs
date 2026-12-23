@@ -128,6 +128,17 @@ pub struct TextStyle {
     pub shadow: bool,
     /// Make the words smaller when they don't fit the box.
     pub shrink_to_fit: bool,
+    /// Words that move on their own.
+    pub scroll: Option<Scroll>,
+}
+
+/// Words that run through their box over and over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Scroll {
+    /// Up the box, as credits do, rather than to the left in one line.
+    pub up: bool,
+    /// How far they move in a second, as a share of the slide's height.
+    pub speed: f32,
 }
 
 impl Default for TextStyle {
@@ -145,6 +156,7 @@ impl Default for TextStyle {
             list: ListKind::None,
             shadow: false,
             shrink_to_fit: true,
+            scroll: None,
         }
     }
 }

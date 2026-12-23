@@ -9,7 +9,7 @@ use std::{
 use gpui::{
     App, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size,
 };
-use lucerna_core::{AudienceView, BoxContent, Cursor, LiveSnapshot, MediaRef};
+use lucerna_core::{AudienceView, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
     layout_view::{self, Inputs, Motion},
@@ -201,10 +201,7 @@ impl Render for OutputWindow {
         };
         let layout = crate::layouts::find(&output.layout, cx);
         let outputs = self.outputs.read(cx).layouts(cx);
-        let shows_slides = layout
-            .boxes
-            .iter()
-            .any(|b| matches!(b.content, BoxContent::Slide | BoxContent::OutputCopy(_)));
+        let shows_slides = layout.shows_slides();
         let (backdrop, animating, overlay) = self.media.update(cx, |media, cx| {
             if !shows_slides {
                 return (None, false, None);
@@ -227,7 +224,8 @@ impl Render for OutputWindow {
         // Keep drawing every display refresh while video plays or a slide
         // comes in (also when
         // black, so the measurement overlay keeps counting).
-        if animating || overlay.is_some() || motion.is_some() {
+        let scrolls = layout_view::scrolls(&layout, &snapshot, Some(self.id));
+        if animating || overlay.is_some() || motion.is_some() || scrolls {
             window.request_animation_frame();
         }
         let area = window.viewport_size();
@@ -248,6 +246,8 @@ impl Render for OutputWindow {
                     timers: &timers,
                     outputs: &outputs,
                     motion: motion.as_ref(),
+                    output: Some(self.id),
+                    moving: true,
                 },
                 size(screen.width, screen.height),
             ));

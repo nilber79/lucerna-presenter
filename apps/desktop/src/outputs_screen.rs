@@ -350,7 +350,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(setting(
-                "Shows",
+                "Layout",
                 self.dropdown(
                     format!("output-layout-{id}"),
                     layout_name,

@@ -3,9 +3,10 @@
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 use lucerna_core::TimerKind;
-use lucerna_storage::settings::{MessageSetting, PlaylistItem, PlaylistSetting};
+use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
 use crate::{
+    arrange::Arranged,
     background_bar::{file_icon, media_name},
     icons::icon,
     library_screen::page,
@@ -14,7 +15,7 @@ use crate::{
     run_list::Ghost,
     theme,
     timers::time_of_day,
-    ui::{Field, choice, detail, icon_button, push_button, stepper, switch},
+    ui::{Field, choice, detail, icon_button, pill, push_button, stepper, switch},
 };
 
 /// A playlist item being dragged to a new place.
@@ -24,7 +25,7 @@ pub struct PlaylistDrag {
 }
 
 /// A section that is one list.
-fn listing(id: &'static str) -> Stateful<Div> {
+pub(crate) fn listing(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .size_full()
@@ -36,7 +37,7 @@ fn listing(id: &'static str) -> Stateful<Div> {
 }
 
 /// One row of a list.
-fn row() -> Div {
+pub(crate) fn row() -> Div {
     div()
         .flex()
         .flex_none()
@@ -48,7 +49,7 @@ fn row() -> Div {
         .border_color(theme::line())
 }
 
-fn name_cell(width: f32) -> Div {
+pub(crate) fn name_cell(width: f32) -> Div {
     div()
         .w(px(width))
         .flex_none()
@@ -56,7 +57,7 @@ fn name_cell(width: f32) -> Div {
         .font_weight(FontWeight::MEDIUM)
 }
 
-fn new_id(used: impl Iterator<Item = u32>) -> u32 {
+pub(crate) fn new_id(used: impl Iterator<Item = u32>) -> u32 {
     used.max().unwrap_or(0) + 1
 }
 
@@ -126,7 +127,7 @@ impl OperatorWindow {
         if timers.is_empty() {
             list = list.child(detail("No timers yet.").p_3());
         }
-        for timer in timers {
+        for (index, timer) in timers.into_iter().enumerate() {
             let id = timer.id;
             let kind = match timer.kind {
                 TimerKind::Countdown(_) => "Count down",
@@ -143,7 +144,8 @@ impl OperatorWindow {
                 TimerKind::Until(s) => Some((time_of_day(s), "until")),
                 TimerKind::CountUp => None,
             };
-            list = list.child(
+            let until = matches!(timer.kind, TimerKind::Until(_));
+            let row =
                 row()
                     .child(name_cell(200.0).child(self.field(
                         Field::TimerName(id),
@@ -172,6 +174,7 @@ impl OperatorWindow {
                             ))
                         },
                     )))
+                    .children(until.then(|| self.timer_days(id, timer.days, cx)))
                     .child(
                         div()
                             .flex_1()
@@ -186,7 +189,15 @@ impl OperatorWindow {
                             })
                             .child(timer.text.clone()),
                     )
-                    .children((!matches!(timer.kind, TimerKind::Until(_))).then(|| {
+                    .children(until.then(|| {
+                        let on = !timer.off;
+                        switch(format!("lt-on-{id}"), if on { "On" } else { "Off" }, on).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
+                            }),
+                        )
+                    }))
+                    .children((!until).then(|| {
                         icon_button(
                             format!("lt-run-{id}"),
                             if timer.running { "pause" } else { "play" },
@@ -198,20 +209,27 @@ impl OperatorWindow {
                             this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
                         }))
                     }))
+                    .child(
+                        crate::arrange::listed_button(format!("lt-listed-{id}"), timer.hidden)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.timers.update(cx, |t, cx| t.toggle_hidden(id, cx))
+                            })),
+                    )
                     .child(self.delete_button(
                         format!("lt-delete-{id}"),
                         "Delete this timer",
                         cx,
                         move |this, cx| this.timers.update(cx, |t, cx| t.remove(id, cx)),
-                    )),
-            );
+                    ));
+            list = list.child(self.arranged(Arranged::Timers, index, &timer.name, row, cx));
         }
         listing("timers-section")
             .child(
                 page(
                     "Timers",
                     "Stage screens show every running timer. In Present you start them and \
-                     can put them on the audience\u{2019}s screens too.",
+                     can put them on the audience\u{2019}s screens too. One that counts to a \
+                     time of day only does so on its days, and stops an hour after.",
                 )
                 .child(div().flex_1())
                 .child(
@@ -226,199 +244,26 @@ impl OperatorWindow {
             .child(list)
     }
 
-    fn change_message(
-        &mut self,
-        id: u32,
-        change: impl FnOnce(&mut MessageSetting),
-        cx: &mut Context<Self>,
-    ) {
-        self.settings.update(cx, |s, cx| {
-            s.update(
-                |s| {
-                    if let Some(m) = s.messages.iter_mut().find(|m| m.id == id) {
-                        change(m);
-                    }
-                },
-                cx,
-            )
-        });
-        // One that is on the screens changes there too.
-        let shown = self
-            .live
-            .read(cx)
-            .snapshot()
-            .overlays
-            .iter()
-            .any(|o| o.id == id);
-        if shown {
-            crate::messages::show(&self.live, &self.settings, id, cx);
-        }
-    }
-
-    pub(crate) fn messages_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let messages = self.settings.read(cx).get().messages.clone();
-        let templates: Vec<String> = self
-            .document
-            .read(cx)
-            .templates()
-            .iter()
-            .map(|t| t.name.clone())
-            .collect();
-        let shown: Vec<u32> = self
-            .live
-            .read(cx)
-            .snapshot()
-            .overlays
-            .iter()
-            .map(|o| o.id)
-            .collect();
-        let mut list = div().flex().flex_col();
-        if messages.is_empty() {
-            list = list.child(
-                detail(
-                    "No messages yet. Make one for the nursery, a parked car, a speaker\u{2019}s \
-                     name, or your logo.",
-                )
-                .p_3(),
+    /// The days a countdown to a time of day counts on.
+    fn timer_days(&self, id: u32, days: u8, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().flex_none().gap_1();
+        for (day, name) in crate::actions_screen::DAYS.into_iter().enumerate() {
+            let on = days == 0 || days & (1 << day) != 0;
+            row = row.child(
+                pill(format!("timer-day-{id}-{day}"), &name[..1], on)
+                    .px(px(7.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.timers
+                            .update(cx, |t, cx| t.toggle_day(id, day as u8, cx))
+                    })),
             );
         }
-        for message in messages {
-            let id = message.id;
-            let on = shown.contains(&id);
-            let mut looks = vec![choice(
-                "Bar at the bottom",
-                move |this: &mut Self, _: &mut gpui::Window, cx: &mut Context<Self>| {
-                    this.change_message(id, |m| m.template = None, cx)
-                },
-            )];
-            for name in &templates {
-                let pick = name.clone();
-                looks.push(choice(
-                    name.clone(),
-                    move |this: &mut Self, _: &mut gpui::Window, cx: &mut Context<Self>| {
-                        let name = pick.clone();
-                        this.change_message(id, |m| m.template = Some(name), cx)
-                    },
-                ));
-            }
-            list = list.child(
-                row()
-                    .child(name_cell(150.0).child(self.field(
-                        Field::MessageName(id),
-                        &message.name,
-                        "Name",
-                        cx,
-                    )))
-                    .child(div().flex_1().min_w_0().flex().child(self.field(
-                        Field::MessageText(id),
-                        &message.text,
-                        "Type the message",
-                        cx,
-                    )))
-                    .child(
-                        self.dropdown(
-                            format!("message-look-{id}"),
-                            message
-                                .template
-                                .clone()
-                                .unwrap_or_else(|| "Bar at the bottom".into()),
-                            170.0,
-                            looks,
-                            cx,
-                        ),
-                    )
-                    .child(stepper(
-                        format!("message-time-{id}"),
-                        if message.hide_after == 0 {
-                            "Stays".to_string()
-                        } else {
-                            format!("{} s", message.hide_after)
-                        },
-                        cx,
-                        move |this, by, cx| {
-                            this.change_message(
-                                id,
-                                |m| m.hide_after = m.hide_after.saturating_add_signed(by),
-                                cx,
-                            )
-                        },
-                    ))
-                    .child(
-                        icon_button(
-                            format!("lm-show-{id}"),
-                            if on { "eye-off" } else { "eye" },
-                            if on {
-                                "Take it off the screens"
-                            } else {
-                                "Show it now"
-                            },
-                            on,
-                            true,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if on {
-                                this.live.update(cx, |l, cx| {
-                                    l.apply(lucerna_core::Command::HideOverlay(id), cx)
-                                });
-                            } else {
-                                crate::messages::show(&this.live, &this.settings, id, cx);
-                            }
-                            cx.notify();
-                        })),
-                    )
-                    .child(self.delete_button(
-                        format!("lm-delete-{id}"),
-                        "Delete this message",
-                        cx,
-                        move |this, cx| {
-                            this.live.update(cx, |l, cx| {
-                                l.apply(lucerna_core::Command::HideOverlay(id), cx)
-                            });
-                            this.settings.update(cx, |s, cx| {
-                                s.update(|s| s.messages.retain(|m| m.id != id), cx)
-                            });
-                        },
-                    )),
-            );
-        }
-        listing("messages-section")
-            .child(
-                page(
-                    "Messages",
-                    "Shown over the slides until taken off, or for the seconds you set. A \
-                     template with a \u{201c}Words\u{201d} placeholder can be its design: a \
-                     lower third, or your logo in a corner.",
-                )
-                .child(div().flex_1())
-                .child(
-                    push_button("message-new", Some("plus"), "New message", true).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            let id =
-                                new_id(this.settings.read(cx).get().messages.iter().map(|m| m.id));
-                            this.settings.update(cx, |s, cx| {
-                                s.update(
-                                    |s| {
-                                        s.messages.push(MessageSetting {
-                                            id,
-                                            name: "New message".into(),
-                                            text: String::new(),
-                                            template: None,
-                                            hide_after: 0,
-                                        })
-                                    },
-                                    cx,
-                                )
-                            });
-                            this.edit_field(Field::MessageName(id), "New message", window, cx);
-                        }),
-                    ),
-                ),
-            )
-            .child(list)
+        row
     }
 
     pub(crate) fn variables_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let variables = self.live.read(cx).snapshot().variables.clone();
+        let mut variables = self.live.read(cx).snapshot().variables.clone();
+        variables.retain(|name, _| !crate::variables::is_own(name));
         let mut list = div().flex().flex_col();
         if variables.is_empty() {
             list = list.child(
@@ -456,6 +301,33 @@ impl OperatorWindow {
                     )),
             );
         }
+        let now = self.live.read(cx).snapshot().variables.clone();
+        let own = crate::variables::OWN.into_iter().fold(
+            div()
+                .flex()
+                .flex_col()
+                .pt_4()
+                .child(crate::ui::heading("From the music that plays")),
+            |list, (name, about)| {
+                let value = now.get(name).cloned().unwrap_or_default();
+                list.child(
+                    row()
+                        .child(name_cell(200.0).child(name))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(if value.is_empty() {
+                                    detail(about)
+                                } else {
+                                    div().child(value)
+                                }),
+                        )
+                        .child(detail(format!("Type {{{name}}} on a slide"))),
+                )
+            },
+        );
         listing("variables-section")
             .child(
                 page(
@@ -481,6 +353,7 @@ impl OperatorWindow {
                 ),
             )
             .child(list)
+            .child(own)
     }
 
     pub(crate) fn change_playlist(
@@ -1089,6 +962,7 @@ impl OperatorWindow {
             Field::VariableValue(name) => {
                 crate::variables::set(&self.live, &self.settings, &name, &text, cx)
             }
+            Field::OverlayName(id) => self.rename_overlay(id, text.trim(), cx),
             Field::MessageName(id) => {
                 if !text.is_empty() {
                     self.change_message(id, |m| m.name = text, cx);
