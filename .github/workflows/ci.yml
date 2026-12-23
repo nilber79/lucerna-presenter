@@ -198,6 +198,13 @@ jobs:
         run: |
           rm -rf "Lucerna Presenter/clips"
           zip -qr "Lucerna-Presenter-$TAG-windows-x64.zip" "Lucerna Presenter"
-          gh release create "$TAG" --verify-tag --prerelease \
-            --title "Lucerna Presenter $TAG" --notes-file RELEASE_NOTES.md \
-            "Lucerna-Presenter-$TAG-windows-x64.zip"
+          # The tag may have been made on the Releases page, with a release.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "Lucerna-Presenter-$TAG-windows-x64.zip"
+            gh release edit "$TAG" --title "Lucerna Presenter $TAG" \
+              --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --verify-tag --prerelease \
+              --title "Lucerna Presenter $TAG" --notes-file RELEASE_NOTES.md \
+              "Lucerna-Presenter-$TAG-windows-x64.zip"
+          fi
