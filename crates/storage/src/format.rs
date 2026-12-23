@@ -56,12 +56,18 @@ pub struct CueData {
     /// An action to run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<u32>,
-    /// Seconds until the next slide.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Seconds until the next slide, as older versions wrote it. Only read.
+    #[serde(default, skip_serializing)]
     pub next_after: Option<u32>,
+    /// Milliseconds until the next slide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_after_ms: Option<u32>,
     /// A sound file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<String>,
+    /// Whether the next slide comes when the sound ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub next_after_sound: bool,
     /// How long it takes to fade in, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_ms: Option<u32>,
@@ -71,8 +77,10 @@ impl CueData {
     fn from_core(cue: &Cue, media_path: &impl Fn(&str) -> String) -> Self {
         CueData {
             action: cue.action,
-            next_after: cue.next_after,
+            next_after: None,
+            next_after_ms: cue.next_after_ms,
             audio: cue.audio.as_deref().map(media_path),
+            next_after_sound: cue.next_after_sound,
             fade_ms: cue.fade_ms,
         }
     }
@@ -80,8 +88,11 @@ impl CueData {
     fn into_core(self, media_path: &impl Fn(&str) -> String) -> Cue {
         Cue {
             action: self.action,
-            next_after: self.next_after,
+            next_after_ms: self
+                .next_after_ms
+                .or(self.next_after.map(|s| s.saturating_mul(1000))),
             audio: self.audio.as_deref().map(media_path),
+            next_after_sound: self.next_after_sound,
             fade_ms: self.fade_ms,
         }
     }

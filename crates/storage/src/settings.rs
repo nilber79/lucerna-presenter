@@ -90,6 +90,12 @@ pub struct Settings {
     /// new because the screen is: an old width would crowd the slide.
     #[serde(rename = "prepare_dock_width")]
     pub prepare_left_width: f32,
+    /// How Present shows slides: "grid", "list" or "lyrics".
+    pub present_view: String,
+    /// How large Present shows them; 1 is the usual size.
+    pub present_zoom: f32,
+    /// Whether media shows as a list instead of pictures.
+    pub media_as_list: bool,
 }
 
 /// The keys that do one thing.
@@ -438,6 +444,9 @@ impl Default for Settings {
             present_left_width: 260.0,
             present_right_width: 400.0,
             prepare_left_width: 320.0,
+            present_view: "grid".into(),
+            present_zoom: 1.0,
+            media_as_list: false,
         }
     }
 }

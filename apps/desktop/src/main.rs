@@ -48,6 +48,8 @@ mod shell;
 mod shortcuts;
 mod slide;
 mod slide_editor;
+mod slide_menu;
+mod slide_views;
 mod sound_screen;
 mod text_edit;
 mod theme;

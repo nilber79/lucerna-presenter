@@ -51,6 +51,10 @@ pub struct Sequences {
     /// The slide on screen when last looked at, and since when.
     shown: Option<(Option<u64>, Cursor)>,
     shown_at: Instant,
+    /// [`Live::shows`] when last looked at.
+    shows: u64,
+    /// Waits to go to the next slide.
+    next_slide: Option<Task<()>>,
     /// Whether its "next slide after" has been done.
     advanced: bool,
     /// The time of day when last looked at.
@@ -86,6 +90,14 @@ impl Sequences {
                 }
             }
         });
+        // At once, so a slide's sound starts with it. Until the first look
+        // around, what is on the screens may be from before a crash.
+        cx.observe(&live, |this, _, cx| {
+            if this.last_seconds.is_some() {
+                this.watch_slide(cx);
+            }
+        })
+        .detach();
         Self {
             live,
             media,
@@ -99,6 +111,8 @@ impl Sequences {
             outcomes: HashMap::new(),
             shown: None,
             shown_at: Instant::now(),
+            shows: 0,
+            next_slide: None,
             advanced: false,
             last_seconds: None,
             clock: Instant::now(),
@@ -189,9 +203,8 @@ impl Sequences {
     /// didn't just start, so neither runs anything.
     pub fn carry_on(&mut self, cx: &mut Context<Self>) {
         let snapshot = self.live.read(cx).snapshot();
-        self.shown = snapshot
-            .cursor
-            .map(|c| (snapshot.presentation.as_ref().map(|p| p.id.0), c));
+        self.shown = shown_slide(&snapshot);
+        self.shows = self.live.read(cx).shows();
         self.shown_at = Instant::now();
         self.last_seconds = Some(seconds_of_day());
     }
@@ -425,38 +438,63 @@ impl Sequences {
         });
     }
 
-    /// Runs what each slide asks for when it goes live, and the actions
-    /// whose time, timer, playlist or video has come.
-    fn watch(&mut self, cx: &mut Context<Self>) {
-        let mut due = Vec::new();
-        // Slides: their action and sound, then the timer to the next one.
-        let snapshot = self.live.read(cx).snapshot();
-        let shown = snapshot
-            .cursor
-            .map(|c| (snapshot.presentation.as_ref().map(|p| p.id.0), c));
+    /// Runs what the slide asks for when it comes on the screens: its action
+    /// and sound, then the timer to the next one. A slide that was cleared
+    /// and is shown again starts over.
+    fn watch_slide(&mut self, cx: &mut Context<Self>) {
+        let (snapshot, shows) = {
+            let live = self.live.read(cx);
+            (live.snapshot(), live.shows())
+        };
+        let clicked = shows != self.shows;
+        self.shows = shows;
+        let shown = shown_slide(&snapshot);
+        let cue = shown
+            .and(snapshot.current_slide())
+            .map(|s| s.cue.clone())
+            .unwrap_or_default();
         if shown != self.shown {
             self.shown = shown;
             self.shown_at = Instant::now();
             self.advanced = false;
-            if let Some(cue) = snapshot.current_slide().map(|s| s.cue.clone())
-                && snapshot.is_live()
-            {
-                due.extend(cue.action);
-                if let Some(sound) = cue.audio {
-                    self.music.update(cx, |m, cx| m.play_file(&sound, cx));
-                }
+            // Waits for exactly this long, not for the next look around.
+            self.next_slide = cue.next_after_ms.map(|ms| {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(u64::from(ms)))
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.watch_slide(cx));
+                })
+            });
+            if let Some(sound) = &cue.audio {
+                self.music.update(cx, |m, cx| m.play_file(sound, cx));
+            }
+            if let Some(action) = cue.action {
+                self.run(action, cx);
+            }
+        } else if clicked && !self.music.read(cx).active() {
+            // The slide on screen, clicked again: its sound is over, or was
+            // chosen while the slide was up already.
+            if let Some(sound) = &cue.audio {
+                self.music.update(cx, |m, cx| m.play_file(sound, cx));
             }
         }
-        let after = snapshot.current_slide().and_then(|s| s.cue.next_after);
-        if let Some(seconds) = after
-            && !self.advanced
-            && snapshot.is_live()
-            && self.shown_at.elapsed() >= Duration::from_secs(u64::from(seconds))
-        {
+        let ended = self.music.update(cx, |m, _| m.take_ended_files());
+        let sound_over = cue.next_after_sound && cue.audio.is_some_and(|a| ended.contains(&a));
+        let time_over = cue
+            .next_after_ms
+            .is_some_and(|ms| self.shown_at.elapsed() >= Duration::from_millis(u64::from(ms)));
+        if !self.advanced && (sound_over || time_over) {
             self.advanced = true;
             self.live.update(cx, |l, cx| l.apply(Command::Next, cx));
         }
+    }
 
+    /// Runs what each slide asks for when it goes live, and the actions
+    /// whose time, timer, playlist or video has come.
+    fn watch(&mut self, cx: &mut Context<Self>) {
+        self.watch_slide(cx);
+        let mut due = Vec::new();
         let now = jiff::Zoned::now();
         let seconds = seconds_of_day();
         let last = self.last_seconds.replace(seconds);
@@ -534,6 +572,12 @@ impl Sequences {
             .update(cx, |s, cx| s.update(|s| s.sequences = list, cx));
         cx.notify();
     }
+}
+
+/// The slide on the screens, if it isn't cleared, and whose it is.
+fn shown_slide(snapshot: &lucerna_core::LiveSnapshot) -> Option<(Option<u64>, Cursor)> {
+    let cursor = snapshot.cursor.filter(|_| snapshot.shows_slide())?;
+    Some((snapshot.presentation.as_ref().map(|p| p.id.0), cursor))
 }
 
 fn seconds_of_day() -> u32 {

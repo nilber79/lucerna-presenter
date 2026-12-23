@@ -66,6 +66,8 @@ pub struct Music {
     /// Playlists that ended by themselves since last asked, for actions
     /// that wait for it.
     ended: Vec<u32>,
+    /// Songs played on their own that ended, by their files.
+    ended_files: Vec<String>,
     _tick: Task<()>,
 }
 
@@ -92,6 +94,7 @@ impl Music {
             leaving: Vec::new(),
             last_error: None,
             ended: Vec::new(),
+            ended_files: Vec::new(),
             _tick: tick,
         }
     }
@@ -109,6 +112,11 @@ impl Music {
     /// Playlists that ended since the last call.
     pub fn take_ended(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.ended)
+    }
+
+    /// Single songs that ended since the last call.
+    pub fn take_ended_files(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ended_files)
     }
 
     /// What plays now.
@@ -305,6 +313,8 @@ impl Music {
         } else {
             if let Some(id) = running.id {
                 self.ended.push(id);
+            } else if let Some(path) = running.list.current() {
+                self.ended_files.push(path.to_string());
             }
             self.running = None;
             self.let_go(Duration::ZERO);

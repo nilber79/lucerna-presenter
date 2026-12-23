@@ -2,7 +2,7 @@
 //! its arrangement, Preview and Live, and the controls to run the show.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, Hsla, Render, Stateful, Window, div, prelude::*, px, size,
+    Context, Div, ElementId, FontWeight, Hsla, Render, Stateful, Window, div, prelude::*, px,
 };
 use lucerna_core::{Cursor, Item, ItemKind};
 use lucerna_media::SourceKind;
@@ -10,15 +10,12 @@ use lucerna_media::SourceKind;
 use crate::{
     docks::Dock,
     icons::icon,
-    operator::{OperatorWindow, Screen, meter, video_tag},
+    operator::{OperatorWindow, Screen, meter},
     slide,
     sound_screen::Channel,
     theme,
     ui::{Popover, detail, icon_button, push_button},
 };
-
-/// The room between slides.
-const GRID_GAP: f32 = 16.0;
 
 /// How far apart the meters at the bottom sit.
 pub(crate) const METER_STEP: f32 = 104.0;
@@ -101,9 +98,6 @@ impl OperatorWindow {
     fn slide_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let warning = self.lyric_warning(cx);
         let presentation = self.document.read(cx).presentation().clone();
-        let live = self.live.read(cx);
-        let snapshot = live.snapshot();
-        let preview = live.preview();
         let index = self.selected_item;
         let area = div()
             .id("slide-area")
@@ -142,7 +136,8 @@ impl OperatorWindow {
             .gap_3()
             .child(
                 div()
-                    .min_w_0()
+                    .flex_shrink_1()
+                    .min_w(px(60.0))
                     .truncate()
                     .text_size(px(20.0))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -151,7 +146,8 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex_1()
-                    .flex_none()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(13.0))
                     .text_color(theme::mist())
                     .child(item_kind(item)),
@@ -162,109 +158,24 @@ impl OperatorWindow {
         if item.kind != ItemKind::Slides {
             return area.child(header);
         }
-        let mut area = area.child(header.child(
-            push_button("edit-item", Some("pencil"), "Edit", false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.leave_bench(cx);
-                    this.screen = Screen::Prepare;
-                    cx.notify();
-                },
-            )),
-        ));
+        let mut area = area.child(
+            header
+                .child(
+                    icon_button("edit-item", "pencil", "Edit in Prepare", false, true).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.leave_bench(cx);
+                            this.screen = Screen::Prepare;
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(self.view_controls(cx)),
+        );
         if item.song.is_some() {
             area = area.child(self.arrangement_strip(item, index, true, cx));
         }
 
-        // As many columns as fit with slides about 240 wide.
-        let docks =
-            self.dock_width(Dock::PresentLeft, cx) + self.dock_width(Dock::PresentRight, cx);
-        let room = f32::from(self.viewport.width) - docks - 64.0;
-        let columns = (room / 250.0).round().max(1.0);
-        let thumb_width = ((room - GRID_GAP * (columns - 1.0)) / columns - 6.0).max(120.0);
-        let thumb = size(px(thumb_width), px(thumb_width / slide::ASPECT));
-        let mut grid = div().flex().flex_wrap().gap(px(GRID_GAP));
-        for (slide_index, s) in item.slides.iter().enumerate() {
-            let cursor = Cursor::new(index, slide_index);
-            let is_live = snapshot.cursor == Some(cursor);
-            let is_next = preview == Some(cursor) && !is_live;
-            let backdrop = self.slide_backdrop(s, cx);
-            let ring = if is_live {
-                theme::warm_gold()
-            } else if is_next {
-                theme::preview_blue()
-            } else {
-                gpui::transparent_black()
-            };
-            let label = if item.song.is_some() {
-                item.slide_label(slide_index)
-            } else {
-                String::new()
-            };
-            let part_color = item
-                .song
-                .as_ref()
-                .map_or(theme::mist(), |_| theme::part_color(&label));
-            grid = grid.child(
-                div()
-                    .id(ElementId::Name(
-                        format!("slide-{index}-{slide_index}").into(),
-                    ))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.live.update(cx, |live, cx| live.show(cursor, cx));
-                    }))
-                    .on_drop(cx.listener(
-                        move |this, drag: &crate::media_library::MediaDrag, _, cx| {
-                            let media =
-                                lucerna_core::MediaRef::looping(drag.path.to_string_lossy());
-                            this.document
-                                .update(cx, |d, cx| d.set_background(cursor, media, cx));
-                            cx.notify();
-                        },
-                    ))
-                    .child(
-                        div()
-                            .p(px(3.0))
-                            .rounded_md()
-                            .bg(ring)
-                            .when(!is_live && !is_next, |d| {
-                                d.hover(|s| s.bg(theme::line_strong()))
-                            })
-                            .child(
-                                slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
-                                    .rounded_sm()
-                                    .children(s.background.as_ref().map(|b| video_tag(&b.path))),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w(px(thumb_width + 6.0))
-                            .px_1()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_size(px(12.0))
-                            .child(format!("{}", slide_index + 1))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(part_color)
-                                    .when(is_live, |d| d.font_weight(FontWeight::SEMIBOLD))
-                                    .child(label),
-                            )
-                            .child(cue_marks(&s.cue)),
-                    ),
-            );
-        }
-        if item.slides.is_empty() {
-            grid = grid.child(detail("No slides in this item."));
-        }
-        area.child(grid)
+        area.child(self.slide_view(item, index, cx))
     }
 
     /// An action row in the middle of Present: its steps and a Run button.
@@ -569,27 +480,16 @@ impl OperatorWindow {
     }
 }
 
-/// Small icons for what a slide does by itself: a sound, an action, or the
-/// time until the next slide.
-pub(crate) fn cue_marks(cue: &lucerna_core::Cue) -> Div {
-    let mut marks = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_1()
-        .text_color(theme::mist());
-    if cue.audio.is_some() {
-        marks = marks.child(icon("volume-2", 14.0, theme::mist()));
+/// "0.01 s", "7 s" or "1:30".
+pub(crate) fn seconds_text(ms: u32) -> String {
+    let rest = f64::from(ms % 60_000) / 1000.0;
+    if ms < 60_000 {
+        format!("{rest} s")
+    } else if ms.is_multiple_of(1000) {
+        format!("{}:{:02}", ms / 60_000, rest)
+    } else {
+        format!("{}:{rest:05.2}", ms / 60_000)
     }
-    if cue.action.is_some() {
-        marks = marks.child(icon("zap", 14.0, theme::mist()));
-    }
-    if let Some(seconds) = cue.next_after {
-        marks = marks
-            .child(icon("timer", 14.0, theme::mist()))
-            .child(format!("{}:{:02}", seconds / 60, seconds % 60));
-    }
-    marks
 }
 
 /// "Song, 8 slides", "Presentation, 1 slide".

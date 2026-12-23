@@ -285,6 +285,7 @@ impl Design {
 impl OperatorWindow {
     /// Opens the slide editor on the slide at `cursor`.
     pub(crate) fn open_design(&mut self, cursor: Cursor, cx: &mut Context<Self>) {
+        self.ui.strip_scroll.scroll_to_item(cursor.slide);
         let keep = self.design.take().map(|d| (d.undo, d.redo));
         let mut design = Design::new(cursor);
         if let Some((undo, redo)) = keep {

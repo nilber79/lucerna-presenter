@@ -1,6 +1,6 @@
 //! The right side of Present: the operator view (the operator's own
-//! arrangement of what each output shows), the clear bar, Back and Next,
-//! and the Timers, Actions and Messages tabs.
+//! arrangement of what each output shows), the clear bar, and the
+//! Timers, Actions and Messages tabs.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::Command;
@@ -15,7 +15,7 @@ use crate::{
     present::tooltip_view,
     run_list::Ghost,
     slide, theme,
-    ui::{Field, SideTab, detail, float, icon_button, menu_row, push_button, tab, tab_row},
+    ui::{Field, SideTab, detail, float, icon_button, menu_row, tab, tab_row},
 };
 
 /// What a box of the operator view shows.
@@ -116,8 +116,6 @@ impl OperatorWindow {
             .border_color(theme::line())
             .child(self.operator_view(cx))
             .child(self.clear_bar(cx))
-            .child(self.step_buttons(cx))
-            .child(self.next_preview(cx))
             .children(error.map(|e| {
                 div()
                     .text_size(px(12.0))
@@ -503,55 +501,6 @@ impl OperatorWindow {
     pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
         self.sequences.update(cx, |s, cx| s.clear_everything(cx));
         cx.notify();
-    }
-
-    fn step_buttons(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex_none()
-            .flex()
-            .gap_2()
-            .child(
-                push_button("step-back", None, "Back", false)
-                    .h(px(42.0))
-                    .w(px(100.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.live.update(cx, |l, cx| l.apply(Command::Previous, cx))
-                    })),
-            )
-            .child(
-                push_button("step-next", None, "Next slide", true)
-                    .h(px(42.0))
-                    .flex_1()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.live.update(cx, |l, cx| l.take(cx));
-                    })),
-            )
-    }
-
-    /// The slide that comes next, small, with its name.
-    fn next_preview(&self, cx: &mut Context<Self>) -> Div {
-        let presentation = self.document.read(cx).presentation().clone();
-        let next = self.live.read(cx).preview();
-        let words = next.map_or("Nothing after this slide".to_string(), |c| {
-            crate::present::describe_slide(&presentation, c)
-        });
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                self.next_canvas(size(px(104.0), px(104.0 / slide::ASPECT)), cx)
-                    .flex_none()
-                    .rounded_sm(),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(crate::ui::heading("Next"))
-                    .child(div().text_size(px(13.0)).child(words)),
-            )
     }
 
     fn side_tabs(&self, cx: &mut Context<Self>) -> Div {

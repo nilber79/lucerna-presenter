@@ -1155,9 +1155,15 @@ impl OperatorWindow {
             Field::SongDetail(_) | Field::ArrangementName => {
                 self.song_field_typed(field, &text, cx)
             }
-            Field::ColorCode(_) | Field::Place(_) | Field::MediaTime(_) => {
-                self.design_field_typed(field, &text, cx)
+            Field::NextAfter(Some(cursor)) => {
+                if let Some(ms) = crate::slide_menu::parse_next_after(&text) {
+                    self.change_show_slide(cursor, cx, |s| s.cue.next_after_ms = ms);
+                }
             }
+            Field::ColorCode(_)
+            | Field::Place(_)
+            | Field::MediaTime(_)
+            | Field::NextAfter(None) => self.design_field_typed(field, &text, cx),
             Field::TemplateName(_) | Field::LayoutName(_) => self.rename_design(&field, &text, cx),
             other => self.action_field_typed(other, text, cx),
         }

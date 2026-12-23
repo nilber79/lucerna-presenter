@@ -14,6 +14,8 @@ pub struct Live {
     /// The slide the operator lined up in Preview, if any. Without one,
     /// Preview shows the slide `Next` would go to.
     cued: Option<Cursor>,
+    /// How often a slide was asked for by name, the live one included.
+    shows: u64,
 }
 
 impl Live {
@@ -29,6 +31,7 @@ impl Live {
             engine,
             last_error,
             cued: None,
+            shows: 0,
         }
     }
 
@@ -76,6 +79,12 @@ impl Live {
         self.last_error.as_deref()
     }
 
+    /// How often a slide was asked for by [`Live::show`]. It moves on also
+    /// when the live slide is clicked again.
+    pub fn shows(&self) -> u64 {
+        self.shows
+    }
+
     /// Applies a command and tells observers when something changed.
     pub fn apply(&mut self, command: Command, cx: &mut Context<Self>) {
         self.forget_cue(&command);
@@ -120,6 +129,7 @@ impl Live {
         } else {
             Command::GoLive(Some(cursor))
         };
+        self.shows += 1;
         self.apply(command, cx);
     }
 

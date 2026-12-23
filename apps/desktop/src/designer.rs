@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// Width of the panel on the right.
-pub(crate) const PANEL: f32 = 262.0;
+pub(crate) const PANEL: f32 = 290.0;
 /// Height of a slide in the strip.
 const STRIP: f32 = 60.0;
 
@@ -314,8 +314,14 @@ impl OperatorWindow {
         // The top bar, header, toolbar, strip and status line.
         let taken = 52.0 + 52.0 + 54.0 + 30.0 + if one { 0.0 } else { STRIP + 48.0 };
         let room_h = f32::from(self.viewport.height) - taken - 40.0;
-        let canvas = slide::fit(size(px(room_w.max(240.0)), px(room_h.max(135.0))));
-        let zoom = f32::from(canvas.height) / 1080.0;
+        let fitting = slide::fit(size(px(room_w.max(240.0)), px(room_h.max(135.0))));
+        let zoom = self.ui.design_zoom.unwrap_or(1.0);
+        let canvas = size(fitting.width * zoom, fitting.height * zoom);
+        // At least the whole room, so a small slide sits in its middle.
+        let around = size(
+            px((room_w + 64.0).max(f32::from(canvas.width) + 64.0)),
+            px((room_h + 40.0).max(f32::from(canvas.height) + 40.0)),
+        );
         div()
             .flex_1()
             .min_h_0()
@@ -335,19 +341,57 @@ impl OperatorWindow {
                             .flex_col()
                             .child(
                                 div()
+                                    .id("design-room")
                                     .flex_1()
                                     .min_h_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
                                     .bg(theme::midnight_navy())
-                                    .child(self.design_canvas(&slide, canvas, cx)),
+                                    .overflow_scroll()
+                                    .track_scroll(&self.ui.design_scroll)
+                                    .child(
+                                        div()
+                                            .w(around.width)
+                                            .h(around.height)
+                                            .flex()
+                                            .flex_none()
+                                            .items_center()
+                                            .justify_center()
+                                            .on_scroll(cx.listener(
+                                                |this, e: &gpui::ScrollEvent, _, cx| {
+                                                    if let Some(by) =
+                                                        crate::slide_views::wheel_zoom(e, cx)
+                                                    {
+                                                        cx.stop_propagation();
+                                                        this.zoom_design(Some(by), cx);
+                                                    }
+                                                },
+                                            ))
+                                            .child(self.design_canvas(&slide, canvas, cx)),
+                                    ),
                             )
                             .children((!one).then(|| self.filmstrip(design.cursor, cx))),
                     )
                     .child(self.panel(&slide, cx)),
             )
-            .child(self.status_line(&slide, zoom, cx))
+            .child(self.status_line(&slide, cx))
+    }
+
+    /// Makes the slide being designed larger or smaller around the middle
+    /// of the room, or (`None`) as large as fits.
+    pub(crate) fn zoom_design(&mut self, by: Option<f32>, cx: &mut Context<Self>) {
+        let was = self.ui.design_zoom.unwrap_or(1.0);
+        let now = by.map_or(1.0, |by| (was * by).clamp(0.25, 8.0));
+        let now = if (now - 1.0).abs() < 0.04 { 1.0 } else { now };
+        self.ui.design_zoom = (now != 1.0).then_some(now);
+        let scroll = &self.ui.design_scroll;
+        let room = scroll.bounds().size;
+        let at = scroll.offset();
+        let keep =
+            |at: gpui::Pixels, room: gpui::Pixels| (at - room / 2.0) * (now / was) + room / 2.0;
+        scroll.set_offset(gpui::point(
+            keep(at.x, room.width).min(px(0.0)),
+            keep(at.y, room.height).min(px(0.0)),
+        ));
+        cx.notify();
     }
 
     // The toolbar.
@@ -975,7 +1019,8 @@ impl OperatorWindow {
             .gap_2()
             .px_3()
             .py_2()
-            .overflow_x_scroll();
+            .overflow_x_scroll()
+            .track_scroll(&self.ui.strip_scroll);
         for (n, s) in item.slides.iter().enumerate() {
             let backdrop = self.slide_backdrop(s, cx);
             let cursor = Cursor::new(at.item, n);
@@ -1030,7 +1075,13 @@ impl OperatorWindow {
                             })
                             .child(
                                 slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
-                                    .rounded_sm(),
+                                    .rounded_sm()
+                                    .child(
+                                        crate::slide_views::slide_marks(s)
+                                            .absolute()
+                                            .bottom(px(2.0))
+                                            .right(px(2.0)),
+                                    ),
                             ),
                     )
                     .child(
@@ -1048,8 +1099,7 @@ impl OperatorWindow {
                                     .truncate()
                                     .text_color(theme::part_color(&label))
                                     .child(label),
-                            )
-                            .child(crate::present::cue_marks(&s.cue)),
+                            ),
                     ),
             );
         }
@@ -1109,7 +1159,9 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_t_1()
             .border_color(theme::line())
+            .child(self.strip_arrow(false, cx))
             .child(row)
+            .child(self.strip_arrow(true, cx))
             .child(
                 tools
                     .flex()
@@ -1120,8 +1172,33 @@ impl OperatorWindow {
             )
     }
 
+    /// Moves the strip along by most of its width. It is dim at the end.
+    fn strip_arrow(&self, on: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let scroll = &self.ui.strip_scroll;
+        let (at, end) = (scroll.offset().x, -scroll.max_offset().x);
+        let more = if on { at > end } else { at < px(0.0) };
+        let (id, name, tip) = if on {
+            ("strip-right", "chevron-right", "More slides")
+        } else {
+            ("strip-left", "chevron-left", "The slides before")
+        };
+        icon_button(id, name, tip, false, more)
+            .w(px(24.0))
+            .h_full()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let scroll = &this.ui.strip_scroll;
+                let by = scroll.bounds().size.width * 0.8;
+                let at = scroll.offset().x + if on { -by } else { by };
+                scroll.set_offset(gpui::point(
+                    at.clamp(-scroll.max_offset().x, px(0.0)),
+                    px(0.0),
+                ));
+                cx.notify();
+            }))
+    }
+
     /// What the operator can do now, and the snapping switch.
-    fn status_line(&self, s: &Slide, zoom: f32, cx: &mut Context<Self>) -> Div {
+    fn status_line(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
         let design = self.design.as_ref().expect("open");
         let one = design.selected.and_then(|i| s.elements.get(i));
         let hint = if design.editing_words.is_some() {
@@ -1192,7 +1269,15 @@ impl OperatorWindow {
                         "Snapping off"
                     }),
             )
-            .child(detail(pct(zoom)).flex_none())
+            .child(crate::slide_views::zoom_control(
+                "design-zoom",
+                self.ui
+                    .design_zoom
+                    .map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
+                "Fit the slide to the window",
+                cx,
+                |this, by, cx| this.zoom_design(by, cx),
+            ))
     }
 
     // The panel.
@@ -1309,10 +1394,12 @@ impl OperatorWindow {
                 },
             };
             let ghost = name.clone();
+            let full = name.clone();
             let id = format!("layer-{i}");
             let locked = e.locked;
             list = list.child(
                 row(id.clone(), picked.contains(&i))
+                    .tooltip(move |_, cx| tooltip_view(full.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.commit_typing(cx);
                         this.select(Some(i), cx)
@@ -1341,7 +1428,7 @@ impl OperatorWindow {
                     )
                     .child(
                         div()
-                            .when(!locked, |d| d.invisible().group_hover(id, |s| s.visible()))
+                            .when(!locked, |d| d.hidden().group_hover(id, |s| s.block()))
                             .child(
                                 small(
                                     format!("layer-lock-{i}"),
@@ -1393,28 +1480,29 @@ impl OperatorWindow {
                     ),
             );
         }
-        let (icon_name, name) = match (&s.background, s.fill) {
+        let (icon_name, about, name) = match (&s.background, s.fill) {
             (Some(media), _) if crate::media::is_image(&media.path) => {
-                ("image", format!("Background: {}", file_name(&media.path)))
+                ("image", "Background picture", file_name(&media.path))
             }
-            (Some(media), _) if lucerna_media::is_lyric_video(&media.path) => {
-                let name = crate::background_bar::media_name(&media.path);
-                let name = match name.as_str() {
-                    "Lyric video" => "Background: Lyric Video".into(),
-                    _ => format!("Background: Lyric Video \u{201c}{name}\u{201d}"),
-                };
-                (crate::background_bar::file_icon(&media.path), name)
-            }
+            (Some(media), _) if lucerna_media::is_lyric_video(&media.path) => (
+                crate::background_bar::file_icon(&media.path),
+                "Background lyric video",
+                crate::background_bar::media_name(&media.path),
+            ),
             (Some(media), _) => (
                 crate::background_bar::file_icon(&media.path),
-                format!("Background: {}", background_name(&media.path)),
+                "Background",
+                background_name(&media.path),
             ),
-            (None, Some(Fill::Gradient { .. })) => ("palette", "Background: blend".into()),
-            (None, Some(Fill::Color(_))) => ("palette", "Background: color".into()),
-            (None, None) => ("palette", "Background: black".into()),
+            (None, Some(Fill::Gradient { .. })) => ("palette", "Background", "Blend".into()),
+            (None, Some(Fill::Color(_))) => ("palette", "Background", "Color".into()),
+            (None, None) => ("palette", "Background", "Black".into()),
         };
+        let full = name.clone();
         list = list.child(
             row("layer-background".into(), picked.is_empty())
+                .h(px(40.0))
+                .tooltip(move |_, cx| tooltip_view(full.clone(), cx))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.commit_typing(cx);
                     this.select(None, cx)
@@ -1425,7 +1513,18 @@ impl OperatorWindow {
                 }))
                 .child(div().w(px(14.0)))
                 .child(icon(icon_name, 15.0, theme::mist()))
-                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(theme::mist())
+                                .child(about),
+                        )
+                        .child(div().truncate().child(name)),
+                )
                 .children(s.background.is_some().then(|| {
                     small(
                         "background-remove".into(),
@@ -2237,20 +2336,18 @@ impl OperatorWindow {
             ))
             .child(line(
                 "Next slide after",
-                stepper(
-                    "slide-next",
-                    s.cue
-                        .next_after
-                        .map_or("Off".to_string(), |n| format!("{n} s")),
-                    cx,
-                    |this, by, cx| {
-                        this.design_edit(cx, |s, _| {
-                            let now = s.cue.next_after.unwrap_or(0) as i32;
-                            let next = (now + by).clamp(0, 3600) as u32;
-                            s.cue.next_after = (next > 0).then_some(next);
-                        })
-                    },
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .w(px(148.0))
+                    .child(self.field(
+                        Field::NextAfter(None),
+                        &crate::slide_menu::next_after_text(s.cue.next_after_ms),
+                        "Off",
+                        cx,
+                    ))
+                    .child(detail("seconds")),
             ))
             .child(line(
                 "Play sound",
@@ -2275,10 +2372,21 @@ impl OperatorWindow {
                         icon_button("slide-sound-remove", "x", "No sound", false, true)
                             .size(px(28.0))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.design_edit(cx, |s, _| s.cue.audio = None)
+                                this.design_edit(cx, |s, _| {
+                                    s.cue.audio = None;
+                                    s.cue.next_after_sound = false;
+                                })
                             }))
                     })),
             ))
+            .children(s.cue.audio.is_some().then(|| {
+                let on = s.cue.next_after_sound;
+                switch("slide-sound-next", "Next slide when the sound ends", on).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.design_edit(cx, |s, _| s.cue.next_after_sound = !on)
+                    }),
+                )
+            }))
     }
 
     fn slide_notes(&self, _: &mut Context<Self>) -> Div {
@@ -2346,7 +2454,7 @@ impl OperatorWindow {
     }
 
     /// Asks for one file.
-    fn choose_file(
+    pub(crate) fn choose_file(
         &mut self,
         prompt: &'static str,
         cx: &mut Context<Self>,
@@ -2389,6 +2497,11 @@ impl OperatorWindow {
                     2 => e.bounds.width = value.max(0.01),
                     _ => e.bounds.height = value.max(0.01),
                 });
+            }
+            Field::NextAfter(_) => {
+                if let Some(ms) = crate::slide_menu::parse_next_after(text) {
+                    self.design_edit(cx, |s, _| s.cue.next_after_ms = ms);
+                }
             }
             Field::MediaTime(end) => {
                 let ms = if text.is_empty() {

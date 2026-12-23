@@ -84,6 +84,9 @@ pub(crate) enum Field {
     TriggerTime(u32, usize),
     /// Its date.
     TriggerDate(u32, usize),
+    /// How long a slide stays up: this one in Present, or the one in the
+    /// designer.
+    NextAfter(Option<lucerna_core::Cursor>),
     LookName(u32),
     OutputName(u32),
     /// A mix on the Sound screen, by its place (0 is Main).
@@ -110,9 +113,16 @@ pub(crate) enum Field {
 #[derive(Default)]
 pub(crate) struct UiState {
     pub popover: Option<Popover>,
+    /// The right-click menu of a slide in Present.
+    pub(crate) slide_menu: Option<crate::slide_menu::SlideMenu>,
     pub side_tab: SideTab,
     /// Whether the operator view is being arranged.
     pub arranging: bool,
+    /// How much larger than fitting the window the slide being designed
+    /// is; `None` fits. And where its room and the strip are scrolled to.
+    pub(crate) design_zoom: Option<f32>,
+    pub(crate) design_scroll: gpui::ScrollHandle,
+    pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
     pub picked_show: Option<std::path::PathBuf>,

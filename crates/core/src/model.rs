@@ -325,10 +325,12 @@ impl MediaRef {
 pub struct Cue {
     /// An action (by id) to run.
     pub action: Option<u32>,
-    /// Go to the next slide after this many seconds.
-    pub next_after: Option<u32>,
+    /// Go to the next slide after this many milliseconds.
+    pub next_after_ms: Option<u32>,
     /// A sound file to play.
     pub audio: Option<String>,
+    /// Go to the next slide when that sound ends.
+    pub next_after_sound: bool,
     /// How long it takes to fade in, in milliseconds (0: a cut); `None` is
     /// the presentation's or the output's own.
     pub fade_ms: Option<u32>,

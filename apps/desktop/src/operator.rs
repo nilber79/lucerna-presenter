@@ -595,6 +595,7 @@ impl Render for OperatorWindow {
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
             .children(self.popover_layer(cx))
             .children(self.context_layer(cx))
+            .children(self.slide_menu_layer(cx))
     }
 }
 
@@ -682,7 +683,22 @@ pub(crate) fn note(text: &str) -> Div {
         .child(text.to_string())
 }
 
-/// Marks a thumbnail whose slide has a background: VIDEO, IMAGE or WEB.
+/// A tag in the corner of a slide's picture.
+pub(crate) fn media_tag() -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.0))
+        .px_1()
+        .rounded_sm()
+        .bg(theme::warm_gold())
+        .text_color(theme::ink())
+        .text_size(px(10.0))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// Says what is behind a slide: VIDEO, IMAGE or WEB.
 pub(crate) fn video_tag(path: &str) -> gpui::Stateful<Div> {
     let label = if crate::media::is_image(path) {
         "IMAGE"
@@ -696,18 +712,9 @@ pub(crate) fn video_tag(path: &str) -> gpui::Stateful<Div> {
         "VIDEO"
     };
     let name = crate::background_bar::media_name(path);
-    div()
+    media_tag()
         .id("background-tag")
         .tooltip(move |_, cx| crate::present::tooltip_view(name.clone(), cx))
-        .absolute()
-        .bottom(px(4.0))
-        .right(px(4.0))
-        .px_1()
-        .rounded_sm()
-        .bg(theme::warm_gold())
-        .text_color(theme::ink())
-        .text_size(px(10.0))
-        .font_weight(FontWeight::SEMIBOLD)
         .child(label)
 }
 

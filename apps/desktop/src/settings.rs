@@ -1,6 +1,8 @@
 //! App settings as a GPUI entity: every change is written to disk at once.
 
-use gpui::Context;
+use std::time::Duration;
+
+use gpui::{Context, Task};
 use lucerna_storage::settings::Settings;
 
 use crate::folders;
@@ -8,6 +10,8 @@ use crate::folders;
 /// Shared settings for the whole app.
 pub struct AppSettings {
     settings: Settings,
+    /// Writes the file a little after the last small change.
+    soon: Option<Task<()>>,
 }
 
 impl AppSettings {
@@ -15,6 +19,7 @@ impl AppSettings {
     pub fn load() -> Self {
         AppSettings {
             settings: Settings::load(&folders::settings_file()),
+            soon: None,
         }
     }
 
@@ -37,6 +42,18 @@ impl AppSettings {
     pub fn preview(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         change(&mut self.settings);
         cx.notify();
+    }
+
+    /// Changes settings at once and saves them shortly after the last such
+    /// change: for zooming with the wheel.
+    pub fn update_soon(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        self.preview(change, cx);
+        self.soon = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |this, _| this.save());
+        }));
     }
 
     /// Writes the settings to disk.
