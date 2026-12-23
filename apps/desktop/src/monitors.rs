@@ -120,7 +120,7 @@ impl OperatorWindow {
             .children(error.map(|e| {
                 div()
                     .text_size(px(12.0))
-                    .text_color(theme::gold_light())
+                    .text_color(theme::soft_gold())
                     .child(e)
             }))
             .children(self.coming_up(cx))

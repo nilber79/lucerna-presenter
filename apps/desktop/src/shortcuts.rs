@@ -474,7 +474,7 @@ impl OperatorWindow {
                 self.ui
                     .keys_note
                     .clone()
-                    .map(|note| div().text_color(theme::gold_light()).child(note)),
+                    .map(|note| div().text_color(theme::soft_gold()).child(note)),
             )
             .child(list)
     }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360">
+<rect width="1200" height="360" fill="#071629"/>
+<g transform="translate(20,0) scale(.68)">
+
+<g>
+  <path d="M256 65 C240 126 178 152 178 230 C178 286 213 326 256 326 C299 326 334 286 334 230 C334 152 272 126 256 65Z M256 176 C250 204 218 216 218 253 C218 282 234 302 256 302 C278 302 294 282 294 253 C294 216 262 204 256 176Z" fill="#F5A623" fill-rule="evenodd"/>
+  <path d="M256 102 L268 137 L305 138 L276 160 L287 195 L256 174 L225 195 L236 160 L207 138 L244 137Z" fill="#FFD27A"/>
+  <path d="M152 350 L360 350 L389 385 L123 385Z M177 400 L335 400 L353 425 L159 425Z" fill="#F5F7FA"/>
+</g></g>
+<text x="400" y="190" font-family="Inter, Arial, sans-serif" font-size="112" font-weight="700" letter-spacing="-3" fill="#F5F7FA">Lucerna</text>
+<text x="405" y="260" font-family="Inter, Arial, sans-serif" font-size="43" font-weight="500" letter-spacing="9" fill="#F5A623">PRESENTER</text>
+</svg>

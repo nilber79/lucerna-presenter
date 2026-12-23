@@ -499,7 +499,7 @@ fn words(text: &str, area: Size<Pixels>, screen: f32, style: Style) -> Div {
     let (color, weight) = match style {
         Style::Current => (theme::soft_white(), FontWeight::BOLD),
         Style::Next => (theme::mist(), FontWeight::SEMIBOLD),
-        Style::Notes => (theme::gold_light(), FontWeight::NORMAL),
+        Style::Notes => (theme::soft_gold(), FontWeight::NORMAL),
         Style::Clock => (theme::soft_white(), FontWeight::BOLD),
         Style::Label => (theme::mist(), FontWeight::NORMAL),
         Style::Quiet => (theme::slate(), FontWeight::NORMAL),

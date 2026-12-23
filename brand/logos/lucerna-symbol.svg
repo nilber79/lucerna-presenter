@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Lucerna Presenter logo"><defs><linearGradient id="gold" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0%" stop-color="#FFD15A"/><stop offset="52%" stop-color="#F5A623"/><stop offset="100%" stop-color="#E88716"/></linearGradient></defs><g color="#F5F7FA">
-<path d="M256 38 C220 91 150 151 150 220 C150 275 188 311 231 328 C198 296 190 265 204 233 C220 197 263 165 256 118 C253 88 253 61 256 38Z" fill="url(#gold)"/>
-<path d="M256 38 C292 91 362 151 362 220 C362 275 324 311 281 328 C314 296 322 265 308 233 C292 197 249 165 256 118 C259 88 259 61 256 38Z" fill="url(#gold)"/>
-<path d="M256 170 L270 226 L326 240 L270 254 L256 310 L242 254 L186 240 L242 226Z" fill="currentColor"/>
-<path d="M84 340 Q256 316 428 340 L405 360 Q256 342 107 360Z" fill="currentColor"/>
-<path d="M132 374 Q256 391 380 374 C352 405 314 414 303 445 L209 445 C198 414 160 405 132 374Z" fill="currentColor"/>
-<path d="M192 451 Q256 437 320 451 L340 468 L172 468Z" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+
+<g>
+  <path d="M256 65 C240 126 178 152 178 230 C178 286 213 326 256 326 C299 326 334 286 334 230 C334 152 272 126 256 65Z M256 176 C250 204 218 216 218 253 C218 282 234 302 256 302 C278 302 294 282 294 253 C294 216 262 204 256 176Z" fill="#F5A623" fill-rule="evenodd"/>
+  <path d="M256 102 L268 137 L305 138 L276 160 L287 195 L256 174 L225 195 L236 160 L207 138 L244 137Z" fill="#FFD27A"/>
+  <path d="M152 350 L360 350 L389 385 L123 385Z M177 400 L335 400 L353 425 L159 425Z" fill="#F5F7FA"/>
 </g></svg>

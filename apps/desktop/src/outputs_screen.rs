@@ -698,7 +698,7 @@ impl OperatorWindow {
                 div()
                     .id(ElementId::Name(format!("copy-{a}").into()))
                     .cursor_pointer()
-                    .hover(|s| s.text_color(theme::gold_light()))
+                    .hover(|s| s.text_color(theme::soft_gold()))
                     .tooltip(|_, cx| tooltip_view("Click to copy".into(), cx))
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))

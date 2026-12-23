@@ -6,7 +6,7 @@
 <title>Lucerna stage</title>
 <style>
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:#071629; color:#F4F6FA; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
+  html, body { margin:0; height:100%; background:#071629; color:#F5F7FA; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
   /* The page is one screen, whatever its shape: a bar, the current words, the next words. */
   body { height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,2fr) auto minmax(0,1fr) auto; gap:1.5vmin; padding:2.5vmin 3vmin; }
   #top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0.5vmin 4vmin; font-size:clamp(14px, 4vmin, 48px); }
@@ -14,7 +14,7 @@
   #clock { font-weight:700; font-variant-numeric:tabular-nums; }
   #timers { display:flex; flex-wrap:wrap; gap:0 3vmin; order:3; flex-basis:100%; color:#9fb0c8; }
   #timers:empty { display:none; }
-  #timers b { margin-left:1vmin; color:#F4F6FA; font-variant-numeric:tabular-nums; }
+  #timers b { margin-left:1vmin; color:#F5F7FA; font-variant-numeric:tabular-nums; }
   #timers .over { color:#e85a5a; }
   .box { min-height:0; min-width:0; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.2; overflow:hidden; }
   .box span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
@@ -31,7 +31,7 @@
   #message { position:fixed; left:0; right:0; bottom:4%; height:14%; display:none; align-items:center; justify-content:center; text-align:center; padding:0 3vmin; background:#F5A623; color:#071629; font-weight:700; line-height:1.2; z-index:1; }
   #message span { white-space:pre-line; overflow-wrap:break-word; max-width:100%; }
   /* The choice of layout, out of sight until the screen is touched. */
-  #pick { position:fixed; right:12px; bottom:12px; z-index:2; padding:8px 10px; font:600 15px Inter, system-ui, sans-serif; color:#F4F6FA; background:#0D2038; border:1px solid #1f3658; border-radius:8px; transition:opacity .3s; }
+  #pick { position:fixed; right:12px; bottom:12px; z-index:2; padding:8px 10px; font:600 15px Inter, system-ui, sans-serif; color:#F5F7FA; background:#0D2138; border:1px solid #1f3658; border-radius:8px; transition:opacity .3s; }
   #pick.away { opacity:0; pointer-events:none; }
 </style>
 </head>

@@ -1,7 +1,22 @@
-# Lucerna Presenter — Brand Kit v0.1
+# Lucerna Presenter Brand Kit v1.0
 
-Start with `BRAND_GUIDELINES.md`. The `logos/` directory contains editable SVG logo assets and an app-icon PNG. `brand/` contains CSS variables and JSON tokens. `examples/` contains a color reference board.
+This package contains the first consolidated production-oriented identity kit.
 
-**Selected direction:** standalone gold flame / white star / presentation-platform symbol on a midnight-navy foundation.
+## Key files
+- `logos/` — SVG vector masters and PNG exports.
+- `logos/lucerna-app-icon.svg` and `.png` — the icon of the app and its installer.
+- `guidelines/BRAND_GUIDELINES.md` — identity and usage guide.
+- `tokens/brand-tokens.json` and `.css` — implementation tokens.
 
-This is a first-pass working kit. Review vector geometry, small-size legibility, font rendering, and accessibility before public release. No trademark or domain clearance is implied.
+## Recommended use
+- Website / GitHub / documentation: use the SVG lockups.
+- Application icon: use the centered standalone symbol PNG or SVG and adapt to the target OS icon packaging requirements.
+
+## Important production note
+The included SVGs are editable vector artwork. The PNG exports are rasterized brand assets. Before public launch, have the final icon tested against actual app icon masks and platform-specific packaging requirements. The current mark is the selected concept direction, not a trademark clearance.
+
+
+## Changes from the supplied kit
+- The flame is drawn with smooth curves in every file, so the SVG and PNG versions match.
+- Logos for light backgrounds have a navy platform; the supplied one was near-white and disappeared on white.
+- The Facebook images are kept outside this repository.

@@ -472,7 +472,7 @@ pub(crate) fn info(id: &'static str, text: &'static str) -> Stateful<Div> {
         .text_color(theme::mist())
         .cursor_pointer()
         .hover(|s| {
-            s.border_color(theme::gold_light())
+            s.border_color(theme::soft_gold())
                 .text_color(theme::soft_white())
         })
         .tooltip(move |_, cx| tooltip_view(text.into(), cx))

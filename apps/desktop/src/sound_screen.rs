@@ -313,7 +313,7 @@ impl OperatorWindow {
                     strip = strip.child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(theme::gold_light())
+                            .text_color(theme::soft_gold())
                             .child("Device unplugged: playing on the system default"),
                     );
                 }
@@ -405,7 +405,7 @@ impl OperatorWindow {
                     .border_color(if dragging {
                         theme::warm_gold()
                     } else {
-                        theme::gold_light()
+                        theme::soft_gold()
                     })
                     .bg(theme::raised())
                     .child(

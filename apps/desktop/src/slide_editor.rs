@@ -1317,7 +1317,7 @@ impl OperatorWindow {
                         .w(px(b.width * width + 2.0))
                         .h(px(b.height * height + 2.0))
                         .border_1()
-                        .border_color(theme::gold_light()),
+                        .border_color(theme::soft_gold()),
                 );
             }
         }

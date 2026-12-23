@@ -395,7 +395,7 @@ pub(crate) fn push_button(
         .cursor_pointer()
         .hover(move |s| {
             s.border_color(if primary {
-                theme::gold_light()
+                theme::soft_gold()
             } else {
                 theme::mist()
             })
@@ -812,7 +812,7 @@ impl OperatorWindow {
             .cursor_pointer()
             .hover(move |s| {
                 s.border_color(if primary {
-                    theme::gold_light()
+                    theme::soft_gold()
                 } else {
                     theme::mist()
                 })

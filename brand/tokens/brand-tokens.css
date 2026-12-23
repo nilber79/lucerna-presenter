@@ -1,0 +1,11 @@
+:root {
+  --lucerna-midnight-navy: #071629;
+  --lucerna-deep-navy: #0D2138;
+  --lucerna-warm-gold: #F5A623;
+  --lucerna-soft-gold: #FFD27A;
+  --lucerna-soft-white: #F5F7FA;
+  --lucerna-slate: #64748B;
+  --lucerna-font-heading: Inter, system-ui, sans-serif;
+  --lucerna-font-body: Inter, system-ui, sans-serif;
+  --lucerna-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}

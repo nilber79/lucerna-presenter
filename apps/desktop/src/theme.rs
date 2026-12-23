@@ -1,5 +1,5 @@
-//! Brand colors and type from the Lucerna Presenter brand kit v0.1
-//! (`brand/BRAND_GUIDELINES.md`). Navy and neutral surfaces carry the
+//! Brand colors and type from the Lucerna Presenter brand kit v1.0
+//! (`brand/guidelines/BRAND_GUIDELINES.md`). Navy and neutral surfaces carry the
 //! interface; gold marks live and selected states only.
 
 use gpui::{Hsla, rgb};
@@ -14,7 +14,7 @@ pub fn midnight_navy() -> Hsla {
 
 /// Elevated dark surface: panels, cards, buttons.
 pub fn deep_navy() -> Hsla {
-    rgb(0x0D2038).into()
+    rgb(0x0D2138).into()
 }
 
 /// Signature accent: live and selected states.
@@ -23,8 +23,8 @@ pub fn warm_gold() -> Hsla {
 }
 
 /// Highlight accent.
-pub fn gold_light() -> Hsla {
-    rgb(0xFFD15A).into()
+pub fn soft_gold() -> Hsla {
+    rgb(0xFFD27A).into()
 }
 
 /// Primary text on dark surfaces.

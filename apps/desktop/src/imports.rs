@@ -305,7 +305,7 @@ impl OperatorWindow {
                 )))
             })
             .children(outcome.missing.iter().map(|(name, n)| {
-                div().text_color(theme::gold_light()).child(format!(
+                div().text_color(theme::soft_gold()).child(format!(
                     "\u{201c}{name}\u{201d} has {} that didn\u{2019}t come along. To keep {}, import \
                      it as pictures.",
                     if *n == 1 {
@@ -319,7 +319,7 @@ impl OperatorWindow {
             .when(!outcome.skipped.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_color(theme::gold_light())
+                        .text_color(theme::soft_gold())
                         .child("These could not be read:"),
                 )
                 .child(skipped)

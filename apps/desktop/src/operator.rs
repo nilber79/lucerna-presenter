@@ -457,7 +457,7 @@ impl OperatorWindow {
             col = col.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(theme::gold_light())
+                    .text_color(theme::soft_gold())
                     .child(error),
             );
         }
@@ -712,7 +712,7 @@ pub(crate) fn small_label(text: &'static str) -> Div {
 pub(crate) fn note(text: &str) -> Div {
     div()
         .text_size(px(12.0))
-        .text_color(theme::gold_light())
+        .text_color(theme::soft_gold())
         .child(text.to_string())
 }
 
@@ -799,7 +799,7 @@ pub(crate) fn button(
         .cursor_pointer()
         .hover(move |style| {
             style.border_color(if highlighted {
-                theme::gold_light()
+                theme::soft_gold()
             } else {
                 theme::mist()
             })

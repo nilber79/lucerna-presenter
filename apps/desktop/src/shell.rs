@@ -167,7 +167,7 @@ impl OperatorWindow {
         let (state, state_color) = if closed {
             ("", theme::mist())
         } else if document.dirty() {
-            ("Saving\u{2026}", theme::gold_light())
+            ("Saving\u{2026}", theme::soft_gold())
         } else {
             ("Saved", theme::mist())
         };
