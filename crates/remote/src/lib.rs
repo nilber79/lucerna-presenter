@@ -17,12 +17,13 @@
 
 use std::{
     io::Read,
-    net::{SocketAddr, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, Sender, channel},
     },
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 mod action;
@@ -155,20 +156,82 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
 /// The addresses other devices on the network can use to reach this
 /// computer on `port`, best guess first.
 pub fn addresses(port: u16) -> Vec<String> {
-    // Connecting a UDP socket sends nothing; it only makes the system pick
-    // the network interface it would use, which is the one to show.
-    let lan = UdpSocket::bind("0.0.0.0:0")
-        .and_then(|s| s.connect("192.0.2.1:9").map(|_| s))
-        .and_then(|s| s.local_addr())
-        .ok()
-        .map(|a| a.ip())
-        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
     let mut list = Vec::new();
-    if let Some(ip) = lan {
+    if let Some(ip) = lan() {
         list.push(format!("http://{ip}:{port}"));
     }
     list.push(format!("http://localhost:{port}"));
     list
+}
+
+/// This computer's address on the local network. Kept for a few seconds,
+/// since a screen asks for it on every redraw.
+fn lan() -> Option<Ipv4Addr> {
+    static LAST: Mutex<Option<(Instant, Option<Ipv4Addr>)>> = Mutex::new(None);
+    let mut last = LAST.lock().ok()?;
+    if let Some((at, ip)) = *last
+        && at.elapsed() < Duration::from_secs(5)
+    {
+        return ip;
+    }
+    // Connecting a UDP socket sends nothing; it only makes the system pick
+    // the network interface it would use for the internet.
+    let route = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| s.connect("192.0.2.1:9").map(|_| s))
+        .and_then(|s| s.local_addr())
+        .ok()
+        .and_then(|a| v4(a.ip()));
+    let all: Vec<(String, Ipv4Addr)> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| Some((i.name.clone(), v4(i.ip())?)))
+        .collect();
+    let found = best(route, &all);
+    *last = Some((Instant::now(), found));
+    found
+}
+
+fn v4(ip: IpAddr) -> Option<Ipv4Addr> {
+    match ip {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// The address phones in the building can reach: the one used for the
+/// internet, unless that is a VPN's (such as Tailscale's) or a virtual
+/// machine's and there is a real one.
+fn best(route: Option<Ipv4Addr>, all: &[(String, Ipv4Addr)]) -> Option<Ipv4Addr> {
+    const NOT_REAL: [&str; 15] = [
+        "tailscale",
+        "zerotier",
+        "wireguard",
+        "vpn",
+        "tun",
+        "tap",
+        "wg",
+        "docker",
+        "veth",
+        "virtual",
+        "vmware",
+        "vmnet",
+        "wsl",
+        "hyper-v",
+        "br-",
+    ];
+    let real = |ip: &Ipv4Addr| {
+        ip.is_private()
+            && !all.iter().any(|(name, a)| {
+                let name = name.to_lowercase();
+                a == ip && NOT_REAL.iter().any(|word| name.contains(word))
+            })
+    };
+    let usable = |ip: &Ipv4Addr| !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local();
+    route
+        .filter(real)
+        .or_else(|| all.iter().map(|(_, ip)| *ip).find(real))
+        .or(route.filter(usable))
+        .or_else(|| all.iter().map(|(_, ip)| *ip).find(usable))
 }
 
 struct Shared {
@@ -536,5 +599,26 @@ mod tests {
         assert!(get("pin=42&action=next").contains("200 OK"));
         assert_eq!(server.try_recv(), Some(Action::Next));
         assert!(get("action=next").contains("403"));
+    }
+
+    #[test]
+    fn the_address_shown_is_on_the_local_network() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        let on = |list: &[(&str, &str)]| -> Vec<(String, Ipv4Addr)> {
+            list.iter().map(|(n, a)| (n.to_string(), ip(a))).collect()
+        };
+        let wifi = Some(ip("192.168.1.20"));
+        let all = on(&[
+            ("Tailscale", "100.90.1.2"),
+            ("vEthernet (WSL)", "172.28.0.1"),
+            ("Wi-Fi", "192.168.1.20"),
+        ]);
+        assert_eq!(best(wifi, &all), wifi);
+        // Everything goes through the VPN.
+        assert_eq!(best(Some(ip("100.90.1.2")), &all), wifi);
+        // Without a network at all, and with only an unusual one.
+        assert_eq!(best(None, &on(&[("lo", "127.0.0.1")])), None);
+        let public = Some(ip("203.0.113.5"));
+        assert_eq!(best(public, &on(&[("Ethernet", "203.0.113.5")])), public);
     }
 }

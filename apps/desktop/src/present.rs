@@ -453,7 +453,7 @@ impl OperatorWindow {
                     "show-passage",
                     "book-open",
                     tip,
-                    on || self.ui.popover == Some(Popover::Scripture),
+                    on || self.ui.scripture.is_some(),
                     true,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_scripture(window, cx)))

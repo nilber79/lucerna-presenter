@@ -25,6 +25,8 @@ lucerna-remote = { path = "../../crates/remote" }
 lucerna-import = { path = "../../crates/import" }
 lucerna-bible = { path = "../../crates/bible" }
 lucerna-storage = { path = "../../crates/storage" }
+# QR codes for the browser access links (MIT).
+qrcodegen = "1.8"
 # Standard folders (Documents, app data) on each system.
 dirs = "6"
 # Pinned exactly: GPUI is pre-1.0 and can break between releases (ADR-0002).

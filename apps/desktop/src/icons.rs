@@ -27,7 +27,7 @@ icons! {
     "italic" "keyboard" "layers" "layout-dashboard" "layout-grid" "list" "list-ordered"
     "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "minus"
     "monitor" "monitor-off" "music" "palette" "pause" "pencil" "play" "plus"
-    "presentation" "redo-2" "refresh-cw" "repeat" "save" "search" "send-to-back"
+    "presentation" "qr-code" "redo-2" "refresh-cw" "repeat" "save" "search" "send-to-back"
     "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"
     "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
     "trash-2" "triangle-alert" "type" "underline" "undo-2" "ungroup" "upload" "variable"

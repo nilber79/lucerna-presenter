@@ -3329,6 +3329,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3822,6 +3832,7 @@ dependencies = [
  "lucerna-media",
  "lucerna-remote",
  "lucerna-storage",
+ "qrcodegen",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -3864,6 +3875,7 @@ dependencies = [
 name = "lucerna-remote"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "lucerna-core",
  "rosc",
  "serde_json",
@@ -5041,6 +5053,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

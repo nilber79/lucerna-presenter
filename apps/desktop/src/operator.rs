@@ -545,6 +545,7 @@ impl Render for OperatorWindow {
         self.viewport = window.viewport_size();
         self.follow_live(cx);
         self.previews_moving.set(false);
+        self.ui.scripture = self.ui.scripture.filter(|on| *on == self.screen);
         if self.screen != Screen::Present {
             // Coming back to Present shows what is up, not how it came.
             self.previews.borrow_mut().clear();
@@ -587,7 +588,9 @@ impl Render for OperatorWindow {
             }))
             // Escape closes what is open, wherever the keyboard is.
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" && this.ui.popover.take().is_some() {
+                if e.keystroke.key == "escape"
+                    && (this.ui.popover.take().is_some() || this.ui.scripture.take().is_some())
+                {
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -625,6 +628,7 @@ impl Render for OperatorWindow {
             .text_color(theme::soft_white())
             .child(self.top_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .children(self.ui.scripture.map(|_| self.scripture_popover(cx)))
             .children(self.popover_layer(cx))
             .children(self.context_layer(cx))
             .children(self.slide_menu_layer(cx))

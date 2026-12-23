@@ -222,6 +222,10 @@ $("b-black").addEventListener("click", () => act({ action: "black", on: !(state 
 $("savepin").addEventListener("click", () => { localStorage.setItem("lucerna-pin", $("pin").value.trim()); $("pinbar").style.display = "none"; $("msg").textContent = ""; });
 $("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savepin").click(); });
 showTab("slides");
+// The code on Lucerna's screen brings the PIN along after the "#", a part
+// of an address that browsers keep to themselves.
+const scanned = location.hash.match(/^#pin=(\w+)$/);
+if (scanned) { localStorage.setItem("lucerna-pin", scanned[1]); history.replaceState(null, "", location.pathname); }
 if (!pin()) askPin(ASK);
 poll();
 setInterval(poll, 400);

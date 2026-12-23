@@ -44,10 +44,10 @@ pub(crate) enum Popover {
     Import,
     /// Finding anything.
     Search,
-    /// Showing a Bible passage.
-    Scripture,
     /// The outputs, when the top bar has no room for them.
     Outputs,
+    /// The code for phones to scan: the remote, or else the stage screen.
+    Code(bool),
 }
 
 /// The tabs at the bottom right of Present.
@@ -130,6 +130,9 @@ pub(crate) enum Field {
 #[derive(Default)]
 pub(crate) struct UiState {
     pub popover: Option<Popover>,
+    /// The screen the box for Bible passages is open on. It stays there while
+    /// other things open and close over it.
+    pub(crate) scripture: Option<crate::operator::Screen>,
     /// The right-click menu of a slide in Present.
     pub(crate) slide_menu: Option<crate::slide_menu::SlideMenu>,
     pub side_tab: SideTab,
@@ -148,6 +151,8 @@ pub(crate) struct UiState {
     pub(crate) sections: (Option<Section>, Option<Section>),
     pub picked_show: Option<std::path::PathBuf>,
     pub show_filter: Option<String>,
+    /// Lists only what has this tag.
+    pub show_tag: Option<String>,
     pub picked_id: Option<u32>,
     pub picked_name: Option<String>,
     /// The open drop-down list, by its id, and the one just closed by a
@@ -661,17 +666,13 @@ impl OperatorWindow {
             Popover::Fader(channel) => self.fader_popover(*channel, cx),
             Popover::Mixer => self.mixer_popover(cx),
             Popover::Outputs => self.outputs_popover(cx),
+            Popover::Code(remote) => self.code_popover(*remote, cx),
             Popover::AddRow => self.add_row_menu(cx),
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),
             Popover::Import => self.import_popover(cx),
             Popover::Search => self.search_popover(cx),
-            Popover::Scripture => self.scripture_popover(cx),
         };
-        if self.ui.popover == Some(Popover::Scripture) {
-            // It stays open while the show goes on.
-            return Some(content.into_any_element());
-        }
         Some(
             div()
                 .absolute()

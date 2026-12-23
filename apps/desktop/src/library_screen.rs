@@ -12,8 +12,8 @@ use crate::{
     shell::{changed_on, show_date, today},
     slide, theme,
     ui::{
-        Field, context_row, detail, heading, icon_button, pill, push_button, search_box, tab,
-        tab_row,
+        Field, choice, context_row, detail, heading, icon_button, pill, push_button, search_box,
+        tab, tab_row,
     },
 };
 
@@ -213,6 +213,11 @@ pub(crate) fn labeled(label: &'static str, setting: impl IntoElement) -> Div {
         )
 }
 
+/// Whether `tag` is one of `tags`, in capitals or not.
+fn has_tag(tags: &[String], tag: &str) -> bool {
+    tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase())
+}
+
 impl OperatorWindow {
     /// The two tabs over the left column of a section: the things it is
     /// about, and what goes into the open one.
@@ -283,11 +288,17 @@ impl OperatorWindow {
         self.screen = section.screen();
         self.ui.section = section;
         self.ui.popover = None;
+        self.ui.scripture = None;
         self.ui.picked_id = None;
         self.ui.from_parts = false;
         self.ui.picked_day = None;
         self.ui.picked_name = None;
         self.ui.show_filter = None;
+        self.ui.show_tag = None;
+        let media = self.media_library.read(cx).selected.clone();
+        if let (Section::Media, Some(path)) = (section, media) {
+            self.pick_song_file(&path, cx);
+        }
         self.ui.keys_note = None;
         self.stop_listening(cx);
         self.show_search.update(cx, |e, cx| e.set_text("", cx));
@@ -431,17 +442,14 @@ impl OperatorWindow {
         let message = document.message().map(str::to_string);
         let today = today();
         let filter = self.ui.show_filter.clone();
-        let mut tags: Vec<String> = all.iter().flat_map(|s| s.tags.clone()).collect();
-        tags.sort_by_key(|t| t.to_lowercase());
-        tags.dedup();
+        let tag = self.ui.show_tag.clone();
+        let tags: Vec<String> = all.iter().flat_map(|s| s.tags.clone()).collect();
 
         let mut pills = div().flex().flex_wrap().gap_2();
         let choices = [
             ("All".to_string(), None),
             ("Upcoming".into(), Some(String::new())),
-        ]
-        .into_iter()
-        .chain(tags.into_iter().map(|t| (t.clone(), Some(t))));
+        ];
         for (label, value) in choices {
             let on = filter == value;
             pills = pills.child(pill(format!("show-filter-{label}"), label, on).on_click(
@@ -451,6 +459,7 @@ impl OperatorWindow {
                 }),
             ));
         }
+        let pills = pills.children(self.tag_filter(tags, cx));
         let head = page(
             "Runs of show",
             "Every run of show in Documents, Lucerna Presenter, and others you opened. \
@@ -468,13 +477,10 @@ impl OperatorWindow {
         let mut found: Vec<ShowEntry> = all
             .into_iter()
             .filter(|s| s.matches(&query))
-            .filter(|s| match filter.as_deref() {
-                None => true,
-                Some("") => s.date.as_deref().is_some_and(|d| d >= today.as_str()),
-                Some(tag) => s.tags.iter().any(|t| t == tag),
-            })
+            .filter(|s| filter.is_none() || s.date.as_deref().is_some_and(|d| d >= today.as_str()))
+            .filter(|s| tag.as_ref().is_none_or(|t| has_tag(&s.tags, t)))
             .collect();
-        if filter.as_deref() == Some("") {
+        if filter.is_some() {
             found.sort_by(|a, b| a.date.cmp(&b.date));
         }
         let picked = self
@@ -846,21 +852,41 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// The choice of a tag to list by, when anything has one. `tags` may
+    /// name one more than once.
+    fn tag_filter(&self, mut tags: Vec<String>, cx: &mut Context<Self>) -> Option<Div> {
+        tags.sort_by_key(|t| (t.to_lowercase(), t.clone()));
+        // One entry for "Hymn" and "hymn".
+        tags.dedup_by_key(|t| t.to_lowercase());
+        if tags.is_empty() && self.ui.show_tag.is_none() {
+            return None;
+        }
+        let choices = std::iter::once(None)
+            .chain(tags.into_iter().map(Some))
+            .map(|tag| {
+                let label = tag.clone().unwrap_or("Any tag".into());
+                choice(label, move |this, _, cx| {
+                    this.ui.show_tag = tag.clone();
+                    cx.notify();
+                })
+            })
+            .collect();
+        let shown = self.ui.show_tag.clone().unwrap_or("Any tag".into());
+        Some(self.dropdown("tag-filter", shown, 170.0, choices, cx))
+    }
+
     fn presentations_section(&self, cx: &mut Context<Self>) -> Div {
         let query = self.show_search.read(cx).text().to_string();
         let filter = self.ui.show_filter.clone();
         let entries = self.document.read(cx).library().to_vec();
-        let mut tags: Vec<String> = entries.iter().flat_map(|e| e.tags.clone()).collect();
-        tags.sort_by_key(|t| t.to_lowercase());
-        tags.dedup();
+        let tag = self.ui.show_tag.clone();
+        let tags: Vec<String> = entries.iter().flat_map(|e| e.tags.clone()).collect();
         let mut pills = div().flex().flex_wrap().items_center().gap_2();
         let choices = [
             ("All".to_string(), None),
             ("Songs".into(), Some("Song".to_string())),
             ("Presentations".into(), Some("Presentation".into())),
-        ]
-        .into_iter()
-        .chain(tags.into_iter().map(|t| (t.clone(), Some(format!("#{t}")))));
+        ];
         for (label, value) in choices {
             let on = filter == value;
             pills = pills.child(pill(format!("lib-filter-{label}"), label, on).on_click(
@@ -870,16 +896,12 @@ impl OperatorWindow {
                 }),
             ));
         }
+        let pills = pills.children(self.tag_filter(tags, cx));
         let mut found: Vec<_> = entries
             .into_iter()
             .filter_map(|e| Some((e.rank(&query)?, e)))
-            .filter(|(_, e)| match filter.as_deref() {
-                None => true,
-                Some(f) => match f.strip_prefix('#') {
-                    Some(tag) => e.tags.iter().any(|t| t == tag),
-                    None => e.kind == f,
-                },
-            })
+            .filter(|(_, e)| filter.as_ref().is_none_or(|kind| e.kind == *kind))
+            .filter(|(_, e)| tag.as_ref().is_none_or(|t| has_tag(&e.tags, t)))
             .collect();
         // Those with the words in their name come first.
         found.sort_by_key(|(rank, _)| *rank);

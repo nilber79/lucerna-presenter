@@ -22,6 +22,8 @@ const USUAL: [&str; 3] = ["Title", "Artist", "Album"];
 pub(crate) struct OpenSong {
     /// The playlist and the song's place in it.
     at: Option<(u32, usize)>,
+    /// The song picked in the Library's media, when it is that.
+    file: Option<PathBuf>,
     /// What its file says, once read.
     tags: SoundTags,
 }
@@ -117,15 +119,34 @@ impl OperatorWindow {
             return;
         };
         self.ui.song.at = at;
+        self.read_song(path, cx);
+    }
+
+    /// Opens the details of a file picked in the Library's media.
+    pub(crate) fn pick_song_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.ui.song.file.as_deref() == Some(path) {
+            return;
+        }
+        self.ui.song = OpenSong {
+            file: Some(path.to_path_buf()),
+            ..OpenSong::default()
+        };
+        self.read_song(path.to_path_buf(), cx);
+        cx.notify();
+    }
+
+    /// Reads what the open song's file says about it.
+    fn read_song(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let file = path.to_string_lossy().into_owned();
         if !crate::music::is_audio(&file) {
             return;
         }
+        let open = (self.ui.song.at, self.ui.song.file.clone());
         let read = cx.background_spawn(async move { lucerna_media::sound_tags(&file) });
         cx.spawn(async move |this, cx| {
             let tags = read.await;
             this.update(cx, |this, cx| {
-                if this.ui.song.at == at {
+                if (this.ui.song.at, this.ui.song.file.clone()) == open {
                     this.ui.song.tags = tags;
                     cx.notify();
                 }
@@ -173,8 +194,9 @@ impl OperatorWindow {
                         "Empty",
                         cx,
                     )))
-                    // No two songs have the same title.
-                    .child(if name == "Title" {
+                    // No two songs have the same title, and only a playlist
+                    // has other songs to give it to.
+                    .child(if name == "Title" || self.ui.song.at.is_none() {
                         div().w(px(26.0)).flex_none().into_any_element()
                     } else {
                         icon_button(

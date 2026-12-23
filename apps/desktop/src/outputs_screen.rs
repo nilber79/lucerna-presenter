@@ -1,8 +1,9 @@
 //! The Outputs screen: the displays this computer has, the outputs and how
 //! each is set, saved looks, and access from phones and browsers.
 
-use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px, size};
+use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
 use lucerna_storage::settings::LookSetting;
+use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
     library_screen::labeled,
@@ -10,7 +11,7 @@ use crate::{
     outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
     present::tooltip_view,
     slide, theme,
-    ui::{Field, choice, detail, push_button, switch},
+    ui::{Field, Popover, choice, detail, float, icon_button, push_button, switch},
 };
 
 /// How long an output can take to fade from slide to slide.
@@ -51,7 +52,100 @@ fn setting(label: &'static str, control: impl IntoElement) -> Div {
         .child(control)
 }
 
+/// An address with the button for its code beside it.
+fn with_code(address: impl IntoElement, button: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(address)
+        .child(button)
+}
+
+/// `text` as a QR code at most `width` pixels wide, black on white with the
+/// margin that readers need.
+fn qr_code(text: &str, width: f32) -> Option<Div> {
+    let code = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
+    let across = code.size() + 8;
+    // Whole pixels, so the edges are sharp.
+    let dot = (width / across as f32).floor().max(1.0);
+    let squares = gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for y in 0..code.size() {
+                for x in (0..code.size()).filter(|x| code.get_module(*x, y)) {
+                    let place = point(px((x + 4) as f32 * dot), px((y + 4) as f32 * dot));
+                    let square = gpui::Bounds::new(bounds.origin + place, size(px(dot), px(dot)));
+                    window.paint_quad(gpui::fill(square, gpui::black()));
+                }
+            }
+        },
+    );
+    Some(
+        div()
+            .size(px(dot * across as f32))
+            .rounded_md()
+            .overflow_hidden()
+            .bg(gpui::white())
+            .child(squares.size_full()),
+    )
+}
+
 impl OperatorWindow {
+    fn code_button(&self, remote: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        icon_button(
+            format!("code-{remote}"),
+            "qr-code",
+            "Show a code to scan with a phone",
+            self.ui.popover == Some(Popover::Code(remote)),
+            true,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle_popover(Popover::Code(remote), cx)))
+    }
+
+    /// A large code to scan. The remote's brings the PIN along.
+    pub(crate) fn code_popover(&self, remote: bool, cx: &mut Context<Self>) -> Div {
+        let addresses = self.remote.read(cx).addresses().unwrap_or_default();
+        let pin = self.settings.read(cx).get().remote_pin.clone();
+        let width = 380.0;
+        let left = (f32::from(self.viewport.width) - width) / 2.0;
+        let (title, page, about) = if remote {
+            (
+                "Phone remote",
+                format!("#pin={pin}"),
+                "Scan it with a phone on this network. It connects without asking for the PIN, \
+                 so show it only to people who may run the show.",
+            )
+        } else {
+            (
+                "Stage screen",
+                "stage".to_string(),
+                "Scan it with a phone or tablet on this network to see the stage screen there.",
+            )
+        };
+        float()
+            .top(px(90.0))
+            .left(px(left))
+            .w(px(width))
+            .p_5()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_4()
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .children(
+                addresses
+                    .first()
+                    .and_then(|main| qr_code(&format!("{main}/{page}"), 320.0)),
+            )
+            .child(detail(about).text_center())
+    }
+
     /// The Outputs screen.
     pub(crate) fn outputs_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let outputs = self.outputs.read(cx).list();
@@ -612,8 +706,17 @@ impl OperatorWindow {
                     .child(a)
             };
             col = col
-                .child(labeled("Phone remote", address(main.clone())))
-                .child(labeled("Stage screen", address(format!("{main}/stage"))))
+                .child(labeled(
+                    "Phone remote",
+                    with_code(address(main.clone()), self.code_button(true, cx)),
+                ))
+                .child(labeled(
+                    "Stage screen",
+                    with_code(
+                        address(format!("{main}/stage")),
+                        self.code_button(false, cx),
+                    ),
+                ))
                 .child(labeled("For programs", address(format!("{main}/api"))))
                 .children(ports.0.map(|port| {
                     let host = main.rsplit_once(':').map_or(main.as_str(), |(h, _)| h);

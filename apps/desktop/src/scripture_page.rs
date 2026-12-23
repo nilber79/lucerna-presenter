@@ -17,9 +17,7 @@ use crate::{
     scripture,
     text_edit::EditorEvent,
     theme,
-    ui::{
-        Popover, choice, detail, float, heading, icon_button, pill, push_button, search_box, switch,
-    },
+    ui::{choice, detail, float, heading, icon_button, pill, push_button, search_box, switch},
 };
 
 /// The most verses a search for words lists.
@@ -49,11 +47,13 @@ impl OperatorWindow {
             return;
         }
         self.finish_typing(cx);
-        self.toggle_popover(Popover::Scripture, cx);
-        if self.ui.popover != Some(Popover::Scripture) {
+        self.ui.popover = None;
+        cx.notify();
+        if self.ui.scripture.take().is_some() {
             window.focus(&self.focus, cx);
             return;
         }
+        self.ui.scripture = Some(self.screen);
         self.ui.search_at = 0;
         self.passage_search.update(cx, |e, cx| e.set_text("", cx));
         if self.ui.bible_at.is_none() {
@@ -176,8 +176,9 @@ impl OperatorWindow {
                 Results::Browse | Results::Passage { .. } => self.show_picked(cx),
                 Results::Nothing(_) => {}
             },
-            EditorEvent::Done if self.ui.popover == Some(Popover::Scripture) => {
-                self.ui.popover = None;
+            // Escape closes what is over the box first.
+            EditorEvent::Done if self.ui.popover.take().is_none() => {
+                self.ui.scripture = None;
             }
             _ => {}
         }
@@ -437,7 +438,7 @@ impl OperatorWindow {
                     .child(
                         icon_button("passage-close", "x", "Close (Esc)", false, true).on_click(
                             cx.listener(|this, _, window, cx| {
-                                this.ui.popover = None;
+                                this.ui.scripture = None;
                                 window.focus(&this.focus, cx);
                                 cx.notify();
                             }),

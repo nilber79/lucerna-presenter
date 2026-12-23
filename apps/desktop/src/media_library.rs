@@ -95,7 +95,7 @@ pub struct MediaLibrary {
     folder: usize,
     /// The folders open in Prepare's picker, by their place.
     open: HashSet<usize>,
-    selected: Option<PathBuf>,
+    pub(crate) selected: Option<PathBuf>,
     looping: bool,
     files: HashMap<PathBuf, Vec<PathBuf>>,
     stills: HashMap<PathBuf, Still>,
@@ -602,6 +602,7 @@ impl OperatorWindow {
                     card.cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let picked = picked.clone();
+                            this.pick_song_file(&picked, cx);
                             this.media_library.update(cx, |l, cx| {
                                 l.selected = Some(picked);
                                 cx.notify();
@@ -1268,6 +1269,11 @@ impl OperatorWindow {
                 choices,
                 cx,
             ));
+        }
+        if sound {
+            side = side
+                .child(heading("Details").pt_2())
+                .child(self.song_details(&path, cx));
         }
         if web {
             side = side.child(self.remove_web_page(media.path.clone(), cx));
