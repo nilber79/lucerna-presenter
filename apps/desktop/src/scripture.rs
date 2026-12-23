@@ -10,9 +10,9 @@ use std::{
 };
 
 use gpui::{App, AppContext as _, Entity, Global};
-use lucerna_bible::{Bible, Passage, SlideVerses, Verse};
+use lucerna_bible::{Bible, Passage, Reference, SlideVerses, Verse};
 use lucerna_core::{
-    Color, Element, HAlign, Item, ItemId, REFERENCE, Rect, Run, RunFormat, Slide, SlideId, Slot,
+    Color, Command, Element, HAlign, Item, REFERENCE, Rect, Run, RunFormat, Slide, SlideId, Slot,
     Template, WORDS,
 };
 use lucerna_storage::settings::ScriptureSetting;
@@ -88,10 +88,17 @@ pub struct Kept {
     pub rights: String,
 }
 
-/// The passage shown last without being kept: the next one takes its row.
-struct Passing {
-    id: ItemId,
-    slides: Vec<Slide>,
+/// The chapter that was put on the screens last, outside the run of show.
+#[derive(Debug, Clone)]
+pub struct Shown {
+    /// The book's place in the translation, and the chapter.
+    pub book: usize,
+    pub chapter: usize,
+    /// The first and last verse on each slide.
+    pub slides: Vec<(usize, usize)>,
+    item: Arc<Item>,
+    /// How it was made: another look or translation makes it anew.
+    look: ScriptureSetting,
 }
 
 #[derive(Default)]
@@ -99,7 +106,7 @@ struct Scripture {
     list: Vec<Kept>,
     /// The translation in use, once read.
     bible: Option<(String, Arc<Bible>)>,
-    passing: Option<Passing>,
+    shown: Option<Shown>,
     settings: ScriptureSetting,
 }
 
@@ -162,7 +169,14 @@ fn follow(settings: &Entity<AppSettings>, cx: &mut App) {
     }
     let path = file(&wanted);
     cx.spawn(async move |cx| {
-        let read = cx.background_spawn(async move { Bible::load(&path) }).await;
+        let read = cx
+            .background_spawn(async move {
+                // Made ready to search too, so the first search is quick.
+                Bible::load(&path).inspect(|b| {
+                    b.searchable();
+                })
+            })
+            .await;
         cx.update(|cx| {
             match read {
                 Ok(bible) if in_use(cx).is_some_and(|k| k.id == wanted) => {
@@ -273,6 +287,9 @@ pub struct Looked {
     /// Its reference, such as "John 3:16–18".
     pub label: String,
     pub slides: Vec<SlideVerses>,
+    /// The slide the first verse asked for is on: a passage shown on the
+    /// fly has the rest of its chapter around it.
+    pub first: usize,
     book: String,
     short: String,
 }
@@ -282,6 +299,7 @@ impl Looked {
         Looked {
             label: lucerna_bible::label(&passage.book, &passage.verses),
             slides: lucerna_bible::slides(&passage.verses, each, ROOM),
+            first: 0,
             book: passage.book,
             short: short.to_string(),
         }
@@ -313,6 +331,48 @@ pub fn look(typed: &str, cx: &App) -> Option<Looked> {
     let passage = bible.passage(&bible.reference(typed)?)?;
     let each = usize::from(cx.global::<Scripture>().settings.each);
     Some(Looked::new(passage, each, &bible.short))
+}
+
+/// The chapter of what was typed, cut so that a slide starts where the
+/// passage does. The rest goes verse by verse, or as many together as the
+/// operator chose. Also its book and chapter. A passage from more than one
+/// chapter is only itself.
+fn around(typed: &str, cx: &App) -> Option<(usize, usize, Looked)> {
+    let bible = bible(cx)?;
+    let reference = bible.reference(typed)?;
+    let asked = bible.passage(&reference)?;
+    let each = usize::from(cx.global::<Scripture>().settings.each);
+    let mut looked = Looked::new(asked, each, &bible.short);
+    let (book, parts) = (reference.book, reference.parts);
+    let chapter = looked.slides.first()?.first()?.chapter;
+    let verses: Vec<&Verse> = looked.slides.iter().flatten().collect();
+    let (from, to) = (verses.first()?.number, verses.last()?.number);
+    if parts.len() == 1 && verses.iter().all(|v| v.chapter == chapter) {
+        let whole = bible.passage(&Reference {
+            book,
+            parts: vec![((chapter, 0), (chapter, usize::MAX))],
+        })?;
+        let part = |keep: &dyn Fn(usize) -> bool| {
+            let verses: Vec<Verse> = whole
+                .verses
+                .iter()
+                .filter(|v| keep(v.number))
+                .cloned()
+                .collect();
+            lucerna_bible::slides(&verses, each.max(1), ROOM)
+        };
+        let mut slides = part(&|n| n < from);
+        looked.first = slides.len();
+        slides.append(&mut looked.slides);
+        slides.extend(part(&|n| n > to));
+        looked.slides = slides;
+        looked.label = format!("{} {chapter}", one_book(&whole.book));
+    }
+    Some((book, chapter, looked))
+}
+
+fn one_book(book: &str) -> &str {
+    if book == "Psalms" { "Psalm" } else { book }
 }
 
 /// A passage as an item of the run of show.
@@ -383,9 +443,32 @@ fn made(typed: &str, document: &Entity<Document>, cx: &App) -> Result<Item, Stri
     let looked =
         look(typed, cx).ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
     let setting = &cx.global::<Scripture>().settings;
+    let template = template(document, setting, cx);
+    Ok(item(&looked, setting, template.as_ref()))
+}
+
+/// The template passages are made in, if one is chosen and still there.
+fn template(document: &Entity<Document>, look: &ScriptureSetting, cx: &App) -> Option<Template> {
     let templates = document.read(cx).templates();
-    let template = templates.iter().find(|t| t.name == setting.template);
-    Ok(item(&looked, setting, template))
+    templates.iter().find(|t| t.name == look.template).cloned()
+}
+
+/// A template with a box for the verses and one for where they are from,
+/// to change to taste.
+pub fn new_template(name: &str) -> Template {
+    let verse = Verse {
+        chapter: 3,
+        number: 16,
+        until: Some(16),
+        text: "For God so loved the world, that he gave his only begotten Son.".into(),
+    };
+    let passage = Passage {
+        book: "John".into(),
+        verses: vec![verse],
+    };
+    let looked = Looked::new(passage, 1, "KJV");
+    let made = item(&looked, &ScriptureSetting::default(), None);
+    Template::from_slide(name, &made.slides[0])
 }
 
 /// Adds a passage to the run of show for good, after row `after`. Returns
@@ -400,48 +483,85 @@ pub fn add(
     Ok(document.update(cx, |d, cx| d.add_item(after, item, cx)))
 }
 
-/// Shows a passage at once, from slide `slide`. It gets a row of its own
-/// below the live one (or below `picked` with nothing live), so Next goes
-/// on with the show after it. The next passage takes that row over, unless
-/// it was changed. Returns the row.
+/// Shows a passage at once, aside from the run of show, which keeps its
+/// place: nothing is added to it. Next goes on through the chapter.
 pub fn show(
     document: &Entity<Document>,
     live: &Entity<Live>,
     typed: &str,
-    slide: usize,
-    picked: Option<usize>,
     cx: &mut App,
-) -> Result<usize, String> {
-    let item = made(typed, document, cx)?;
-    let slides = item.slides.clone();
-    let old = cx.global_mut::<Scripture>().passing.take();
-    let row = |id: ItemId, cx: &App| {
-        let items = &document.read(cx).presentation().items;
-        items.iter().position(|i| i.id == id)
-    };
-    // The row to take over, if the operator didn't make it their own.
-    let old = old.filter(|old| {
-        row(old.id, cx)
-            .is_some_and(|at| document.read(cx).presentation().items[at].slides == old.slides)
-    });
-    let after = live.read(cx).snapshot().cursor.map(|c| c.item).or(picked);
-    let at = document.update(cx, |d, cx| d.add_item(after, item, cx));
-    let Some(id) = document.read(cx).presentation().items.get(at).map(|i| i.id) else {
-        return Err("Could not add the passage to the run of show".into());
-    };
-    let cursor = lucerna_core::Cursor::new(at, slide.min(slides.len() - 1));
-    let failed = live.update(cx, |l, cx| {
-        l.show(cursor, cx);
-        l.last_error().map(str::to_string)
-    });
-    if let Some(problem) = failed {
-        return Err(format!("Could not show the passage: {problem}"));
+) -> Result<(), String> {
+    if list(cx).is_empty() {
+        return Err("There is no Bible yet. Get one in Library, Bibles".into());
     }
-    if let Some(at) = old.and_then(|old| row(old.id, cx)) {
-        document.update(cx, |d, cx| d.remove_item(at, cx));
+    let (book, chapter, looked) =
+        around(typed, cx).ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
+    let look = cx.global::<Scripture>().settings.clone();
+    let template = template(document, &look, cx);
+    let mut item = item(&looked, &look, template.as_ref());
+    for (n, slide) in item.slides.iter_mut().enumerate() {
+        // Another passage is another slide, so it comes in as slides do.
+        slide.id = SlideId(((book * 1000 + chapter) * 10_000 + n + 1) as u64);
     }
-    cx.global_mut::<Scripture>().passing = Some(Passing { id, slides });
-    row(id, cx).ok_or_else(|| "The passage is gone".into())
+    let shown = Shown {
+        book,
+        chapter,
+        slides: looked
+            .slides
+            .iter()
+            .map(|s| {
+                (
+                    s.first().map_or(0, |v| v.number),
+                    s.last().map_or(0, |v| v.number),
+                )
+            })
+            .collect(),
+        item: Arc::new(item),
+        look,
+    };
+    cx.global_mut::<Scripture>().shown = Some(shown.clone());
+    show_slide(live, &shown, looked.first, cx)
+}
+
+fn show_slide(
+    live: &Entity<Live>,
+    shown: &Shown,
+    slide: usize,
+    cx: &mut App,
+) -> Result<(), String> {
+    let command = Command::ShowAside(shown.item.clone(), slide);
+    live.update(cx, |l, cx| l.try_apply(command, cx))
+        .map_err(|problem| format!("Could not show the passage: {problem}"))
+}
+
+/// Shows one verse. In the chapter that is on already this only moves to
+/// it, if a slide starts with it.
+pub fn show_verse(
+    document: &Entity<Document>,
+    live: &Entity<Live>,
+    (book, chapter, verse): (usize, usize, usize),
+    cx: &mut App,
+) -> Result<(), String> {
+    if let Some((shown, _)) = on_screen(live, cx)
+        && (shown.book, shown.chapter) == (book, chapter)
+        && shown.look == cx.global::<Scripture>().settings
+        && let Some(slide) = shown.slides.iter().position(|(from, _)| *from == verse)
+    {
+        let shown = shown.clone();
+        return show_slide(live, &shown, slide, cx);
+    }
+    let name = bible(cx)
+        .and_then(|b| b.books.get(book).map(|b| b.name.clone()))
+        .ok_or("The Bible isn\u{2019}t read yet")?;
+    show(document, live, &format!("{name} {chapter}:{verse}"), cx)
+}
+
+/// The passage on the screens outside the run of show, and its slide.
+pub fn on_screen<'a>(live: &Entity<Live>, cx: &'a App) -> Option<(&'a Shown, usize)> {
+    let snapshot = live.read(cx).snapshot();
+    let aside = snapshot.aside.as_ref()?;
+    let shown = cx.try_global::<Scripture>()?.shown.as_ref()?;
+    Arc::ptr_eq(&aside.item, &shown.item).then_some((shown, aside.slide))
 }
 
 #[cfg(test)]

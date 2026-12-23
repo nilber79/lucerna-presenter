@@ -963,6 +963,25 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Puts `text` in the selected text box, where the cursor was last, or
+    /// at the end.
+    pub(crate) fn insert_words(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let (last, at) = {
+            let editor = self.design_words.read(cx);
+            (editor.text().to_string(), editor.selection())
+        };
+        self.edit_text(cx, |t| {
+            let mut words = t.text();
+            if words == last && at.end <= words.len() {
+                words.replace_range(at, text);
+            } else {
+                words.push_str(text);
+            }
+            t.set_text(&words);
+        });
+    }
+
     /// The words chosen in the selected text box, if any: the live
     /// selection while typing, else the last one.
     pub(crate) fn chosen_words(&self, cx: &App) -> Option<std::ops::Range<usize>> {

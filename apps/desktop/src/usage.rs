@@ -77,7 +77,7 @@ impl Usage {
                 .iter()
                 .any(|o| matches!(o.status, Status::Live(_)) && o.shows_slides(cx));
         let item = snapshot
-            .cursor
+            .shown_cursor()
             .filter(|_| seen)
             .and_then(|c| snapshot.presentation.as_ref()?.items.get(c.item));
         let Some(item) = item else {

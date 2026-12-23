@@ -80,6 +80,10 @@ pub struct Settings {
     pub looks: Vec<LookSetting>,
     /// Variables, by name.
     pub variables: Vec<VariableSetting>,
+    /// Details of songs besides title, artist and album ("Website").
+    pub song_fields: Vec<String>,
+    /// What the operator wrote about songs.
+    pub songs: Vec<SongInfo>,
     /// Playlists of music, videos and pictures.
     pub playlists: Vec<PlaylistSetting>,
     /// Keys the operator changed. What isn't here has its usual keys.
@@ -275,6 +279,17 @@ pub struct VariableSetting {
     pub value: String,
 }
 
+/// What the operator wrote about a song, by the names of the details. What
+/// isn't here is as the song's file says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SongInfo {
+    /// The song's file.
+    pub path: PathBuf,
+    /// The details, such as "Artist".
+    pub details: std::collections::BTreeMap<String, String>,
+}
+
 /// A playlist: files from any folder, played one after another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -381,7 +396,9 @@ pub struct TimerSetting {
     /// midnight. Count up: unused.
     #[serde(default)]
     pub seconds: u32,
-    /// Until: the days it counts, as bits from Monday; 0 is every day.
+    /// Until: the days it counts, as bits from Monday, and
+    /// [`TimerSetting::CHOSEN`]. Without that it is from an older version,
+    /// where 0 was every day.
     #[serde(default)]
     pub days: u8,
     /// Until: switched off.
@@ -390,6 +407,19 @@ pub struct TimerSetting {
     /// Left out of Present.
     #[serde(default)]
     pub hidden: bool,
+}
+
+impl TimerSetting {
+    /// Says that no days among [`TimerSetting::days`] means never.
+    pub const CHOSEN: u8 = 0x80;
+
+    /// The days it counts, as bits from Monday.
+    pub fn on_days(&self) -> u8 {
+        match self.days {
+            0 => 0x7f,
+            days => days & 0x7f,
+        }
+    }
 }
 
 /// One output: a window on a display showing the audience or stage view.
@@ -540,6 +570,8 @@ impl Default for Settings {
             events: Vec::new(),
             scripture: ScriptureSetting::default(),
             variables: Vec::new(),
+            song_fields: Vec::new(),
+            songs: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),

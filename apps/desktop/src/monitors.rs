@@ -11,7 +11,7 @@ use crate::{
     icons::icon,
     layout_view,
     library_screen::Section,
-    operator::{OperatorWindow, Screen},
+    operator::OperatorWindow,
     outputs::{OutputId, OutputInfo, Status},
     present::tooltip_view,
     run_list::Ghost,
@@ -409,8 +409,16 @@ impl OperatorWindow {
         let overlays = has(OverlayKind::Design);
         let timers = self.timers.read(cx).any_on_screen();
         let music = self.music.read(cx).active();
-        let any =
-            background || slide || messages || overlays || timers || music || snapshot.blanked;
+        // The stage keeps the words of a cleared slide, until all is cleared.
+        let stage = snapshot.stage_slide().is_some();
+        let any = background
+            || slide
+            || stage
+            || messages
+            || overlays
+            || timers
+            || music
+            || snapshot.blanked;
         div()
             .flex_none()
             .flex()
@@ -426,7 +434,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-slide",
                 "type",
-                "Clear the slide (C). The background keeps playing.",
+                "Clear the slide (C). The background keeps playing, and the stage keeps its words.",
                 slide,
                 cx,
                 |this, cx| {
@@ -568,11 +576,9 @@ impl OperatorWindow {
                             .cursor_pointer()
                             .hover(|s| s.text_color(theme::soft_white()))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ui.section = section;
-                                this.screen = Screen::Library;
-                                cx.notify();
+                                this.go_to(section, cx);
                             }))
-                            .child("Set these up in Library\u{2026}"),
+                            .child("Set these up\u{2026}"),
                     ),
             )
     }
@@ -587,6 +593,9 @@ impl OperatorWindow {
             let until = matches!(timer.kind, lucerna_core::TimerKind::Until(_));
             let state = match (until, timer.off, timer.running) {
                 (true, true, _) => format!("{}, off", timer.text),
+                (true, false, false) if timer.days == 0 => {
+                    format!("{}, no days picked", timer.text)
+                }
                 (true, false, false) => format!("{}, not counting now", timer.text),
                 _ => timer.text.clone(),
             };

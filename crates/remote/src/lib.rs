@@ -118,14 +118,16 @@ pub fn state_json(snapshot: &LiveSnapshot, extra: &Extra, version: u64) -> Strin
         })
         .unwrap_or_default();
     let cursor = snapshot
-        .cursor
+        .shown_cursor()
         .map(|c| json!({"item": c.item, "slide": c.slide}));
     let next = snapshot
         .next_cursor()
+        .filter(|_| snapshot.aside.is_none())
         .map(|c| json!({"item": c.item, "slide": c.slide}));
     json!({
         "version": version,
-        "live": snapshot.is_live(),
+        "live": snapshot.is_live() || snapshot.aside.is_some(),
+        "aside": snapshot.aside.as_ref().map(|a| a.item.name.clone()),
         "black": snapshot.blanked,
         "slide_cleared": snapshot.slide_cleared,
         "cursor": cursor,

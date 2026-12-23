@@ -44,6 +44,10 @@ impl Live {
         {
             return Some(cued);
         }
+        if self.snapshot.aside.is_some() {
+            // Next stays in what is shown aside.
+            return None;
+        }
         match self.snapshot.cursor {
             Some(_) => self.snapshot.next_cursor(),
             None => presentation

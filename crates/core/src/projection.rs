@@ -142,6 +142,20 @@ pub struct StageView {
 impl StageView {
     /// Builds the stage view of a snapshot.
     pub fn from_snapshot(snapshot: &LiveSnapshot) -> Self {
+        if let Some(aside) = &snapshot.aside {
+            let at = |n: usize, slide: &Slide| StageSlide {
+                position: Cursor::new(0, n),
+                item_name: aside.item.name.clone(),
+                elements: fill_elements(&slide.elements, &snapshot.variables),
+                notes: fill(&slide.stage_notes, &snapshot.variables),
+                fill: slide.fill,
+            };
+            return StageView {
+                current: aside.current().map(|s| at(aside.slide, s)),
+                next: aside.next().map(|s| at(aside.slide + 1, s)),
+                audience_sees_slide: !snapshot.slide_cleared && !snapshot.blanked,
+            };
+        }
         let (Some(presentation), Some(cursor)) =
             (snapshot.presentation.as_deref(), snapshot.cursor)
         else {

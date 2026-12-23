@@ -674,7 +674,7 @@ impl OperatorWindow {
             "Sets only this slide's video or page louder or quieter, before its strip. It is \
              saved with the run of show.",
         );
-        match (snapshot.cursor, background, replaced) {
+        match (snapshot.shown_cursor(), background, replaced) {
             (Some(cursor), Some(background), false) => {
                 let trim = background.trim_db;
                 let set = |trim_db: i32| {

@@ -100,7 +100,10 @@ fn follow(app: &mut Child) -> Option<ExitCode> {
         let left = goodbye.load(Ordering::SeqCst);
         match app.try_wait() {
             Ok(Some(status)) if left || status.success() => return Some(ExitCode::SUCCESS),
-            Ok(Some(_)) => return None,
+            Ok(Some(status)) => {
+                crate::crash::write_unless_new(&format!("Lucerna ended by itself: {status}."));
+                return None;
+            }
             Ok(None) => {}
             Err(_) => return Some(ExitCode::FAILURE),
         }
@@ -113,6 +116,7 @@ fn follow(app: &mut Child) -> Option<ExitCode> {
             STARTING
         };
         if quiet > most {
+            crate::crash::write("Lucerna didn't answer for a while, so it was started again.");
             let _ = app.kill();
             let _ = app.wait();
             return left.then_some(ExitCode::SUCCESS);

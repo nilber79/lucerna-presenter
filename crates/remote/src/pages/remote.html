@@ -7,69 +7,90 @@
 <style>
   :root { --navy:#071629; --deep:#0D2038; --raised:#14294a; --line:#1f3658; --gold:#F5A623; --white:#F4F6FA; --mist:#9fb0c8; --blue:#5b9cf5; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--navy); color:var(--white); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { position:sticky; top:0; z-index:2; background:var(--deep); border-bottom:1px solid var(--line); padding:10px 14px; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  [hidden] { display:none !important; }
+  body { margin:0; height:100dvh; display:flex; flex-direction:column; background:var(--navy); color:var(--white); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { flex:none; background:var(--deep); border-bottom:1px solid var(--line); padding:10px 14px 0; }
+  footer { flex:none; background:var(--deep); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  main { flex:1; min-height:0; overflow-y:auto; padding:12px 14px; }
+  .row { display:flex; gap:8px; align-items:center; }
   h1 { font-size:16px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .chip { font-size:12px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mist); }
-  .chip.on { background:var(--gold); border-color:var(--gold); color:#14110a; font-weight:600; }
-  .big { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-top:10px; }
-  button { font:inherit; color:var(--white); background:var(--raised); border:1px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; }
+  .chip { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--gold); color:#14110a; font-weight:600; }
+  button, input { font:inherit; color:var(--white); border:1px solid var(--line); border-radius:10px; }
+  button { background:var(--raised); padding:12px; cursor:pointer; }
   button:active { border-color:var(--mist); }
-  button.go { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:700; font-size:18px; }
-  button.lit { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:600; }
-  .clears { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
-  .clears button { padding:8px 4px; font-size:13px; }
-  .more { display:flex; gap:6px; margin-top:8px; overflow-x:auto; }
-  .more:empty { display:none; }
-  .more button { flex:none; padding:8px 12px; font-size:13px; white-space:nowrap; }
-  .now { margin-top:10px; padding:10px; border-radius:10px; background:var(--navy); border:1px solid var(--line); min-height:52px; white-space:pre-line; text-align:center; font-weight:600; }
-  main { padding:10px 14px 40px; }
-  .item { margin:14px 0 6px; font-size:13px; color:var(--mist); font-weight:600; }
-  .slides { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:6px; }
-  .slide { text-align:left; font-size:12px; line-height:1.3; white-space:pre-line; min-height:56px; padding:8px; border-radius:8px; overflow:hidden; }
-  .slide.live { border:2px solid var(--gold); }
-  .slide.next { border:2px solid var(--blue); }
+  button.go { background:var(--gold); color:#14110a; border-color:var(--gold); font-weight:700; }
+  button.lit { border-color:var(--gold); color:var(--gold); font-weight:600; }
+  input { flex:1; min-width:0; padding:12px; background:var(--navy); }
+  .now { margin:8px 0; max-height:4.2em; overflow:hidden; white-space:pre-line; text-align:center; font-weight:600; line-height:1.35; }
+  .now:empty { display:none; }
+  .tabs { display:flex; }
+  .tabs button { flex:1; background:none; border:none; border-bottom:3px solid transparent; border-radius:0; padding:10px 4px; color:var(--mist); }
+  .tabs button.on { color:var(--white); border-color:var(--gold); font-weight:600; }
+  .clears { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:8px; }
+  .clears button { padding:9px 4px; font-size:14px; }
+  .big { display:grid; grid-template-columns:1fr 2fr; gap:8px; }
+  .big button { padding:18px 12px; font-size:18px; }
+  .item { width:100%; display:flex; gap:10px; text-align:left; background:none; border:none; border-top:1px solid var(--line); border-radius:0; padding:14px 2px; }
+  .item span { flex:1; }
+  .item.on { color:var(--gold); font-weight:600; }
+  .item small { color:var(--mist); font-weight:400; }
+  .slides { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; padding-bottom:14px; }
+  .slide { text-align:left; font-size:13px; line-height:1.35; white-space:pre-line; min-height:64px; padding:10px; overflow:hidden; }
+  .slide.live { outline:2px solid var(--gold); }
+  .slide.next { outline:2px solid var(--blue); }
+  h2 { font-size:13px; margin:18px 0 8px; color:var(--mist); }
+  h2:first-child { margin-top:0; }
+  .list { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .list button { min-height:52px; }
+  .hint { color:var(--mist); font-size:14px; }
   #pinbar { display:none; margin-top:8px; }
-  #passage { margin-top:8px; }
-  #passage input { font:inherit; flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--navy); color:var(--white); }
-  #pinbar input { font:inherit; width:120px; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--navy); color:var(--white); }
-  #msg { color:var(--gold); font-size:12px; }
+  #msg:not(:empty) { color:var(--gold); font-size:13px; padding-top:6px; }
 </style>
 </head>
 <body>
 <header>
   <div class="row">
     <h1 id="title">Lucerna</h1>
-    <span class="chip" id="live">Not live</span>
-    <span class="chip" id="black">Black</span>
+    <span class="chip" id="loop" hidden></span>
+    <span class="chip" id="live" hidden>Live</span>
   </div>
-  <div class="row" style="margin-top:6px"><span class="chip" id="loop" hidden></span><span id="msg"></span></div>
+  <div id="msg"></div>
   <div class="row" id="pinbar">
     <span>PIN</span><input id="pin" inputmode="numeric" autocomplete="off" placeholder="from Lucerna">
     <button id="savepin">Use</button>
+  </div>
+  <div class="now" id="now"></div>
+  <div class="tabs" id="tabs">
+    <button data-tab="slides">Slides</button>
+    <button data-tab="bible">Bible</button>
+    <button data-tab="more">More</button>
+  </div>
+</header>
+<main id="main">
+  <div id="slides"></div>
+  <div id="bible" hidden>
+    <form class="row" id="passage">
+      <input id="ref" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="John 3 16">
+      <button class="go">Show</button>
+    </form>
+    <p class="hint" id="reading">Type a passage and tap Show. Next goes on to the next verse.</p>
+  </div>
+  <div id="more" hidden></div>
+</main>
+<footer>
+  <div class="clears">
+    <button id="c-slide">Clear text</button>
+    <button id="c-all">Clear all</button>
+    <button id="b-black">Black</button>
   </div>
   <div class="big">
     <button id="prev">&#9664; Back</button>
     <button id="next" class="go">Next &#9654;</button>
   </div>
-  <div class="clears">
-    <button id="c-bg">Background</button>
-    <button id="c-slide">Slide</button>
-    <button id="c-all">Clear all</button>
-    <button id="b-black">Black</button>
-  </div>
-  <form class="row" id="passage" hidden>
-    <input id="ref" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Bible passage, such as John 3 16">
-    <button>Show</button>
-  </form>
-  <div class="more" id="more"></div>
-  <div class="now" id="now"></div>
-</header>
-<main id="list"></main>
+</footer>
 <script>
 "use strict";
-let state = null, version = -1;
+let state = null, version = -1, tab = "slides", open = -1, at = "";
 const $ = (id) => document.getElementById(id);
 const ASK = "Enter the PIN from Lucerna\u2019s Outputs screen to control the show.";
 const pin = () => localStorage.getItem("lucerna-pin") || "";
@@ -83,68 +104,97 @@ async function act(body) {
   } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
 }
 
-$("passage").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const reference = $("ref").value.trim();
-  if (reference) act({ action: "show_passage", reference });
-  $("ref").blur();
-});
-
 // The PIN is asked for before anything else, not after a button fails.
 function askPin(text) {
   $("pinbar").style.display = "flex";
   $("msg").textContent = text;
 }
 
-function render() {
-  const s = state;
-  $("title").textContent = s.run_of_show || "Lucerna";
-  $("live").textContent = s.live ? "Live" : "Not live";
-  $("live").className = "chip" + (s.live ? " on" : "");
-  $("black").className = "chip" + (s.black ? " on" : "");
-  $("b-black").className = s.black ? "lit" : "";
-  $("c-bg").className = s.background ? "lit" : "";
-  $("c-slide").className = (s.live && !s.slide_cleared) ? "lit" : "";
-  $("loop").hidden = !s.media_loop;
-  $("loop").textContent = s.media_loop || "";
-  $("loop").className = "chip on";
-  $("now").textContent = s.current_text || "";
-  // The operator's actions and messages, in one row to swipe.
-  const more = $("more"), lists = s.lists || {}, at = more.scrollLeft;
-  more.replaceChildren();
-  const add = (label, body) => {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.addEventListener("click", () => act(body));
-    more.appendChild(b);
-  };
-  (lists.actions || []).forEach((a) => add("\u26a1 " + a.name, { action: "run_action", which: a.id }));
-  (lists.messages || []).forEach((m) => add("\u2709 " + m.name, { action: "show_message", which: m.id }));
-  if ((lists.messages || []).length) add("Hide messages", { action: "hide_messages" });
-  (lists.overlays || []).forEach((o) => add("\u25a3 " + o.name, { action: "overlay", which: o.id, on: true }));
-  if ((lists.overlays || []).length) add("Hide overlays", { action: "hide_overlays" });
-  more.scrollLeft = at;
-  $("passage").style.display = lists.scripture ? "flex" : "none";
-  const list = $("list");
+function make(tag, name, text) {
+  const e = document.createElement(tag);
+  e.className = name;
+  e.textContent = text;
+  return e;
+}
+
+function showTab(name) {
+  tab = name;
+  for (const b of $("tabs").children) {
+    b.className = b.dataset.tab === tab ? "on" : "";
+    $(b.dataset.tab).hidden = b.dataset.tab !== tab;
+  }
+}
+
+function renderSlides(s) {
+  const list = $("slides"), here = s.cursor ? s.cursor.item + ":" + s.cursor.slide : "";
+  const moved = here !== at;
+  at = here;
+  // The item on the screens opens as the show gets to it.
+  if (moved && s.cursor) open = s.cursor.item;
+  if (open < 0) open = 0;
   list.replaceChildren();
+  let live = null;
   (s.items || []).forEach((item, i) => {
-    const head = document.createElement("div");
-    head.className = "item";
-    head.textContent = (i + 1) + ". " + item.name;
+    const on = !!s.cursor && s.cursor.item === i;
+    const head = make("button", "item" + (on ? " on" : ""), "");
+    head.append(make("span", "", item.name), make("small", "", item.slides.length || ""));
+    head.addEventListener("click", () => { open = open === i ? s.items.length : i; renderSlides(state); });
     list.appendChild(head);
-    const grid = document.createElement("div");
-    grid.className = "slides";
+    if (open !== i) return;
+    const grid = make("div", "slides", "");
     item.slides.forEach((text, j) => {
-      const b = document.createElement("button");
-      b.className = "slide";
-      if (s.cursor && s.cursor.item === i && s.cursor.slide === j) b.className += " live";
+      const b = make("button", "slide", text || "(blank)");
+      if (on && s.cursor.slide === j) { b.className += " live"; live = b; }
       else if (s.next && s.next.item === i && s.next.slide === j) b.className += " next";
-      b.textContent = text || "(blank)";
       b.addEventListener("click", () => act({ action: "goto", item: i, slide: j }));
       grid.appendChild(b);
     });
     list.appendChild(grid);
   });
+  if (moved && live && tab === "slides") live.scrollIntoView({ block: "center" });
+}
+
+function renderMore(lists, s) {
+  const more = $("more");
+  more.replaceChildren();
+  const part = (name, buttons) => {
+    if (!buttons.length) return;
+    more.appendChild(make("h2", "", name));
+    const list = make("div", "list", "");
+    for (const [label, body, lit] of buttons) {
+      const b = make("button", lit ? "lit" : "", label);
+      b.addEventListener("click", () => act(body));
+      list.appendChild(b);
+    }
+    more.appendChild(list);
+  };
+  const of = (list, each, hide) => {
+    const all = (list || []).map(each);
+    return all.length && hide ? all.concat([hide]) : all;
+  };
+  part("Actions", of(lists.actions, (a) => [a.name, { action: "run_action", which: a.id }]));
+  part("Messages", of(lists.messages, (m) => [m.name, { action: "show_message", which: m.id }], ["Hide messages", { action: "hide_messages" }]));
+  part("Overlays", of(lists.overlays, (o) => [o.name, { action: "overlay", which: o.id, on: true }], ["Hide overlays", { action: "hide_overlays" }]));
+  part("Background", s.background ? [["Clear the background", { action: "clear_background" }, true]] : []);
+  if (!more.children.length) more.appendChild(make("p", "hint", "Actions, messages and overlays you make in Lucerna show here."));
+}
+
+function render() {
+  const s = state, lists = s.lists || {};
+  $("title").textContent = s.run_of_show || "Lucerna";
+  $("live").hidden = !s.live;
+  $("loop").hidden = !s.media_loop;
+  $("loop").textContent = s.media_loop || "";
+  $("b-black").className = s.black ? "lit" : "";
+  $("c-slide").className = (s.live && !s.slide_cleared) ? "lit" : "";
+  $("now").textContent = s.current_text || "";
+  $("tabs").children[1].hidden = !lists.scripture;
+  if (!lists.scripture && tab === "bible") showTab("slides");
+  $("reading").textContent = s.aside
+    ? s.aside + " is on the screens. Next goes on to the next verse."
+    : "Type a passage and tap Show. Next goes on to the next verse.";
+  renderSlides(s);
+  renderMore(lists, s);
 }
 
 async function poll() {
@@ -156,14 +206,22 @@ async function poll() {
   } catch (e) { $("msg").textContent = "Lost connection to Lucerna"; }
 }
 
+$("passage").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const reference = $("ref").value.trim();
+  if (reference) act({ action: "show_passage", reference });
+  $("ref").value = "";
+  $("ref").blur();
+});
+for (const b of $("tabs").children) b.addEventListener("click", () => showTab(b.dataset.tab));
 $("next").addEventListener("click", () => act({ action: "next" }));
 $("prev").addEventListener("click", () => act({ action: "previous" }));
-$("c-bg").addEventListener("click", () => act({ action: "clear_background" }));
 $("c-slide").addEventListener("click", () => act({ action: "clear_slide" }));
 $("c-all").addEventListener("click", () => act({ action: "clear_all" }));
 $("b-black").addEventListener("click", () => act({ action: "black", on: !(state && state.black) }));
 $("savepin").addEventListener("click", () => { localStorage.setItem("lucerna-pin", $("pin").value.trim()); $("pinbar").style.display = "none"; $("msg").textContent = ""; });
 $("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savepin").click(); });
+showTab("slides");
 if (!pin()) askPin(ASK);
 poll();
 setInterval(poll, 400);

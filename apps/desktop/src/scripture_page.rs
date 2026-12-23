@@ -1,9 +1,11 @@
 //! Finding a Bible passage from Present, and the Library's page of
 //! translations.
 
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, ElementId, Focusable, FontWeight, Stateful, Window,
-    div, prelude::*, px,
+    AnyElement, AppContext as _, Context, Div, Focusable, FontWeight, Stateful, Window, div,
+    prelude::*, px,
 };
 use lucerna_storage::settings::ScriptureSetting;
 
@@ -11,11 +13,13 @@ use crate::{
     icons::icon,
     library_lists::{name_cell, row},
     library_screen::{Section, labeled, page, side},
-    operator::{OperatorWindow, Screen},
-    scripture::{self, Looked},
+    operator::OperatorWindow,
+    scripture,
     text_edit::EditorEvent,
     theme,
-    ui::{Popover, choice, detail, float, heading, pill, push_button, search_box, switch},
+    ui::{
+        Popover, choice, detail, float, heading, icon_button, pill, push_button, search_box, switch,
+    },
 };
 
 /// The most verses a search for words lists.
@@ -23,11 +27,17 @@ const MOST_HITS: usize = 60;
 
 /// What the box finds for what is typed.
 enum Results {
-    /// Nothing typed that could be found yet.
-    Hint,
-    /// Books a name could become, and verses with these words.
-    Lists(Vec<String>, Vec<lucerna_bible::Hit>),
-    Passage(Looked),
+    /// Nothing to list: the books, chapters and verses to pick from.
+    Browse,
+    /// Verses with these words.
+    Hits(Vec<lucerna_bible::Hit>),
+    /// A passage: the browser is at it.
+    Passage {
+        book: usize,
+        chapter: usize,
+        from: usize,
+        to: usize,
+    },
     Nothing(String),
 }
 
@@ -41,254 +51,614 @@ impl OperatorWindow {
         self.finish_typing(cx);
         self.toggle_popover(Popover::Scripture, cx);
         if self.ui.popover != Some(Popover::Scripture) {
+            window.focus(&self.focus, cx);
             return;
         }
         self.ui.search_at = 0;
-        self.show_search.update(cx, |e, cx| e.set_text("", cx));
-        let handle = self.show_search.read(cx).focus_handle(cx);
+        self.passage_search.update(cx, |e, cx| e.set_text("", cx));
+        if self.ui.bible_at.is_none() {
+            self.browse_to(0, 1, None);
+        }
+        let handle = self.passage_search.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
     }
 
+    /// The book button's words: what it does, its key, and what is on.
+    pub(crate) fn scripture_tip(&self, cx: &Context<Self>) -> String {
+        let keys = crate::shortcuts::keys_shown("scripture", self.settings.read(cx).get());
+        let does = match &self.live.read(cx).snapshot().aside {
+            Some(aside) => format!("{} is on. Find another Bible passage", aside.item.name),
+            None => "Show a Bible passage".to_string(),
+        };
+        match keys {
+            Some(keys) => format!("{does} ({keys})"),
+            None => does,
+        }
+    }
+
     fn scripture_results(&self, cx: &Context<Self>) -> Results {
-        let typed = self.show_search.read(cx).text().trim().to_string();
+        let typed = self.passage_search.read(cx).text().trim().to_string();
         let Some(bible) = scripture::bible(cx) else {
             return Results::Nothing("Reading the Bible\u{2026}".into());
         };
         if typed.is_empty() {
-            return Results::Hint;
-        }
-        if let Some(looked) = scripture::look(&typed, cx) {
-            return Results::Passage(looked);
+            return Results::Browse;
         }
         if let Some(reference) = bible.reference(&typed) {
-            let book = &bible.books[reference.book];
-            return Results::Nothing(format!(
-                "{} has {} chapters, and nothing at \u{201c}{typed}\u{201d}.",
-                book.name,
-                book.chapters.len()
-            ));
+            let (book, name) = (reference.book, &bible.books[reference.book].name);
+            let Some(passage) = bible.passage(&reference) else {
+                return Results::Nothing(format!(
+                    "{name} has {} chapters, and nothing at \u{201c}{typed}\u{201d}.",
+                    bible.books[book].chapters.len()
+                ));
+            };
+            let chapter = passage.verses[0].chapter;
+            let mut here = passage.verses.iter().filter(|v| v.chapter == chapter);
+            return Results::Passage {
+                book,
+                chapter,
+                from: passage.verses[0].number,
+                to: here.next_back().map_or(1, |v| v.number),
+            };
         }
-        let books: Vec<String> = bible
-            .books_like(&typed)
-            .into_iter()
-            .take(8)
-            .map(|b| bible.books[b].name.clone())
-            .collect();
-        let hits = if books.is_empty() || typed.contains(' ') {
-            bible.find(&typed, MOST_HITS)
-        } else {
-            Vec::new()
+        if !bible.books_like(&typed).is_empty() && !typed.contains(' ') {
+            return Results::Browse;
+        }
+        // Drawn many times a second, so searched only when it changes.
+        let mut last = self.ui.bible_hits.borrow_mut();
+        let hits = match last.as_ref() {
+            Some((words, of, hits)) if *words == typed && Arc::ptr_eq(of, &bible) => hits.clone(),
+            _ => {
+                let hits = bible.find(&typed, MOST_HITS);
+                *last = Some((typed.clone(), bible.clone(), hits.clone()));
+                hits
+            }
         };
-        if books.is_empty() && hits.is_empty() {
+        if hits.is_empty() && bible.books_like(&typed).is_empty() {
             Results::Nothing("Nothing matches.".into())
+        } else if hits.is_empty() {
+            Results::Browse
         } else {
-            Results::Lists(books, hits)
+            Results::Hits(hits)
+        }
+    }
+
+    /// Opens a chapter in the browser, scrolled to `verse`.
+    fn browse_to(&mut self, book: usize, chapter: usize, verse: Option<usize>) {
+        if self.ui.bible_at.map(|(b, _)| b) != Some(book) {
+            self.ui.book_scroll.scroll_to_item(book);
+        }
+        self.ui.bible_at = Some((book, chapter));
+        self.ui.bible_picked = verse.map(|v| (v, v));
+        match verse {
+            // The verse before stays in sight, and there is room for the next.
+            Some(verse) => {
+                let above = verse.saturating_sub(2);
+                self.ui.bible_scroll.scroll_to_top_of_item(above)
+            }
+            None => self.ui.bible_scroll.set_offset(gpui::Point::default()),
         }
     }
 
     /// A key in the passage box.
     pub(crate) fn scripture_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
         match event {
-            EditorEvent::Changed => self.ui.search_at = 0,
-            EditorEvent::Up => self.ui.search_at = self.ui.search_at.saturating_sub(1),
-            EditorEvent::Down => {
-                let count = match self.scripture_results(cx) {
-                    Results::Passage(looked) => looked.slides.len(),
-                    Results::Lists(books, hits) => books.len() + hits.len(),
-                    _ => 0,
-                };
-                self.ui.search_at = (self.ui.search_at + 1).min(count.saturating_sub(1));
+            EditorEvent::Changed => {
+                self.ui.search_at = 0;
+                self.follow_typed(cx);
             }
-            EditorEvent::Entered => {
-                let at = self.ui.search_at;
-                match self.scripture_results(cx) {
-                    Results::Passage(_) => self.show_passage(at, cx),
-                    Results::Lists(books, hits) => {
-                        let reference = match books.get(at) {
-                            Some(book) => Some(format!("{book} ")),
-                            None => hits.get(at - books.len()).map(|h| h.reference.clone()),
-                        };
-                        if let Some(reference) = reference {
-                            self.type_reference(reference, cx);
-                        }
-                    }
-                    _ => {}
+            EditorEvent::Up | EditorEvent::Down => {
+                let down = matches!(event, EditorEvent::Down);
+                if let Results::Hits(hits) = self.scripture_results(cx) {
+                    self.ui.search_at = if down {
+                        (self.ui.search_at + 1).min(hits.len() - 1)
+                    } else {
+                        self.ui.search_at.saturating_sub(1)
+                    };
+                } else if self.live.read(cx).snapshot().aside.is_some() {
+                    self.step_passage(down, cx);
                 }
             }
-            EditorEvent::Done => self.ui.popover = None,
+            EditorEvent::Entered => match self.scripture_results(cx) {
+                Results::Hits(hits) => {
+                    if let Some(hit) = hits.get(self.ui.search_at) {
+                        let reference = hit.reference.clone();
+                        self.passage_search
+                            .update(cx, |e, cx| e.set_text(&reference, cx));
+                        self.follow_typed(cx);
+                    }
+                }
+                Results::Browse | Results::Passage { .. } => self.show_picked(cx),
+                Results::Nothing(_) => {}
+            },
+            EditorEvent::Done if self.ui.popover == Some(Popover::Scripture) => {
+                self.ui.popover = None;
+            }
             _ => {}
         }
         cx.notify();
     }
 
-    /// Puts a book or a found verse in the box.
-    fn type_reference(&mut self, reference: String, cx: &mut Context<Self>) {
-        self.ui.search_at = 0;
-        self.show_search
-            .update(cx, |e, cx| e.set_text(&reference, cx));
-        cx.notify();
+    /// The next verse or the one before, on the screens.
+    fn step_passage(&mut self, next: bool, cx: &mut Context<Self>) {
+        let command = if next {
+            lucerna_core::Command::Next
+        } else {
+            lucerna_core::Command::Previous
+        };
+        self.live.update(cx, |l, cx| l.apply(command, cx));
+        self.follow_screen(cx);
     }
 
-    /// Shows the typed passage, from slide `slide`.
-    fn show_passage(&mut self, slide: usize, cx: &mut Context<Self>) {
-        let typed = self.show_search.read(cx).text().to_string();
-        let picked = self.after_selected(cx);
-        self.leave_bench(cx);
-        match scripture::show(&self.document, &self.live, &typed, slide, picked, cx) {
-            Ok(at) => {
-                self.selected_item = at;
-                self.design = None;
-                self.screen = Screen::Present;
-                self.ui.popover = None;
+    /// The browser goes along with what is on the screens.
+    fn follow_screen(&mut self, cx: &mut Context<Self>) {
+        let at = scripture::on_screen(&self.live, cx).and_then(|(shown, slide)| {
+            Some((shown.book, shown.chapter, *shown.slides.get(slide)?))
+        });
+        if let Some((book, chapter, (from, to))) = at {
+            self.browse_to(book, chapter, Some(from));
+            self.ui.bible_picked = Some((from, to));
+        }
+    }
+
+    /// The browser goes to the reference or the book being typed.
+    fn follow_typed(&mut self, cx: &mut Context<Self>) {
+        match self.scripture_results(cx) {
+            Results::Passage {
+                book,
+                chapter,
+                from,
+                to,
+            } => {
+                self.browse_to(book, chapter, Some(from));
+                self.ui.bible_picked = Some((from, to));
             }
+            Results::Browse => {
+                let typed = self.passage_search.read(cx).text().trim().to_string();
+                let book = scripture::bible(cx)
+                    .filter(|_| !typed.is_empty())
+                    .and_then(|b| b.books_like(&typed).first().copied());
+                if let Some(book) = book {
+                    self.browse_to(book, 1, None);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The picked verses as a reference; the whole chapter if none are.
+    fn picked_reference(&self, cx: &Context<Self>) -> Option<String> {
+        match self.scripture_results(cx) {
+            // What was typed may be more than one stretch of verses.
+            Results::Passage { .. } => {
+                return Some(self.passage_search.read(cx).text().to_string());
+            }
+            Results::Hits(hits) => return Some(hits.get(self.ui.search_at)?.reference.clone()),
+            Results::Nothing(_) => return None,
+            Results::Browse => {}
+        }
+        let (book, chapter) = self.ui.bible_at?;
+        let bible = scripture::bible(cx)?;
+        let name = &bible.books.get(book)?.name;
+        Some(match self.ui.bible_picked {
+            Some((from, to)) if from != to => format!("{name} {chapter}:{from}-{to}"),
+            Some((from, _)) => format!("{name} {chapter}:{from}"),
+            None => format!("{name} {chapter}"),
+        })
+    }
+
+    /// Shows the picked verses. The box empties for the next passage.
+    fn show_picked(&mut self, cx: &mut Context<Self>) {
+        let Some(reference) = self.picked_reference(cx) else {
+            return;
+        };
+        let done = scripture::show(&self.document, &self.live, &reference, cx);
+        self.after_showing(done, cx);
+        self.passage_search.update(cx, |e, cx| e.set_text("", cx));
+    }
+
+    /// Shows one verse at once.
+    fn show_verse(&mut self, book: usize, chapter: usize, verse: usize, cx: &mut Context<Self>) {
+        let at = (book, chapter, verse);
+        let done = scripture::show_verse(&self.document, &self.live, at, cx);
+        self.after_showing(done, cx);
+        self.passage_search.update(cx, |e, cx| e.set_text("", cx));
+    }
+
+    fn after_showing(&mut self, done: Result<(), String>, cx: &mut Context<Self>) {
+        match done {
+            Ok(()) => self.follow_screen(cx),
             Err(why) => self.document.update(cx, |d, cx| d.tell(why, cx)),
         }
         cx.notify();
     }
 
     fn add_passage(&mut self, cx: &mut Context<Self>) {
-        let typed = self.show_search.read(cx).text().to_string();
+        let Some(typed) = self.picked_reference(cx) else {
+            return;
+        };
         let after = self.after_selected(cx);
         self.leave_bench(cx);
         match scripture::add(&self.document, &typed, after, cx) {
             Ok(at) => {
                 self.selected_item = at;
                 self.design = None;
-                self.ui.popover = None;
+                self.document
+                    .update(cx, |d, cx| d.tell(format!("Added {typed}"), cx));
             }
             Err(why) => self.document.update(cx, |d, cx| d.tell(why, cx)),
         }
         cx.notify();
     }
 
-    /// The box for a passage, with what it found.
-    pub(crate) fn scripture_popover(&self, cx: &mut Context<Self>) -> Div {
-        let at = self.ui.search_at;
-        let mut list = div()
-            .id("passage-found")
-            .flex()
-            .flex_col()
-            .max_h(px((f32::from(self.viewport.height) - 270.0).max(200.0)))
-            .overflow_y_scroll();
-        let line = |id: String, on: bool, name: String, about: Option<String>| {
-            div()
-                .id(ElementId::Name(id.into()))
-                .flex()
-                .flex_none()
-                .gap_3()
-                .px_2()
-                .py_2()
-                .rounded_md()
-                .cursor_pointer()
-                .when(on, |d| d.bg(theme::selected()))
-                .when(!on, |d| d.hover(|s| s.bg(theme::line())))
-                .child(
-                    div()
-                        .w(px(150.0))
-                        .flex_none()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(name),
-                )
-                .children(
-                    about.map(|text| div().flex_1().min_w_0().text_size(px(13.0)).child(text)),
-                )
-        };
-        let mut foot = div().flex().items_center().gap_2();
-        match self.scripture_results(cx) {
-            Results::Hint => {
-                list = list.child(
-                    detail(
-                        "Type a reference, such as john 3 16, ps 23 or 1 cor 13 4-7. Or type \
-                         words from a verse.",
-                    )
-                    .p_3(),
-                );
-            }
-            Results::Nothing(why) => list = list.child(detail(why).p_3()),
-            Results::Lists(books, hits) => {
-                let count = books.len();
-                for (n, book) in books.into_iter().enumerate() {
-                    let typed = format!("{book} ");
-                    list = list.child(line(format!("book-{n}"), n == at, book, None).on_click(
-                        cx.listener(move |this, _, _, cx| this.type_reference(typed.clone(), cx)),
-                    ));
-                }
-                for (n, hit) in hits.into_iter().enumerate() {
-                    let typed = hit.reference.clone();
-                    list =
-                        list.child(
-                            line(
-                                format!("verse-{n}"),
-                                count + n == at,
-                                hit.reference,
-                                Some(hit.text),
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| this.type_reference(typed.clone(), cx),
-                            )),
-                        );
-                }
-            }
-            Results::Passage(looked) => {
-                let at = at.min(looked.slides.len() - 1);
-                for (n, verses) in looked.slides.iter().enumerate() {
-                    list = list.child(
-                        line(
-                            format!("passage-{n}"),
-                            n == at,
-                            looked.slide_label(n),
-                            Some(scripture::words(verses)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.show_passage(n, cx))),
-                    );
-                }
-                let count = looked.slides.len();
-                foot = foot
-                    .child(div().flex_1().child(detail(if count == 1 {
-                        "1 slide".to_string()
-                    } else {
-                        format!("{count} slides")
-                    })))
-                    .child(
-                        push_button("passage-add", Some("plus"), "Add to run of show", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.add_passage(cx))),
-                    )
-                    .child(
-                        push_button("passage-show", Some("play"), "Show", true)
-                            .on_click(cx.listener(move |this, _, _, cx| this.show_passage(at, cx))),
-                    );
-            }
+    /// Shows what is on again in a new look, at the verse it is at.
+    fn passage_again(&mut self, cx: &mut Context<Self>) {
+        let at = scripture::on_screen(&self.live, cx).and_then(|(shown, slide)| {
+            Some((shown.book, shown.chapter, shown.slides.get(slide)?.0))
+        });
+        if let Some(at) = at {
+            let done = scripture::show_verse(&self.document, &self.live, at, cx);
+            self.after_showing(done, cx);
         }
-        let used = scripture::in_use(cx).map(|k| k.id.clone());
-        let kept = scripture::list(cx).to_vec();
-        let several = kept.len() > 1;
-        let mut versions = div().flex().flex_wrap().gap_2();
-        for one in kept.into_iter().filter(|_| several) {
-            let id = one.id.clone();
-            versions = versions.child(
-                pill(
-                    format!("version-{}", one.id),
-                    one.short,
-                    used.as_ref() == Some(&one.id),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
+    }
+
+    /// The box for a passage: search on top, and under it the books, the
+    /// chapters and the verses. It stays open, so the verses can go on as
+    /// they are read.
+    pub(crate) fn scripture_popover(&self, cx: &mut Context<Self>) -> Div {
+        let body = match self.scripture_results(cx) {
+            Results::Hits(hits) => self.verse_hits(hits, cx).into_any_element(),
+            Results::Nothing(why) => div().flex_1().p_3().child(detail(why)).into_any_element(),
+            _ => self.bible_browser(cx).into_any_element(),
+        };
+        let setting = self.settings.read(cx).get().scripture.clone();
+        let versions = scripture::list(cx)
+            .iter()
+            .map(|k| {
+                let id = k.id.clone();
+                choice(k.name.clone(), move |this: &mut Self, _, cx| {
                     let id = id.clone();
                     this.set_scripture(cx, |s| s.bible = id);
-                })),
-            );
+                })
+            })
+            .collect();
+        let short = scripture::in_use(cx).map_or(String::new(), |k| k.short.clone());
+        let on = self.live.read(cx).snapshot().aside.clone();
+        let picked = self.picked_reference(cx);
+        let mut foot = div().flex().items_center().gap_2().child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .children(picked),
+        );
+        if on.is_some() {
+            foot = foot
+                .child(
+                    icon_button(
+                        "passage-back",
+                        "chevron-up",
+                        "The verse before (Up)",
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.step_passage(false, cx))),
+                )
+                .child(
+                    icon_button(
+                        "passage-next",
+                        "chevron-down",
+                        "The next verse (Down)",
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.step_passage(true, cx))),
+                )
+                .child(
+                    push_button("passage-off", Some("x"), "Take it off", false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.live
+                                .update(cx, |l, cx| l.apply(lucerna_core::Command::ClearSlide, cx));
+                            cx.notify();
+                        }),
+                    ),
+                );
         }
+        foot = foot
+            .child(
+                push_button("passage-add", Some("plus"), "Add to run of show", false)
+                    .on_click(cx.listener(|this, _, _, cx| this.add_passage(cx))),
+            )
+            .child(
+                push_button("passage-show", Some("play"), "Show", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.show_picked(cx))),
+            );
+        let width = 860.0_f32.min(f32::from(self.viewport.width) - 24.0);
+        let height = 520.0_f32.min(f32::from(self.viewport.height) - 130.0);
         float()
-            .top(px(60.0))
-            .left(px((f32::from(self.viewport.width) - 680.0).max(0.0) / 2.0))
-            .w(px(680.0))
+            .bottom(px(58.0))
+            // On the left, so what the screens show stays in sight.
+            .left(px(12.0))
+            .w(px(width))
+            .h(px(height))
             .p_3()
             .flex()
             .flex_col()
             .gap_2()
-            .child(search_box(&self.show_search))
-            .when(several, |d| d.child(versions))
-            .child(list)
-            .child(foot)
+            .occlude()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .child(search_box(&self.passage_search).flex_1())
+                    .child(crate::present::info(
+                        "passage-info",
+                        "Type a reference such as john 3 16 and press Enter, type words from a \
+                         verse, or pick a book, a chapter and a verse. A click on a verse shows \
+                         it. Down goes on to the next verse. Shift and a click picks several. \
+                         Nothing here is put in the run of show unless you add it.",
+                    ))
+                    .child(self.dropdown("passage-version", short, 100.0, versions, cx))
+                    .child(self.dropdown(
+                        "passage-template",
+                        if setting.template.is_empty() {
+                            "Plain look".to_string()
+                        } else {
+                            setting.template.clone()
+                        },
+                        150.0,
+                        self.template_choices(cx),
+                        cx,
+                    ))
+                    .child(
+                        icon_button("passage-close", "x", "Close (Esc)", false, true).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.ui.popover = None;
+                                window.focus(&this.focus, cx);
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            )
+            .child(body)
+            .child(foot.flex_none())
+    }
+
+    fn verse_hits(&self, hits: Vec<lucerna_bible::Hit>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut list = div()
+            .id("passage-found")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll();
+        for (n, hit) in hits.into_iter().enumerate() {
+            let typed = hit.reference.clone();
+            let on = n == self.ui.search_at;
+            list = list.child(
+                div()
+                    .id(n)
+                    .flex()
+                    .flex_none()
+                    .gap_3()
+                    .px_2()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| d.hover(|s| s.bg(theme::line())))
+                    .child(
+                        div()
+                            .w(px(150.0))
+                            .flex_none()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(hit.reference),
+                    )
+                    .child(div().flex_1().min_w_0().text_size(px(13.0)).child(hit.text))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.passage_search
+                            .update(cx, |e, cx| e.set_text(&typed, cx));
+                        this.follow_typed(cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        list
+    }
+
+    /// Books, chapters and verses side by side.
+    fn bible_browser(&self, cx: &mut Context<Self>) -> Div {
+        let Some(bible) = scripture::bible(cx) else {
+            return div().flex_1();
+        };
+        let (book, chapter) = self.ui.bible_at.unwrap_or((0, 1));
+        let live = scripture::on_screen(&self.live, cx)
+            .and_then(|(s, n)| Some(((s.book, s.chapter), *s.slides.get(n)?)));
+        let mut books = div()
+            .id("bible-books")
+            .w(px(160.0))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.ui.book_scroll);
+        for (n, b) in bible.books.iter().enumerate() {
+            let on = n == book;
+            books = books.child(
+                div()
+                    .id(n)
+                    .px_2()
+                    .py(px(5.0))
+                    .rounded_md()
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| d.hover(|s| s.bg(theme::line())))
+                    .child(b.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.passage_search.update(cx, |e, cx| e.set_text("", cx));
+                        this.browse_to(n, 1, None);
+                        cx.notify();
+                    })),
+            );
+        }
+        let count = bible.books.get(book).map_or(0, |b| b.chapters.len());
+        let mut numbers = div().flex().flex_wrap().gap_1();
+        for n in 1..=count {
+            let on = n == chapter;
+            numbers = numbers.child(
+                div()
+                    .id(n)
+                    .size(px(34.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| {
+                        d.bg(theme::raised()).hover(|s| s.bg(theme::line()))
+                    })
+                    .child(n.to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.passage_search.update(cx, |e, cx| e.set_text("", cx));
+                        this.browse_to(book, n, None);
+                        cx.notify();
+                    })),
+            );
+        }
+        let chapters = div()
+            .id("bible-chapters")
+            .w(px(200.0))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .child(numbers);
+        let picked = self.ui.bible_picked;
+        let mut verses = div()
+            .id("bible-verses")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.ui.bible_scroll);
+        // One row for every number, so a verse's row is where its number
+        // says, also after one this translation leaves out.
+        let texts = bible
+            .books
+            .get(book)
+            .and_then(|b| b.chapters.get(chapter.saturating_sub(1)))
+            .cloned()
+            .unwrap_or_default();
+        for (n, text) in texts.into_iter().enumerate() {
+            let verse = n + 1;
+            if text.is_empty() {
+                verses = verses.child(div());
+                continue;
+            }
+            let on = picked.is_some_and(|(from, to)| (from..=to).contains(&verse));
+            let is_live = live.is_some_and(|(at, (from, to))| {
+                at == (book, chapter) && (from..=to).contains(&verse)
+            });
+            verses = verses.child(
+                div()
+                    .id(verse)
+                    .flex()
+                    .gap_2()
+                    .px_2()
+                    .py(px(6.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if is_live {
+                        theme::warm_gold()
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(theme::selected()))
+                    .when(!on, |d| d.hover(|s| s.bg(theme::line())))
+                    .child(
+                        div()
+                            .w(px(24.0))
+                            .flex_none()
+                            .text_size(px(12.0))
+                            .text_color(if is_live {
+                                theme::warm_gold()
+                            } else {
+                                theme::mist()
+                            })
+                            .child(verse.to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().text_size(px(13.0)).child(text))
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                        if e.modifiers().shift {
+                            // From the verse picked before to this one.
+                            let start = this.ui.bible_picked.map_or(verse, |(from, _)| from);
+                            this.passage_search.update(cx, |e, cx| e.set_text("", cx));
+                            this.ui.bible_picked = Some((start.min(verse), start.max(verse)));
+                            cx.notify();
+                        } else {
+                            this.show_verse(book, chapter, verse, cx);
+                        }
+                    })),
+            );
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .gap_3()
+            .child(books)
+            .child(chapters)
+            .child(verses)
+    }
+
+    /// The templates passages can be made in, as choices.
+    fn template_choices(&self, cx: &mut Context<Self>) -> Vec<crate::ui::Choice> {
+        let names: Vec<String> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        std::iter::once(String::new())
+            .chain(names)
+            .map(|name| {
+                let label = if name.is_empty() {
+                    "Plain look".into()
+                } else {
+                    name.clone()
+                };
+                choice(label, move |this: &mut Self, _, cx| {
+                    let name = name.clone();
+                    this.set_scripture(cx, |s| s.template = name);
+                    // Once the setting has reached everyone.
+                    let window = cx.entity();
+                    cx.defer(move |cx| window.update(cx, |this, cx| this.passage_again(cx)));
+                })
+            })
+            .collect()
+    }
+
+    /// Makes a template for passages, chooses it, and opens it to change.
+    fn new_passage_template(&mut self, cx: &mut Context<Self>) {
+        let taken: Vec<String> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .map(|t| t.name.to_lowercase())
+            .collect();
+        let name = crate::design_pages::free("Bible verses", |n| taken.contains(&n.to_lowercase()));
+        let made = scripture::new_template(&name);
+        self.document.update(cx, |d, cx| d.save_template(made, cx));
+        let chosen = name.clone();
+        self.set_scripture(cx, |s| s.template = chosen);
+        self.edit_template(&name, cx);
     }
 
     fn set_scripture(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut ScriptureSetting)) {
@@ -442,7 +812,8 @@ impl OperatorWindow {
         });
         let head = page(
             "Bibles",
-            "With a Bible here, Present has a book button (or press S) to show a passage. \
+            "With a Bible here, Present has a book button at the bottom (or press S) to show \
+             a passage. \
              The translations offered are free to use. For others, such as the NIV or ESV, \
              you need a file and permission from their owner. Lucerna reads USFX, OSIS, \
              Zefania, OpenSong and FreeShow files.",
@@ -495,26 +866,6 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        let templates = std::iter::once(String::new())
-            .chain(
-                self.document
-                    .read(cx)
-                    .templates()
-                    .iter()
-                    .map(|t| t.name.clone()),
-            )
-            .map(|name| {
-                let label = if name.is_empty() {
-                    "None".into()
-                } else {
-                    name.clone()
-                };
-                choice(label, move |this: &mut Self, _, cx| {
-                    let name = name.clone();
-                    this.set_scripture(cx, |s| s.template = name)
-                })
-            })
-            .collect();
         side("bible-looks", 330.0)
             .child(heading("How passages look"))
             .child(labeled(
@@ -526,12 +877,12 @@ impl OperatorWindow {
                 self.dropdown(
                     "bible-template",
                     if setting.template.is_empty() {
-                        "None".to_string()
+                        "Plain look".to_string()
                     } else {
                         setting.template.clone()
                     },
                     170.0,
-                    templates,
+                    self.template_choices(cx),
                     cx,
                 ),
             ))
@@ -542,9 +893,32 @@ impl OperatorWindow {
                     }),
                 ),
             )
-            .child(detail(
-                "In a template, the box named Words gets the verses and the box named \
-                 Reference gets where they are from.",
-            ))
+            .child(
+                push_button(
+                    "bible-template-new",
+                    Some("plus"),
+                    "Make a verse template",
+                    false,
+                )
+                .tooltip(|_, cx| {
+                    crate::present::tooltip_view(
+                        "Makes a template that is ready to use, with a box for the verses and a \
+                         box for the reference, and opens it so you can change how they look."
+                            .into(),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.new_passage_template(cx))),
+            )
+            .children((!setting.template.is_empty()).then(|| {
+                let name = setting.template.clone();
+                push_button(
+                    "bible-template-edit",
+                    Some("pencil"),
+                    "Edit this template",
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.edit_template(&name, cx)))
+            }))
     }
 }

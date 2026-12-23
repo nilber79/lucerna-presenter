@@ -10,7 +10,7 @@ The first release of Lucerna Presenter: free presentation software for live even
 - Video, pictures, music, cameras, screens and web pages, with a sound mixer that sends to any device.
 - Overlays and messages, for the audience or for the stage alone.
 - Timers, actions, and a calendar that can start things by itself.
-- Scripture: get a free translation or add a file, type a reference, press Enter.
+- Scripture: get a free translation or add a file, type a reference or words from a verse, and go on verse by verse.
 - Import from ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, PowerPoint, PDF and more.
 - A phone remote, a stage screen in any browser, and an API.
 
@@ -20,4 +20,4 @@ The first release of Lucerna Presenter: free presentation software for live even
 - Text boxes can't be rotated.
 - Files are saved in a format that may still change. Newer versions will open what this one saves.
 
-Please report problems on the Issues page.
+Please report problems on the Issues page. If Lucerna ever closes by itself, it leaves a report in the "Crash reports" folder of its settings; please add that.

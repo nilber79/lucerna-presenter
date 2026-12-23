@@ -149,6 +149,8 @@ pub struct TextEditor {
     /// Where the keyboard goes on Escape.
     return_focus: Option<FocusHandle>,
     over_a_list: bool,
+    /// Whether Enter leaves the keyboard here.
+    stays: bool,
     _blur: Option<Subscription>,
 }
 
@@ -189,6 +191,7 @@ impl TextEditor {
             first_click: None,
             return_focus: None,
             over_a_list: false,
+            stays: false,
             _blur: None,
         }
     }
@@ -203,6 +206,13 @@ impl TextEditor {
     /// cursor.
     pub fn over_a_list(mut self) -> Self {
         self.over_a_list = true;
+        self
+    }
+
+    /// Makes Enter tell the owner and leave the keyboard here, for the next
+    /// thing to type.
+    pub fn staying(mut self) -> Self {
+        self.stays = true;
         self
     }
 
@@ -417,7 +427,9 @@ impl TextEditor {
             self.replace_text_in_range(None, "\n", window, cx);
         } else {
             cx.emit(EditorEvent::Entered);
-            self.finish(window, cx);
+            if !self.stays {
+                self.finish(window, cx);
+            }
         }
     }
 

@@ -99,7 +99,10 @@ impl OperatorWindow {
                         if screen == Screen::Present {
                             this.leave_bench(cx);
                         }
-                        this.screen = screen;
+                        match screen {
+                            Screen::Library | Screen::Setup => this.open_sections(screen, cx),
+                            _ => this.screen = screen,
+                        }
                         this.ui.popover = None;
                         cx.notify();
                     }))
@@ -413,10 +416,7 @@ impl OperatorWindow {
                         push_button("switch-all", None, "See all", false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.ui.popover = None;
-                                this.ui.section = crate::library_screen::Section::Shows;
-                                this.screen = Screen::Library;
-                                cx.notify();
+                                this.go_to(crate::library_screen::Section::Shows, cx);
                             })),
                     ),
             )

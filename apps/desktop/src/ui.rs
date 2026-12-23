@@ -17,6 +17,13 @@ use crate::{
     theme,
 };
 
+/// The words, the translation searched, and the verses found.
+type BibleHits = (
+    String,
+    std::sync::Arc<lucerna_bible::Bible>,
+    Vec<lucerna_bible::Hit>,
+);
+
 /// What is open over the window. One at a time; a click elsewhere or Esc
 /// closes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +89,10 @@ pub(crate) enum Field {
     PlaylistName(u32),
     /// One picture's own seconds in a playlist, by its place.
     PlaylistItemSeconds(u32, usize),
+    /// A detail of a song, by its file and the detail's name.
+    SongInfo(std::path::PathBuf, String),
+    /// A detail to add to every song.
+    NewSongDetail,
     /// A step's words, by action and step.
     StepText(u32, usize),
     /// A calendar event's name, time and first day.
@@ -125,10 +136,14 @@ pub(crate) struct UiState {
     /// How much larger than fitting the window the slide being designed
     /// is; `None` fits. And where its room and the strip are scrolled to.
     pub(crate) design_zoom: Option<f32>,
+    /// The part of a zoom step the wheel has turned so far.
+    pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
     pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
+    /// The sections the Library and Setup were at last.
+    pub(crate) sections: (Option<Section>, Option<Section>),
     pub picked_show: Option<std::path::PathBuf>,
     pub show_filter: Option<String>,
     pub picked_id: Option<u32>,
@@ -144,6 +159,15 @@ pub(crate) struct UiState {
     /// The calendar's month, as months from this one, and the day picked.
     pub calendar: i32,
     pub picked_day: Option<String>,
+    /// The book and chapter the passage box is at, and the verses picked.
+    pub(crate) bible_at: Option<(usize, usize)>,
+    pub(crate) bible_picked: Option<(usize, usize)>,
+    pub(crate) bible_scroll: gpui::ScrollHandle,
+    pub(crate) book_scroll: gpui::ScrollHandle,
+    /// The song whose details are open.
+    pub(crate) song: crate::song_details::OpenSong,
+    /// What was searched for last in the Bible, and what that found.
+    pub(crate) bible_hits: std::cell::RefCell<Option<BibleHits>>,
     /// A translation being fetched or read, or why that failed.
     pub(crate) bible_work: Option<Result<String, String>>,
     /// What the import box shows.
@@ -528,7 +552,6 @@ impl OperatorWindow {
                 self.ui.search_at = (self.ui.search_at + 1).min(last);
             }
             (EditorEvent::Entered, Some(Popover::Search)) => self.take_search(cx),
-            (event, Some(Popover::Scripture)) => self.scripture_event(event, cx),
             (EditorEvent::Entered, Some(Popover::Switcher)) => {
                 let first = self
                     .switcher_shows(cx)
@@ -639,6 +662,10 @@ impl OperatorWindow {
             Popover::Search => self.search_popover(cx),
             Popover::Scripture => self.scripture_popover(cx),
         };
+        if self.ui.popover == Some(Popover::Scripture) {
+            // It stays open while the show goes on.
+            return Some(content.into_any_element());
+        }
         Some(
             div()
                 .absolute()

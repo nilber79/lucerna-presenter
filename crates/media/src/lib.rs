@@ -262,6 +262,80 @@ pub fn sign_in() -> Result<(), OpenError> {
     Err(OpenError("this build has no web pages".into()))
 }
 
+/// SongSelect's page, to use inside Lucerna: sign in, or make setlists.
+/// Dropping it closes the page.
+pub struct SignInPage {
+    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    page: web::browse::SignInPage,
+}
+
+/// What the operator does on a page, for [`SignInPage::send`]. Places are
+/// in the page's own units, from its top left.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs)]
+pub enum PageInput {
+    /// The mouse moved, with its button held or not.
+    Moved { x: f32, y: f32, held: bool },
+    /// The left button went down or up; `clicks` is 2 for a double click.
+    Button {
+        x: f32,
+        y: f32,
+        down: bool,
+        clicks: usize,
+    },
+    /// The wheel turned.
+    Wheel { x: f32, y: f32, by: (f32, f32) },
+    /// Typed text.
+    Text(String),
+    /// A key that isn't text, by its Windows key code.
+    Key { code: u16, shift: bool },
+    /// A command from the keyboard.
+    Edit(PageEdit),
+    /// Goes to the page before.
+    Back,
+}
+
+/// What Ctrl (or Cmd) with a letter does in a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum PageEdit {
+    SelectAll,
+    Copy,
+    Cut,
+    Paste,
+    Undo,
+}
+
+impl SignInPage {
+    /// Opens the page at this size, for a screen with this many pixels to a
+    /// unit. Call it on the main thread.
+    pub fn open(size: (u32, u32), scale: f32) -> Result<Self, OpenError> {
+        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        return web::browse::SignInPage::open(size, scale).map(|page| Self { page });
+        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        {
+            let _ = (size, scale);
+            Err(OpenError("this build has no web pages".into()))
+        }
+    }
+
+    /// How the page looks now, once it has been drawn.
+    pub fn frame(&self) -> Option<std::sync::Arc<VideoFrame>> {
+        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        return self.page.frame();
+        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        None
+    }
+
+    /// Passes on what the operator did.
+    pub fn send(&self, input: PageInput) {
+        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        self.page.send(input);
+        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        drop(input);
+    }
+}
+
 /// Whether the operator is signed in to SongSelect, as far as its pages
 /// have shown.
 pub fn account() -> Account {

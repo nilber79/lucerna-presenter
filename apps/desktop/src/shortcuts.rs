@@ -118,6 +118,11 @@ fn keys_of(what: &str, settings: &Settings) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The first keys that do `what`, as people write them.
+pub(crate) fn keys_shown(what: &str, settings: &Settings) -> Option<String> {
+    keys_of(what, settings).first().map(|k| shown(k))
+}
+
 /// A binding, if `keys` can be read. Settings can come from another
 /// version, so a bad one is passed over instead of stopping the app.
 fn binding(

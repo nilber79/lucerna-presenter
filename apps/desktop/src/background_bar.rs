@@ -131,8 +131,9 @@ impl OperatorWindow {
         let mut buttons = div().flex().items_center();
         if status.sign_in {
             buttons = buttons.child(
-                crate::ui::push_button("bg-sign-in", None, "Sign in", true)
-                    .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+                crate::ui::push_button("bg-sign-in", None, "Sign in", true).on_click(
+                    cx.listener(|this, _, window, cx| this.sign_in_to_songselect(window, cx)),
+                ),
             );
         }
         if list.is_some() {

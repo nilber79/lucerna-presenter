@@ -13,7 +13,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::model::{MediaRef, Presentation, Slide};
+use crate::model::{Item, MediaRef, Presentation, Slide};
 
 /// A position in a presentation: an item index and a slide index within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,6 +66,10 @@ pub enum Command {
     Previous,
     /// Show a specific slide.
     GoTo(Cursor),
+    /// Show a slide of an item that isn't in the run of show, live or not.
+    /// Next and Previous then move in it. Any slide of the run of show, or
+    /// clearing the slide, ends it.
+    ShowAside(Arc<Item>, usize),
     /// Take the slide off the audience output, keeping the position. The next
     /// navigation command shows a slide again.
     ClearSlide,
@@ -108,6 +112,8 @@ pub enum Event {
         /// Where it is now.
         to: Cursor,
     },
+    /// A slide from outside the run of show is on.
+    AsideShown,
     /// The slide was taken off the audience output.
     SlideCleared,
     /// A slide is on the audience output again after being cleared.
@@ -207,6 +213,29 @@ pub struct Held {
     pub item_name: String,
 }
 
+/// An item shown aside from the run of show, such as a passage someone
+/// asked for just now. Next and Previous stay in it; the run of show keeps
+/// its place and goes on with any of its slides.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aside {
+    /// What is shown.
+    pub item: Arc<Item>,
+    /// Which of its slides.
+    pub slide: usize,
+}
+
+impl Aside {
+    /// The slide it shows.
+    pub fn current(&self) -> Option<&Slide> {
+        self.item.slides.get(self.slide)
+    }
+
+    /// The slide `Next` would show.
+    pub fn next(&self) -> Option<&Slide> {
+        self.item.slides.get(self.slide + 1)
+    }
+}
+
 /// An immutable copy of live state, cheap to clone and safe to hand to any
 /// window or output.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -238,6 +267,8 @@ pub struct LiveSnapshot {
     pub variables: std::collections::BTreeMap<String, String>,
     /// A slide of an earlier presentation still on the outputs.
     pub held: Option<Arc<Held>>,
+    /// What is shown aside from the run of show, if anything.
+    pub aside: Option<Aside>,
     /// What shows over the slides, the newest last.
     pub overlays: Vec<Arc<Overlay>>,
 }
@@ -250,10 +281,19 @@ impl LiveSnapshot {
 
     /// The live slide, if any, whether or not it is cleared or blanked.
     pub fn current_slide(&self) -> Option<&Slide> {
+        if let Some(aside) = &self.aside {
+            return aside.current();
+        }
         let Some(cursor) = self.cursor else {
             return self.held.as_ref().map(|h| &h.slide);
         };
         self.presentation.as_ref()?.slide(cursor.item, cursor.slide)
+    }
+
+    /// Where the slide in front of the audience is in the run of show;
+    /// `None` while something is shown aside from it.
+    pub fn shown_cursor(&self) -> Option<Cursor> {
+        self.cursor.filter(|_| self.aside.is_none())
     }
 
     /// Whether the audience has a slide in front of it (black aside).
@@ -272,6 +312,9 @@ impl LiveSnapshot {
     pub fn fade_ms(&self) -> Option<u32> {
         let own = self.current_slide()?.cue.fade_ms;
         own.or_else(|| {
+            if let Some(aside) = &self.aside {
+                return aside.item.fade_ms;
+            }
             let item = self.cursor?.item;
             self.presentation.as_ref()?.items.get(item)?.fade_ms
         })
@@ -279,6 +322,9 @@ impl LiveSnapshot {
 
     /// The name of the live item.
     pub fn item_name(&self) -> Option<&str> {
+        if let Some(aside) = &self.aside {
+            return Some(&aside.item.name);
+        }
         match self.cursor {
             Some(c) => Some(&self.presentation.as_ref()?.items.get(c.item)?.name),
             None => self.held.as_ref().map(|h| h.item_name.as_str()),
@@ -341,7 +387,11 @@ impl Engine {
 fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, EngineError> {
     match command {
         Command::Load(presentation) => {
-            if state.is_live() {
+            if state.aside.is_some() {
+                // It isn't part of the run of show, so it stays.
+                state.cursor = None;
+                state.held = None;
+            } else if state.is_live() {
                 state.held = match (state.slide_cleared, state.current_slide()) {
                     (false, Some(slide)) => Some(Arc::new(Held {
                         slide: slide.clone(),
@@ -406,7 +456,44 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             state.slide_cleared = false;
             state.all_cleared = false;
             state.held = None;
+            state.aside = None;
             Ok(vec![Event::WentLive(cursor)])
+        }
+        Command::ShowAside(item, slide) => {
+            if slide >= item.slides.len() {
+                return Err(EngineError::NoSlides);
+            }
+            let same = state
+                .aside
+                .as_ref()
+                .is_some_and(|a| a.slide == slide && a.item == item);
+            if same && !state.slide_cleared {
+                return Ok(vec![]);
+            }
+            state.aside = Some(Aside { item, slide });
+            state.held = None;
+            state.slide_cleared = false;
+            state.all_cleared = false;
+            Ok(vec![Event::AsideShown])
+        }
+        Command::Next | Command::Previous if state.aside.is_some() => {
+            let next = command == Command::Next;
+            Ok(match state.aside.as_mut() {
+                Some(aside) => {
+                    let to = if next {
+                        (aside.slide + 1).min(aside.item.slides.len() - 1)
+                    } else {
+                        aside.slide.saturating_sub(1)
+                    };
+                    if to == aside.slide {
+                        vec![]
+                    } else {
+                        aside.slide = to;
+                        vec![Event::AsideShown]
+                    }
+                }
+                None => vec![],
+            })
         }
         Command::Next if state.held.is_some() => step(state, Command::GoLive(None)),
         Command::Previous if state.held.is_some() => Ok(vec![]),
@@ -430,6 +517,11 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             move_to(state, to)
         }
         Command::ClearSlide => {
+            if state.aside.take().is_some() {
+                // What was live before it doesn't come back by itself.
+                state.slide_cleared = state.is_live();
+                return Ok(vec![Event::SlideCleared]);
+            }
             if state.held.take().is_some() {
                 return Ok(vec![Event::SlideCleared]);
             }
@@ -461,7 +553,7 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
                 state.overlays.clear();
                 events.push(Event::OverlaysChanged);
             }
-            if state.held.take().is_some() {
+            if state.held.take().is_some() || state.aside.take().is_some() {
                 events.push(Event::SlideCleared);
             }
             if state.is_live() {
@@ -530,7 +622,7 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
                 state.overlays.clear();
                 events.push(Event::OverlaysChanged);
             }
-            if state.held.take().is_some() {
+            if state.held.take().is_some() || state.aside.take().is_some() {
                 events.push(Event::SlideCleared);
             }
             if state.is_live() && !state.all_cleared {
@@ -615,6 +707,9 @@ fn live(state: &LiveSnapshot) -> Result<(&Presentation, Cursor), EngineError> {
 fn move_to(state: &mut LiveSnapshot, to: Cursor) -> Result<Vec<Event>, EngineError> {
     let from = state.cursor.ok_or(EngineError::NotLive)?;
     let mut events = Vec::new();
+    if state.aside.take().is_some() {
+        events.push(Event::SlideRestored);
+    }
     if from != to {
         state.cursor = Some(to);
         events.push(Event::Moved { from, to });
@@ -707,6 +802,44 @@ mod tests {
 
     fn cursor(engine: &Engine) -> Cursor {
         engine.snapshot().cursor.expect("live")
+    }
+
+    #[test]
+    fn a_passage_aside_moves_by_itself_and_the_show_keeps_its_place() {
+        let mut engine = live_engine();
+        engine.apply(Command::Next).unwrap();
+        let place = cursor(&engine);
+        let verses = (1..=3).map(|n| Slide::text(n, format!("v{n}"))).collect();
+        let passage = Arc::new(Item::new(9, "John 3", verses));
+        let words = |engine: &Engine| {
+            let now = engine.snapshot();
+            now.current_slide()
+                .map(|s| crate::layout::slide_text(s, None))
+        };
+
+        engine
+            .apply(Command::ShowAside(passage.clone(), 1))
+            .unwrap();
+        assert_eq!(words(&engine).as_deref(), Some("v2"));
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(words(&engine).as_deref(), Some("v3"));
+        // It stays at its last verse.
+        assert_eq!(engine.apply(Command::Next), Ok(vec![]));
+        engine.apply(Command::Previous).unwrap();
+        assert_eq!(words(&engine).as_deref(), Some("v2"));
+        assert_eq!(engine.snapshot().shown_cursor(), None);
+        assert_eq!(cursor(&engine), place);
+
+        // Clearing ends it, and the show goes on from its place.
+        engine.apply(Command::ClearSlide).unwrap();
+        assert!(engine.snapshot().aside.is_none());
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(words(&engine).as_deref(), Some("b1"));
+
+        // So does any slide of the show.
+        engine.apply(Command::ShowAside(passage, 0)).unwrap();
+        engine.apply(Command::GoTo(place)).unwrap();
+        assert_eq!(words(&engine).as_deref(), Some("a2"));
     }
 
     #[test]

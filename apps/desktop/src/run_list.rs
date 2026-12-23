@@ -81,7 +81,7 @@ impl OperatorWindow {
     /// The list. In Prepare rows can also be removed and headings renamed.
     pub(crate) fn run_list(&self, preparing: bool, cx: &mut Context<Self>) -> Div {
         let presentation = self.document.read(cx).presentation().clone();
-        let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+        let live_item = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item);
         let mut list = div().flex().flex_col().gap(px(2.0)).px_2();
         for (index, item) in presentation.items.iter().enumerate() {
             list = list.child(self.run_row(index, item, live_item == Some(index), preparing, cx));
@@ -299,17 +299,6 @@ impl OperatorWindow {
             .items_center()
             .justify_between()
             .child(heading("Run of show").flex_1())
-            // Only with a Bible: not every show has scripture.
-            .children((!crate::scripture::list(cx).is_empty()).then(|| {
-                icon_button(
-                    "show-passage",
-                    "book-open",
-                    "Show a Bible passage",
-                    self.ui.popover == Some(Popover::Scripture),
-                    true,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_scripture(window, cx)))
-            }))
             .child(
                 icon_button(
                     "add-row",

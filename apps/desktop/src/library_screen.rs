@@ -35,35 +35,63 @@ pub(crate) enum Section {
     Shortcuts,
 }
 
+/// The sections of the Library and of Setup under their headings.
+type Groups = &'static [(&'static str, &'static [Section])];
+
+const LIBRARY: Groups = &[
+    (
+        "Runs of show",
+        &[Section::Shows, Section::Calendar, Section::Usage],
+    ),
+    (
+        "What you show",
+        &[
+            Section::Presentations,
+            Section::Bibles,
+            Section::Media,
+            Section::Playlists,
+        ],
+    ),
+];
+
+const SETUP: Groups = &[
+    (
+        "Looks",
+        &[Section::Templates, Section::Layouts, Section::Overlays],
+    ),
+    (
+        "Tools",
+        &[
+            Section::Timers,
+            Section::Messages,
+            Section::Actions,
+            Section::Variables,
+        ],
+    ),
+    ("Lucerna", &[Section::Shortcuts]),
+];
+
 impl Section {
-    const ALL: [Section; 15] = [
-        Section::Shows,
-        Section::Calendar,
-        Section::Presentations,
-        Section::Bibles,
-        Section::Media,
-        Section::Playlists,
-        Section::Templates,
-        Section::Layouts,
-        Section::Timers,
-        Section::Messages,
-        Section::Overlays,
-        Section::Actions,
-        Section::Variables,
-        Section::Usage,
-        Section::Shortcuts,
-    ];
+    /// The screen it is on.
+    pub(crate) fn screen(self) -> Screen {
+        let on = |groups: Groups| groups.iter().any(|(_, list)| list.contains(&self));
+        if on(SETUP) {
+            Screen::Setup
+        } else {
+            Screen::Library
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
-            Section::Shows => "Runs of show",
+            Section::Shows => "All runs of show",
             Section::Calendar => "Calendar",
             Section::Presentations => "Presentations",
             Section::Bibles => "Bibles",
             Section::Media => "Media",
             Section::Playlists => "Playlists",
             Section::Templates => "Templates",
-            Section::Layouts => "Layouts",
+            Section::Layouts => "Stage layouts",
             Section::Timers => "Timers",
             Section::Messages => "Messages",
             Section::Overlays => "Overlays",
@@ -156,7 +184,7 @@ pub(crate) fn labeled(label: &'static str, setting: impl IntoElement) -> Div {
 impl OperatorWindow {
     /// Opens a section of the Library.
     pub(crate) fn go_to(&mut self, section: Section, cx: &mut Context<Self>) {
-        self.screen = Screen::Library;
+        self.screen = section.screen();
         self.ui.section = section;
         self.ui.popover = None;
         self.ui.picked_id = None;
@@ -173,7 +201,29 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Opens the Library or Setup where it was last.
+    pub(crate) fn open_sections(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        let last = self.ui.sections;
+        let section = match screen {
+            Screen::Setup => last.1.unwrap_or(Section::Templates),
+            _ => last.0.unwrap_or(Section::Shows),
+        };
+        if self.ui.section == section {
+            self.screen = screen;
+            self.document.update(cx, |d, cx| {
+                d.reload_shows(cx);
+                d.reload_library(cx);
+            });
+        } else {
+            self.go_to(section, cx);
+        }
+    }
+
     pub(crate) fn library_screen(&mut self, cx: &mut Context<Self>) -> Div {
+        match self.screen {
+            Screen::Setup => self.ui.sections.1 = Some(self.ui.section),
+            _ => self.ui.sections.0 = Some(self.ui.section),
+        }
         let body: AnyElement = match self.ui.section {
             Section::Shows => self.shows_section(cx).into_any_element(),
             Section::Calendar => self.calendar_section(cx).into_any_element(),
@@ -211,7 +261,18 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_r_1()
             .border_color(theme::line());
-        for section in Section::ALL {
+        let groups = if self.screen == Screen::Setup {
+            SETUP
+        } else {
+            LIBRARY
+        };
+        let sections = groups
+            .iter()
+            .flat_map(|(name, list)| list.iter().enumerate().map(move |(n, s)| (name, n, *s)));
+        for (heading, n, section) in sections {
+            if n == 0 {
+                nav = nav.child(crate::ui::heading(*heading).px_3().pt_3().pb_1());
+            }
             let on = self.ui.section == section;
             let count = self.section_count(section, cx);
             nav = nav.child(

@@ -694,7 +694,7 @@ impl OperatorWindow {
             d.save_template(template, cx);
             d.tell(
                 format!(
-                    "Saved as the template \u{201c}{name}\u{201d}. Rename it in Library, Templates."
+                    "Saved as the template \u{201c}{name}\u{201d}. Rename it in Setup, Templates."
                 ),
                 cx,
             );
@@ -716,8 +716,8 @@ impl OperatorWindow {
 
     fn words_view(&self, item: &Item, cx: &mut Context<Self>) -> Div {
         let index = self.work_item();
-        let live =
-            self.live.read(cx).snapshot().cursor.map(|c| c.item) == Some(index) && !self.benching;
+        let live = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item) == Some(index)
+            && !self.benching;
         let song = item.song.is_some();
         let hint = if song {
             "Put each part\u{2019}s name in square brackets, such as [Chorus]. A blank line starts a \

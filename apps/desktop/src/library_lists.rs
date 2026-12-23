@@ -229,7 +229,7 @@ impl OperatorWindow {
                     "Timers",
                     "Stage screens show every running timer. In Present you start them and \
                      can put them on the audience\u{2019}s screens too. One that counts to a \
-                     time of day only does so on its days, and stops an hour after.",
+                     time of day only does so on the days that are lit, and stops an hour after.",
                 )
                 .child(div().flex_1())
                 .child(
@@ -248,7 +248,7 @@ impl OperatorWindow {
     fn timer_days(&self, id: u32, days: u8, cx: &mut Context<Self>) -> Div {
         let mut row = div().flex().flex_none().gap_1();
         for (day, name) in crate::actions_screen::DAYS.into_iter().enumerate() {
-            let on = days == 0 || days & (1 << day) != 0;
+            let on = days & (1 << day) != 0;
             row = row.child(
                 pill(format!("timer-day-{id}-{day}"), &name[..1], on)
                     .px(px(7.0))
@@ -263,7 +263,8 @@ impl OperatorWindow {
 
     pub(crate) fn variables_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut variables = self.live.read(cx).snapshot().variables.clone();
-        variables.retain(|name, _| !crate::variables::is_own(name));
+        let music = crate::variables::own(self.settings.read(cx).get());
+        variables.retain(|name, _| !music.iter().any(|(own, _)| own == name));
         let mut list = div().flex().flex_col();
         if variables.is_empty() {
             list = list.child(
@@ -302,17 +303,17 @@ impl OperatorWindow {
             );
         }
         let now = self.live.read(cx).snapshot().variables.clone();
-        let own = crate::variables::OWN.into_iter().fold(
+        let own = music.into_iter().fold(
             div()
                 .flex()
                 .flex_col()
                 .pt_4()
                 .child(crate::ui::heading("From the music that plays")),
             |list, (name, about)| {
-                let value = now.get(name).cloned().unwrap_or_default();
+                let value = now.get(&name).cloned().unwrap_or_default();
                 list.child(
                     row()
-                        .child(name_cell(200.0).child(name))
+                        .child(name_cell(200.0).child(name.clone()))
                         .child(
                             div()
                                 .flex_1()
@@ -679,6 +680,19 @@ impl OperatorWindow {
                             }
                         }))
                     }))
+                    .children(crate::music::is_audio(&path).then(|| {
+                        icon_button(
+                            format!("pl-details-{index}"),
+                            "info",
+                            "Title, artist and other details",
+                            self.song_open(id, index),
+                            true,
+                        )
+                        .size(px(28.0))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_song(id, index, cx)),
+                        )
+                    }))
                     .child(
                         icon_button(
                             format!("pl-remove-{index}"),
@@ -701,6 +715,9 @@ impl OperatorWindow {
                         })),
                     ),
             );
+            if self.song_open(id, index) {
+                items = items.child(self.song_details(&item.path, cx));
+            }
         }
         if playlist.items.is_empty() {
             items = items
@@ -989,6 +1006,8 @@ impl OperatorWindow {
                     cx,
                 );
             }
+            Field::SongInfo(path, name) => self.song_detail_typed(&path, &name, text.trim(), cx),
+            Field::NewSongDetail => self.add_song_detail(&text, cx),
             Field::OutputName(id) => self.outputs.update(cx, |o, cx| o.rename(id, &text, cx)),
             Field::MixName(index) => self
                 .settings

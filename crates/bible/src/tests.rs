@@ -119,6 +119,37 @@ fn words_are_found() {
 }
 
 #[test]
+fn a_phrase_comes_before_its_words_apart() {
+    let book = |verses: &[&str]| Book {
+        code: "GEN".into(),
+        name: "Genesis".into(),
+        chapters: vec![verses.iter().map(|v| v.to_string()).collect()],
+    };
+    let b = Bible {
+        books: vec![book(&[
+            "And God said, Let there be light: and there was light over the deep.",
+            "God saw the light, that it was good.",
+            "The lights in the heaven.",
+            "Other delights.",
+        ])],
+        ..Default::default()
+    };
+    let found = |words: &str| -> Vec<String> {
+        b.find(words, 9)
+            .into_iter()
+            .map(|h| h.reference.rsplit(':').next().unwrap_or_default().into())
+            .collect()
+    };
+    assert_eq!(found("the light"), ["2", "3", "1"]);
+    assert_eq!(found("\"the light\""), ["2", "3"]);
+    // Across the comma, and with parts of words only if need be.
+    assert_eq!(found("light that it"), ["2"]);
+    assert_eq!(found("delight"), ["4"]);
+    assert_eq!(b.chapter(0, 1).len(), 4);
+    assert!(b.chapter(0, 0).is_empty());
+}
+
+#[test]
 fn slides_hold_what_fits() {
     let verse = |number, text: &str| Verse {
         chapter: 1,

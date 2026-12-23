@@ -65,7 +65,9 @@ ACTIONS
   stop_music
   show_message       which
   hide_messages
-  show_passage       reference            such as John 3:16-18
+  show_passage       reference            such as John 3:16-18. It isn't added to
+                                          the run of show; next and previous go
+                                          from verse to verse.
   overlay            which, on
   hide_overlays
   use_look           which
@@ -79,6 +81,7 @@ STATE
   version            changes with every change
   live, black, slide_cleared
   cursor, next       {item, slide}
+  aside              the name of a passage shown from outside the run of show
   current_text, next_text, notes
   background, media_loop
   variables          {name: value}

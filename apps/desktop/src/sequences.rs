@@ -309,11 +309,10 @@ impl Sequences {
                 };
             }
             Step::ShowPassage(reference) => {
-                return crate::scripture::show(&self.document, &self.live, &reference, 0, None, cx)
-                    .err();
+                return crate::scripture::show(&self.document, &self.live, &reference, cx).err();
             }
             Step::Next => self.live.update(cx, |l, cx| {
-                if l.snapshot().is_live() {
+                if l.snapshot().is_live() || l.snapshot().aside.is_some() {
                     l.apply(Command::Next, cx)
                 } else {
                     l.take(cx)
@@ -661,7 +660,7 @@ impl Sequences {
 
 /// The slide on the screens, if it isn't cleared, and whose it is.
 fn shown_slide(snapshot: &lucerna_core::LiveSnapshot) -> Option<(Option<u64>, Cursor)> {
-    let cursor = snapshot.cursor.filter(|_| snapshot.shows_slide())?;
+    let cursor = snapshot.shown_cursor().filter(|_| snapshot.shows_slide())?;
     Some((snapshot.presentation.as_ref().map(|p| p.id.0), cursor))
 }
 

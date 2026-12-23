@@ -36,7 +36,7 @@ impl Shown {
         Self {
             slide: snapshot.current_slide().map(|s| {
                 let show = snapshot.presentation.as_ref().map_or(0, |p| p.id.0);
-                (show, snapshot.cursor, s.id.0)
+                (show, snapshot.shown_cursor(), s.id.0)
             }),
             cleared: snapshot.slide_cleared,
             blanked: snapshot.blanked,

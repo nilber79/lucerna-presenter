@@ -469,10 +469,10 @@ impl OperatorWindow {
     ) -> Div {
         let mut snapshot = (*self.live.read(cx).snapshot()).clone();
         // Without music, its words show where they will be.
-        for (name, _) in crate::variables::OWN {
-            let value = snapshot.variables.entry(name.into()).or_default();
+        for (name, _) in crate::variables::own(self.settings.read(cx).get()) {
+            let value = snapshot.variables.entry(name.clone()).or_default();
             if value.is_empty() {
-                *value = name.into();
+                *value = name;
             }
         }
         let timers = self.timers.read(cx).list();

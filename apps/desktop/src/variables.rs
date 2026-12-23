@@ -2,92 +2,127 @@
 //! `{name}`. The live engine holds them; every change is also saved in the
 //! settings, so they are there after a restart.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 use gpui::{App, AppContext as _, Entity};
 use lucerna_core::Command;
-use lucerna_storage::settings::VariableSetting;
+use lucerna_media::SoundTags;
+use lucerna_storage::settings::{Settings, VariableSetting};
 
-use crate::{live::Live, music::Music, settings::AppSettings};
+use crate::{live::Live, music::Music, settings::AppSettings, song_details};
 
-/// The song that plays now, for words such as `{Music title}`. Lucerna
-/// sets these itself, and they aren't saved.
-pub const MUSIC_TITLE: &str = "Music title";
-/// Who plays it.
-pub const MUSIC_ARTIST: &str = "Music artist";
-/// The album it is on.
-pub const MUSIC_ALBUM: &str = "Music album";
-/// All of it in one line, without gaps for what the file doesn't say.
+/// Title, artist and album of the song that plays, in one line and without
+/// gaps for what isn't known.
 pub const MUSIC_CREDITS: &str = "Music credits";
 
-/// The variables Lucerna sets itself, and what they are.
-pub const OWN: [(&str, &str); 4] = [
-    (MUSIC_TITLE, "The song that plays"),
-    (MUSIC_ARTIST, "Who plays it"),
-    (MUSIC_ALBUM, "The album it is on"),
-    (MUSIC_CREDITS, "Title, artist and album in one line"),
-];
-
-/// Whether Lucerna sets this variable itself.
-pub fn is_own(name: &str) -> bool {
-    OWN.iter().any(|(own, _)| *own == name)
+/// The variables Lucerna sets itself, and what they are. They aren't saved.
+pub fn own(settings: &Settings) -> Vec<(String, String)> {
+    let mut all: Vec<_> = song_details::names(settings)
+        .into_iter()
+        .map(|name| {
+            let about = match name.as_str() {
+                "Title" => "The song that plays".to_string(),
+                "Artist" => "Who plays it".into(),
+                "Album" => "The album it is on".into(),
+                own => format!("{own} of the song that plays"),
+            };
+            (song_details::variable(&name), about)
+        })
+        .collect();
+    let line = "Title, artist and album in one line".into();
+    all.insert(3, (MUSIC_CREDITS.into(), line));
+    all
 }
 
-/// Keeps the music variables as the song that plays.
-pub fn follow_music(music: &Entity<Music>, live: &Entity<Live>, cx: &mut App) {
-    set_music(live, None, cx);
-    let last = RefCell::new(None);
-    let live = live.clone();
+/// Whether Lucerna sets this variable itself.
+pub fn is_own(settings: &Settings, name: &str) -> bool {
+    own(settings).iter().any(|(own, _)| own == name)
+}
+
+/// The song the music variables are for, with what its file says once read.
+type Song = Rc<RefCell<Option<(String, Option<SoundTags>)>>>;
+
+/// Keeps the music variables as the song that plays, and as what the
+/// operator writes about it.
+pub fn follow_music(
+    music: &Entity<Music>,
+    live: &Entity<Live>,
+    settings: &Entity<AppSettings>,
+    cx: &mut App,
+) {
+    let song = Song::default();
+    let set: Rc<RefCell<Vec<String>>> = Rc::default();
+    let show = {
+        let (song, live, settings) = (song.clone(), live.clone(), settings.clone());
+        move |cx: &mut App| {
+            let settings = settings.read(cx).get();
+            let values = match &*song.borrow() {
+                Some((path, Some(tags))) => song_details::of(settings, Path::new(path), tags),
+                Some((_, None)) => return,
+                None => song_details::names(settings)
+                    .into_iter()
+                    .map(|name| (name, String::new()))
+                    .collect(),
+            };
+            let credits: Vec<&str> = values[..3]
+                .iter()
+                .map(|(_, value)| value.as_str())
+                .filter(|v| !v.is_empty())
+                .collect();
+            let credits = credits.join(" \u{00b7} ");
+            let mut all = vec![(MUSIC_CREDITS.to_string(), credits)];
+            all.extend(
+                values
+                    .into_iter()
+                    .map(|(name, value)| (song_details::variable(&name), value)),
+            );
+            let names = all.iter().map(|(name, _)| name.clone()).collect();
+            let before = set.replace(names);
+            live.update(cx, |l, cx| {
+                for name in before {
+                    if !all.iter().any(|(n, _)| *n == name) {
+                        l.apply(Command::RemoveVariable(name), cx);
+                    }
+                }
+                for (name, value) in all {
+                    if l.snapshot().variables.get(&name) != Some(&value) {
+                        l.apply(Command::SetVariable(name, value), cx);
+                    }
+                }
+            });
+        }
+    };
+    show(cx);
+    let again = show.clone();
+    cx.observe(settings, move |_, cx| again(cx)).detach();
     cx.observe(music, move |music, cx| {
-        let song = music.read(cx).song().map(str::to_string);
-        if *last.borrow() == song {
+        let plays = music.read(cx).song().map(str::to_string);
+        if song.borrow().as_ref().map(|(path, _)| path) == plays.as_ref() {
             return;
         }
-        *last.borrow_mut() = song.clone();
-        let Some(song) = song else {
-            set_music(&live, None, cx);
+        *song.borrow_mut() = plays.clone().map(|path| (path, None));
+        let Some(plays) = plays else {
+            show(cx);
             return;
         };
-        let file = song.clone();
+        let file = plays.clone();
         let read = cx.background_spawn(async move { lucerna_media::sound_tags(&file) });
-        let (live, music) = (live.clone(), music.downgrade());
+        let (song, show) = (song.clone(), show.clone());
         cx.spawn(async move |cx| {
             let tags = read.await;
             cx.update(|cx| {
                 // Another song may play by now.
-                let still = music
-                    .upgrade()
-                    .is_some_and(|m| m.read(cx).song() == Some(song.as_str()));
-                if still {
-                    let title = tags.title.unwrap_or_else(|| crate::music::song_name(&song));
-                    let rest = [tags.artist, tags.album].map(Option::unwrap_or_default);
-                    set_music(&live, Some((title, rest)), cx);
+                if let Some((path, read)) = &mut *song.borrow_mut()
+                    && *path == plays
+                {
+                    *read = Some(tags);
                 }
+                show(cx);
             });
         })
         .detach();
     })
     .detach();
-}
-
-fn set_music(live: &Entity<Live>, song: Option<(String, [String; 2])>, cx: &mut App) {
-    let (title, [artist, album]) = song.unwrap_or_default();
-    let credits = [&title, &artist, &album]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" \u{00b7} ");
-    live.update(cx, |l, cx| {
-        for (name, value) in [
-            (MUSIC_TITLE, title),
-            (MUSIC_ARTIST, artist),
-            (MUSIC_ALBUM, album),
-            (MUSIC_CREDITS, credits),
-        ] {
-            l.apply(Command::SetVariable(name.into(), value), cx);
-        }
-    });
 }
 
 /// Puts the saved variables into the live engine, at startup.
@@ -108,7 +143,7 @@ pub fn set(
     value: &str,
     cx: &mut App,
 ) {
-    if is_own(name) {
+    if is_own(settings.read(cx).get(), name) {
         return;
     }
     live.update(cx, |l, cx| {
@@ -134,7 +169,7 @@ pub fn rename(
     cx: &mut App,
 ) {
     let to = to.trim();
-    if to.is_empty() || to == from || is_own(to) {
+    if to.is_empty() || to == from || is_own(settings.read(cx).get(), to) {
         return;
     }
     let value = live
@@ -157,7 +192,7 @@ fn save(live: &Entity<Live>, settings: &Entity<AppSettings>, cx: &mut App) {
         .snapshot()
         .variables
         .iter()
-        .filter(|(name, _)| !is_own(name))
+        .filter(|(name, _)| !is_own(settings.read(cx).get(), name))
         .map(|(name, value)| VariableSetting {
             name: name.clone(),
             value: value.clone(),

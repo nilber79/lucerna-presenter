@@ -112,6 +112,25 @@ pub(crate) fn wheel_zoom(e: &ScrollEvent, cx: &gpui::App) -> Option<f32> {
     (lines != 0.0).then(|| ZOOM_STEP.powf(lines.clamp(-3.0, 3.0)))
 }
 
+/// `now` zoomed by `by`, in whole steps: letters are drawn anew for every
+/// size, and each size stays in the graphics memory, so a wheel turned
+/// back and forth must come by the same few sizes. `turn` keeps what is
+/// left of a step, for wheels and touchpads that send little by little.
+pub(crate) fn step_zoom(now: f32, by: f32, range: (f32, f32), turn: &mut f32) -> f32 {
+    *turn += by.ln() / ZOOM_STEP.ln();
+    let steps = if turn.abs() > 0.999 {
+        turn.round()
+    } else {
+        0.0
+    };
+    *turn -= steps;
+    if steps == 0.0 {
+        return now;
+    }
+    let at = |zoom: f32| zoom.ln() / ZOOM_STEP.ln();
+    ZOOM_STEP.powf((at(now).round() + steps).clamp(at(range.0).ceil(), at(range.1).floor()))
+}
+
 /// What a slide has behind it and does by itself, as tags in the corner of
 /// its picture.
 pub(crate) fn slide_marks(slide: &Slide) -> Div {
@@ -150,19 +169,13 @@ pub(crate) fn slide_marks(slide: &Slide) -> Div {
 
 impl OperatorWindow {
     pub(crate) fn zoom_present(&mut self, by: Option<f32>, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, cx| {
-            s.update_soon(
-                |s| {
-                    s.present_zoom = by.map_or(1.0, |by| {
-                        let zoom = s.present_zoom * by;
-                        // The usual size is easy to land on.
-                        let zoom = if (zoom - 1.0).abs() < 0.04 { 1.0 } else { zoom };
-                        zoom.clamp(ZOOM.0, ZOOM.1)
-                    })
-                },
-                cx,
-            )
-        });
+        let was = self.settings.read(cx).get().present_zoom;
+        let zoom = by.map_or(1.0, |by| step_zoom(was, by, ZOOM, &mut self.ui.zoom_turn));
+        if zoom == was {
+            return;
+        }
+        self.settings
+            .update(cx, |s, cx| s.update_soon(|s| s.present_zoom = zoom, cx));
         cx.notify();
     }
 
@@ -215,7 +228,7 @@ impl OperatorWindow {
         };
         let (live, preview) = {
             let live = self.live.read(cx);
-            (live.snapshot().cursor, live.preview())
+            (live.snapshot().shown_cursor(), live.preview())
         };
         let mut all = div();
         all = match view.as_str() {
@@ -450,4 +463,29 @@ fn part_name(label: String, state: State) -> Div {
         .text_color(theme::part_color(&label))
         .when(state.live, |d| d.font_weight(FontWeight::SEMIBOLD))
         .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zooming_goes_by_the_same_sizes() {
+        let mut turn = 0.0;
+        let mut zoom = 1.0;
+        let mut seen = std::collections::BTreeSet::new();
+        for n in 0..400 {
+            // Back and forth, a third of a step at a time and in leaps.
+            let by: f32 = [0.33, -0.7, 2.6, -3.0, 1.0][n % 5];
+            zoom = step_zoom(zoom, ZOOM_STEP.powf(by), ZOOM, &mut turn);
+            assert!((ZOOM.0..=ZOOM.1).contains(&zoom), "{zoom}");
+            seen.insert((zoom * 1000.0).round() as i32);
+        }
+        assert!(seen.len() <= 15, "{seen:?}");
+        // A click is one step, and one back is where it was.
+        let mut turn = 0.0;
+        let up = step_zoom(1.0, ZOOM_STEP, ZOOM, &mut turn);
+        assert!((up - ZOOM_STEP).abs() < 1e-4);
+        assert!((step_zoom(up, 1.0 / ZOOM_STEP, ZOOM, &mut turn) - 1.0).abs() < 1e-4);
+    }
 }

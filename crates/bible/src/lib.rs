@@ -8,6 +8,7 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
     path::Path,
+    sync::OnceLock,
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,9 @@ pub struct Bible {
     pub rights: String,
     /// Its books, in order.
     pub books: Vec<Book>,
+    /// Every verse in order as [`plain`] writes it, once it is searched.
+    #[serde(skip)]
+    pub(crate) plain: OnceLock<Vec<String>>,
 }
 
 /// A book of the Bible.
@@ -140,41 +144,100 @@ impl Bible {
         })
     }
 
-    /// The verses with all of these words, in any order; with quotation
-    /// marks around them, in this order. At most `most`.
+    /// Every verse in order, written the way it is searched. The first call
+    /// takes a moment, so make it off the UI thread.
+    pub fn searchable(&self) -> &[String] {
+        self.plain.get_or_init(|| {
+            let chapters = self.books.iter().flat_map(|b| &b.chapters);
+            chapters.flatten().map(|text| plain(text)).collect()
+        })
+    }
+
+    /// The verses with these words, at most `most`. Those that have them
+    /// one after the other as typed come first, then those with all of the
+    /// words anywhere. Parts of words only count when nothing better is
+    /// there. With quotation marks around them, only the first kind.
     pub fn find(&self, words: &str, most: usize) -> Vec<Hit> {
-        let words = words.trim().to_lowercase();
-        let quoted = words.trim_matches(['"', '\u{201c}', '\u{201d}']);
-        let wanted: Vec<&str> = if quoted.len() < words.len() {
-            vec![quoted]
-        } else {
-            words.split_whitespace().collect()
-        };
+        let typed = words.trim();
+        let quoted = typed.trim_matches(['"', '\u{201c}', '\u{201d}']).len() < typed.len();
+        let phrase = plain(typed);
+        let wanted: Vec<&str> = phrase.split_whitespace().collect();
         if wanted.iter().map(|w| w.len()).sum::<usize>() < 3 {
             return Vec::new();
         }
-        let verses = self.books.iter().flat_map(|b| {
-            b.chapters.iter().enumerate().flat_map(move |(c, verses)| {
-                verses
-                    .iter()
-                    .enumerate()
-                    .map(move |(v, text)| (b, c + 1, v + 1, text))
-            })
-        });
-        verses
-            .filter(|(.., text)| {
-                let text = text.to_lowercase().replace('\u{2019}', "'");
-                wanted
-                    .iter()
-                    .all(|w| text.contains(&w.replace('\u{2019}', "'")))
-            })
-            .take(most)
-            .map(|(book, chapter, verse, text)| Hit {
-                reference: format!("{} {chapter}:{verse}", one(&book.name)),
-                text: text.clone(),
-            })
+        let whole: Vec<String> = wanted.iter().map(|w| format!(" {w} ")).collect();
+        let start = phrase.trim_end();
+        let mut found: [Vec<Hit>; 4] = Default::default();
+        let mut all = self.searchable().iter();
+        for book in &self.books {
+            for (c, verses) in book.chapters.iter().enumerate() {
+                for (v, text) in verses.iter().enumerate() {
+                    let Some(words) = all.next() else { break };
+                    let rank = if words.contains(phrase.as_str()) {
+                        0
+                    } else if words.contains(start) {
+                        1
+                    } else if whole.iter().all(|w| words.contains(w.as_str())) {
+                        2
+                    } else if wanted.iter().all(|w| words.contains(w)) {
+                        3
+                    } else {
+                        continue;
+                    };
+                    if found[rank].len() < most {
+                        found[rank].push(Hit {
+                            reference: format!("{} {}:{}", one(&book.name), c + 1, v + 1),
+                            text: text.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        let [exact, begun, all, parts] = found;
+        let mut out = exact;
+        out.extend(begun);
+        if !quoted {
+            out.extend(all);
+            if out.is_empty() {
+                out = parts;
+            }
+        }
+        out.truncate(most);
+        out
+    }
+
+    /// The verses of a chapter, by their numbers; without those the
+    /// translation leaves out.
+    pub fn chapter(&self, book: usize, chapter: usize) -> Vec<(usize, &str)> {
+        self.books
+            .get(book)
+            .and_then(|b| b.chapters.get(chapter.checked_sub(1)?))
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(v, text)| (v + 1, text.as_str()))
             .collect()
     }
+}
+
+/// Words in small letters with one space around each and no punctuation,
+/// so that searching finds them across commas.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(' ');
+    for c in text.chars() {
+        match c {
+            '\u{2019}' | '\'' => out.push('\''),
+            c if c.is_alphanumeric() => out.extend(c.to_lowercase()),
+            _ if !out.ends_with(' ') => out.push(' '),
+            _ => {}
+        }
+    }
+    if !out.ends_with(' ') {
+        out.push(' ');
+    }
+    out
 }
 
 /// One of the Psalms is a Psalm.

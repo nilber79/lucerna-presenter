@@ -292,10 +292,18 @@ impl OperatorWindow {
             }))
             .child(labeled(
                 "Placeholders",
-                detail(match template.placeholders().join(", ") {
-                    p if p.is_empty() => "None".to_string(),
-                    p => p,
-                }),
+                detail(
+                    match template
+                        .placeholders()
+                        .into_iter()
+                        .map(crate::designer::placeholder_name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                    {
+                        p if p.is_empty() => "None".to_string(),
+                        p => p,
+                    },
+                ),
             ))
             .child(labeled(
                 "Used by",

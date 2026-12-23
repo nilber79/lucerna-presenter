@@ -151,16 +151,16 @@ impl OperatorWindow {
             .child(icon(icon_name, 16.0, color))
             .child(format!("{LYRIC_VIDEOS}: {words}"))
             .child(
-                push_button("web-sign-in", Some("external-link"), button, false)
+                push_button("web-sign-in", None, button, false)
                     .tooltip(|_, cx| {
                         crate::present::tooltip_view(
-                            "Opens SongSelect in a window: sign in there, or make setlists. Close \
-                             it when you are done."
-                                .into(),
+                            "Opens SongSelect here in Lucerna: sign in, or make setlists.".into(),
                             cx,
                         )
                     })
-                    .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.sign_in_to_songselect(window, cx)),
+                    ),
             )
             .child(
                 icon_button("web-check", "refresh-cw", "Check again", false, true).on_click(
@@ -204,18 +204,11 @@ impl OperatorWindow {
                     "{LYRIC_VIDEOS} won\u{2019}t play: nobody is signed in"
                 )))
                 .child(
-                    push_button("warning-sign-in", None, "Sign in", true)
-                        .on_click(cx.listener(|this, _, _, cx| this.sign_in_to_songselect(cx))),
+                    push_button("warning-sign-in", None, "Sign in", true).on_click(
+                        cx.listener(|this, _, window, cx| this.sign_in_to_songselect(window, cx)),
+                    ),
                 )
         })
-    }
-
-    /// Opens the window to sign in to SongSelect in.
-    pub(crate) fn sign_in_to_songselect(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = lucerna_media::sign_in() {
-            let error = format!("Could not open {LYRIC_VIDEOS}: {error}");
-            self.document.update(cx, |d, cx| d.tell(error, cx));
-        }
     }
 
     /// Adds what was typed in the address box.

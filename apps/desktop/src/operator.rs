@@ -32,8 +32,11 @@ pub enum Screen {
     Present,
     /// Building the service order and songs.
     Prepare,
-    /// Everything kept: runs of show, presentations, media and more.
+    /// What is shown: runs of show, presentations, Bibles and media.
     Library,
+    /// What is set up once and used in every show: templates, stage
+    /// layouts, overlays, timers, actions and more.
+    Setup,
     /// The mixer.
     Sound,
     /// Displays and outputs.
@@ -42,10 +45,11 @@ pub enum Screen {
 
 impl Screen {
     /// Every screen, in tab order.
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 6] = [
         Screen::Present,
         Screen::Prepare,
         Screen::Library,
+        Screen::Setup,
         Screen::Sound,
         Screen::Outputs,
     ];
@@ -56,6 +60,7 @@ impl Screen {
             Screen::Present => "Present",
             Screen::Prepare => "Prepare",
             Screen::Library => "Library",
+            Screen::Setup => "Setup",
             Screen::Sound => "Sound",
             Screen::Outputs => "Outputs",
         }
@@ -87,6 +92,10 @@ pub struct OperatorWindow {
     pub(crate) ui: UiState,
     /// The search box of the switcher, the Library and the + menu.
     pub(crate) show_search: Entity<TextEditor>,
+    /// SongSelect, while it is open.
+    pub(crate) sign_in: Option<crate::sign_in::SignIn>,
+    /// The search box over the Bible in Present.
+    pub(crate) passage_search: Entity<TextEditor>,
     /// The box for whatever name or value is being typed.
     pub(crate) field_editor: Entity<TextEditor>,
     /// Where the seek lines were last drawn.
@@ -156,7 +165,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 18],
+    _observers: [Subscription; 19],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -230,6 +239,12 @@ impl OperatorWindow {
                 .return_focus_to(focus.clone())
                 .over_a_list()
         });
+        let passage_search = cx.new(|cx| {
+            TextEditor::single_line("", "John 3 16, or words from a verse", cx)
+                .return_focus_to(focus.clone())
+                .over_a_list()
+                .staying()
+        });
         let field_editor =
             cx.new(|cx| TextEditor::single_line("", "", cx).return_focus_to(focus.clone()));
         let bench = cx.new(|cx| Document::for_bench(settings.clone(), cx));
@@ -259,6 +274,9 @@ impl OperatorWindow {
             }),
             cx.subscribe(&show_search, |this, _, event, cx| {
                 this.search_event(*event, cx)
+            }),
+            cx.subscribe(&passage_search, |this, _, event, cx| {
+                this.scripture_event(*event, cx)
             }),
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
@@ -303,6 +321,8 @@ impl OperatorWindow {
             words_mode: false,
             ui: UiState::default(),
             show_search,
+            passage_search,
+            sign_in: None,
             field_editor,
             seek_lines: std::rc::Rc::default(),
             design: None,
@@ -383,7 +403,7 @@ impl OperatorWindow {
             ));
         }
         let snapshot = self.live.read(cx).snapshot();
-        let live_cursor = snapshot.cursor;
+        let live_cursor = snapshot.shown_cursor();
         let live_background = snapshot
             .current_slide()
             .and_then(|slide| slide.background.clone());
@@ -538,7 +558,7 @@ impl Render for OperatorWindow {
             match self.screen {
                 Screen::Present => self.present(cx).into_any_element(),
                 Screen::Prepare => self.prepare(cx).into_any_element(),
-                Screen::Library => self.library_screen(cx).into_any_element(),
+                Screen::Library | Screen::Setup => self.library_screen(cx).into_any_element(),
                 Screen::Sound => self.sound_screen(cx).into_any_element(),
                 Screen::Outputs => self.outputs_screen(cx).into_any_element(),
             }
@@ -601,6 +621,7 @@ impl Render for OperatorWindow {
             .children(self.popover_layer(cx))
             .children(self.context_layer(cx))
             .children(self.slide_menu_layer(cx))
+            .children(self.sign_in_layer(cx))
     }
 }
 
@@ -608,7 +629,7 @@ impl OperatorWindow {
     /// Selects the live item when the show moves into another item, so
     /// Present follows the service.
     fn follow_live(&mut self, cx: &Context<Self>) {
-        let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
+        let live_item = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item);
         if live_item != self.last_live_item {
             if let Some(item) = live_item {
                 self.selected_item = item;

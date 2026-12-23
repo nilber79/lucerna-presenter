@@ -9,8 +9,8 @@ use gpui::{
 };
 use lucerna_core::{
     AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
-    ListKind, MediaRef, Picture, PictureFit, Rect, RunFormat, Scroll, Shape, ShapeKind, Slide,
-    Slot, TextBox, TextStyle, VAlign, WORDS,
+    ListKind, MediaRef, Picture, PictureFit, REFERENCE, Rect, RunFormat, Scroll, Shape, ShapeKind,
+    Slide, Slot, TextBox, TextStyle, VAlign, WORDS,
 };
 
 use crate::{
@@ -190,6 +190,16 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
             .iter()
             .find(|o| o.id == *id)
             .map_or("A deleted output".into(), |o| format!("Output: {}", o.name)),
+    }
+}
+
+/// What a placeholder is filled with, in words.
+pub(crate) fn placeholder_name(name: &str) -> &str {
+    match name {
+        WORDS => "Words or verses",
+        REFERENCE => "Bible reference",
+        lucerna_core::CREDITS => "Song credits",
+        other => other,
     }
 }
 
@@ -390,8 +400,12 @@ impl OperatorWindow {
     /// of the room, or (`None`) as large as fits.
     pub(crate) fn zoom_design(&mut self, by: Option<f32>, cx: &mut Context<Self>) {
         let was = self.ui.design_zoom.unwrap_or(1.0);
-        let now = by.map_or(1.0, |by| (was * by).clamp(0.25, 8.0));
-        let now = if (now - 1.0).abs() < 0.04 { 1.0 } else { now };
+        let now = by.map_or(1.0, |by| {
+            crate::slide_views::step_zoom(was, by, (0.25, 8.0), &mut self.ui.zoom_turn)
+        });
+        if now == was {
+            return;
+        }
         self.ui.design_zoom = (now != 1.0).then_some(now);
         let scroll = &self.ui.design_scroll;
         let room = scroll.bounds().size;
@@ -1390,7 +1404,7 @@ impl OperatorWindow {
                 ElementKind::Text(t) => {
                     let words: String = t.text().replace('\n', " ").chars().take(40).collect();
                     let name = match &e.slot {
-                        Some(Slot::Placeholder(name)) => name.clone(),
+                        Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),
                         _ if words.trim().is_empty() => "Empty text box".to_string(),
                         _ => words,
                     };
@@ -1439,7 +1453,7 @@ impl OperatorWindow {
                     )
                     .child(
                         div()
-                            .when(!locked, |d| d.hidden().group_hover(id, |s| s.block()))
+                            .when(!locked, |d| d.invisible().group_hover(id, |s| s.visible()))
                             .child(
                                 small(
                                     format!("layer-lock-{i}"),
@@ -1614,7 +1628,7 @@ impl OperatorWindow {
         }
         panel = match &e.kind {
             ElementKind::Text(text) if !e.source.as_ref().is_some_and(BoxContent::is_picture) => {
-                self.text_settings(panel, text, cx)
+                self.text_settings(panel, text, e.slot.is_none() && e.source.is_none(), cx)
             }
             ElementKind::Text(_) => panel,
             ElementKind::Picture(p) => self.picture_settings(panel, p, cx),
@@ -1709,21 +1723,24 @@ impl OperatorWindow {
     /// Whether the box is a placeholder, and which.
     fn placeholder_line(&self, e: &Element, cx: &mut Context<Self>) -> Option<Div> {
         let names: &[&'static str] = match &e.kind {
-            ElementKind::Text(_) => &[WORDS, "Title", "Reference", lucerna_core::CREDITS],
+            ElementKind::Text(_) => &[WORDS, "Title", REFERENCE, lucerna_core::CREDITS],
             ElementKind::Picture(_) => &["Picture"],
             ElementKind::Shape(_) => return None,
         };
         let now = match &e.slot {
-            Some(Slot::Placeholder(name)) => name.clone(),
-            _ => "Not one".to_string(),
+            Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),
+            _ => "No".to_string(),
         };
-        let mut choices = vec![choice("Not one", |this: &mut Self, _, cx| {
+        let mut choices = vec![choice("No", |this: &mut Self, _, cx| {
             this.edit_selected(cx, |e| e.slot = None)
         })];
         for name in names {
-            choices.push(choice(*name, move |this: &mut Self, _, cx| {
-                this.edit_selected(cx, |e| e.slot = Some(Slot::Placeholder((*name).into())))
-            }));
+            choices.push(choice(
+                placeholder_name(name),
+                move |this: &mut Self, _, cx| {
+                    this.edit_selected(cx, |e| e.slot = Some(Slot::Placeholder((*name).into())))
+                },
+            ));
         }
         Some(
             div()
@@ -1731,14 +1748,15 @@ impl OperatorWindow {
                 .tooltip(|_, cx| {
                     tooltip_view(
                         "In a template, a placeholder is a box each slide fills with its own \
-                         words or picture. Everything else looks the same on every slide."
+                         words or picture. For Bible verses, make one box Words or verses and \
+                         another Bible reference. Everything else looks the same on every slide."
                             .into(),
                         cx,
                     )
                 })
                 .child(line(
                     "Placeholder",
-                    self.dropdown("placeholder", now, 128.0, choices, cx),
+                    self.dropdown("placeholder", now, 150.0, choices, cx),
                 ))
                 .into_any_element(),
         )
@@ -1837,10 +1855,54 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    fn text_settings(&self, panel: Div, text: &TextBox, cx: &mut Context<Self>) -> Div {
+    fn text_settings(
+        &self,
+        panel: Div,
+        text: &TextBox,
+        own_words: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let st = &text.style;
         let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
+        let mut names: Vec<String> = crate::variables::own(self.settings.read(cx).get())
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let variables = &self.live.read(cx).snapshot().variables;
+        let more: Vec<String> = variables
+            .keys()
+            .filter(|n| !names.contains(n))
+            .cloned()
+            .collect();
+        names.splice(0..0, more);
+        let insert = names
+            .into_iter()
+            .map(|name| {
+                choice(name.clone(), move |this: &mut Self, _, cx| {
+                    this.insert_words(&format!("{{{name}}}"), cx)
+                })
+            })
+            .collect();
+        // What a placeholder or a box with a source says comes from elsewhere.
+        let insert_line = own_words.then(|| {
+            div()
+                .id("insert-line")
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        "Puts a variable among the words, where the cursor was. The slide \
+                             shows its value: your own variables, or the title, artist and other \
+                             details of the music that plays."
+                            .into(),
+                        cx,
+                    )
+                })
+                .child(line(
+                    "Insert",
+                    self.dropdown("insert-variable", "Variable", 150.0, insert, cx),
+                ))
+        });
         panel
+            .children(insert_line)
             .child(
                 switch("text-shadow", "Shadow", st.shadow).on_click(cx.listener(
                     |this, _, _, cx| this.edit_text(cx, |t| t.style.shadow = !t.style.shadow),

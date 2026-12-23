@@ -18,7 +18,7 @@ struct Timer {
     name: String,
     run: TimerRun,
     on_screen: bool,
-    /// The days a countdown to a time counts, as bits; 0 is every day.
+    /// The days a countdown to a time counts, as bits; 0 is none.
     days: u8,
     hidden: bool,
     /// Whether it had passed its end when last looked at.
@@ -42,7 +42,7 @@ pub struct TimerView {
     pub running: bool,
     /// Shown over the slides for the audience.
     pub on_screen: bool,
-    /// The days a countdown to a time counts, as bits; 0 is every day.
+    /// The days a countdown to a time counts, as bits; 0 is none.
     pub days: u8,
     /// Switched off, or paused.
     pub off: bool,
@@ -56,7 +56,7 @@ const SUNDAY: u8 = 1 << 6;
 impl Timer {
     /// Whether it counts at this time of this day.
     fn counts(&self, seconds: u32, weekday: u8) -> bool {
-        let today = self.days == 0 || self.days & (1 << weekday) != 0;
+        let today = self.days & (1 << weekday) != 0;
         self.run.counts_at(seconds) && (today || !matches!(self.run.kind(), TimerKind::Until(_)))
     }
 
@@ -71,13 +71,14 @@ impl Timer {
             name: self.name.clone(),
             kind: kind.to_string(),
             seconds,
-            days: self.days,
+            days: self.days | TimerSetting::CHOSEN,
             off: seconds > 0 && kind == "until" && !self.run.running(),
             hidden: self.hidden,
         }
     }
 
     fn from_setting(t: TimerSetting) -> Self {
+        let days = t.on_days();
         let mut run = TimerRun::new(kind_of(&t.kind, t.seconds));
         if t.off {
             run.pause(0);
@@ -87,7 +88,7 @@ impl Timer {
             name: t.name,
             run,
             on_screen: false,
-            days: t.days,
+            days,
             hidden: t.hidden,
             over: true,
         }
@@ -99,7 +100,7 @@ impl Timer {
             name: name.to_string(),
             run: TimerRun::new(kind),
             on_screen: false,
-            days: 0,
+            days: 0x7f,
             hidden: false,
             over: true,
         }
@@ -281,14 +282,10 @@ impl Timers {
         cx.notify();
     }
 
-    /// Turns one day of a countdown to a time on or off. All days off is
-    /// every day.
+    /// Turns one day of a countdown to a time on or off.
     pub fn toggle_day(&mut self, id: u32, day: u8, cx: &mut Context<Self>) {
         if let Some(t) = self.find(id) {
             t.days ^= 1 << day;
-            if t.days == 0x7f {
-                t.days = 0;
-            }
         }
         self.save(cx);
     }

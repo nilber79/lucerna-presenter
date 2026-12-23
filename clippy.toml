@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "gpui::Styled::hidden", reason = "GPUI stops the app when hovering shows such an element while it draws; use invisible() with visible()" },
+]

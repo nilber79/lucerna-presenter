@@ -317,9 +317,12 @@ impl BoxContent {
                 &snapshot.variables,
             )),
             BoxContent::NextText { text_box } => Some(fill(
-                &slide_at(snapshot.next_cursor())
-                    .map(|s| slide_text(s, *text_box))
-                    .unwrap_or_default(),
+                &(match &snapshot.aside {
+                    Some(aside) => aside.next(),
+                    None => slide_at(snapshot.next_cursor()),
+                })
+                .map(|s| slide_text(s, *text_box))
+                .unwrap_or_default(),
                 &snapshot.variables,
             )),
             BoxContent::Notes => Some(fill(
@@ -329,7 +332,7 @@ impl BoxContent {
                     .unwrap_or_default(),
                 &snapshot.variables,
             )),
-            BoxContent::ItemName => Some(match (presentation, snapshot.cursor) {
+            BoxContent::ItemName => Some(match (presentation, snapshot.shown_cursor()) {
                 (Some(p), Some(c)) => {
                     let item = &p.items[c.item];
                     format!(

@@ -231,7 +231,7 @@ impl OperatorWindow {
             self.work().clone()
         };
         let live_entry = snapshot
-            .cursor
+            .shown_cursor()
             .filter(|c| c.item == index && (shows || !self.benching))
             .and_then(|c| layout.get(c.slide))
             .map(|at| at.entry);
@@ -454,6 +454,19 @@ impl OperatorWindow {
                     .child(detail(message.unwrap_or_default()).truncate()),
             )
             .child(meters)
+            // Only with a Bible: not every show has scripture.
+            .children((!crate::scripture::list(cx).is_empty()).then(|| {
+                let on = self.live.read(cx).snapshot().aside.is_some();
+                let tip = self.scripture_tip(cx);
+                icon_button(
+                    "show-passage",
+                    "book-open",
+                    tip,
+                    on || self.ui.popover == Some(Popover::Scripture),
+                    true,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_scripture(window, cx)))
+            }))
             .child(
                 icon_button(
                     "open-mixer",

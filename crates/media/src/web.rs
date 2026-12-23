@@ -30,6 +30,8 @@ use crate::{
     mixer::{MixerInput, SourceKind, Trim},
 };
 
+pub(crate) mod browse;
+
 /// The size pages are laid out and drawn at, in pixels.
 pub const PAGE_SIZE: (u32, u32) = (1920, 1080);
 
@@ -158,6 +160,9 @@ struct Shared {
     sound_error: Mutex<Option<String>>,
     /// For a SongSelect lyric video: its address and what it is doing.
     lyric: Option<Lyric>,
+    /// For the page the operator uses inside Lucerna: its size, and how
+    /// many pixels the screen has to a unit.
+    used: Option<((u32, u32), f32)>,
 }
 
 impl Shared {
@@ -461,7 +466,8 @@ pub(crate) fn lyric_video_name(address: &str) -> Option<String> {
 /// Opens SongSelect's first page unseen, to see whether someone is signed
 /// in. It closes again once it has shown that.
 pub(crate) fn check_account() {
-    if account() == Account::Checking || start().is_err() {
+    let used = locked(&LYRICS).iter().any(|p| p.used.is_some());
+    if used || account() == Account::Checking || start().is_err() {
         return;
     }
     let lyric = Lyric {
@@ -559,12 +565,17 @@ pub(crate) fn keep_ready(coming: &[MediaRef], route: &AudioRoute) {
     }
 }
 
-/// Opens an ordinary browser window for the operator to sign in in. Lyric
+/// Opens SongSelect in a window of its own, for what doesn't work in the
+/// page inside Lucerna ([`browse`]). Lyric
 /// videos that were waiting for it load again when it closes.
 pub(crate) fn sign_in() -> Result<(), OpenError> {
     start()?;
     #[cfg(target_os = "windows")]
-    let window = WindowInfo::default().set_as_popup(Default::default(), "SongSelect Lyric Videos");
+    let window = WindowInfo {
+        // Only the page, without Chromium's own bars.
+        runtime_style: RuntimeStyle::ALLOY,
+        ..WindowInfo::default().set_as_popup(Default::default(), "SongSelect Lyric Videos")
+    };
     #[cfg(not(target_os = "windows"))]
     let window = WindowInfo {
         bounds: Rect {
@@ -600,13 +611,19 @@ wrap_life_span_handler! {
 
     impl LifeSpanHandler {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            check_account();
-            for shared in locked(&LYRICS).iter() {
-                let Some(lyric) = &shared.lyric else { continue };
-                if locked(&lyric.doing).1.signed_out {
-                    load(shared, &lyric.url);
-                }
-            }
+            after_sign_in();
+        }
+    }
+}
+
+/// Looks whether someone is signed in now, and loads the lyric videos that
+/// were waiting for that again.
+fn after_sign_in() {
+    check_account();
+    for shared in locked(&LYRICS).iter() {
+        let Some(lyric) = &shared.lyric else { continue };
+        if locked(&lyric.doing).1.signed_out {
+            load(shared, &lyric.url);
         }
     }
 }
@@ -681,6 +698,18 @@ wrap_dev_tools_message_observer! {
             let checking = locked(&lyric.check)
                 .as_mut()
                 .map(|check| check.step(&page, Instant::now()));
+            if self.shared.used.is_some() {
+                // The page the operator uses stays open, and its answer
+                // changes as they sign in or out.
+                match checking.flatten() {
+                    Some(Account::Unknown) | None => {}
+                    Some(answer) => *locked(&ACCOUNT) = answer,
+                }
+                if page.signed_out || page.asks {
+                    *locked(&lyric.check) = Some(Check::new(Instant::now()));
+                }
+                return;
+            }
             if let Some(answer) = checking {
                 if let Some(answer) = answer {
                     *locked(&ACCOUNT) = answer;
@@ -792,11 +821,25 @@ wrap_render_handler! {
     impl RenderHandler {
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             if let Some(rect) = rect {
+                let used = self.handler.shared.used;
+                let (width, height) = used.map_or(PAGE_SIZE, |(size, _)| size);
                 rect.x = 0;
                 rect.y = 0;
-                rect.width = PAGE_SIZE.0 as _;
-                rect.height = PAGE_SIZE.1 as _;
+                rect.width = width as _;
+                rect.height = height as _;
             }
+        }
+
+        fn screen_info(
+            &self,
+            _browser: Option<&mut Browser>,
+            screen_info: Option<&mut ScreenInfo>,
+        ) -> ::std::os::raw::c_int {
+            let (Some((_, scale)), Some(info)) = (self.handler.shared.used, screen_info) else {
+                return 0;
+            };
+            info.device_scale_factor = scale;
+            1
         }
 
         fn on_paint(
@@ -858,6 +901,33 @@ wrap_life_span_handler! {
     }
 
     impl LifeSpanHandler {
+        // A link that opens a window goes on in the same page when the
+        // operator uses it inside Lucerna.
+        fn on_before_popup(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: ::std::os::raw::c_int,
+            target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: ::std::os::raw::c_int,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
+        ) -> ::std::os::raw::c_int {
+            if self.handler.shared.used.is_none() {
+                return 0;
+            }
+            if let Some(frame) = browser.and_then(|b| b.main_frame()) {
+                frame.load_url(target_url);
+            }
+            1
+        }
+
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else {
                 return;

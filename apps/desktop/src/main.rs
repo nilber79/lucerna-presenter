@@ -11,6 +11,7 @@ mod arrange;
 mod background_bar;
 mod calendar;
 mod calendar_page;
+mod crash;
 mod demo;
 mod design_pages;
 mod designer;
@@ -53,10 +54,12 @@ mod session;
 mod settings;
 mod shell;
 mod shortcuts;
+mod sign_in;
 mod slide;
 mod slide_editor;
 mod slide_menu;
 mod slide_views;
+mod song_details;
 mod sound_screen;
 mod text_edit;
 mod theme;
@@ -119,6 +122,7 @@ fn main() -> std::process::ExitCode {
     {
         return code;
     }
+    crash::keep_reports();
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     lucerna_media::web::set_profile_folder(folders::web_profile());
     gpui_platform::application()
@@ -151,7 +155,7 @@ fn main() -> std::process::ExitCode {
                 )
             });
             let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
-            variables::follow_music(&music, &live, cx);
+            variables::follow_music(&music, &live, &settings, cx);
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -195,9 +199,13 @@ fn main() -> std::process::ExitCode {
             if back {
                 sequences.update(cx, |s, cx| s.carry_on(cx));
                 document.update(cx, |d, cx| {
+                    let report = crash::newest().map_or(String::new(), |r| {
+                        format!(" What went wrong is in {}.", r.display())
+                    });
                     d.tell(
-                        "Lucerna stopped working and started again. Everything is back as it was."
-                            .into(),
+                        format!(
+                            "Lucerna stopped working and started again. Everything is back as it was.{report}"
+                        ),
                         cx,
                     )
                 });
