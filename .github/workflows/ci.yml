@@ -94,7 +94,7 @@ jobs:
           retention-days: 30
 
   windows-app:
-    name: Windows app for testing
+    name: Windows app
     runs-on: windows-latest
     needs: clips
     steps:
@@ -140,6 +140,22 @@ jobs:
             } else { Write-Host "Not in this CEF build: $name" }
           }
           Copy-Item -Recurse target/release/locales package/
+          # The licenses of everything in the package.
+          New-Item -ItemType Directory -Force package/licenses | Out-Null
+          Copy-Item LICENSE package/LICENSE.txt
+          Copy-Item THIRD_PARTY.md package/licenses/
+          Copy-Item apps/desktop/assets/fonts/OFL.txt package/licenses/Inter.txt
+          Copy-Item apps/desktop/assets/icons/LICENSE.txt package/licenses/Lucide.txt
+          python scripts/collect-licenses.py x86_64-pc-windows-msvc package/licenses/rust-libraries.txt
+          if ($LASTEXITCODE -ne 0) { throw "Could not collect the Rust licenses" }
+          $gst = Get-ChildItem $env:GSTREAMER_ROOT -Recurse -Directory -Filter licenses | Select-Object -First 1
+          if ($gst) { Copy-Item -Recurse $gst.FullName package/licenses/gstreamer }
+          else { Write-Host "::warning::GStreamer brought no license files" }
+          foreach ($name in @("LICENSE.txt", "CREDITS.html")) {
+            $file = Get-ChildItem $env:CEF_PATH -Recurse -File -Filter $name | Select-Object -First 1
+            if ($file) { Copy-Item $file.FullName "package/licenses/Chromium-$name" }
+            else { Write-Host "::warning::Chromium brought no $name" }
+          }
           $total = (Get-ChildItem -Recurse -File package | Measure-Object Length -Sum).Sum
           Write-Host ("Package size: {0:N0} MB" -f ($total / 1MB))
           Get-ChildItem -Recurse -File package | Sort-Object Length -Descending |
@@ -149,3 +165,29 @@ jobs:
           name: lucerna-windows
           path: package
           retention-days: 30
+
+  # A version tag puts the Windows app on the Releases page, as a
+  # pre-release until the tag's notes say otherwise.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [check, windows-app]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lucerna-windows
+          path: Lucerna Presenter
+      - name: Put it on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          rm -rf "Lucerna Presenter/clips"
+          zip -qr "Lucerna-Presenter-$TAG-windows-x64.zip" "Lucerna Presenter"
+          gh release create "$TAG" --verify-tag --prerelease \
+            --title "Lucerna Presenter $TAG" --notes-file RELEASE_NOTES.md \
+            "Lucerna-Presenter-$TAG-windows-x64.zip"

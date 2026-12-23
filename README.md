@@ -4,7 +4,7 @@ Presentation software for live events: song lyrics, slides, videos, web pages, t
 
 It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](https://github.com/zed-industries/gpui). It is free and always will be.
 
-**Early days.** Lucerna is in active development and has no release yet. Most testing so far has been on Windows. Web pages on outputs don't work on macOS yet.
+**Early days.** Lucerna is in active development, and its first releases are for trying out, not for relying on. Most testing so far has been on Windows. Web pages on outputs don't work on macOS yet.
 
 ## What it does
 
@@ -13,6 +13,9 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 - **Slides.** A slide editor with text, pictures, shapes, templates, alignment, layers and entrances.
 - **Songs.** Parts, arrangements, credits and lines per slide, made from words you type or paste.
 - **Media.** Video, pictures, music, cameras, screen capture, web pages and playlists, with a sound mixer that sends to any device.
+- **Scripture, if you want it.** Get a free translation or add your own file, type a reference and show it.
+- **Overlays and messages.** Logos, lower thirds and running credits over any screen; notes to the stage alone.
+- **Calendar.** Events that repeat and start a run of show, music or any action by themselves.
 - **Import.** ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, PowerPoint, PDF and more.
 - **Control.** A phone remote, a stage screen in any browser, an API over HTTP, WebSocket and OSC, keyboard shortcuts, timers and automatic actions.
 
@@ -24,6 +27,7 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 | `crates/storage` | Saving and opening, the library and the settings. |
 | `crates/media` | Video, sound, cameras and web pages. GStreamer plays media; Chromium (CEF) draws web pages. |
 | `crates/import` | Reading other programs' files. |
+| `crates/bible` | Reading Bible translations and finding passages. |
 | `crates/remote` | The phone remote, the browser stage screen and the API. |
 | `apps/desktop` | The app itself. |
 | `brand` | Logos and colors. |

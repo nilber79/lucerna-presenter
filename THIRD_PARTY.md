@@ -15,4 +15,6 @@ Used by the built app and shipped with it on Windows:
 | [GStreamer](https://gstreamer.freedesktop.org/) and its plugins | LGPL 2.1 or later; some plugins GPL 2 or later |
 | [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) and Chromium | BSD 3-Clause, with the licenses of the parts Chromium contains |
 
-The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3.
+Fetched only when you ask for one, in Library, Bibles: translations in the public domain from [Open Bibles](https://github.com/seven1m/open-bibles).
+
+The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3. The Windows download has their texts in its `licenses` folder.

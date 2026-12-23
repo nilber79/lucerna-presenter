@@ -1,7 +1,7 @@
 # Installs the official GStreamer MSVC x86_64 build (runtime and
 # development files) for CI, and tells later steps where it is.
-# GStreamer is LGPL; the official Windows build also carries a few GPL
-# plugins, so the test artifact is for private testing only.
+# GStreamer is LGPL; the official Windows build also carries a few plugins
+# under the GPL 2 or later, which Lucerna's own GPL 3 allows.
 #
 # Usage: scripts/get-gstreamer-windows.ps1 [-Version 1.28.9] [-Dest C:\gstreamer]
 param(
