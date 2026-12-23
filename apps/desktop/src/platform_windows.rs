@@ -10,13 +10,26 @@ use windows::{
             Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW},
         },
+        System::Threading::CreateMutexW,
         UI::WindowsAndMessaging::{
             GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
             SetWindowPos,
         },
     },
-    core::BOOL,
+    core::{BOOL, w},
 };
+
+/// Tells the installer that Lucerna is open, for as long as this process
+/// lives (see scripts/windows/installer.iss).
+pub fn mark_running() {
+    // SAFETY: the name is a constant string, and no other memory is passed.
+    #[allow(unsafe_code)]
+    let mark = unsafe { CreateMutexW(None, false, w!("LucernaPresenterRunning")) };
+    // The handle is kept open on purpose; Windows closes it at the end.
+    if let Err(error) = mark {
+        eprintln!("Could not tell the installer that Lucerna is open: {error}");
+    }
+}
 
 /// Keeps an output window visible while Windows "peeks" at another window,
 /// for example when the operator hovers over a taskbar thumbnail. Without

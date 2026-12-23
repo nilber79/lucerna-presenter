@@ -36,6 +36,11 @@ pub fn usage_file() -> PathBuf {
     app_data().join("usage.jsonl")
 }
 
+/// An update on its way.
+pub fn updates() -> PathBuf {
+    app_data().join("updates")
+}
+
 /// Autosaved copies of unsaved work.
 pub fn recovery() -> PathBuf {
     app_data().join("recovery")

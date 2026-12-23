@@ -1,12 +1,16 @@
 name: CI
 
-# Runs only for milestones: a version tag such as v0.2.0, or by hand from the
-# Actions page (Run workflow). Everyday changes are tested before they are
-# pushed.
+# Runs only for a version tag such as v0.2.0, or by hand from the Actions page
+# (Run workflow). Everyday changes are tested before they are pushed.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_test:
+        description: "Publish it as a test version (its number is in Cargo.toml, such as 0.2.0-test.1)"
+        type: boolean
+        default: false
 
 # A newer push to the same branch stops the older run.
 concurrency:
@@ -71,6 +75,7 @@ jobs:
   # doesn't wait for a macOS machine to come free.
   check-macos:
     name: macos-latest
+    if: ${{ !inputs.publish_test }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +113,8 @@ jobs:
     name: Windows app
     runs-on: windows-latest
     needs: clips
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -175,12 +182,46 @@ jobs:
           name: lucerna-windows
           path: package
           retention-days: 30
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $app = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object name -eq "lucerna-desktop"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$($app.version)") {
+            throw "The tag is ${{ github.ref_name }}, but Cargo.toml says $($app.version)"
+          }
+          if ("${{ inputs.publish_test }}" -eq "true" -and $app.version -notmatch "-test\.\d+$") {
+            throw "Cargo.toml says $($app.version), which is not a test version"
+          }
+          "version=$($app.version)" >> $env:GITHUB_OUTPUT
+      - name: Installer
+        shell: pwsh
+        run: |
+          $places = @("${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe")
+          $iscc = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            $iscc = Get-Item $places | Select-Object -Last 1
+          }
+          & $iscc.FullName /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DPackage=$PWD\package" "/O$PWD\installer" scripts\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer could not be made" }
+          Get-ChildItem installer | Select-Object Name, Length
+      - name: Try the installer
+        shell: pwsh
+        run: scripts/windows/try-installer.ps1 (Get-Item installer\*-setup.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucerna-installer
+          path: installer
+          retention-days: 30
 
-  # A version tag puts the Windows app on the Releases page, as a
-  # pre-release until the tag's notes say otherwise.
+  # A version tag puts the Windows installer on the Releases page, as a
+  # pre-release until the tag's notes say otherwise. A test version goes there
+  # too, for those who turned on "Test versions" in Lucerna.
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag' || inputs.publish_test
     runs-on: ubuntu-latest
     needs: [check, windows-app]
     permissions:
@@ -189,22 +230,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: lucerna-windows
-          path: Lucerna Presenter
+          name: lucerna-installer
+          path: installer
       - name: Put it on the Releases page
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.windows-app.outputs.version }}
         run: |
-          rm -rf "Lucerna Presenter/clips"
-          zip -qr "Lucerna-Presenter-$TAG-windows-x64.zip" "Lucerna Presenter"
+          notes=RELEASE_NOTES.md
+          if [ "${{ inputs.publish_test }}" = true ]; then notes=TEST_NOTES.md; fi
           # The tag may have been made on the Releases page, with a release.
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" --clobber "Lucerna-Presenter-$TAG-windows-x64.zip"
-            gh release edit "$TAG" --title "Lucerna Presenter $TAG" \
-              --notes-file RELEASE_NOTES.md
+            gh release upload "$TAG" --clobber installer/*-setup.exe
+            gh release edit "$TAG" --title "Lucerna Presenter $TAG" --notes-file "$notes"
           else
-            gh release create "$TAG" --verify-tag --prerelease \
-              --title "Lucerna Presenter $TAG" --notes-file RELEASE_NOTES.md \
-              "Lucerna-Presenter-$TAG-windows-x64.zip"
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+              --title "Lucerna Presenter $TAG" --notes-file "$notes" installer/*-setup.exe
           fi

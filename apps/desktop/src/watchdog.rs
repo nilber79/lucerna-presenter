@@ -19,7 +19,7 @@ use std::{
 
 /// Set for the app itself: "1" for a first start, "again" for one after a
 /// crash or a hang.
-const VARIABLE: &str = "LUCERNA_WATCHED";
+pub(crate) const VARIABLE: &str = "LUCERNA_WATCHED";
 const ALIVE: &str = "lucerna:alive";
 const GOODBYE: &str = "lucerna:goodbye";
 

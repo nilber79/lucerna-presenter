@@ -15,7 +15,7 @@ use crate::{
     present::tooltip_view,
     theme,
     ui::{Field, Popover, detail, float, heading, push_button, search_box},
-    updates::{Known, VERSION},
+    updates::{self, Getting, Known, VERSION},
 };
 
 /// Height of the top bar.
@@ -534,50 +534,113 @@ impl OperatorWindow {
 
     /// This version, and whether there is a newer one.
     fn version_row(&self, cx: &mut Context<Self>) -> Div {
+        let row = || div().flex().items_center().gap_2();
+        let kind = updates::kind();
+        if kind == updates::Kind::Store {
+            return row().child(detail(format!("Lucerna {VERSION}")));
+        }
         let updates = self.updates.read(cx);
         let known = updates.known().clone();
+        let getting = updates.getting().clone();
         let asking = updates.asking();
-        let daily = self.settings.read(cx).get().check_updates;
-        let text = match &known {
+        let settings = self.settings.read(cx).get();
+        let (daily, tests) = (settings.check_updates, settings.test_versions);
+        let text = match (&known, &getting) {
             _ if asking => "Looking for a newer version\u{2026}".to_string(),
-            Known::Newer(newer) => format!("Version {} is out", newer.version),
-            Known::Newest => format!("Lucerna {VERSION}, the newest version"),
-            Known::NoAnswer => "Could not check for updates".into(),
-            Known::Nothing => format!("Lucerna {VERSION}"),
+            (Known::Newer(newer), Getting::Percent(percent)) => {
+                format!("Getting version {}, {percent}%", newer.version)
+            }
+            (Known::Newer(newer), Getting::Ready(_)) => {
+                format!("Version {} is ready", newer.version)
+            }
+            (_, Getting::Failed) => "The download didn\u{2019}t work".into(),
+            (Known::Newer(newer), Getting::No) => format!("Version {} is out", newer.version),
+            (Known::Newest, _) => format!("Lucerna {VERSION}, the newest version"),
+            (Known::NoAnswer, _) => "Could not check for updates".into(),
+            (Known::Nothing, _) => format!("Lucerna {VERSION}"),
         };
-        let button = match known {
-            Known::Newer(newer) => push_button("update-get", Some("download"), "Download", true)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.ui.popover = None;
-                    cx.open_url(&newer.page);
-                    cx.notify();
+        let button = match (known, getting) {
+            (Known::Newer(_), Getting::Percent(_)) => None,
+            (Known::Newer(_), Getting::Ready(path)) => Some(
+                push_button("update-run", Some("refresh-cw"), "Restart and update", true).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        let path = path.clone();
+                        let document = this.document.clone();
+                        crate::file_actions::save_then(document.clone(), window, cx, move |cx| {
+                            match updates::run(&path) {
+                                Ok(()) => cx.quit(),
+                                Err(error) => document.update(cx, |d, cx| {
+                                    d.tell(format!("The update could not start: {error}"), cx)
+                                }),
+                            }
+                        });
+                    }),
+                ),
+            ),
+            (Known::Newer(newer), _) => Some(
+                push_button("update-get", Some("download"), "Download", true).on_click(
+                    cx.listener(move |this, _, _, cx| match &newer.setup {
+                        Some(setup) if kind == updates::Kind::Installed => {
+                            this.updates.update(cx, |u, cx| u.get(setup.clone(), cx));
+                        }
+                        _ => {
+                            this.ui.popover = None;
+                            cx.open_url(&newer.page);
+                            cx.notify();
+                        }
+                    }),
+                ),
+            ),
+            _ => Some(
+                crate::ui::icon_button(
+                    "update-check",
+                    "refresh-cw",
+                    "Check for a newer version",
+                    false,
+                    !asking,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.updates.update(cx, |u, cx| u.ask(cx));
                 })),
-            _ => crate::ui::icon_button(
-                "update-check",
-                "refresh-cw",
-                "Check for a newer version",
-                false,
-                !asking,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.updates.update(cx, |u, cx| u.ask(cx));
-            })),
+            ),
         };
         div()
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
-            .child(detail(text).flex_1().min_w_0())
             .child(
-                crate::ui::switch("update-daily", "Check daily", daily).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.settings.update(cx, |s, cx| {
-                            s.update(|s| s.check_updates = !s.check_updates, cx)
-                        });
-                    },
-                )),
+                row()
+                    .child(detail(text).flex_1().min_w_0())
+                    .children(button),
             )
-            .child(button)
+            .child(
+                row()
+                    .gap_4()
+                    .child(
+                        crate::ui::switch("update-daily", "Check daily", daily).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.update(cx, |s, cx| {
+                                    s.update(|s| s.check_updates = !s.check_updates, cx)
+                                });
+                            }),
+                        ),
+                    )
+                    .child(
+                        crate::ui::switch("update-tests", "Test versions", tests).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.update(cx, |s, cx| {
+                                    s.update(|s| s.test_versions = !s.test_versions, cx)
+                                });
+                                this.updates.update(cx, |u, cx| u.ask(cx));
+                            }),
+                        ),
+                    )
+                    .child(crate::present::info(
+                        "update-info",
+                        "Test versions have what is being worked on. Get them to try new things \
+                         out, not for a service.",
+                    )),
+            )
     }
 
     /// What Present and Prepare show with no run of show open.

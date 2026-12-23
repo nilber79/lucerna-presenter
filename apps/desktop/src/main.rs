@@ -111,6 +111,8 @@ actions!(
 );
 
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    platform_windows::mark_running();
     // Chromium starts its helper processes by running this program again;
     // they must do their work and exit before any of the app starts.
     #[cfg(all(feature = "web", not(target_os = "macos")))]
