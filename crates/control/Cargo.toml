@@ -1,0 +1,25 @@
+[package]
+name = "lucerna-control"
+description = "What Lucerna Presenter sends to other equipment: web requests, OSC, MIDI, text over the network, and the power and input of TVs and projectors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = "1"
+rosc = "0.11"
+# MIDI out on every system (MIT).
+midir = "0.11"
+# LG's network control is encrypted; PJLink's password is hashed (all
+# MIT/Apache-2.0).
+aes = "0.8"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+md-5 = "0.10"
+getrandom = "0.3"
+
+[lints]
+workspace = true

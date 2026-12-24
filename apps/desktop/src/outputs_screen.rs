@@ -160,6 +160,7 @@ impl OperatorWindow {
         div().flex_1().min_h_0().flex().child(
             div()
                 .id("outputs-main")
+                .track_scroll(&self.ui.outputs_scroll)
                 .flex_1()
                 .min_w_0()
                 .flex()
@@ -186,6 +187,7 @@ impl OperatorWindow {
                         .child(rows),
                 )
                 .child(self.looks_part(cx))
+                .child(self.tvs_part(cx))
                 .child(self.browser_access(cx))
                 .children(measuring.then(|| self.display_log(cx))),
         )

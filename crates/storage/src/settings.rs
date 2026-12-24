@@ -109,6 +109,13 @@ pub struct Settings {
     pub present_zoom: f32,
     /// Whether media shows as a list instead of pictures.
     pub media_as_list: bool,
+    /// What can be sent to other equipment.
+    pub commands: Vec<CommandSetting>,
+    /// The TVs and projectors controlled over the network.
+    pub tvs: Vec<TvSetting>,
+    /// Where runs of show and the library are kept; `None` is the usual
+    /// folder in Documents.
+    pub files_folder: Option<PathBuf>,
 }
 
 /// The keys that do one thing.
@@ -356,6 +363,82 @@ pub struct MessageSetting {
     pub place: PlaceSetting,
 }
 
+/// Something to send to other equipment: a web request, OSC, text or MIDI.
+/// One struct for all kinds, so changing the kind loses nothing typed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommandSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it ("House lights down").
+    pub name: String,
+    /// "web", "osc", "text" or "midi".
+    pub kind: String,
+    /// Web: "get", "post" or "put". Text: "tcp" or "udp". MIDI: "note",
+    /// "note_on", "note_off", "control" or "program".
+    pub how: String,
+    /// The web address, or the computer and port.
+    pub address: String,
+    /// Web: a header. OSC: the OSC address. MIDI: the device.
+    pub extra: String,
+    /// Web: what is sent along. OSC: the values. Text: the text. `{name}`
+    /// is a variable.
+    pub text: String,
+    /// MIDI: the channel, 1 to 16.
+    pub channel: u8,
+    /// MIDI: the note, controller or program.
+    pub number: u8,
+    /// MIDI: the velocity or value.
+    pub value: u8,
+    /// Left out of Present.
+    pub hidden: bool,
+}
+
+impl Default for CommandSetting {
+    fn default() -> Self {
+        CommandSetting {
+            id: 0,
+            name: String::new(),
+            kind: "web".into(),
+            how: String::new(),
+            address: String::new(),
+            extra: String::new(),
+            text: String::new(),
+            channel: 1,
+            number: 60,
+            value: 127,
+            hidden: false,
+        }
+    }
+}
+
+/// A TV or projector controlled over the network.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TvSetting {
+    /// Stable id.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// "lg", "sony", "roku", "pjlink" or "commands".
+    pub kind: String,
+    /// Its IP address.
+    pub address: String,
+    /// Its network card's address, to wake it.
+    pub mac: String,
+    /// Its keycode, key or password.
+    pub code: String,
+    /// The HDMI input it goes to when turned on; 0 leaves it alone.
+    pub input: u8,
+    /// The commands that turn it on, turn it off and set its input, by id;
+    /// 0 is none.
+    pub on_command: u32,
+    /// See `on_command`.
+    pub off_command: u32,
+    /// See `on_command`.
+    pub input_command: u32,
+}
+
 /// Which screens a message or overlay is on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -587,11 +670,51 @@ impl Default for Settings {
             present_view: "grid".into(),
             present_zoom: 1.0,
             media_as_list: false,
+            commands: Vec::new(),
+            tvs: Vec::new(),
+            files_folder: None,
         }
     }
 }
 
 impl Settings {
+    /// Points everything kept in the folder `from` to the same place in
+    /// `to`, where that is there: recent runs of show, playlists, what
+    /// actions open and play, and so on.
+    pub fn move_paths(&mut self, from: &Path, to: &Path) {
+        fn walk(value: &mut serde_json::Value, from: &Path, to: &Path) {
+            use serde_json::Value;
+            match value {
+                Value::String(text) => {
+                    let there = Path::new(text.as_str())
+                        .strip_prefix(from)
+                        .map(|rest| {
+                            if rest.as_os_str().is_empty() {
+                                to.to_path_buf()
+                            } else {
+                                to.join(rest)
+                            }
+                        })
+                        .ok()
+                        .filter(|path| path.exists());
+                    if let Some(there) = there {
+                        *text = there.to_string_lossy().into_owned();
+                    }
+                }
+                Value::Array(list) => list.iter_mut().for_each(|v| walk(v, from, to)),
+                Value::Object(fields) => fields.values_mut().for_each(|v| walk(v, from, to)),
+                _ => {}
+            }
+        }
+        let Ok(mut value) = serde_json::to_value(&*self) else {
+            return;
+        };
+        walk(&mut value, from, to);
+        if let Ok(moved) = serde_json::from_value(value) {
+            *self = moved;
+        }
+    }
+
     /// Mix `index` after Main (0 is "Mix 2"), with defaults if not set yet.
     pub fn mix(&self, index: usize) -> MixSettings {
         self.mixes.get(index).cloned().unwrap_or_default()
@@ -831,5 +954,43 @@ mod tests {
         settings.add_recent(Path::new("/x/a.lucerna"));
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
+    }
+
+    #[test]
+    fn a_moved_folder_takes_what_is_in_it_along() {
+        let old = tempfile::tempdir().unwrap();
+        let new = tempfile::tempdir().unwrap();
+        std::fs::write(new.path().join("a.lucerna"), b"").unwrap();
+        let inside = old.path().join("a.lucerna");
+        let mut settings = Settings {
+            recent: vec![inside.clone(), old.path().join("gone.lucerna")],
+            media_folders: vec![old.path().into(), "/elsewhere".into()],
+            sequences: vec![SequenceSetting {
+                id: 1,
+                name: "Start".into(),
+                in_order: false,
+                steps: vec![StepSetting {
+                    kind: "open_show".into(),
+                    a: 0,
+                    b: 0,
+                    text: inside.to_string_lossy().into_owned(),
+                    value: String::new(),
+                }],
+                triggers: Vec::new(),
+                hidden: false,
+            }],
+            ..Settings::default()
+        };
+        settings.move_paths(old.path(), new.path());
+        let there = new.path().join("a.lucerna");
+        assert_eq!(
+            settings.recent,
+            [there.clone(), old.path().join("gone.lucerna")]
+        );
+        assert_eq!(
+            settings.media_folders,
+            [new.path().to_path_buf(), PathBuf::from("/elsewhere")]
+        );
+        assert_eq!(settings.sequences[0].steps[0].text, there.to_string_lossy());
     }
 }

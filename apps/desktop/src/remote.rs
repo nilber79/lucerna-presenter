@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task};
-use lucerna_core::{Command, Cursor, Step};
+use lucerna_core::{ALL_TVS, Command, Cursor, Step};
 use lucerna_remote::{Action, Extra, Lists, Server, StageTimer, Which};
 
 use crate::{
@@ -221,6 +221,16 @@ impl Remote {
                 .iter()
                 .map(|o| (o.id, o.name.clone()))
                 .collect(),
+            commands: settings
+                .commands
+                .iter()
+                .map(|c| (c.id, c.name.clone()))
+                .collect(),
+            tvs: settings
+                .tvs
+                .iter()
+                .map(|t| (t.id, t.name.clone()))
+                .collect(),
             looks: settings
                 .looks
                 .iter()
@@ -252,6 +262,12 @@ impl Remote {
                 })
                 .map(|(i, _)| *i),
         };
+        let tv = |which: &Which| {
+            id(which, &lists.tvs).or_else(|| {
+                matches!(which, Which::Name(n) if n.trim().eq_ignore_ascii_case("all"))
+                    .then_some(ALL_TVS)
+            })
+        };
         Some(match action {
             Action::RunAction(which) => Step::RunAction(id(which, &lists.actions)?),
             Action::StartTimer(which) => Step::StartTimer(id(which, &lists.timers)?),
@@ -274,6 +290,9 @@ impl Remote {
                     .collect();
                 Step::OutputOn(id(which, &outputs)?, *on)
             }
+            Action::SendCommand(which) => Step::SendCommand(id(which, &lists.commands)?),
+            Action::Tv(which, on) => Step::TvOn(tv(which)?, *on),
+            Action::TvInput(which, input) => Step::TvInput(tv(which)?, *input),
             Action::Mute(strip, on) => Step::Mute(strip.clone(), *on),
             Action::Fader(strip, db) => Step::SetFader(strip.clone(), *db),
             Action::ClearAll => Step::ClearAll,

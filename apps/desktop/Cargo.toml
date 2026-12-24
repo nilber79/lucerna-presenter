@@ -24,6 +24,7 @@ lucerna-media = { path = "../../crates/media" }
 lucerna-remote = { path = "../../crates/remote" }
 lucerna-import = { path = "../../crates/import" }
 lucerna-bible = { path = "../../crates/bible" }
+lucerna-control = { path = "../../crates/control" }
 lucerna-storage = { path = "../../crates/storage" }
 # QR codes for the browser access links (MIT).
 qrcodegen = "1.8"
@@ -38,6 +39,9 @@ jiff = "0.2"
 sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 anyhow = "1"
+# Brings back what threads that wait for the network found out; GPUI uses it
+# too (MIT/Apache-2.0).
+async-channel = "2"
 # Grapheme boundaries for the text box cursor (also used by GPUI).
 unicode-segmentation = "1"
 # Same major version as GPUI uses, so its image types match.

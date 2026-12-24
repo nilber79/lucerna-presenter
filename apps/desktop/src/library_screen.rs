@@ -36,8 +36,10 @@ pub(crate) enum Section {
     Overlays,
     Actions,
     Variables,
+    Commands,
     Usage,
     Shortcuts,
+    Files,
 }
 
 /// The sections of the Library and of Setup under their headings.
@@ -76,9 +78,10 @@ const SETUP: Groups = &[
             Section::Messages,
             Section::Actions,
             Section::Variables,
+            Section::Commands,
         ],
     ),
-    ("Lucerna", &[Section::Shortcuts]),
+    ("Lucerna", &[Section::Shortcuts, Section::Files]),
 ];
 
 impl Section {
@@ -108,8 +111,10 @@ impl Section {
             Section::Overlays => "Overlays",
             Section::Actions => "Actions",
             Section::Variables => "Variables",
+            Section::Commands => "Commands",
             Section::Usage => "Song usage",
             Section::Shortcuts => "Shortcuts",
+            Section::Files => "Files",
         }
     }
 
@@ -129,8 +134,10 @@ impl Section {
             Section::Overlays => "layers",
             Section::Actions => "zap",
             Section::Variables => "variable",
+            Section::Commands => "send",
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
+            Section::Files => "folder",
         }
     }
 }
@@ -287,6 +294,12 @@ impl OperatorWindow {
     pub(crate) fn go_to(&mut self, section: Section, cx: &mut Context<Self>) {
         self.screen = section.screen();
         self.ui.section = section;
+        if self.ui.files_work != Some(crate::files_page::Work::Copying) {
+            self.ui.files_work = None;
+        }
+        if section == Section::Commands {
+            self.equipment.update(cx, |e, cx| e.find_midi(cx));
+        }
         self.ui.popover = None;
         self.ui.scripture = None;
         self.ui.picked_id = None;
@@ -346,6 +359,8 @@ impl OperatorWindow {
             Section::Overlays => self.overlays_section(cx).into_any_element(),
             Section::Actions => self.actions_section(cx).into_any_element(),
             Section::Variables => self.variables_section(cx).into_any_element(),
+            Section::Commands => self.commands_section(cx).into_any_element(),
+            Section::Files => self.files_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
         };
@@ -421,7 +436,9 @@ impl OperatorWindow {
             Section::Calendar => settings.events.len(),
             Section::Presentations => document.library().len(),
             Section::Bibles => crate::scripture::list(cx).len(),
-            Section::Media | Section::Usage | Section::Shortcuts => return None,
+            Section::Media | Section::Usage | Section::Shortcuts | Section::Files => {
+                return None;
+            }
             Section::Playlists => settings.playlists.len(),
             Section::Templates | Section::Verses => {
                 document.templates().len() + settings.overlays.len() + crate::layouts::all(cx).len()
@@ -432,6 +449,7 @@ impl OperatorWindow {
             Section::Overlays => settings.overlays.len(),
             Section::Actions => self.sequences.read(cx).list().len(),
             Section::Variables => settings.variables.len(),
+            Section::Commands => settings.commands.len(),
         })
     }
 
@@ -462,7 +480,7 @@ impl OperatorWindow {
         let pills = pills.children(self.tag_filter(tags, cx));
         let head = page(
             "Runs of show",
-            "Every run of show in Documents, Lucerna Presenter, and others you opened. \
+            "Every run of show in your Lucerna folder (Setup, Files), and others you opened. \
              Double-click one to open it.",
         )
         .child(search_box(&self.show_search))

@@ -10,6 +10,9 @@
 //!
 //! Core keeps the order and the waiting; the app carries out the steps.
 
+/// Every TV and projector, in place of an id.
+pub const ALL_TVS: u32 = u32::MAX;
+
 /// One step of a sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -93,6 +96,13 @@ pub enum Step {
     OutputOn(u32, bool),
     /// Put the outputs in a saved look (by id).
     UseLook(u32),
+    /// Send a command (by id) to other equipment.
+    SendCommand(u32),
+    /// Turn a TV or projector (by id, or [`ALL_TVS`]) on or off.
+    TvOn(u32, bool),
+    /// Put a TV or projector (by id, or [`ALL_TVS`]) on an HDMI input, from
+    /// 1.
+    TvInput(u32, u8),
     /// Run another action (by id).
     RunAction(u32),
     /// Set a variable (name, value).

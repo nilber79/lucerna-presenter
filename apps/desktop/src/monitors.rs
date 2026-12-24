@@ -95,6 +95,21 @@ impl OperatorWindow {
             .collect()
     }
 
+    /// The outputs with a picture in the operator view.
+    pub(crate) fn pictured_outputs(
+        &self,
+        outputs: &[OutputInfo],
+        cx: &Context<Self>,
+    ) -> Vec<crate::outputs::OutputId> {
+        self.view_boxes(outputs, cx)
+            .into_iter()
+            .filter_map(|b| match b.source {
+                Source::Output(id) => Some(id),
+                Source::Next => None,
+            })
+            .collect()
+    }
+
     fn set_boxes(&mut self, boxes: Vec<ViewBox>, cx: &mut Context<Self>) {
         let keys = boxes.into_iter().map(ViewBox::key).collect();
         self.settings
@@ -255,19 +270,14 @@ impl OperatorWindow {
             Source::Output(id) => outputs.iter().find(|o| o.id == id),
             Source::Next => None,
         };
-        let (name, state, frame, canvas) = match view.source {
+        let (name, frame, canvas) = match view.source {
             Source::Output(_) => {
-                let state = match output.map(|o| &o.status) {
-                    Some(Status::Live(_)) => "",
-                    Some(Status::Opening) => "Opening",
-                    Some(Status::Lost) => "Display lost",
-                    _ => "Off",
-                };
-                let live = state.is_empty() && snapshot.shows_slide();
+                let live = output
+                    .is_some_and(|o| matches!(o.status, Status::Live(_)) && o.shows_slides(cx))
+                    && snapshot.shows_slide();
                 (
                     output.map(|o| o.name.clone()).unwrap_or_default(),
-                    state,
-                    if live && output.is_some_and(|o| o.shows_slides(cx)) {
+                    if live {
                         theme::warm_gold()
                     } else {
                         theme::line_strong()
@@ -277,11 +287,11 @@ impl OperatorWindow {
             }
             Source::Next => (
                 "Next slide".to_string(),
-                "",
                 theme::line_strong(),
                 self.next_canvas(area, cx),
             ),
         };
+        let switch = output.map(|o| self.output_switch(o, cx));
         let arranging = self.ui.arranging;
         let ghost = name.clone();
         let mut card = div()
@@ -304,9 +314,10 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .min_h(px(24.0))
                     .text_size(px(12.0))
                     .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(div().text_color(theme::mist()).child(state)),
+                    .children(switch),
             );
         if arranging {
             card = card

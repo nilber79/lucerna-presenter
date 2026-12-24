@@ -11,3 +11,8 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Outputs: a code to scan for the phone remote and the stage screen. The remote's brings the PIN along.
 - Bible verses fill the stage screen.
 - The Bible box stays open while you use the outputs.
+- Present: turn an output on or off under its preview. The top bar lists the outputs without one.
+- Present: the Mixer opens from the button and every meter, and sets where each source plays under Output To.
+- Setup, Commands: send web requests, OSC, MIDI or network text from the top bar, an action or the calendar.
+- Outputs: turn TVs and projectors on and off and set their input (LG, Sony Bravia, Roku, PJLink, or your own commands).
+- Setup, Files: choose the folder Lucerna keeps your files in.

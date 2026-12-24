@@ -254,6 +254,22 @@ impl OperatorWindow {
         );
         out.extend(
             settings
+                .commands
+                .iter()
+                .filter(|c| fits(&c.name))
+                .take(EACH)
+                .map(|c| {
+                    step(
+                        "Commands",
+                        "send",
+                        c.name.clone(),
+                        "Send",
+                        Step::SendCommand(c.id),
+                    )
+                }),
+        );
+        out.extend(
+            settings
                 .looks
                 .iter()
                 .filter(|l| fits(&l.name))

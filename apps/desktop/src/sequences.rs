@@ -13,6 +13,7 @@ use lucerna_storage::settings::{EventSetting, SequenceSetting, StepSetting, Trig
 
 use crate::{
     document::Document,
+    equipment::Equipment,
     live::Live,
     media::Media,
     music::Music,
@@ -33,6 +34,7 @@ pub struct Doers {
     pub music: Entity<Music>,
     pub outputs: Entity<Outputs>,
     pub document: Entity<Document>,
+    pub equipment: Entity<Equipment>,
 }
 
 /// All sequences and the ones running.
@@ -44,6 +46,7 @@ pub struct Sequences {
     music: Entity<Music>,
     outputs: Entity<Outputs>,
     document: Entity<Document>,
+    equipment: Entity<Equipment>,
     list: Vec<Sequence>,
     runs: HashMap<u32, SequenceRun>,
     /// What came of each sequence's last run or step, to show beside it.
@@ -74,6 +77,7 @@ impl Sequences {
             music,
             outputs,
             document,
+            equipment,
         } = parts;
         let list = settings
             .read(cx)
@@ -106,6 +110,7 @@ impl Sequences {
             music,
             outputs,
             document,
+            equipment,
             list,
             runs: HashMap::new(),
             outcomes: HashMap::new(),
@@ -122,6 +127,14 @@ impl Sequences {
 
     fn now_ms(&self) -> i64 {
         self.clock.elapsed().as_millis() as i64
+    }
+
+    /// Reads the sequences from the settings again, after something else
+    /// changed them there.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx).get();
+        self.list = settings.sequences.iter().map(from_setting).collect();
+        cx.notify();
     }
 
     /// The sequences.
@@ -446,6 +459,15 @@ impl Sequences {
                     None => return Some("That look was deleted".into()),
                 }
             }
+            Step::SendCommand(id) => {
+                return self.equipment.update(cx, |e, cx| e.send(id, cx));
+            }
+            Step::TvOn(id, on) => {
+                return self.equipment.update(cx, |e, cx| e.turn(id, on, cx));
+            }
+            Step::TvInput(id, hdmi) => {
+                return self.equipment.update(cx, |e, cx| e.set_input(id, hdmi, cx));
+            }
             Step::RunAction(id) => {
                 // An action running itself, or two running each other,
                 // would never stop: one that is running isn't started again.
@@ -731,6 +753,9 @@ pub(crate) fn to_step_setting(s: &Step) -> StepSetting {
         Step::HideOverlays => step("hide_overlays", 0, 0, ""),
         Step::OutputOn(id, on) => step("output_on", u64::from(*id), u64::from(*on), ""),
         Step::UseLook(id) => step("use_look", u64::from(*id), 0, ""),
+        Step::SendCommand(id) => step("send_command", u64::from(*id), 0, ""),
+        Step::TvOn(id, on) => step("tv_on", u64::from(*id), u64::from(*on), ""),
+        Step::TvInput(id, hdmi) => step("tv_input", u64::from(*id), u64::from(*hdmi), ""),
         Step::RunAction(id) => step("run_action", u64::from(*id), 0, ""),
         Step::Next => step("next", 0, 0, ""),
         Step::ClearSlide => step("clear_slide", 0, 0, ""),
@@ -810,6 +835,9 @@ pub(crate) fn to_step(s: &StepSetting) -> Option<Step> {
         "overlay_on" => Step::OverlayOn(s.a as u32, s.b != 0),
         "hide_overlays" => Step::HideOverlays,
         "output_on" => Step::OutputOn(s.a as u32, s.b != 0),
+        "send_command" => Step::SendCommand(s.a as u32),
+        "tv_on" => Step::TvOn(s.a as u32, s.b != 0),
+        "tv_input" => Step::TvInput(s.a as u32, s.b as u8),
         "use_look" => Step::UseLook(s.a as u32),
         "run_action" => Step::RunAction(s.a as u32),
         "next" => Step::Next,
@@ -887,6 +915,9 @@ mod tests {
                 Step::Mute("main".into(), true),
                 Step::PlayPlaylist(3),
                 Step::OutputOn(2, true),
+                Step::SendCommand(5),
+                Step::TvOn(lucerna_core::ALL_TVS, true),
+                Step::TvInput(2, 3),
             ],
             triggers: vec![Trigger::TimerEnds(7), Trigger::AppStarts],
         };

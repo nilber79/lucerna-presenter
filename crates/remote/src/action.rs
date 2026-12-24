@@ -66,6 +66,12 @@ pub enum Action {
     UseLook(Which),
     /// Turn an output on or off.
     Output(Which, bool),
+    /// Send a command to other equipment.
+    SendCommand(Which),
+    /// Turn a TV or projector on or off.
+    Tv(Which, bool),
+    /// Put a TV or projector on an HDMI input, from 1.
+    TvInput(Which, u8),
     /// Mute a strip ("video", "music", "web" or "main"), or not.
     Mute(String, bool),
     /// Set a strip's fader, in dB; -60 is silent.
@@ -79,11 +85,12 @@ fn values_of(action: &str) -> &'static [&'static str] {
         "black" => &["on"],
         "set_variable" => &["name", "value"],
         "show_passage" => &["reference"],
-        "timer_on_screen" | "output" | "overlay" => &["which", "on"],
+        "timer_on_screen" | "output" | "overlay" | "tv" => &["which", "on"],
+        "tv_input" => &["which", "input"],
         "mute" => &["strip", "on"],
         "fader" => &["strip", "db"],
         "run_action" | "start_timer" | "pause_timer" | "reset_timer" | "play_playlist"
-        | "show_message" | "use_look" => &["which"],
+        | "show_message" | "use_look" | "send_command" => &["which"],
         _ => &[],
     }
 }
@@ -211,6 +218,9 @@ impl Action {
             "hide_overlays" => Action::HideOverlays,
             "use_look" => Action::UseLook(which()?),
             "output" => Action::Output(which()?, on("on")?),
+            "send_command" => Action::SendCommand(which()?),
+            "tv" => Action::Tv(which()?, on("on")?),
+            "tv_input" => Action::TvInput(which()?, number("input")?.clamp(1.0, 9.0) as u8),
             "mute" => Action::Mute(strip(&text("strip")?)?, on("on")?),
             "fader" => Action::Fader(
                 strip(&text("strip")?)?,
@@ -293,6 +303,10 @@ mod tests {
         assert_eq!(
             Action::from_osc("/lucerna/fader", vec![json!("Music"), json!(-12.4)]),
             Ok(Action::Fader("music".into(), -12))
+        );
+        assert_eq!(
+            Action::from_osc("/lucerna/tv/input", vec![json!("Left"), json!(2)]),
+            Ok(Action::TvInput(Which::Name("Left".into()), 2))
         );
         assert!(Action::from_osc("/other/next", vec![]).is_err());
     }

@@ -15,7 +15,10 @@ use crate::{
     run_list::Ghost,
     theme,
     timers::time_of_day,
-    ui::{Field, choice, detail, heading, icon_button, pill, push_button, stepper, switch},
+    ui::{
+        CommandPart, Field, TvPart, choice, detail, heading, icon_button, pill, push_button,
+        stepper, switch,
+    },
 };
 
 /// A playlist item being dragged to a new place.
@@ -1033,6 +1036,37 @@ impl OperatorWindow {
             }
             Field::VariableValue(name) => {
                 crate::variables::set(&self.live, &self.settings, &name, &text, cx)
+            }
+            Field::CommandName(id) => {
+                if !text.is_empty() {
+                    self.change_command(id, |c| c.name = text, cx);
+                }
+            }
+            Field::CommandText(id, part) => self.change_command(
+                id,
+                |c| match part {
+                    CommandPart::Address => c.address = text,
+                    CommandPart::Extra => c.extra = text,
+                    CommandPart::Text => c.text = text,
+                },
+                cx,
+            ),
+            Field::TvName(id) => {
+                if !text.is_empty() {
+                    self.change_tv(id, |t| t.name = text, cx);
+                }
+            }
+            Field::TvText(id, part) => {
+                self.change_tv(
+                    id,
+                    |t| match part {
+                        TvPart::Address => t.address = text,
+                        TvPart::Mac => t.mac = text,
+                        TvPart::Code => t.code = text,
+                    },
+                    cx,
+                );
+                self.equipment.update(cx, |e, cx| e.changed(id, cx));
             }
             Field::OverlayName(id) => self.rename_overlay(id, text.trim(), cx),
             Field::MessageName(id) => {

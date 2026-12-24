@@ -211,7 +211,6 @@ impl OperatorWindow {
         listed: &Option<Vec<AudioDevice>>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let number = channel.number();
         let (volume, muted) = channel.level(settings);
         let title = match channel {
             Channel::Source(_) => channel.name(settings).into_any_element(),
@@ -269,38 +268,7 @@ impl OperatorWindow {
 
         match channel {
             Channel::Source(kind) => {
-                let level = match kind {
-                    SourceKind::Video => &settings.strips.video,
-                    SourceKind::Audio => &settings.strips.audio,
-                    SourceKind::Web => &settings.strips.web,
-                };
-                let mut sends = div().flex().flex_wrap().gap_1();
-                for index in (0..MIXES).filter(|index| settings.mix_on(*index)) {
-                    let on = level.sends_to(index);
-                    let mix = settings.mix_name(index);
-                    sends = sends.child(
-                        desk_button(
-                            ElementId::Name(format!("send-{number}-{index}").into()),
-                            mix.clone(),
-                            on,
-                            &if on {
-                                format!("{} plays in {mix}. Click to take it out.", kind.label())
-                            } else {
-                                format!("{} isn't in {mix}. Click to add it.", kind.label())
-                            },
-                            self.on_settings(move |s| {
-                                let strip = match kind {
-                                    SourceKind::Video => &mut s.strips.video,
-                                    SourceKind::Audio => &mut s.strips.audio,
-                                    SourceKind::Web => &mut s.strips.web,
-                                };
-                                strip.set_send(index, !on);
-                            }),
-                        )
-                        .w(px((STRIP_WIDTH - 22.0) / 2.0)),
-                    );
-                }
-                strip = strip.child(small_label("Plays in")).child(sends.w_full());
+                strip = strip.child(self.sends(kind, STRIP_WIDTH - 18.0, settings));
             }
             Channel::Mix(index) => {
                 strip = strip.child(self.pair_button(index, settings, listed, cx));
@@ -875,12 +843,59 @@ fn meter(peak: Option<f64>) -> Div {
 }
 
 impl OperatorWindow {
-    /// A strip without its routing: name, meter, fader, level and mute.
+    /// Which mixes a source goes to, one button each.
+    fn sends(&self, kind: SourceKind, width: f32, settings: &Settings) -> Div {
+        let level = match kind {
+            SourceKind::Video => &settings.strips.video,
+            SourceKind::Audio => &settings.strips.audio,
+            SourceKind::Web => &settings.strips.web,
+        };
+        let number = Channel::Source(kind).number();
+        let mut row = div().w(px(width)).flex().flex_wrap().gap_1();
+        for index in (0..MIXES).filter(|index| settings.mix_on(*index)) {
+            let on = level.sends_to(index);
+            let mix = settings.mix_name(index);
+            row = row.child(
+                desk_button(
+                    ElementId::Name(format!("send-{number}-{index}").into()),
+                    mix.clone(),
+                    on,
+                    &if on {
+                        format!("{} goes to {mix}. Click to take it out.", kind.label())
+                    } else {
+                        format!("{} doesn't go to {mix}. Click to add it.", kind.label())
+                    },
+                    self.on_settings(move |s| {
+                        let strip = match kind {
+                            SourceKind::Video => &mut s.strips.video,
+                            SourceKind::Audio => &mut s.strips.audio,
+                            SourceKind::Web => &mut s.strips.web,
+                        };
+                        strip.set_send(index, !on);
+                    }),
+                )
+                .w(px((width - 4.0) / 2.0)),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .child(small_label("Output To"))
+            .child(row)
+    }
+
+    /// A strip as the Mixer in Present shows it: a source with where it goes,
+    /// a mix without its device.
     fn small_strip(&self, channel: Channel, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
         let (volume, muted) = channel.level(&settings);
         div()
-            .w(px(92.0))
+            .w(px(match channel {
+                Channel::Source(_) => 132.0,
+                Channel::Mix(_) => 92.0,
+            }))
             .flex_none()
             .p_2()
             .flex()
@@ -901,21 +916,10 @@ impl OperatorWindow {
             )
             .child(self.fader_zone(channel, volume, muted, cx))
             .child(self.mute_button(channel, &settings, muted))
-    }
-
-    /// One strip's fader, over its meter at the bottom of Present.
-    pub(crate) fn fader_popover(&self, channel: Channel, cx: &mut Context<Self>) -> Div {
-        // Meters sit in a row from the right: the speaker button, then one
-        // meter each.
-        let from_right = 3usize.saturating_sub(match channel {
-            Channel::Source(kind) => SourceKind::ALL.iter().position(|k| *k == kind).unwrap_or(0),
-            Channel::Mix(_) => 3,
-        });
-        float()
-            .bottom(px(58.0))
-            .right(px(62.0 + from_right as f32 * crate::present::METER_STEP))
-            .p_2()
-            .child(self.small_strip(channel, cx))
+            .children(match channel {
+                Channel::Source(kind) => Some(self.sends(kind, 114.0, &settings)),
+                Channel::Mix(_) => None,
+            })
     }
 
     /// Every strip in small, as on the Sound screen.

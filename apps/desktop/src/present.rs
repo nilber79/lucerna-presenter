@@ -343,6 +343,7 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get().clone();
         let message = self.document.read(cx).message().map(str::to_string);
         let mut meters = div().flex().flex_none().items_center();
+        let open = self.ui.popover == Some(Popover::Mixer);
         for channel in SourceKind::ALL
             .into_iter()
             .map(Channel::Source)
@@ -350,7 +351,6 @@ impl OperatorWindow {
         {
             let peak = mixer.as_ref().and_then(|x| x.peak(channel.meter()));
             let muted = channel.level(&settings).1;
-            let open = self.ui.popover == Some(Popover::Fader(channel));
             meters = meters.child(
                 div()
                     .id(ElementId::Name(
@@ -364,10 +364,10 @@ impl OperatorWindow {
                     .cursor_pointer()
                     .when(open, |d| d.bg(theme::selected()))
                     .hover(|s| s.bg(theme::line()))
-                    .tooltip(|_, cx| tooltip_view("Click for its fader".into(), cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_popover(Popover::Fader(channel), cx)
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Mixer".into(), cx))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_popover(Popover::Mixer, cx)),
+                    )
                     .child(
                         div()
                             .flex()
@@ -416,7 +416,7 @@ impl OperatorWindow {
                 icon_button(
                     "open-mixer",
                     "volume-2",
-                    "Small mixer",
+                    "Mixer",
                     self.ui.popover == Some(Popover::Mixer),
                     true,
                 )

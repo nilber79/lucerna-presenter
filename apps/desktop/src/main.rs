@@ -11,13 +11,16 @@ mod arrange;
 mod background_bar;
 mod calendar;
 mod calendar_page;
+mod commands_page;
 mod crash;
 mod demo;
 mod design_pages;
 mod designer;
 mod docks;
 mod document;
+mod equipment;
 mod file_actions;
+mod files_page;
 mod folders;
 mod fonts;
 mod icons;
@@ -64,6 +67,7 @@ mod sound_screen;
 mod text_edit;
 mod theme;
 mod timers;
+mod tvs_part;
 mod ui;
 mod updates;
 mod usage;
@@ -135,8 +139,9 @@ fn main() -> std::process::ExitCode {
             }
             cx.set_quit_mode(QuitMode::Explicit);
 
-            layouts::load(cx);
             let settings = cx.new(|_| AppSettings::load());
+            folders::keep_in(settings.read(cx).get().files_folder.clone());
+            layouts::load(cx);
             overlays::load(&settings, cx);
             scripture::start(&settings, cx);
             let presentation = demo::presentation();
@@ -158,6 +163,9 @@ fn main() -> std::process::ExitCode {
             });
             let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
             variables::follow_music(&music, &live, &settings, cx);
+            let equipment = cx.new(|cx| {
+                equipment::Equipment::new(live.clone(), settings.clone(), document.clone(), cx)
+            });
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -168,6 +176,7 @@ fn main() -> std::process::ExitCode {
                         music: music.clone(),
                         outputs: outputs.clone(),
                         document: document.clone(),
+                        equipment: equipment.clone(),
                     },
                     cx,
                 )
@@ -258,6 +267,7 @@ fn main() -> std::process::ExitCode {
                             remote,
                             timers,
                             sequences,
+                            equipment,
                             music,
                             usage,
                             updates,

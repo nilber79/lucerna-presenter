@@ -12,7 +12,6 @@ use crate::{
     library_screen::Section,
     operator::OperatorWindow,
     present::tooltip_view,
-    sound_screen::Channel,
     text_edit::{EditorEvent, TextEditor},
     theme,
 };
@@ -30,9 +29,7 @@ type BibleHits = (
 pub(crate) enum Popover {
     /// The run-of-show switcher.
     Switcher,
-    /// One strip's fader.
-    Fader(Channel),
-    /// The small mixer.
+    /// The mixer over Present.
     Mixer,
     /// What to add to the run of show.
     AddRow,
@@ -46,6 +43,8 @@ pub(crate) enum Popover {
     Search,
     /// The outputs, when the top bar has no room for them.
     Outputs,
+    /// TVs, projectors and commands.
+    Equipment,
     /// The code for phones to scan: the remote, or else the stage screen.
     Code(bool),
 }
@@ -95,6 +94,12 @@ pub(crate) enum Field {
     SongInfo(std::path::PathBuf, String),
     /// A detail to add to every song.
     NewSongDetail,
+    /// A command's name, and its texts.
+    CommandName(u32),
+    CommandText(u32, CommandPart),
+    /// A TV's name, and its address and codes.
+    TvName(u32),
+    TvText(u32, TvPart),
     /// A step's words, by action and step.
     StepText(u32, usize),
     /// A calendar event's name, time and first day.
@@ -126,6 +131,22 @@ pub(crate) enum Field {
     ArrangementName,
 }
 
+/// What is typed for a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommandPart {
+    Address,
+    Extra,
+    Text,
+}
+
+/// What is typed for a TV.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TvPart {
+    Address,
+    Mac,
+    Code,
+}
+
 /// What the interface remembers that isn't the show.
 #[derive(Default)]
 pub(crate) struct UiState {
@@ -144,6 +165,8 @@ pub(crate) struct UiState {
     /// The part of a zoom step the wheel has turned so far.
     pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
+    /// How far the Outputs screen is scrolled.
+    pub(crate) outputs_scroll: gpui::ScrollHandle,
     pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
@@ -189,6 +212,8 @@ pub(crate) struct UiState {
     /// What the next keys pressed shall do, and what came of the last.
     pub(crate) keys_for: Option<String>,
     pub(crate) keys_note: Option<String>,
+    /// The files being copied to another folder, or what came of it.
+    pub(crate) files_work: Option<crate::files_page::Work>,
     /// How far back the usage page looks, and whether at more than songs.
     pub(crate) usage_back: crate::usage::Back,
     pub(crate) usage_all: bool,
@@ -663,9 +688,9 @@ impl OperatorWindow {
     pub(crate) fn popover_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let content = match self.ui.popover.as_ref()? {
             Popover::Switcher => self.switcher(cx),
-            Popover::Fader(channel) => self.fader_popover(*channel, cx),
             Popover::Mixer => self.mixer_popover(cx),
             Popover::Outputs => self.outputs_popover(cx),
+            Popover::Equipment => self.equipment_popover(cx),
             Popover::Code(remote) => self.code_popover(*remote, cx),
             Popover::AddRow => self.add_row_menu(cx),
             Popover::Playlists => self.playlists_popover(cx),

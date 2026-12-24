@@ -19,10 +19,20 @@ use crate::{
 };
 
 /// Height of the top bar.
-const BAR_HEIGHT: f32 = 52.0;
+pub(crate) const BAR_HEIGHT: f32 = 52.0;
 
 /// Width of the run-of-show switcher in a narrow and in a wide window.
 const SWITCHER: (f32, f32) = (150.0, 236.0);
+
+/// The light of an output: gold while it is on.
+fn light(on: bool) -> Div {
+    div()
+        .size(px(8.0))
+        .flex_none()
+        .rounded_full()
+        .when(on, |d| d.bg(theme::warm_gold()))
+        .when(!on, |d| d.border_1().border_color(theme::mist()))
+}
 
 impl OperatorWindow {
     /// Whether the window has room for everything in the top bar.
@@ -30,12 +40,10 @@ impl OperatorWindow {
         f32::from(self.viewport.width) >= 1240.0
     }
 
-    /// An output's name with a light: a click turns it on or off.
-    fn output_pill(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id = output.id;
-        let name = output.name.clone();
-        let has_display = output.target.is_some();
-        let tip = match (&output.status, has_display) {
+    /// What a click on an output's switch does, in words.
+    fn output_tip(&self, output: &OutputInfo, cx: &Context<Self>) -> String {
+        let name = &output.name;
+        match (&output.status, output.target.is_some()) {
             (_, false) => format!(
                 "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
                 crate::layouts::find(&output.layout, cx).name.to_lowercase()
@@ -44,15 +52,93 @@ impl OperatorWindow {
                 format!("Click to turn {name} on. Right-click for output settings.")
             }
             _ => format!("Click to turn {name} off. Right-click for output settings."),
+        }
+    }
+
+    /// Makes `button` turn an output on or off, or choose its display if it
+    /// has none. A right-click opens its settings.
+    fn switches_output(
+        &self,
+        button: Stateful<Div>,
+        output: &OutputInfo,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = output.id;
+        let has_display = output.target.is_some();
+        let tip = self.output_tip(output, cx);
+        let settings = |this: &mut Self, cx: &mut Context<Self>| {
+            this.screen = Screen::Outputs;
+            this.ui.popover = None;
+            cx.notify();
         };
+        button
+            .cursor_pointer()
+            .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if has_display {
+                    this.outputs.update(cx, |o, cx| o.toggle(id, cx));
+                    cx.notify();
+                } else {
+                    settings(this, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| settings(this, cx)),
+            )
+    }
+
+    /// The switch of an output under its picture in Present.
+    pub(crate) fn output_switch(
+        &self,
+        output: &OutputInfo,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (on, text) = match output.status {
+            _ if output.target.is_none() => (false, "No display"),
+            Status::Off => (false, "Off"),
+            Status::Opening => (false, "Opening"),
+            Status::Live(_) => (true, "On"),
+            Status::Lost => (false, "Display lost"),
+        };
+        let button = div()
+            .id(ElementId::Name(format!("switch-{}", output.id).into()))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .px_2()
+            .py(px(2.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if on {
+                theme::warm_gold()
+            } else {
+                theme::line_strong()
+            })
+            .text_color(if on {
+                theme::soft_white()
+            } else {
+                theme::mist()
+            })
+            .hover(|s| s.border_color(theme::mist()))
+            .child(light(on))
+            .child(text);
+        self.switches_output(button, output, cx)
+    }
+
+    /// An output's name with a light: a click turns it on or off.
+    fn output_pill(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Stateful<Div> {
+        let name = output.name.clone();
         let (on, text) = match output.status {
             Status::Off => (false, name),
             Status::Opening => (false, format!("{name} opening")),
             Status::Live(_) => (true, name),
             Status::Lost => (false, format!("{name} lost")),
         };
-        div()
-            .id(ElementId::Name(format!("pill-{id}").into()))
+        let button = div()
+            .id(ElementId::Name(format!("pill-{}", output.id).into()))
             .flex()
             .flex_none()
             .items_center()
@@ -66,39 +152,26 @@ impl OperatorWindow {
             } else {
                 theme::line_strong()
             })
-            .cursor_pointer()
             .text_size(px(12.0))
             .text_color(if on {
                 theme::soft_white()
             } else {
                 theme::mist()
             })
-            .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if has_display {
-                    this.outputs.update(cx, |o, cx| o.toggle(id, cx));
-                } else {
-                    this.screen = Screen::Outputs;
-                    this.ui.popover = None;
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, _, _, cx| {
-                    this.screen = Screen::Outputs;
-                    this.ui.popover = None;
-                    cx.notify();
-                }),
-            )
-            .child(
-                div()
-                    .size(px(8.0))
-                    .rounded_full()
-                    .when(on, |d| d.bg(theme::warm_gold()))
-                    .when(!on, |d| d.border_1().border_color(theme::mist())),
-            )
-            .child(text)
+            .child(light(on))
+            .child(text);
+        self.switches_output(button, output, cx)
+    }
+
+    /// The outputs the top bar lists: all of them, but in Present only those
+    /// without a picture there, which has its own switch.
+    fn bar_outputs(&self, cx: &Context<Self>) -> Vec<OutputInfo> {
+        let mut outputs = self.outputs.read(cx).list();
+        if self.screen == Screen::Present {
+            let shown = self.pictured_outputs(&outputs, cx);
+            outputs.retain(|o| !shown.contains(&o.id));
+        }
+        outputs
     }
 
     /// Turns every output that has a display on, or all of them off when
@@ -142,7 +215,7 @@ impl OperatorWindow {
 
     /// The outputs, when the top bar has no room for them.
     pub(crate) fn outputs_popover(&self, cx: &mut Context<Self>) -> Div {
-        let outputs = self.outputs.read(cx).list();
+        let outputs = self.bar_outputs(cx);
         let mut list = float()
             .top(px(BAR_HEIGHT))
             .right(px(12.0))
@@ -250,7 +323,7 @@ impl OperatorWindow {
             );
         }
 
-        let outputs = self.outputs.read(cx).list();
+        let outputs = self.bar_outputs(cx);
         // Room for the logo, the tabs, the search, the clock and the gaps.
         let width = f32::from(self.viewport.width);
         let rest = 660.0
@@ -259,6 +332,7 @@ impl OperatorWindow {
             } else {
                 SWITCHER.0
             };
+        let rest = rest + if self.has_equipment(cx) { 46.0 } else { 0.0 };
         let wanted: f32 = outputs
             .iter()
             .map(|o| 52.0 + 7.0 * o.name.chars().count() as f32)
@@ -344,6 +418,7 @@ impl OperatorWindow {
                     .text_color(state_color)
                     .child(state)
             }))
+            .children(self.equipment_button(cx))
             .children(self.all_outputs_button(cx))
             .child(pills)
             .child(

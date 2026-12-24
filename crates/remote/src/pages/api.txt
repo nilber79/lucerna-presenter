@@ -72,6 +72,9 @@ ACTIONS
   hide_overlays
   use_look           which
   output             which, on
+  send_command       which                a command made in Setup
+  tv                 which, on            a TV or projector, or "all"
+  tv_input           which, input         the HDMI input, from 1
   mute               strip, on            strip: video, music, web or main
   fader              strip, db            -60 (silent) to 10
 

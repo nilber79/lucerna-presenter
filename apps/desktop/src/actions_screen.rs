@@ -2,7 +2,7 @@
 //! or by themselves at a time or when something ends.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
-use lucerna_core::{Sequence, Step, Trigger, may_run_alone};
+use lucerna_core::{ALL_TVS, Sequence, Step, Trigger, may_run_alone};
 
 use crate::{
     arrange::Arranged,
@@ -37,7 +37,7 @@ const STRIPS: [(&str, &str); 4] = [
 ];
 
 /// Everything a step can do, in groups.
-fn catalog() -> [(&'static str, Vec<Offer>); 6] {
+fn catalog() -> [(&'static str, Vec<Offer>); 7] {
     let offer = |name, icon, step| Offer { name, icon, step };
     [
         (
@@ -147,6 +147,14 @@ fn catalog() -> [(&'static str, Vec<Offer>); 6] {
             ],
         ),
         (
+            "Equipment",
+            vec![
+                offer("Send a command", "send", Step::SendCommand(0)),
+                offer("Turn a TV on or off", "tv", Step::TvOn(0, true)),
+                offer("Set a TV\u{2019}s input", "tv", Step::TvInput(0, 1)),
+            ],
+        ),
+        (
             "Other",
             vec![
                 offer("Wait", "clock", Step::Wait(5)),
@@ -203,6 +211,9 @@ pub(crate) fn event_steps() -> Vec<(&'static str, Step)> {
         ("Show a message", Step::ShowMessage(0)),
         ("Use a look", Step::UseLook(0)),
         ("Turn an output on or off", Step::OutputOn(0, true)),
+        ("Turn a TV on or off", Step::TvOn(0, true)),
+        ("Set a TV\u{2019}s input", Step::TvInput(0, 1)),
+        ("Send a command", Step::SendCommand(0)),
         ("Fade out the music", Step::StopMusic),
         ("Clear everything", Step::ClearAll),
     ]
@@ -250,6 +261,17 @@ impl OperatorWindow {
                     .iter()
                     .find(|l| l.id == *id)
                     .map(|l| l.name.clone()),
+                Step::SendCommand(id) => settings
+                    .commands
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map(|c| c.name.clone()),
+                Step::TvOn(ALL_TVS, _) | Step::TvInput(ALL_TVS, _) => Some("all TVs".into()),
+                Step::TvOn(id, _) | Step::TvInput(id, _) => settings
+                    .tvs
+                    .iter()
+                    .find(|t| t.id == *id)
+                    .map(|t| t.name.clone()),
                 Step::RunAction(id) => self
                     .sequences
                     .read(cx)
@@ -326,6 +348,10 @@ impl OperatorWindow {
             Step::OutputOn(_, true) => format!("Turn {name} on"),
             Step::OutputOn(_, false) => format!("Turn {name} off"),
             Step::UseLook(_) => format!("Use the look {name}"),
+            Step::SendCommand(_) => format!("Send {name}"),
+            Step::TvOn(_, true) => format!("Turn {name} on"),
+            Step::TvOn(_, false) => format!("Turn {name} off"),
+            Step::TvInput(_, hdmi) => format!("Put {name} on HDMI {hdmi}"),
             Step::RunAction(_) => format!("Run {name}"),
             Step::SetVariable(_, value) => format!("Set {{{name}}} to \u{201c}{value}\u{201d}"),
             Step::Wait(1) => "Wait 1 second".into(),
@@ -466,6 +492,24 @@ impl OperatorWindow {
                 .iter()
                 .map(|l| pick(l.name.clone(), Step::UseLook(l.id)))
                 .collect(),
+            Step::SendCommand(_) => settings
+                .commands
+                .iter()
+                .map(|c| pick(c.name.clone(), Step::SendCommand(c.id)))
+                .collect(),
+            Step::TvOn(..) | Step::TvInput(..) => {
+                let step = |id: u32| match step {
+                    Step::TvInput(_, hdmi) => Step::TvInput(id, *hdmi),
+                    Step::TvOn(_, on) => Step::TvOn(id, *on),
+                    _ => Step::TvOn(id, true),
+                };
+                settings
+                    .tvs
+                    .iter()
+                    .map(|t| pick(t.name.clone(), step(t.id)))
+                    .chain([pick("All TVs".into(), step(ALL_TVS))])
+                    .collect()
+            }
             Step::RunAction(_) => self
                 .sequences
                 .read(cx)
@@ -535,7 +579,7 @@ impl OperatorWindow {
                 _ => self.name_of(step, cx).unwrap_or_else(|| "(choose)".into()),
             };
             controls =
-                controls.child(self.dropdown(format!("step-{index}"), shown, 170.0, choices, cx));
+                controls.child(self.dropdown(format!("step-{index}"), shown, 140.0, choices, cx));
         }
         let toggled = match step {
             Step::Black(on) => Some((*on, Step::Black(!on))),
@@ -543,6 +587,7 @@ impl OperatorWindow {
             Step::TimerOnScreen(t, on) => Some((*on, Step::TimerOnScreen(*t, !on))),
             Step::OverlayOn(o, on) => Some((*on, Step::OverlayOn(*o, !on))),
             Step::OutputOn(o, on) => Some((*on, Step::OutputOn(*o, !on))),
+            Step::TvOn(t, on) => Some((*on, Step::TvOn(*t, !on))),
             _ => None,
         };
         if let Some((on, other)) = toggled {
@@ -568,6 +613,18 @@ impl OperatorWindow {
                     move |this, by, cx| {
                         let n = seconds.saturating_add_signed(by).max(1);
                         this.set_step(home, index, Step::Wait(n), cx)
+                    },
+                ))
+            }
+            Step::TvInput(tv, hdmi) => {
+                let (tv, hdmi) = (*tv, *hdmi);
+                controls.child(stepper(
+                    format!("step-n-{index}"),
+                    format!("HDMI {hdmi}"),
+                    cx,
+                    move |this, by, cx| {
+                        let hdmi = (i32::from(hdmi) + by).clamp(1, 9) as u8;
+                        this.set_step(home, index, Step::TvInput(tv, hdmi), cx)
                     },
                 ))
             }
@@ -828,6 +885,11 @@ impl OperatorWindow {
             Step::ShowMessage(0) => {
                 Step::ShowMessage(settings.messages.first().map_or(0, |m| m.id))
             }
+            Step::SendCommand(0) => {
+                Step::SendCommand(settings.commands.first().map_or(0, |c| c.id))
+            }
+            Step::TvOn(0, on) => Step::TvOn(settings.tvs.first().map_or(0, |t| t.id), on),
+            Step::TvInput(0, hdmi) => Step::TvInput(settings.tvs.first().map_or(0, |t| t.id), hdmi),
             Step::UseLook(0) => Step::UseLook(settings.looks.first().map_or(0, |l| l.id)),
             Step::OutputOn(0, on) => {
                 Step::OutputOn(self.outputs.read(cx).list().first().map_or(0, |o| o.id), on)
@@ -892,15 +954,28 @@ impl OperatorWindow {
                             .child(format!("{}", index + 1)),
                     )
                     .child(icon(step_icon(step), 16.0, theme::mist()))
+                    // In a narrow window the controls go below the words.
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .when(now, |d| d.text_color(theme::warm_gold()))
-                            .child(label),
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x_3()
+                            .gap_y_1()
+                            .py_1()
+                            .child(
+                                div()
+                                    .flex_grow(1.)
+                                    .flex_basis(px(150.0))
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(now, |d| d.text_color(theme::warm_gold()))
+                                    .child(label),
+                            )
+                            .child(self.step_controls(Home::Action(id), index, step, cx)),
                     )
-                    .child(self.step_controls(Home::Action(id), index, step, cx))
                     .child(
                         icon_button(
                             format!("step-try-{index}"),

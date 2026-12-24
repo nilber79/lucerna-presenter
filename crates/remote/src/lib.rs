@@ -69,6 +69,10 @@ pub struct Lists {
     /// Whether there is a Bible to show passages from.
     pub scripture: bool,
     pub looks: Vec<(u32, String)>,
+    /// What can be sent to other equipment.
+    pub commands: Vec<(u32, String)>,
+    /// TVs and projectors.
+    pub tvs: Vec<(u32, String)>,
     /// And whether each is on.
     pub outputs: Vec<(u32, String, bool)>,
 }
@@ -88,6 +92,8 @@ impl Lists {
             "overlays": named(&self.overlays),
             "scripture": self.scripture,
             "looks": named(&self.looks),
+            "commands": named(&self.commands),
+            "tvs": named(&self.tvs),
             "outputs": self
                 .outputs
                 .iter()

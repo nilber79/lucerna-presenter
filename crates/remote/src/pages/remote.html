@@ -175,6 +175,8 @@ function renderMore(lists, s) {
   part("Actions", of(lists.actions, (a) => [a.name, { action: "run_action", which: a.id }]));
   part("Messages", of(lists.messages, (m) => [m.name, { action: "show_message", which: m.id }], ["Hide messages", { action: "hide_messages" }]));
   part("Overlays", of(lists.overlays, (o) => [o.name, { action: "overlay", which: o.id, on: true }], ["Hide overlays", { action: "hide_overlays" }]));
+  part("Commands", of(lists.commands, (c) => [c.name, { action: "send_command", which: c.id }]));
+  part("TVs and projectors", (lists.tvs || []).flatMap((t) => [true, false].map((on) => [`${t.name} ${on ? "on" : "off"}`, { action: "tv", which: t.id, on }])));
   part("Background", s.background ? [["Clear the background", { action: "clear_background" }, true]] : []);
   if (!more.children.length) more.appendChild(make("p", "hint", "Actions, messages and overlays you make in Lucerna show here."));
 }

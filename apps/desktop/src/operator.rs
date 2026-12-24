@@ -75,6 +75,8 @@ pub struct OperatorWindow {
     pub(crate) remote: Entity<crate::remote::Remote>,
     /// The timers.
     pub(crate) timers: Entity<crate::timers::Timers>,
+    /// Commands, TVs and projectors.
+    pub(crate) equipment: Entity<crate::equipment::Equipment>,
     /// The sequences.
     pub(crate) sequences: Entity<crate::sequences::Sequences>,
     /// The music layer.
@@ -163,7 +165,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 19],
+    _observers: [Subscription; 20],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -193,6 +195,8 @@ pub struct Parts {
     pub sequences: Entity<crate::sequences::Sequences>,
     /// The music layer.
     pub music: Entity<crate::music::Music>,
+    /// Commands, TVs and projectors.
+    pub equipment: Entity<crate::equipment::Equipment>,
     /// The usage log.
     pub usage: Entity<crate::usage::Usage>,
     /// Newer versions.
@@ -216,6 +220,7 @@ impl OperatorWindow {
             remote,
             timers,
             sequences,
+            equipment,
             music,
             usage,
             updates,
@@ -278,6 +283,7 @@ impl OperatorWindow {
             }),
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
+            cx.observe(&equipment, |_, _, cx| cx.notify()),
             cx.observe(&usage, |_, _, cx| cx.notify()),
             cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
@@ -311,6 +317,7 @@ impl OperatorWindow {
             remote,
             timers,
             sequences,
+            equipment,
             music,
             usage,
             updates,
