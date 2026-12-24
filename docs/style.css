@@ -76,10 +76,8 @@ nav a:not(.button):hover{text-decoration:underline}
 .phones{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,6fr);gap:24px;align-items:center;background:var(--navy);border-radius:16px;padding:clamp(18px,3vw,40px)}
 .phones img{border-radius:12px;box-shadow:0 0 0 3px #35516f}
 
-.film{margin-top:32px;aspect-ratio:16/9;background:var(--navy);border-radius:16px;display:grid;place-content:center;justify-items:center;text-align:center;overflow:hidden}
-.film:not(:has(iframe)){aspect-ratio:5/2}
-.film iframe{width:100%;height:100%;border:0}
-.film:has(iframe){display:block}
+.film{margin-top:32px;aspect-ratio:16/9;background:var(--navy);border-radius:16px;overflow:hidden}
+.film video,.film iframe{display:block;width:100%;height:100%;border:0}
 .list{margin:36px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 40px}
 .list div{border-top:2px solid var(--ink);padding-top:14px}
 dt{font-weight:700;font-size:19px}dd{margin:.4em 0 0}

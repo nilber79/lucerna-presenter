@@ -54,7 +54,7 @@
   for (let i = 0; i < 9; i++) crowd += person(-8 + i * 102, 122 + ((i * 5) % 4) * 4, 0.86, "#040d19");
   document.querySelector(".crowd").innerHTML = crowd;
 
-  // The demo video, once there is one.
+  // The demo video from YouTube, if the page names one.
   const film = document.querySelector(".film");
   if (film.dataset.youtube) {
     const frame = document.createElement("iframe");
