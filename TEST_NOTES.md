@@ -4,7 +4,8 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 
 **New since 0.1.0**
 
-- A Windows installer, and updating from inside Lucerna.
+- New logo and icon.
+- A Windows installer, for just you or for everyone on the computer, and updating from inside Lucerna.
 - Library: pick a tag from a list in Presentations and in All runs of show.
 - Library, Media: change a song's details there too.
 - Outputs: a code to scan for the phone remote and the stage screen. The remote's brings the PIN along.

@@ -1,7 +1,8 @@
 ; The Windows installer. GitHub builds it from the packaged app:
 ;   iscc /DAppVersion=0.2.0 /DPackage=C:\path\to\package scripts\windows\installer.iss
-; It installs for the person who runs it, so it needs no administrator. For
-; everyone on the computer: run it with /ALLUSERS as an administrator.
+; It asks whether to install for one person, which needs no administrator, or
+; for everyone on the computer. Updates keep to what was chosen; to change it,
+; remove Lucerna first. Without questions: /CURRENTUSER or /ALLUSERS.
 
 #ifndef AppVersion
   #error Say which version it is: /DAppVersion=0.2.0
@@ -23,7 +24,8 @@ DefaultDirName={autopf}\Lucerna Presenter
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline
+PrivilegesRequiredOverridesAllowed=dialog
+UsePreviousPrivileges=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
@@ -58,8 +60,8 @@ Name: "{autodesktop}\Lucerna Presenter"; Filename: "{app}\lucerna.exe"; Tasks: d
 
 [Run]
 Filename: "{app}\lucerna.exe"; Description: "Start Lucerna Presenter"; Flags: nowait postinstall skipifsilent
-; Lucerna started this itself, to update: open it again.
-Filename: "{app}\lucerna.exe"; Flags: nowait; Check: IsUpdate
+; Lucerna started this itself, to update: open it again, never as administrator.
+Filename: "{app}\lucerna.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [Code]
 const

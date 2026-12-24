@@ -550,6 +550,10 @@ impl OperatorWindow {
             (Known::Newer(newer), Getting::Percent(percent)) => {
                 format!("Getting version {}, {percent}%", newer.version)
             }
+            (Known::Newer(newer), Getting::Ready(_)) if updates::for_everyone() => format!(
+                "Version {} is ready. Windows will ask for an administrator.",
+                newer.version
+            ),
             (Known::Newer(newer), Getting::Ready(_)) => {
                 format!("Version {} is ready", newer.version)
             }

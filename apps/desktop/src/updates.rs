@@ -228,6 +228,13 @@ pub fn kind() -> Kind {
     }
 }
 
+/// Whether it was installed for everyone on the computer, so that Windows
+/// asks for an administrator before an update.
+pub fn for_everyone() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    std::env::var_os("ProgramFiles").is_some_and(|programs| exe.starts_with(programs))
+}
+
 /// Starts the installer, which waits until Lucerna has closed and opens the
 /// new one afterward.
 pub fn run(setup: &Path) -> std::io::Result<()> {
