@@ -55,6 +55,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+Before a build on GitHub, run `scripts/before-build.sh`. It updates Rust, says whether GPUI has a newer version, and runs the first two checks.
+
 ## Questions, ideas and problems
 
 Open an issue. Please report a security problem privately, with "Report a vulnerability" on the repository's Security tab.
