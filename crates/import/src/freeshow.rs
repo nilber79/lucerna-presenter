@@ -115,7 +115,7 @@ fn show(name: &str, stored: &Value) -> Option<Item> {
     };
     let main: Vec<String> = layouts
         .and_then(|l| l.get(&active).or_else(|| l.values().next()))
-        .map(&order_of)
+        .map(order_of)
         .unwrap_or_default();
     let is_song = main.iter().any(|id| !group(id).is_empty())
         || !song.details.author.is_empty()
