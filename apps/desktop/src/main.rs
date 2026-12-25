@@ -67,6 +67,7 @@ mod sound_screen;
 mod text_edit;
 mod theme;
 mod timers;
+mod turned;
 mod tvs_part;
 mod ui;
 mod updates;
@@ -137,6 +138,7 @@ fn main() -> std::process::ExitCode {
             if let Err(error) = fonts::load(cx) {
                 eprintln!("Could not load the bundled fonts, using the system font: {error}");
             }
+            turned::get_ready(cx);
             cx.set_quit_mode(QuitMode::Explicit);
 
             let settings = cx.new(|_| AppSettings::load());

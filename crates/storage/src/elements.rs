@@ -16,6 +16,9 @@ pub struct ElementData {
     pub kind: KindData,
     /// Position on the slide, 0 to 1.
     pub bounds: RectData,
+    /// How far it is turned about its middle, clockwise in degrees.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn: f32,
     /// Can't be moved on the canvas.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
@@ -537,6 +540,7 @@ impl ElementData {
         ElementData {
             kind,
             bounds: RectData::from(element.bounds),
+            turn: element.turn,
             locked: element.locked,
             hidden: element.hidden,
             group: element.group,
@@ -602,8 +606,9 @@ impl ElementData {
                 opacity: opacity.clamp(0.0, 1.0),
             }),
         };
-        Element {
+        let mut element = Element {
             bounds: self.bounds.into(),
+            turn: 0.0,
             kind,
             locked: self.locked,
             hidden: self.hidden,
@@ -614,7 +619,9 @@ impl ElementData {
             }),
             source: self.source.and_then(SourceData::into_core),
             entrance: self.entrance.and_then(EntranceData::into_core),
-        }
+        };
+        element.set_turn(self.turn);
+        element
     }
 }
 
@@ -676,6 +683,8 @@ mod tests {
             Rect::FULL,
         );
         shape.locked = true;
+        shape.set_turn(-30.0);
+        assert_eq!(shape.turn, 330.0);
         shape.entrance = Some(Entrance {
             kind: EntranceKind::Wipe,
             ms: 700,

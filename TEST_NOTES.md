@@ -17,3 +17,5 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Outputs: turn TVs and projectors on and off and set their input (LG, Sony Bravia, Roku, PJLink, or your own commands).
 - Setup, Files: choose the folder Lucerna keeps your files in.
 - Fixed: Setup, Files let you choose a folder again after a slide was shown and cleared.
+- Designer: rotate text boxes, pictures and shapes with the knob above them, the toolbar or a typed angle. Rotated items from PowerPoint stay rotated.
+- Designer: zoom is in the top toolbar, and alignment, order and grouping are in two menus.

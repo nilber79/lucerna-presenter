@@ -17,7 +17,6 @@ The first release of Lucerna Presenter: free presentation software for live even
 **Known gaps**
 
 - Smooth 4K video isn't there yet. 1080p is.
-- Text boxes can't be rotated.
 - Files are saved in a format that may still change. Newer versions will open what this one saves.
 
 Please report problems on the Issues page. If Lucerna ever closes by itself, it leaves a report in the "Crash reports" folder of its settings; please add that.

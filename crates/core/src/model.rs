@@ -61,6 +61,24 @@ impl Rect {
         width: 1.0,
         height: 1.0,
     };
+
+    /// The upright box around this one when it is turned by `degrees`
+    /// about its middle, on a slide `aspect` times as wide as it is high.
+    pub fn turned(self, degrees: f32, aspect: f32) -> Rect {
+        if degrees == 0.0 {
+            return self;
+        }
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = (sin.abs(), cos.abs());
+        let width = self.width * cos + self.height * sin / aspect;
+        let height = self.height * cos + self.width * sin * aspect;
+        Rect {
+            x: self.x + (self.width - width) / 2.0,
+            y: self.y + (self.height - height) / 2.0,
+            width,
+            height,
+        }
+    }
 }
 
 /// Something drawn on a slide for the audience.
@@ -68,6 +86,9 @@ impl Rect {
 pub struct Element {
     /// Where it sits on the slide.
     pub bounds: Rect,
+    /// How far it is turned about its middle, clockwise in degrees, from 0
+    /// up to 360. `bounds` is where it sits before that.
+    pub turn: f32,
     /// What it is.
     pub kind: ElementKind,
     /// Can't be selected or moved on the canvas.
@@ -161,6 +182,7 @@ impl Element {
     pub fn new(kind: ElementKind, bounds: Rect) -> Self {
         Element {
             bounds,
+            turn: 0.0,
             kind,
             locked: false,
             hidden: false,
@@ -174,6 +196,17 @@ impl Element {
     /// A text box with plain words in the default look.
     pub fn text(text: impl Into<String>, bounds: Rect) -> Self {
         Element::new(ElementKind::Text(TextBox::plain(text)), bounds)
+    }
+
+    /// Turns it to `degrees`, brought into 0 up to 360.
+    pub fn set_turn(&mut self, degrees: f32) {
+        let turn = if degrees.is_finite() {
+            // To a tenth, so four quarters end where they began.
+            ((degrees * 10.0).round() / 10.0).rem_euclid(360.0)
+        } else {
+            0.0
+        };
+        self.turn = if turn >= 360.0 { 0.0 } else { turn };
     }
 
     /// The element's words, if it is a text box.
@@ -614,6 +647,21 @@ impl Presentation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_box_reaches_as_far_as_its_corners() {
+        let b = Rect {
+            x: 0.4,
+            y: 0.4,
+            width: 0.2,
+            height: 0.2,
+        };
+        // On its side, a box twice as wide as high is twice as high as wide.
+        let r = b.turned(90.0, 2.0);
+        assert!((r.width - 0.1).abs() < 1e-6 && (r.height - 0.4).abs() < 1e-6);
+        assert!((r.x - 0.45).abs() < 1e-6 && (r.y - 0.3).abs() < 1e-6);
+        assert_eq!(b.turned(0.0, 2.0), b);
+    }
 
     #[test]
     fn an_entrance_waits_then_moves_and_ends_in_place() {

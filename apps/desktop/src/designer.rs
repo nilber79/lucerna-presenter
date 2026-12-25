@@ -266,6 +266,29 @@ fn part() -> Div {
         .border_color(theme::line())
 }
 
+/// A [`tool`] that opens a menu, which its arrow says.
+fn menu_tool(
+    id: &'static str,
+    name: &'static str,
+    tip: &'static str,
+    (on, open): (bool, bool),
+    enabled: bool,
+) -> Stateful<Div> {
+    // The menu says it all once it is open.
+    tool(id, name, if open { "" } else { tip }, on, enabled)
+        .w(px(TOOL + 12.0))
+        .gap(px(2.0))
+        .child(icon(
+            "chevron-down",
+            11.0,
+            if enabled {
+                theme::mist()
+            } else {
+                theme::slate()
+            },
+        ))
+}
+
 /// A line between groups of tools.
 fn divider() -> Div {
     div()
@@ -403,6 +426,10 @@ impl OperatorWindow {
         let now = by.map_or(1.0, |by| {
             crate::slide_views::step_zoom(was, by, (0.25, 8.0), &mut self.ui.zoom_turn)
         });
+        self.set_design_zoom(was, now, cx);
+    }
+
+    fn set_design_zoom(&mut self, was: f32, now: f32, cx: &mut Context<Self>) {
         if now == was {
             return;
         }
@@ -417,6 +444,12 @@ impl OperatorWindow {
             keep(at.y, room.height).min(px(0.0)),
         ));
         cx.notify();
+    }
+
+    /// Makes the slide being designed `to` times as large as fits.
+    fn zoom_design_to(&mut self, to: f32, cx: &mut Context<Self>) {
+        let was = self.ui.design_zoom.unwrap_or(1.0);
+        self.set_design_zoom(was, to, cx);
     }
 
     // The toolbar.
@@ -470,40 +503,43 @@ impl OperatorWindow {
             Self::toggle_underline,
             cx,
         );
-        let mut aligns = div().flex();
+        let open = |id: &str| self.ui.menu.as_deref() == Some(id);
+        let mut across = div().flex();
         for (at, name, tip) in [
             (HAlign::Left, "align-left", "Align left"),
             (HAlign::Center, "align-center", "Center"),
             (HAlign::Right, "align-right", "Align right"),
         ] {
-            aligns =
-                aligns.child(
-                    tool(
-                        format!("text-{name}"),
-                        name,
-                        tip,
-                        has_text && style.align == at,
-                        has_text,
-                    )
-                    .when(has_text, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.edit_text(cx, |t| t.style.align = at)
-                        }))
-                    }),
-                );
+            across = across.child(
+                tool(format!("text-{name}"), name, tip, style.align == at, true).on_click(
+                    cx.listener(move |this, _, _, cx| this.edit_text(cx, |t| t.style.align = at)),
+                ),
+            );
         }
-        let up_down = [
-            (VAlign::Top, "Top"),
-            (VAlign::Middle, "Middle"),
-            (VAlign::Bottom, "Bottom"),
-        ]
-        .into_iter()
-        .map(|(at, name)| {
-            choice(name, move |this: &mut Self, _, cx| {
-                this.edit_text(cx, |t| t.style.valign = at)
-            })
-        })
-        .collect();
+        let mut up_down = div().flex();
+        for (at, name, tip) in [
+            (VAlign::Top, "align-start-horizontal", "Top of its box"),
+            (
+                VAlign::Middle,
+                "align-center-horizontal",
+                "Middle of its box",
+            ),
+            (VAlign::Bottom, "align-end-horizontal", "Bottom of its box"),
+        ] {
+            up_down = up_down.child(
+                tool(format!("text-{name}"), name, tip, style.valign == at, true).on_click(
+                    cx.listener(move |this, _, _, cx| this.edit_text(cx, |t| t.style.valign = at)),
+                ),
+            );
+        }
+        let text_align = div()
+            .p_1()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(across)
+            .child(up_down)
+            .into_any_element();
         let lists = [
             (ListKind::None, "No list"),
             (ListKind::Bullets, "Bullets"),
@@ -516,29 +552,32 @@ impl OperatorWindow {
             })
         })
         .collect();
-        let lined: Vec<Choice> = [
-            (Align::Left, "Left edges"),
-            (Align::Center, "Centers"),
-            (Align::Right, "Right edges"),
-            (Align::Top, "Top edges"),
-            (Align::Middle, "Middles"),
-            (Align::Bottom, "Bottom edges"),
+        let arrange = self.arrange_menu(picked.len(), grouped, cx);
+        let turns = [
+            ("Right 90\u{00b0}", Some(90.0)),
+            ("Left 90\u{00b0}", Some(-90.0)),
+            ("Right 15\u{00b0}", Some(15.0)),
+            ("Left 15\u{00b0}", Some(-15.0)),
+            ("Upright", None),
         ]
         .into_iter()
-        .map(|(how, name)| {
-            choice(name, move |this: &mut Self, _, cx| {
-                this.arrange(cx, |rects| align(rects, how))
-            })
-        })
+        .map(|(name, by)| choice(name, move |this: &mut Self, _, cx| this.turn_picked(by, cx)))
         .collect();
-        let spread: Vec<Choice> = vec![
-            choice("Horizontally", |this: &mut Self, _, cx| {
-                this.arrange(cx, |rects| space_evenly(rects, true))
-            }),
-            choice("Vertically", |this: &mut Self, _, cx| {
-                this.arrange(cx, |rects| space_evenly(rects, false))
-            }),
-        ];
+        let live_picture = picked.iter().any(|i| {
+            let source = s.elements[*i].source.as_ref();
+            source.is_some_and(BoxContent::is_picture)
+        });
+        let zoom = self.ui.design_zoom;
+        let zooms = std::iter::once(choice("Fit", |this: &mut Self, _, cx| {
+            this.zoom_design(None, cx)
+        }))
+        .chain([0.5_f32, 0.75, 1.5, 2.0, 3.0, 4.0].map(|to| {
+            choice(
+                format!("{:.0}%", to * 100.0),
+                move |this: &mut Self, _, cx| this.zoom_design_to(to, cx),
+            )
+        }))
+        .collect();
         let shapes = [
             (ShapeKind::Rectangle, "Rectangle"),
             (ShapeKind::RoundedRectangle, "Rounded rectangle"),
@@ -625,93 +664,196 @@ impl OperatorWindow {
                 cx,
             ))
             .child(divider())
-            .child(aligns)
-            .child(self.menu_under(
-                "text-up-down",
-                tool(
-                    "text-up-down-button",
-                    "align-center-horizontal",
-                    "Top, middle or bottom of its box",
-                    false,
+            .child(self.drop_under(
+                "text-align",
+                menu_tool(
+                    "text-align-button",
+                    match style.align {
+                        HAlign::Left => "align-left",
+                        HAlign::Center => "align-center",
+                        HAlign::Right => "align-right",
+                    },
+                    "Align text in its box",
+                    (false, open("text-align")),
                     has_text,
                 ),
-                up_down,
+                has_text,
+                text_align,
                 cx,
             ))
             .child(self.menu_under(
                 "text-list",
-                tool(
+                menu_tool(
                     "text-list-button",
                     "list",
                     "Bullets or numbers",
-                    has_text && style.list != ListKind::None,
+                    (has_text && style.list != ListKind::None, open("text-list")),
                     has_text,
                 ),
                 lists,
                 cx,
             ))
             .child(divider())
-            .child(self.menu_under(
-                "align-things",
-                tool(
-                    "align-button",
-                    "align-start-vertical",
-                    if picked.len() > 1 {
-                        "Align to each other"
-                    } else {
-                        "Align to the slide"
-                    },
-                    false,
+            .child(self.drop_under(
+                "arrange",
+                menu_tool(
+                    "arrange-button",
+                    "layers",
+                    "Arrange: align, distribute, order and group",
+                    (false, open("arrange")),
                     some,
                 ),
-                if some { lined } else { Vec::new() },
+                some,
+                arrange,
                 cx,
             ))
             .child(self.menu_under(
-                "distribute-things",
-                tool(
-                    "distribute-button",
-                    "align-horizontal-space-around",
-                    if picked.len() < 3 {
-                        "Distribute: select three or more things first"
+                "rotate",
+                menu_tool(
+                    "rotate-button",
+                    "rotate-cw",
+                    if live_picture {
+                        "A box with the live screen in it can't be rotated"
                     } else {
-                        "Distribute"
+                        "Rotate"
                     },
-                    false,
-                    picked.len() >= 3,
+                    (false, open("rotate")),
+                    some && !live_picture,
                 ),
-                if picked.len() >= 3 {
-                    spread
+                if some && !live_picture {
+                    turns
                 } else {
                     Vec::new()
                 },
                 cx,
             ))
+            .child(div().flex_1())
+            .child(divider())
             .child(
-                tool("to-front", "bring-to-front", "Bring to front", false, some)
+                tool(
+                    "zoom-out",
+                    "zoom-out",
+                    "Zoom out (Ctrl and the wheel)",
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_design(Some(1.0 / crate::slide_views::ZOOM_STEP), cx)
+                })),
+            )
+            .child(self.dropdown(
+                "design-zoom",
+                zoom.map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
+                90.0,
+                zooms,
+                cx,
+            ))
+            .child(
+                tool(
+                    "zoom-in",
+                    "zoom-in",
+                    "Zoom in (Ctrl and the wheel)",
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_design(Some(crate::slide_views::ZOOM_STEP), cx)
+                })),
+            )
+    }
+
+    /// Everything that places the `count` selected things: to the slide or
+    /// each other, in front of or behind, and as a group.
+    fn arrange_menu(&self, count: usize, grouped: bool, cx: &mut Context<Self>) -> AnyElement {
+        let mut edges = div().flex();
+        for (how, name, tip) in [
+            (Align::Left, "align-start-vertical", "Left edges"),
+            (Align::Center, "align-center-vertical", "Centers"),
+            (Align::Right, "align-end-vertical", "Right edges"),
+            (Align::Top, "align-start-horizontal", "Top edges"),
+            (Align::Middle, "align-center-horizontal", "Middles"),
+            (Align::Bottom, "align-end-horizontal", "Bottom edges"),
+        ] {
+            edges = edges.child(
+                tool(format!("arrange-{name}"), name, tip, false, true).on_click(
+                    cx.listener(move |this, _, _, cx| this.arrange(cx, |rects| align(rects, how))),
+                ),
+            );
+        }
+        let mut spread = div().flex();
+        for (across, name, tip) in [
+            (true, "align-horizontal-space-around", "Horizontally"),
+            (false, "align-vertical-space-around", "Vertically"),
+        ] {
+            let can = count >= 3;
+            let tip = if can {
+                tip
+            } else {
+                "Select three or more things first (Shift+click)"
+            };
+            spread = spread.child(tool(format!("arrange-{name}"), name, tip, false, can).when(
+                can,
+                |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.arrange(cx, |rects| space_evenly(rects, across))
+                    }))
+                },
+            ));
+        }
+        let order = div()
+            .flex()
+            .child(
+                tool("to-front", "bring-to-front", "Bring to front", false, true)
                     .on_click(cx.listener(|this, _, _, cx| this.restack(None, true, cx))),
             )
             .child(
-                tool("to-back", "send-to-back", "Send to back", false, some)
+                tool("to-back", "send-to-back", "Send to back", false, true)
                     .on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx))),
+            );
+        let group = if grouped {
+            tool("ungroup", "ungroup", "Ungroup", true, true)
+                .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
+        } else {
+            let can = count >= 2;
+            tool(
+                "group",
+                "group",
+                if can {
+                    "Group"
+                } else {
+                    "Select two or more things first (Shift+click)"
+                },
+                false,
+                can,
             )
-            .child(if grouped {
-                tool("ungroup", "ungroup", "Ungroup", true, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
-            } else {
-                tool(
-                    "group",
-                    "group",
-                    if picked.len() < 2 {
-                        "Group: select two or more things first (Shift+click)"
-                    } else {
-                        "Group"
-                    },
-                    false,
-                    picked.len() >= 2,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
+            .when(can, |d| {
+                d.on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
             })
+        };
+        let part =
+            |name: &'static str, tools: Div| div().child(detail(name)).child(tools.mt(px(2.0)));
+        div()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(part(
+                if count > 1 {
+                    "Align to each other"
+                } else {
+                    "Align to the slide"
+                },
+                edges,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(part("Distribute", spread))
+                    .child(part("Order", order))
+                    .child(part("Group", div().flex().child(group))),
+            )
+            .into_any_element()
     }
 
     /// A button that opens a list under it.
@@ -1241,7 +1383,8 @@ impl OperatorWindow {
                     "The toolbar changes the whole text box. Click in it to type, drag to move it."
                 }
                 Some(_) => {
-                    "Drag to move it, or a corner to resize it. Arrow keys move it a little."
+                    "Drag to move it, a corner to resize it, or the round knob to rotate it. Arrow keys \
+                     move it a little."
                 }
                 None => "Click something on the slide to change it. Click in a text box to type.",
             }
@@ -1294,15 +1437,6 @@ impl OperatorWindow {
                         "Snapping off"
                     }),
             )
-            .child(crate::slide_views::zoom_control(
-                "design-zoom",
-                self.ui
-                    .design_zoom
-                    .map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
-                "Fit the slide to the window",
-                cx,
-                |this, by, cx| this.zoom_design(by, cx),
-            ))
     }
 
     // The panel.
@@ -1638,7 +1772,13 @@ impl OperatorWindow {
             panel = panel.child(self.entrance_settings(e, cx));
         }
         let b = e.bounds;
+        let turns = !e.source.as_ref().is_some_and(BoxContent::is_picture);
         let place = |label: &'static str, which: u8, value: f32, cx: &mut Context<Self>| {
+            let shown = if which == 4 {
+                format!("{value}\u{00b0}")
+            } else {
+                format!("{:.1}%", value * 100.0)
+            };
             div()
                 .w(px(104.0))
                 .flex()
@@ -1654,8 +1794,8 @@ impl OperatorWindow {
                 )
                 .child(self.field(
                     Field::Place(which),
-                    &format!("{:.1}%", value * 100.0),
-                    "0%",
+                    &shown,
+                    if which == 4 { "0\u{00b0}" } else { "0%" },
                     cx,
                 ))
         };
@@ -1668,7 +1808,8 @@ impl OperatorWindow {
                 .child(place("Left", 0, b.x, cx))
                 .child(place("Top", 1, b.y, cx))
                 .child(place("Width", 2, b.width, cx))
-                .child(place("Height", 3, b.height, cx)),
+                .child(place("Height", 3, b.height, cx))
+                .children(turns.then(|| place("Rotate", 4, e.turn, cx))),
         )
     }
 
@@ -2630,9 +2771,17 @@ impl OperatorWindow {
                 self.ui.menu = None;
             }
             Field::Place(which) => {
-                let Ok(value) = text.trim_end_matches('%').trim().parse::<f32>() else {
+                let Ok(value) = text
+                    .trim_end_matches(['%', '\u{00b0}'])
+                    .trim()
+                    .parse::<f32>()
+                else {
                     return;
                 };
+                if which == 4 {
+                    self.edit_selected(cx, |e| e.set_turn(value));
+                    return;
+                }
                 let value = value / 100.0;
                 self.edit_selected(cx, |e| match which {
                     0 => e.bounds.x = value,

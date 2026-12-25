@@ -82,7 +82,7 @@ pub(crate) fn zoom_control(
         .flex_none()
         .items_center()
         .child(step(
-            "minus",
+            "zoom-out",
             "Zoom out (Ctrl and the wheel)",
             1.0 / ZOOM_STEP,
             cx,
@@ -100,7 +100,12 @@ pub(crate) fn zoom_control(
                 .on_click(cx.listener(move |this, _, _, cx| change(this, None, cx)))
                 .child(shown.into()),
         )
-        .child(step("plus", "Zoom in (Ctrl and the wheel)", ZOOM_STEP, cx))
+        .child(step(
+            "zoom-in",
+            "Zoom in (Ctrl and the wheel)",
+            ZOOM_STEP,
+            cx,
+        ))
 }
 
 /// How much one turn of the wheel with Ctrl zooms, if it does.

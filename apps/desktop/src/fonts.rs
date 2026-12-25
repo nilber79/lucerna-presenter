@@ -4,11 +4,16 @@ use std::borrow::Cow;
 
 use gpui::App;
 
+/// The interface font.
+pub const REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+/// Its heavy version.
+pub const BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
+
 const FONTS: [&[u8]; 4] = [
-    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    REGULAR,
     include_bytes!("../assets/fonts/Inter-Medium.ttf"),
     include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+    BOLD,
 ];
 
 /// Registers the bundled fonts. If this fails the system font is used and

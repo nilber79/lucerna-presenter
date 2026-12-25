@@ -174,6 +174,8 @@ struct Place {
     y: f32,
     width: f32,
     height: f32,
+    /// Turned about its middle, clockwise in degrees.
+    turn: f32,
 }
 
 /// Turns a group's inner coordinates into the slide's.
@@ -209,6 +211,11 @@ fn place(properties: Option<Node>) -> Option<Place> {
         y,
         width,
         height,
+        // In sixty thousandths of a degree.
+        turn: xfrm
+            .attribute("rot")
+            .and_then(|r| r.parse::<f32>().ok())
+            .map_or(0.0, |r| r / 60_000.0),
     })
 }
 
@@ -756,7 +763,8 @@ impl Reader<'_> {
                     );
                 }
                 "pic" => {
-                    let Some(bounds) = place(child(node, "spPr")).map(|p| self.rect(p, shift))
+                    let Some((bounds, turn)) =
+                        place(child(node, "spPr")).map(|p| (self.rect(p, shift), p.turn))
                     else {
                         continue;
                     };
@@ -786,9 +794,7 @@ impl Reader<'_> {
                             };
                         }
                     }
-                    slide
-                        .elements
-                        .push(Element::new(ElementKind::Picture(picture), bounds));
+                    push(slide, ElementKind::Picture(picture), bounds, turn);
                 }
                 // Newer drawings come with a simpler one for programs that
                 // don't know them.
@@ -941,11 +947,11 @@ impl Reader<'_> {
             .into_iter()
             .flatten()
             .collect();
-        let Some(bounds) = chain
+        let Some((bounds, turn)) = chain
             .iter()
             .rev()
             .find_map(|n| place(child(*n, "spPr")))
-            .map(|p| self.rect(p, shift))
+            .map(|p| (self.rect(p, shift), p.turn))
         else {
             return;
         };
@@ -954,17 +960,13 @@ impl Reader<'_> {
                 && let Some(path) = self.picture(fill, sheets[level])
             {
                 let picture = Picture::new(path.to_string_lossy());
-                slide
-                    .elements
-                    .push(Element::new(ElementKind::Picture(picture), bounds));
+                push(slide, ElementKind::Picture(picture), bounds, turn);
             } else if let Some(shape) = self.outline(node, &chain, theme) {
                 let mut bounds = bounds;
                 // A line has no thickness of its own, but needs a box.
                 bounds.width = bounds.width.max(0.002);
                 bounds.height = bounds.height.max(0.002);
-                slide
-                    .elements
-                    .push(Element::new(ElementKind::Shape(shape), bounds));
+                push(slide, ElementKind::Shape(shape), bounds, turn);
             }
         }
         let Some(body) = child(node, "txBody") else {
@@ -1023,9 +1025,7 @@ impl Reader<'_> {
             Some("b") => VAlign::Bottom,
             _ => VAlign::Top,
         };
-        slide
-            .elements
-            .push(Element::new(ElementKind::Text(words), bounds));
+        push(slide, ElementKind::Text(words), bounds, turn);
     }
 
     /// The shape itself, if it can be seen. What the shape leaves out comes
@@ -1162,6 +1162,12 @@ impl Reader<'_> {
         words.tidy();
         words
     }
+}
+
+fn push(slide: &mut Slide, kind: ElementKind, bounds: Rect, turn: f32) {
+    let mut element = Element::new(kind, bounds);
+    element.set_turn(turn);
+    slide.elements.push(element);
 }
 
 /// PowerPoint keeps words a little away from their box's edges.

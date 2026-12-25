@@ -98,7 +98,7 @@ function place(layout) {
     Object.assign(el.style, {
       left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.width * 100 + "%", height: b.height * 100 + "%",
       color: b.late ? "#e85a5a" : b.color, fontWeight: b.bold ? 700 : 400, fontStyle: b.italic ? "italic" : "",
-      textAlign: b.align, justifyContent: side[b.align], alignItems: b.valign, fontVariantNumeric: "tabular-nums",
+      textAlign: b.align, justifyContent: side[b.align], alignItems: b.valign, transform: b.turn ? `rotate(${b.turn}deg)` : "", fontVariantNumeric: "tabular-nums",
     });
     root.appendChild(el);
     fit(el, b.size * window.innerHeight / Math.min(window.innerHeight, window.innerWidth));

@@ -5,6 +5,7 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
+    fmt::Write,
     hash::{DefaultHasher, Hash, Hasher},
     ops::Range,
     sync::Arc,
@@ -160,6 +161,24 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         .top(px(b.y * height))
         .w(px(b.width * width))
         .h(px(b.height * height));
+    if element.turn != 0.0 {
+        let element = element.clone();
+        return frame.child(
+            gpui::canvas(
+                |_, _, _| {},
+                move |bounds, (), window, cx| {
+                    let words = |window: &mut Window| match &element.kind {
+                        ElementKind::Text(text) => {
+                            words_svg(text, bounds.size, height, moving, window)
+                        }
+                        _ => (String::new(), false),
+                    };
+                    crate::turned::paint(&element, bounds, height, words, window, cx);
+                },
+            )
+            .size_full(),
+        );
+    }
     match &element.kind {
         ElementKind::Text(text) => {
             let text = text.clone();
@@ -198,6 +217,7 @@ pub fn draw_coming_in(element: &Element, width: f32, height: f32, elapsed: u32, 
     }
     let away = 1.0 - p;
     let mut moved = element.clone();
+    let reach = element.bounds.turned(element.turn, width / height);
     let b = &mut moved.bounds;
     let mut seen = p;
     match entrance.kind {
@@ -205,16 +225,16 @@ pub fn draw_coming_in(element: &Element, width: f32, height: f32, elapsed: u32, 
         EntranceKind::Rise => b.y += 0.08 * away,
         EntranceKind::Drop => b.y -= 0.08 * away,
         EntranceKind::FromLeft => {
-            b.x -= (b.x + b.width) * away;
+            b.x -= (reach.x + reach.width) * away;
             seen = 1.0;
         }
         EntranceKind::FromRight => {
-            b.x += (1.0 - b.x) * away;
+            b.x += (1.0 - reach.x) * away;
             seen = 1.0;
         }
         EntranceKind::Wipe => {
-            let at = *b;
-            (b.x, b.y) = (0.0, 0.0);
+            let at = b.turned(element.turn, width / height);
+            (b.x, b.y) = (b.x - at.x, b.y - at.y);
             return div()
                 .absolute()
                 .left(px(at.x * width))
@@ -499,12 +519,7 @@ pub fn caret_rows(
                     continue;
                 };
                 let x = |i: usize| f32::from(words.unwrapped_layout.x_for_index(i));
-                let mut breaks: Vec<usize> = words
-                    .wrap_boundaries()
-                    .iter()
-                    .map(|b| words.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index)
-                    .collect();
-                breaks.push(line.text.len());
+                let breaks = row_ends(words, line.text.len());
                 let mut from = 0;
                 for (n, to) in breaks.iter().copied().enumerate() {
                     let last = n + 1 == breaks.len();
@@ -644,12 +659,31 @@ fn paint_scrolling(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let (text, at, room) = scrolled(text, scroll, bounds.size, slide_h, window);
+    let area = Bounds {
+        origin: bounds.origin + at,
+        size: room,
+    };
+    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        paint_text(&text, area, slide_h, window, cx)
+    });
+}
+
+/// Where scrolling words are now: how they are laid out, how far from the
+/// box's corner, and in how much room.
+fn scrolled(
+    text: &TextBox,
+    scroll: Scroll,
+    box_size: Size<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+) -> (TextBox, gpui::Point<Pixels>, Size<Pixels>) {
     /// Wide enough that a line never wraps.
     const ONE_LINE: f32 = 1e6;
     let mut text = text.clone();
     let gone = scrolling_for(&text, Instant::now()) * scroll.speed * slide_h;
-    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    let mut room = bounds.size;
+    let (w, h) = (f32::from(box_size.width), f32::from(box_size.height));
+    let mut room = box_size;
     if scroll.up {
         text.style.valign = VAlign::Top;
     } else {
@@ -672,13 +706,198 @@ fn paint_scrolling(
             .fold(0.0, f32::max);
         point(px(place(w, width + laid.pad * 2.0)), px(0.0))
     };
-    let area = Bounds {
-        origin: bounds.origin + at,
-        size: room,
+    (text, at, room)
+}
+
+/// A text box as SVG, for turned ones: every word exactly where
+/// [`paint_text`] puts it, and whether they run past the box's edges.
+fn words_svg(
+    text: &TextBox,
+    box_size: Size<Pixels>,
+    slide_h: f32,
+    moving: bool,
+    window: &mut Window,
+) -> (String, bool) {
+    let (w, h) = (f32::from(box_size.width), f32::from(box_size.height));
+    let scroll = text.style.scroll.filter(|_| moving);
+    let (text, at, room) = match scroll {
+        Some(scroll) => scrolled(text, scroll, box_size, slide_h, window),
+        None => (text.clone(), point(px(0.0), px(0.0)), box_size),
     };
-    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-        paint_text(&text, area, slide_h, window, cx)
-    });
+    let laid = lay_out(&text, room, slide_h, window);
+    let (from_x, from_y) = (f32::from(at.x), f32::from(at.y));
+    let mut words = String::new();
+    if text.style.shadow {
+        let by = text.style.size * slide_h * laid.scale * text.style.line_spacing * 0.05;
+        let shade = Color {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 170,
+        };
+        let shift = (from_x + by, from_y + by);
+        rows_svg(
+            &laid,
+            text.style.align,
+            shift,
+            (w, h),
+            Some(shade),
+            &mut words,
+        );
+    }
+    rows_svg(
+        &laid,
+        text.style.align,
+        (from_x, from_y),
+        (w, h),
+        None,
+        &mut words,
+    );
+    (words, scroll.is_some())
+}
+
+/// Writes the words of `laid`, moved by `shift`, that can be seen in a box
+/// of `room`. `shade` replaces every color.
+fn rows_svg(
+    laid: &Laid,
+    align: HAlign,
+    shift: (f32, f32),
+    room: (f32, f32),
+    shade: Option<Color>,
+    out: &mut String,
+) {
+    let share = match align {
+        HAlign::Left => 0.0,
+        HAlign::Center => 0.5,
+        HAlign::Right => 1.0,
+    };
+    let left = |row_width: f32| shift.0 + laid.pad + (laid.width - row_width) * share;
+    // Without its spaces: SVG would drop them, and the place is known.
+    let mut write = |line: &LineRuns,
+                     range: Range<usize>,
+                     run: usize,
+                     (x, end): (f32, f32),
+                     base: f32,
+                     drop: f32,
+                     font_size: f32| {
+        let away = font_size * 2.0;
+        if end < -away || x > room.0 + away || base < -away || base > room.1 + away {
+            return;
+        }
+        let word = line.text[range].trim();
+        let run = &line.runs[run];
+        let color = shade.unwrap_or_else(|| core_color(run.color));
+        let fill = crate::turned::paint_attribute("fill", color);
+        if !word.is_empty() {
+            let _ = write!(
+                out,
+                "<text x=\"{x:.2}\" y=\"{base:.2}\" font-size=\"{font_size:.3}\" \
+                 font-family=\"&apos;{}&apos;\" font-weight=\"{}\" font-style=\"{}\"{fill}>{}</text>",
+                crate::turned::escaped(&run.font.family),
+                run.font.weight.0,
+                if run.font.style == FontStyle::Italic {
+                    "italic"
+                } else {
+                    "normal"
+                },
+                crate::turned::escaped(word),
+            );
+        }
+        if let Some(under) = &run.underline {
+            let _ = write!(
+                out,
+                "<rect x=\"{x:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{}\"{fill}/>",
+                base + drop * 0.618,
+                end - x,
+                f32::from(under.thickness),
+            );
+        }
+    };
+    let mut top = shift.1 + laid.top;
+    for (line, shaped) in laid.lines.iter().zip(&laid.shaped) {
+        match &shaped.rows {
+            Rows::Even(height, wrapped) => {
+                let Some(words_line) = wrapped.first() else {
+                    top += shaped.height;
+                    continue;
+                };
+                let layout = &words_line.unwrapped_layout;
+                let height = f32::from(*height);
+                let (up, down) = (f32::from(layout.ascent), f32::from(layout.descent));
+                let x = |i: usize| f32::from(layout.x_for_index(i));
+                let mut from = 0;
+                for (n, to) in row_ends(words_line, line.text.len())
+                    .into_iter()
+                    .enumerate()
+                {
+                    let edge = left(x(to) - x(from)) - x(from);
+                    let base = top + n as f32 * height + (height - up - down) / 2.0 + up;
+                    for word in words(&line.text) {
+                        let part = word.start.max(from)..word.end.min(to);
+                        if part.is_empty() {
+                            continue;
+                        }
+                        for (range, run) in split_by_runs(part, &line.runs) {
+                            let ends = (edge + x(range.start), edge + x(range.end));
+                            write(
+                                line,
+                                range,
+                                run,
+                                ends,
+                                base,
+                                down,
+                                f32::from(layout.font_size),
+                            );
+                        }
+                    }
+                    from = to;
+                }
+            }
+            Rows::Mixed(rows) => {
+                let mut row_top = top;
+                for row in rows {
+                    let edge = left(row.width);
+                    let lowest = row
+                        .pieces
+                        .iter()
+                        .map(|(_, p)| f32::from(p.ascent - p.descent) / 2.0)
+                        .fold(0.0, f32::max);
+                    let base = row_top + row.height / 2.0 + lowest;
+                    for (from, (x, piece)) in row.offsets.iter().zip(&row.pieces) {
+                        for (range, run) in split_by_runs(*from..from + piece.len(), &line.runs) {
+                            let start = edge + x;
+                            let ends = (start, start + f32::from(piece.width));
+                            let size = f32::from(piece.font_size);
+                            write(line, range, run, ends, base, f32::from(piece.descent), size);
+                        }
+                    }
+                    row_top += row.height;
+                }
+            }
+        }
+        top += shaped.height;
+    }
+}
+
+/// The byte each row of a wrapped line ends at.
+fn row_ends(line: &gpui::WrappedLine, len: usize) -> Vec<usize> {
+    line.wrap_boundaries()
+        .iter()
+        .map(|b| line.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index)
+        .chain([len])
+        .collect()
+}
+
+/// A GPUI color for core.
+fn core_color(c: Hsla) -> Color {
+    let c = gpui::Rgba::from(c);
+    let part = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    Color {
+        r: part(c.r),
+        g: part(c.g),
+        b: part(c.b),
+        a: part(c.a),
+    }
 }
 
 /// Paints shaped lines one under another from `origin`.

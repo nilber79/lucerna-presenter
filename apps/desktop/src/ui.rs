@@ -121,7 +121,7 @@ pub(crate) enum Field {
     ItemTags,
     /// A color by its code, in the designer.
     ColorCode(crate::slide_editor::HexTarget),
-    /// The selected box's left, top, width or height, by number.
+    /// The selected box's left, top, width, height or turn, by number.
     Place(u8),
     /// Where the slide's video starts or (true) ends.
     MediaTime(bool),
@@ -367,7 +367,9 @@ pub(crate) fn icon_button(
             gpui::transparent_black()
         })
         .when(on, |d| d.bg(theme::selected()))
-        .tooltip(move |_, cx| tooltip_view(tip.to_string(), cx))
+        .when(!tip.is_empty(), |d| {
+            d.tooltip(move |_, cx| tooltip_view(tip.to_string(), cx))
+        })
         .when(enabled, |d| {
             d.cursor_pointer().hover(|s| s.bg(theme::line()))
         })

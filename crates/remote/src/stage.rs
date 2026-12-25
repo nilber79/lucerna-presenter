@@ -118,6 +118,7 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
         "y": bounds.y,
         "width": bounds.width,
         "height": bounds.height,
+        "turn": element.turn,
         "text": text,
         "clock": matches!(source, Some(BoxContent::Clock)),
         "slide": slide,

@@ -7,11 +7,11 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
 
-use gpui::{App, Asset, ImageCacheError, ImageSource, RenderImage};
+use gpui::{App, Asset, ImageCacheError, ImageSource, ImgResourceLoader, RenderImage, Window};
 use image::{DynamicImage, Frame, ImageDecoder, ImageReader, RgbaImage};
 use lucerna_core::PictureFilter;
 
@@ -122,6 +122,42 @@ pub fn source(path: &str, width: f32, filter: PictureFilter) -> ImageSource {
             // slide, and stands in for the moment the whole one takes.
             .or_else(|| window.get_asset::<Sized>(&small_copy, cx))
     }))
+}
+
+/// The picture at `path` for a place `width` pixels wide, once it is read,
+/// and which of its frames to show now.
+pub fn now(
+    path: &str,
+    width: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(Arc<RenderImage>, usize)> {
+    let image = match source(path, width, PictureFilter::default()) {
+        ImageSource::Custom(read) => read(window, cx)?.ok()?,
+        ImageSource::Resource(file) => window.use_asset::<ImgResourceLoader>(&file, cx)?.ok()?,
+        _ => return None,
+    };
+    let frames = image.frame_count();
+    if frames < 2 {
+        return Some((image, 0));
+    }
+    // Every screen shows a moving picture at the same place.
+    static SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
+    window.request_animation_frame();
+    let lengths: Vec<Duration> = (0..frames)
+        .map(|n| Duration::from(image.delay(n)).max(Duration::from_millis(10)))
+        .collect();
+    let whole = lengths.iter().sum::<Duration>().as_millis().max(1);
+    let mut at = SINCE.elapsed().as_millis() % whole;
+    let mut frame = 0;
+    for (n, length) in lengths.iter().enumerate() {
+        frame = n;
+        match at.checked_sub(length.as_millis()) {
+            Some(rest) => at = rest,
+            None => break,
+        }
+    }
+    Some((image, frame))
 }
 
 /// Reads the picture at `path` so it is there when a slide needs it.

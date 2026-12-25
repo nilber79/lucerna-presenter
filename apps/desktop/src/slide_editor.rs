@@ -9,8 +9,8 @@ use gpui::{
     MouseUpEvent, PathPromptOptions, Pixels, Point, Stateful, Window, actions, div, prelude::*, px,
 };
 use lucerna_core::{
-    Color, Cursor, Element, ElementKind, Fill, Item, Picture, Rect, RunFormat, Shape, Slide,
-    TextBox, TextStyle,
+    BoxContent, Color, Cursor, Element, ElementKind, Fill, Item, Picture, Rect, RunFormat, Shape,
+    Slide, TextBox, TextStyle,
 };
 
 use crate::{document::Document, operator::OperatorWindow, slide, text_edit::EditorEvent, theme};
@@ -131,6 +131,8 @@ const SMALLEST: f32 = 0.01;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Handle {
     Move,
+    /// The knob above the box that turns it.
+    Turn,
     Left,
     Right,
     Top,
@@ -156,7 +158,7 @@ impl Handle {
     /// Where the handle sits on the box, as shares of its width and height.
     fn spot(self) -> (f32, f32) {
         match self {
-            Handle::Move => (0.5, 0.5),
+            Handle::Move | Handle::Turn => (0.5, 0.5),
             Handle::Left => (0.0, 0.5),
             Handle::Right => (1.0, 0.5),
             Handle::Top => (0.5, 0.0),
@@ -165,6 +167,28 @@ impl Handle {
             Handle::TopRight => (1.0, 0.0),
             Handle::BottomLeft => (0.0, 1.0),
             Handle::BottomRight => (1.0, 1.0),
+        }
+    }
+
+    /// The box after the mouse moved `dx`, `dy` (shares of the slide), if it
+    /// is turned by `degrees`. The side across from the handle stays where
+    /// it is on the slide.
+    fn apply_turned(self, r: Rect, dx: f32, dy: f32, degrees: f32) -> Rect {
+        if degrees == 0.0 || matches!(self, Handle::Move | Handle::Turn) {
+            return self.apply(r, dx, dy);
+        }
+        // Along the box's own sides, in heights of the slide.
+        let (along, down) = turned_by((dx * slide::ASPECT, dy), -degrees);
+        let sized = self.apply(r, along / slide::ASPECT, down);
+        // The middle moved that way inside the box; on the slide it moves
+        // along the turned sides.
+        let middle = |r: Rect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+        let (was, now) = (middle(r), middle(sized));
+        let (mx, my) = turned_by(((now.0 - was.0) * slide::ASPECT, now.1 - was.1), degrees);
+        Rect {
+            x: was.0 + mx / slide::ASPECT - sized.width / 2.0,
+            y: was.1 + my - sized.height / 2.0,
+            ..sized
         }
     }
 
@@ -212,6 +236,8 @@ struct Drag {
     element: usize,
     start: Point<Pixels>,
     original: Rect,
+    /// How far it was turned.
+    turn: f32,
     /// It can't move: only a click counts.
     locked: bool,
     /// Other selected elements that move with it.
@@ -222,6 +248,32 @@ struct Drag {
     /// Picked up by the edge of the box being typed in: a click there
     /// selects the box instead of its words.
     edge: bool,
+}
+
+/// `(x, y)` turned clockwise about the origin.
+fn turned_by((x, y): (f32, f32), degrees: f32) -> (f32, f32) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    (x * cos - y * sin, x * sin + y * cos)
+}
+
+/// What an element is turned to while its knob is dragged to `to` from its
+/// middle: every 15 degrees with `steps`, else held at every 45 when near.
+fn turn_to(to: (f32, f32), steps: bool, hold: bool) -> f32 {
+    let degrees = to.0.atan2(-to.1).to_degrees().rem_euclid(360.0);
+    if steps {
+        return (degrees / 15.0).round() * 15.0;
+    }
+    let near = (degrees / 45.0).round() * 45.0;
+    if hold && (degrees - near).abs() < 3.0 {
+        near
+    } else {
+        degrees.round()
+    }
+}
+
+/// The box around an element as it is seen, turned.
+fn reach(e: &Element) -> Rect {
+    e.bounds.turned(e.turn, slide::ASPECT)
 }
 
 /// The slide editor's state while it is open.
@@ -422,10 +474,49 @@ impl OperatorWindow {
                 .copied()
                 .filter(|i| slide.elements.get(*i).is_some_and(|e| !e.locked))
                 .collect();
-            let mut rects: Vec<Rect> = movable.iter().map(|i| slide.elements[*i].bounds).collect();
+            let was: Vec<Rect> = movable.iter().map(|i| reach(&slide.elements[*i])).collect();
+            let mut rects = was.clone();
             change(&mut rects);
-            for (i, r) in movable.into_iter().zip(rects) {
-                slide.elements[i].bounds = r;
+            for ((i, r), was) in movable.into_iter().zip(rects).zip(was) {
+                slide.elements[i].bounds.x += r.x - was.x;
+                slide.elements[i].bounds.y += r.y - was.y;
+            }
+        });
+    }
+
+    /// Turns the selected elements by `degrees` more, or (`None`) sets them
+    /// upright. A group turns as one.
+    pub(crate) fn turn_picked(&mut self, degrees: Option<f32>, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let picked = self.picked(cx);
+        self.design_edit(cx, |slide, _| {
+            let movable: Vec<usize> = picked
+                .iter()
+                .copied()
+                .filter(|i| slide.elements.get(*i).is_some_and(|e| !e.locked))
+                .collect();
+            let group = movable.first().and_then(|i| slide.elements[*i].group);
+            let one = group.is_some() && movable.iter().all(|i| slide.elements[*i].group == group);
+            let around: Vec<Rect> = movable.iter().map(|i| reach(&slide.elements[*i])).collect();
+            let around = union(&around).filter(|_| one);
+            for i in movable {
+                let e = &mut slide.elements[i];
+                let Some(degrees) = degrees else {
+                    e.turn = 0.0;
+                    continue;
+                };
+                e.set_turn(e.turn + degrees);
+                if let Some(all) = around {
+                    let (mx, my) = (all.x + all.width / 2.0, all.y + all.height / 2.0);
+                    let b = &mut e.bounds;
+                    let from = (
+                        (b.x + b.width / 2.0 - mx) * slide::ASPECT,
+                        b.y + b.height / 2.0 - my,
+                    );
+                    let (x, y) = turned_by(from, degrees);
+                    b.x = mx + x / slide::ASPECT - b.width / 2.0;
+                    b.y = my + y - b.height / 2.0;
+                }
             }
         });
     }
@@ -693,7 +784,7 @@ impl OperatorWindow {
         let Some(element) = slide.elements.get(index) else {
             return;
         };
-        let original = element.bounds;
+        let (original, turn) = (element.bounds, element.turn);
         let locked = element.locked;
         let mates = self.group_mates(index, cx);
         let picked = self.picked(cx);
@@ -751,6 +842,7 @@ impl OperatorWindow {
             element: index,
             start: event.position,
             original,
+            turn,
             others,
             before,
             moved: false,
@@ -759,7 +851,8 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    fn drag_to(&mut self, position: Point<Pixels>, free: bool, cx: &mut Context<Self>) {
+    fn drag_to(&mut self, position: Point<Pixels>, keys: gpui::Modifiers, cx: &mut Context<Self>) {
+        let free = keys.alt;
         let Some(slide) = self.design_slide(cx) else {
             return;
         };
@@ -789,22 +882,54 @@ impl OperatorWindow {
         let mut ys = vec![0.0, 0.5, 1.0];
         for (i, e) in slide.elements.iter().enumerate() {
             if !moving.contains(&i) && !e.hidden {
-                xs.extend(edges_x(e.bounds));
-                ys.extend(edges_y(e.bounds));
+                xs.extend(edges_x(reach(e)));
+                ys.extend(edges_y(reach(e)));
             }
         }
         design.guides.clear();
-        let mut bounds = drag.handle.apply(drag.original, fx, fy);
-        if free == self.no_snapping {
+        let mut turn = drag.turn;
+        if drag.handle == Handle::Turn {
+            let b = drag.original;
+            let middle = canvas.origin
+                + gpui::point(
+                    px((b.x + b.width / 2.0) * width),
+                    px((b.y + b.height / 2.0) * height),
+                );
+            let to = position - middle;
+            turn = turn_to(
+                (f32::from(to.x), f32::from(to.y)),
+                keys.shift,
+                free == self.no_snapping,
+            );
+        }
+        let apply = |fx, fy| {
+            if drag.handle == Handle::Turn {
+                drag.original
+            } else {
+                drag.handle.apply_turned(drag.original, fx, fy, drag.turn)
+            }
+        };
+        let mut bounds = apply(fx, fy);
+        // The sides of a turned box don't run along the guides.
+        let snaps =
+            drag.handle == Handle::Move || (drag.turn == 0.0 && drag.handle != Handle::Turn);
+        if snaps && free == self.no_snapping {
             let reach_x = SNAP_PX / width;
             let reach_y = SNAP_PX / height;
             if drag.handle == Handle::Move {
-                let rects: Vec<Rect> = std::iter::once(bounds)
-                    .chain(drag.others.iter().map(|(_, r)| Rect {
-                        x: r.x + fx,
-                        y: r.y + fy,
-                        ..*r
+                let rects: Vec<Rect> = std::iter::once((drag.element, bounds))
+                    .chain(drag.others.iter().map(|(i, r)| {
+                        let moved = Rect {
+                            x: r.x + fx,
+                            y: r.y + fy,
+                            ..*r
+                        };
+                        (*i, moved)
                     }))
+                    .map(|(i, r)| {
+                        let turn = slide.elements.get(i).map_or(0.0, |e| e.turn);
+                        r.turned(turn, slide::ASPECT)
+                    })
                     .collect();
                 if let Some(all) = union(&rects) {
                     if let Some((shift, line)) = snap_axis(edges_x(all), &xs, reach_x) {
@@ -816,7 +941,7 @@ impl OperatorWindow {
                         design.guides.push((false, line));
                     }
                 }
-                bounds = drag.handle.apply(drag.original, fx, fy);
+                bounds = apply(fx, fy);
             } else {
                 // Only the edges the knob moves snap.
                 let (sx, sy) = drag.handle.spot();
@@ -846,7 +971,7 @@ impl OperatorWindow {
                     fy += shift;
                     design.guides.push((false, line));
                 }
-                bounds = drag.handle.apply(drag.original, fx, fy);
+                bounds = apply(fx, fy);
             }
         }
         let index = drag.element;
@@ -859,6 +984,7 @@ impl OperatorWindow {
         let mut slide = slide;
         if let Some(element) = slide.elements.get_mut(index) {
             element.bounds = bounds;
+            element.set_turn(turn);
         }
         for (i, r) in others {
             if let Some(element) = slide.elements.get_mut(i) {
@@ -921,6 +1047,20 @@ impl OperatorWindow {
         design.also.clear();
         design.chosen = None;
         design.editing_words = Some(index);
+        // A turned box is upright while its words are typed, so the click
+        // goes where those words will be.
+        let canvas = *design.canvas.borrow();
+        let b = element.bounds;
+        let middle = canvas.origin
+            + gpui::point(
+                canvas.size.width * (b.x + b.width / 2.0),
+                canvas.size.height * (b.y + b.height / 2.0),
+            );
+        let click = click.map(|at| {
+            let from = at - middle;
+            let (x, y) = turned_by((f32::from(from.x), f32::from(from.y)), -element.turn);
+            middle + gpui::point(px(x), px(y))
+        });
         self.design_words.update(cx, |e, cx| {
             e.set_text(&words, cx);
             e.begin_at(click, cx);
@@ -1198,6 +1338,19 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let design = self.design.as_ref().expect("open");
+        // The words being typed are upright, and turn back after.
+        let upright;
+        let s = match design.editing_words.and_then(|i| s.elements.get(i)) {
+            Some(e) if e.turn != 0.0 => {
+                let mut slide = s.clone();
+                if let Some(i) = design.editing_words {
+                    slide.elements[i].turn = 0.0;
+                }
+                upright = slide;
+                &upright
+            }
+            _ => s,
+        };
         let width = f32::from(canvas.width);
         let height = f32::from(canvas.height);
         let backdrop = self.slide_backdrop(s, cx);
@@ -1220,7 +1373,7 @@ impl OperatorWindow {
                         let _ = me.update(cx, |this, cx| {
                             // A release the editor didn't see ends the drag.
                             if e.pressed_button == Some(MouseButton::Left) {
-                                this.drag_to(e.position, e.modifiers.alt, cx)
+                                this.drag_to(e.position, e.modifiers, cx)
                             } else {
                                 this.end_drag(None, window, cx)
                             }
@@ -1263,7 +1416,8 @@ impl OperatorWindow {
             if element.hidden {
                 continue;
             }
-            let b = element.bounds;
+            let b = reach(element);
+            let (own, turn) = (element.bounds, element.turn);
             overlay = overlay.child(
                 div()
                     .id(ElementId::Name(format!("design-el-{index}").into()))
@@ -1273,10 +1427,16 @@ impl OperatorWindow {
                     .w(px(b.width * width))
                     .h(px(b.height * height))
                     .when(!element.locked, |d| d.cursor_move())
-                    .hover(|d| d.border_1().border_color(theme::line_strong()))
+                    .when(turn == 0.0, |d| {
+                        d.hover(|d| d.border_1().border_color(theme::line_strong()))
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                            // Beside a turned box is what lies under it.
+                            if !this.is_on(own, turn, e.position) {
+                                return;
+                            }
                             cx.stop_propagation();
                             window.focus(&this.focus, cx);
                             this.start_drag(index, Handle::Move, e, cx);
@@ -1288,6 +1448,10 @@ impl OperatorWindow {
         // where they are.
         if self.designing_layout(cx) {
             for e in s.elements.iter().filter(|e| !e.hidden) {
+                if e.turn != 0.0 {
+                    overlay = overlay.child(outline(e, canvas, theme::slate()));
+                    continue;
+                }
                 let b = e.bounds;
                 overlay = overlay.child(
                     div()
@@ -1308,17 +1472,7 @@ impl OperatorWindow {
                 continue;
             }
             if let Some(e) = s.elements.get(*i) {
-                let b = e.bounds;
-                overlay = overlay.child(
-                    div()
-                        .absolute()
-                        .left(px(b.x * width - 1.0))
-                        .top(px(b.y * height - 1.0))
-                        .w(px(b.width * width + 2.0))
-                        .h(px(b.height * height + 2.0))
-                        .border_1()
-                        .border_color(theme::soft_gold()),
-                );
+                overlay = overlay.child(outline(e, canvas, theme::soft_gold()));
             }
         }
         for (upright, at) in &design.guides {
@@ -1340,20 +1494,15 @@ impl OperatorWindow {
                 b.height * height,
             );
             let editing = design.editing_words == Some(index);
-            overlay = overlay.child(
-                div()
-                    .absolute()
-                    .left(px(x - 1.0))
-                    .top(px(y - 1.0))
-                    .w(px(w + 2.0))
-                    .h(px(h + 2.0))
-                    .border_1()
-                    .border_color(if element.locked {
-                        theme::slate()
-                    } else {
-                        theme::preview_blue()
-                    }),
-            );
+            overlay = overlay.child(outline(
+                element,
+                canvas,
+                if element.locked {
+                    theme::slate()
+                } else {
+                    theme::preview_blue()
+                },
+            ));
             if editing {
                 if let Some(text) = element.text_box().cloned() {
                     self.design_words
@@ -1406,27 +1555,91 @@ impl OperatorWindow {
             }
             if !element.locked && design.also.iter().all(|i| *i == index) {
                 const KNOB: f32 = 9.0;
+                /// How far above the box the knob that turns it is.
+                const ABOVE: f32 = 26.0;
+                let (mx, my) = (x + w / 2.0, y + h / 2.0);
+                // Where a place given from the box's middle is seen.
+                let seen = |dx: f32, dy: f32| {
+                    let (dx, dy) = turned_by((dx, dy), element.turn);
+                    (mx + dx, my + dy)
+                };
+                let turning = design
+                    .drag
+                    .as_ref()
+                    .is_some_and(|d| d.handle == Handle::Turn);
+                // Pictures of the live screen can't be turned.
+                let turns = !element.source.as_ref().is_some_and(BoxContent::is_picture);
+                if turns && !editing {
+                    let (tx, ty) = seen(0.0, -h / 2.0 - ABOVE);
+                    let ends = [seen(0.0, -h / 2.0), (tx, ty)];
+                    overlay = overlay
+                        .child(strokes(vec![ends], theme::preview_blue()))
+                        .child(
+                            div()
+                                .id("design-knob-turn")
+                                .absolute()
+                                .left(px(tx - 9.0))
+                                .top(px(ty - 9.0))
+                                .size(px(18.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(theme::soft_white())
+                                .border_1()
+                                .border_color(theme::preview_blue())
+                                .cursor_grab()
+                                .when(!turning, |d| {
+                                    d.tooltip(|_, cx| {
+                                        crate::present::tooltip_view(
+                                            "Drag to rotate. Hold Shift for steps of 15\u{00b0}."
+                                                .into(),
+                                            cx,
+                                        )
+                                    })
+                                })
+                                .child(crate::icons::icon("rotate-cw", 11.0, theme::ink()))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        window.focus(&this.focus, cx);
+                                        this.start_drag(index, Handle::Turn, e, cx);
+                                    }),
+                                ),
+                        );
+                    if turning {
+                        overlay = overlay.child(
+                            div()
+                                .absolute()
+                                .left(px(tx + 16.0))
+                                .top(px(ty - 12.0))
+                                .px_2()
+                                .py(px(2.0))
+                                .rounded_md()
+                                .bg(theme::raised())
+                                .border_1()
+                                .border_color(theme::line_strong())
+                                .text_size(px(12.0))
+                                .child(format!("{}\u{00b0}", element.turn)),
+                        );
+                    }
+                }
                 for handle in Handle::RESIZE {
                     let (fx, fy) = handle.spot();
+                    let (kx, ky) = seen(w * (fx - 0.5), h * (fy - 0.5));
                     overlay = overlay.child(
                         div()
                             .id(ElementId::Name(format!("design-knob-{handle:?}").into()))
                             .absolute()
-                            .left(px(x + w * fx - KNOB / 2.0))
-                            .top(px(y + h * fy - KNOB / 2.0))
+                            .left(px(kx - KNOB / 2.0))
+                            .top(px(ky - KNOB / 2.0))
                             .w(px(KNOB))
                             .h(px(KNOB))
                             .bg(theme::soft_white())
                             .border_1()
                             .border_color(theme::preview_blue())
-                            .cursor(match handle {
-                                Handle::Left | Handle::Right => gpui::CursorStyle::ResizeLeftRight,
-                                Handle::Top | Handle::Bottom => gpui::CursorStyle::ResizeUpDown,
-                                Handle::TopLeft | Handle::BottomRight => {
-                                    gpui::CursorStyle::ResizeUpLeftDownRight
-                                }
-                                _ => gpui::CursorStyle::ResizeUpRightDownLeft,
-                            })
+                            .cursor(resize_cursor(fx - 0.5, fy - 0.5, element.turn))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -1476,6 +1689,22 @@ impl OperatorWindow {
             .child(overlay)
     }
 
+    /// Whether a place in the window is on a box that is turned.
+    fn is_on(&self, b: Rect, turn: f32, at: Point<Pixels>) -> bool {
+        let Some(design) = self.design.as_ref() else {
+            return false;
+        };
+        let canvas = *design.canvas.borrow();
+        let (width, height) = (f32::from(canvas.size.width), f32::from(canvas.size.height));
+        let from = at - canvas.origin;
+        let from = (
+            f32::from(from.x) - (b.x + b.width / 2.0) * width,
+            f32::from(from.y) - (b.y + b.height / 2.0) * height,
+        );
+        let (x, y) = turned_by(from, -turn);
+        x.abs() <= b.width * width / 2.0 + 1.0 && y.abs() <= b.height * height / 2.0 + 1.0
+    }
+
     /// Moves the element at `from` to where `to` is now.
     pub(crate) fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         let mut moved = false;
@@ -1490,6 +1719,69 @@ impl OperatorWindow {
             self.select(Some(to), cx);
         }
     }
+}
+
+/// The arrows for a knob on this side of the box's middle, as it is turned.
+fn resize_cursor(x: f32, y: f32, turn: f32) -> gpui::CursorStyle {
+    let (x, y) = turned_by((x, y), turn);
+    let eighth = (y.atan2(x).to_degrees() / 45.0).round() as i32;
+    match eighth.rem_euclid(4) {
+        0 => gpui::CursorStyle::ResizeLeftRight,
+        1 => gpui::CursorStyle::ResizeUpLeftDownRight,
+        2 => gpui::CursorStyle::ResizeUpDown,
+        _ => gpui::CursorStyle::ResizeUpRightDownLeft,
+    }
+}
+
+/// Lines from place to place on the canvas.
+fn strokes(lines: Vec<[(f32, f32); 2]>, color: gpui::Hsla) -> Div {
+    div().absolute().top_0().left_0().size_full().child(
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                for [a, b] in &lines {
+                    let at = |p: &(f32, f32)| bounds.origin + gpui::point(px(p.0), px(p.1));
+                    let mut path = gpui::PathBuilder::stroke(px(1.0));
+                    path.move_to(at(a));
+                    path.line_to(at(b));
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, color);
+                    }
+                }
+            },
+        )
+        .size_full(),
+    )
+}
+
+/// The edges of an element on a canvas of this size.
+fn outline(e: &Element, canvas: gpui::Size<Pixels>, color: gpui::Hsla) -> Div {
+    let (width, height) = (f32::from(canvas.width), f32::from(canvas.height));
+    let b = e.bounds;
+    let (w, h) = (b.width * width, b.height * height);
+    if e.turn == 0.0 {
+        return div()
+            .absolute()
+            .left(px(b.x * width - 1.0))
+            .top(px(b.y * height - 1.0))
+            .w(px(w + 2.0))
+            .h(px(h + 2.0))
+            .border_1()
+            .border_color(color);
+    }
+    let middle = (b.x * width + w / 2.0, b.y * height + h / 2.0);
+    let corner = |x: f32, y: f32| {
+        let (x, y) = turned_by((x * w, y * h), e.turn);
+        (middle.0 + x, middle.1 + y)
+    };
+    let corners = [
+        corner(-0.5, -0.5),
+        corner(0.5, -0.5),
+        corner(0.5, 0.5),
+        corner(-0.5, 0.5),
+    ];
+    let lines = (0..4).map(|n| [corners[n], corners[(n + 1) % 4]]).collect();
+    strokes(lines, color)
 }
 
 /// Zooms the crop in (`by` > 1) or out around its center.
@@ -1631,6 +1923,26 @@ mod tests {
         // Dragging past the other edge stops at the smallest size.
         let tiny = Handle::Left.apply(R, 1.0, 0.0);
         assert!((tiny.width - SMALLEST).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_turned_box_keeps_its_other_side_while_resized() {
+        // Upside down, the right edge is on the left.
+        let wider = Handle::Right.apply_turned(R, -0.1, 0.0, 180.0);
+        assert!((wider.width - 0.5).abs() < 1e-5 && (wider.x - 0.1).abs() < 1e-5);
+        // On its side, the right edge is at the bottom.
+        let longer = Handle::Right.apply_turned(R, 0.0, 0.1, 90.0);
+        assert!((longer.width - 0.4 - 0.1 / slide::ASPECT).abs() < 1e-5);
+        let top = |r: Rect| r.turned(90.0, slide::ASPECT).y;
+        assert!((top(longer) - top(R)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn turning_holds_at_eighths_and_goes_in_steps() {
+        assert_eq!(turn_to((0.0, -10.0), false, true), 0.0);
+        assert_eq!(turn_to((10.0, 0.2), false, true), 90.0);
+        assert_eq!(turn_to((10.0, 0.2), false, false), 91.0);
+        assert_eq!(turn_to((-10.0, -4.0), true, true), 285.0);
     }
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {

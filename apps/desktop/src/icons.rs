@@ -27,11 +27,11 @@ icons! {
     "italic" "keyboard" "layers" "layout-dashboard" "layout-grid" "list" "list-ordered"
     "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "minus"
     "monitor" "monitor-off" "music" "palette" "pause" "pencil" "play" "plus"
-    "presentation" "qr-code" "redo-2" "refresh-cw" "repeat" "save" "search" "send" "send-to-back"
+    "presentation" "qr-code" "redo-2" "refresh-cw" "repeat" "rotate-ccw" "rotate-cw" "save" "search" "send" "send-to-back"
     "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"
     "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
     "trash-2" "triangle-alert" "tv" "type" "underline" "undo-2" "ungroup" "upload" "variable"
-    "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap"
+    "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap" "zoom-in" "zoom-out"
 }
 
 /// Serves the bundled icons to GPUI as "icons/<name>".
@@ -42,7 +42,17 @@ impl AssetSource for Assets {
         Ok(path
             .strip_prefix("icons/")
             .and_then(|name| ICONS.iter().find(|(n, _)| *n == name))
-            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+            .map(|(_, bytes)| Cow::Borrowed(*bytes))
+            // GPUI's drawing of SVG files, which turned words go through,
+            // takes bundled fonts from these two places only.
+            .or_else(|| {
+                match path {
+                    "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf" => Some(crate::fonts::REGULAR),
+                    "fonts/lilex/Lilex-Regular.ttf" => Some(crate::fonts::BOLD),
+                    _ => None,
+                }
+                .map(Cow::Borrowed)
+            }))
     }
 
     fn list(&self, _: &str) -> Result<Vec<SharedString>> {

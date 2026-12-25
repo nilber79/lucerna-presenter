@@ -115,7 +115,7 @@ fn pptx(path: &std::path::Path, size: (u32, u32), title: &str, map: &str) {
                  <p:graphicFrame><p:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"4\" cy=\"1\"/></p:xfrm></p:graphicFrame>\
                  </p:spTree></p:cSld>{map}</p:sld>",
                 holder("title"),
-                frame(50, 0, 50, 50),
+                frame(50, 0, 50, 50).replace("<a:xfrm>", "<a:xfrm rot=\"2700000\">"),
             ),
         ),
         (
@@ -203,6 +203,7 @@ fn powerpoint_slides_keep_what_they_take_from_layout_master_and_theme() {
     assert_eq!(words.runs[1].format.bold, Some(true));
     let circle = &slide.elements[1];
     assert!((circle.bounds.x - 0.6).abs() < 1e-6 && (circle.bounds.width - 0.1).abs() < 1e-6);
+    assert_eq!((title.turn, circle.turn), (0.0, 45.0));
     let ElementKind::Shape(shape) = &circle.kind else {
         panic!("a shape");
     };
