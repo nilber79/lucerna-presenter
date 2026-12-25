@@ -40,6 +40,19 @@ impl OperatorWindow {
         f32::from(self.viewport.width) >= 1240.0
     }
 
+    /// Whether people see something now: an output is on and has something to
+    /// show.
+    pub(crate) fn on_screens(&self, cx: &Context<Self>) -> bool {
+        let outputs = self.outputs.read(cx).list();
+        outputs.iter().any(|o| {
+            matches!(
+                o.status,
+                crate::outputs::Status::Opening | crate::outputs::Status::Live(_)
+            )
+        }) && (self.live.read(cx).snapshot().shows_anything()
+            || self.timers.read(cx).any_on_screen())
+    }
+
     /// What a click on an output's switch does, in words.
     fn output_tip(&self, output: &OutputInfo, cx: &Context<Self>) -> String {
         let name = &output.name;
@@ -364,9 +377,7 @@ impl OperatorWindow {
 
         // Nobody updates during a service.
         let update = match self.updates.read(cx).known() {
-            Known::Newer(newer) if !self.live.read(cx).snapshot().is_live() => {
-                Some(newer.version.clone())
-            }
+            Known::Newer(newer) if !self.on_screens(cx) => Some(newer.version.clone()),
             _ => None,
         };
         let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();

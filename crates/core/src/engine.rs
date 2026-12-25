@@ -300,6 +300,13 @@ impl LiveSnapshot {
         self.current_slide().is_some() && !self.slide_cleared
     }
 
+    /// Whether anything is there to see: a slide, a background, a message or
+    /// an overlay. After Clear all there isn't, although the run
+    /// of show stays live at its place.
+    pub fn shows_anything(&self) -> bool {
+        self.shows_slide() || self.background.is_some() || !self.overlays.is_empty()
+    }
+
     /// The live slide as the stage follows it: also while the audience has
     /// black, but not once it was cleared.
     pub fn stage_slide(&self) -> Option<&Slide> {
@@ -1268,6 +1275,7 @@ mod layer_tests {
         assert!(snapshot.slide_cleared);
         assert!(!snapshot.blanked);
         assert_eq!(snapshot.cursor, Some(Cursor::new(0, 0)));
+        assert!(snapshot.is_live() && !snapshot.shows_anything());
         assert!(snapshot.stage_slide().is_none());
         // Pressed again, nothing changes.
         assert!(engine.apply(Command::ClearAll).unwrap().is_empty());

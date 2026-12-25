@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucerna test devices</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #071426; color: #f5f7fa; font: 15px/1.45 Inter, system-ui, sans-serif; }
+  main { max-width: 1160px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  h2 { margin: 32px 0 12px; font-size: 18px; }
+  p { margin: 0; color: #a9b4c4; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+  .card { padding: 14px; background: #0d2138; border: 1px solid #26405f; border-radius: 10px; }
+  .card.on { border-color: #f5a623; }
+  .screen { height: 96px; margin-bottom: 12px; display: grid; place-items: center; background: #000; border-radius: 6px; font-size: 20px; font-weight: 600; color: #5d6b7e; }
+  .on .screen { background: #f5a623; color: #071426; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 13px; }
+  dt { color: #a9b4c4; }
+  dd { margin: 0; overflow-wrap: anywhere; user-select: all; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 7px 14px 7px 0; border-bottom: 1px solid #1d334e; text-align: left; vertical-align: top; }
+  th { color: #a9b4c4; font-weight: 500; }
+  td:nth-child(-n+2) { white-space: nowrap; }
+  td:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
+  button { margin-top: 10px; padding: 6px 14px; border: 0; border-radius: 6px; background: #f5a623; color: #071426; font: inherit; font-weight: 600; cursor: pointer; }
+  #lost { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lucerna test devices</h1>
+  <p>TVs and equipment that are only programs. Set them up in Lucerna with what is on each card.</p>
+  <p id="lost" hidden>The test devices don't answer. Are they still running?</p>
+
+  <h2>Outputs, TVs and projectors</h2>
+  <div class="cards" id="screens"></div>
+
+  <h2>Setup, Commands</h2>
+  <div class="cards" id="commands"></div>
+
+  <h2>What came in</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Time</th><th>For</th><th>What</th></tr></thead>
+    <tbody id="received"><tr><td colspan="3">Nothing yet.</td></tr></tbody>
+  </table></div>
+</main>
+<script>
+const host = location.hostname;
+const make = (tag, text) => {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const card = (name, facts) => {
+  const box = make("div");
+  box.className = "card";
+  box.append(make("strong", name));
+  const list = make("dl");
+  for (const [term, value] of facts) list.append(make("dt", term), make("dd", value));
+  box.append(list);
+  return box;
+};
+const screens = {
+  lg: ["LG TV", [["Controlled as", "LG (webOS)"], ["IP address", host], ["Keycode", "LUCERNA1"], ["MAC address", "AA:BB:CC:DD:EE:01"]]],
+  sony: ["Sony TV", [["Controlled as", "Sony Bravia"], ["IP address", `${host}:7390`], ["Pre-Shared Key", "lucerna"]]],
+  roku: ["Roku TV", [["Controlled as", "Roku TV"], ["IP address", host]]],
+  pjlink: ["Projector", [["Controlled as", "PJLink projector"], ["IP address", host], ["Password", "lucerna"]]],
+};
+const shown = {};
+for (const [id, [name, facts]] of Object.entries(screens)) {
+  const box = card(name, facts);
+  const screen = make("div", "Off");
+  screen.className = "screen";
+  box.prepend(screen);
+  document.getElementById("screens").append(box);
+  shown[id] = { box, screen };
+}
+document.getElementById("commands").append(
+  card("Web request (HTTP)", [["Address", `http://${host}:7390/lights/on`], ["", "Any address and method works"]]),
+  card("OSC", [["To", `${host}:7391`], ["OSC address", "/cue/1/go"]]),
+  card("Network text", [["To", `${host}:7392`], ["Over", "TCP or UDP"]]),
+);
+
+// MIDI doesn't travel over a network: this browser listens for it on the
+// computer it runs on.
+const midi = card("MIDI", [["Device", "Default Basic App Loopback, or another MIDI loopback"]]);
+const listen = make("button", "Listen in this browser");
+midi.append(listen);
+document.getElementById("commands").append(midi);
+const heard = [];
+listen.addEventListener("click", async () => {
+  const say = (text) => listen.replaceWith(make("p", text));
+  if (!navigator.requestMIDIAccess) {
+    say("Browsers only listen on localhost, in Edge or Chrome. Run the test devices on the computer with Lucerna and open http://localhost:7390.");
+    return;
+  }
+  try {
+    const access = await navigator.requestMIDIAccess();
+    const inputs = [...access.inputs.values()];
+    for (const input of inputs) {
+      input.addEventListener("midimessage", ({ data }) => {
+        const [first, one, two] = data;
+        if (first >= 0xf0) return;
+        const kind = { 8: "Note off", 9: "Note on", 11: "Control", 12: "Program" }[first >> 4] ?? "Other";
+        const at = new Date().toTimeString().slice(0, 8);
+        heard.unshift({ at, to: "MIDI", text: `${kind} ${one}${two === undefined ? "" : `, value ${two}`}, channel ${(first & 15) + 1}   on ${input.name}` });
+        heard.length = Math.min(heard.length, 200);
+        list();
+      });
+    }
+    say(inputs.length ? `Listening to ${inputs.map((i) => i.name).join(", ")}` : "This computer has no MIDI device to listen to.");
+  } catch {
+    say("The browser didn't allow it.");
+  }
+});
+
+let received = [];
+function list() {
+  const all = [...received, ...heard].sort((a, b) => b.at.localeCompare(a.at));
+  if (!all.length) return;
+  document.getElementById("received").replaceChildren(...all.map((r) => {
+    const row = make("tr");
+    row.append(make("td", r.at), make("td", r.to), make("td", r.text));
+    return row;
+  }));
+}
+
+let last = 0;
+async function look() {
+  try {
+    const state = await (await fetch("state")).json();
+    document.getElementById("lost").hidden = true;
+    for (const [id, now] of Object.entries(state.screens)) {
+      const { box, screen } = shown[id];
+      box.classList.toggle("on", now.power === "on");
+      screen.textContent = { on: `HDMI ${now.hdmi}`, starting: "Starting…", off: "Off" }[now.power];
+    }
+    const newest = state.received.length ? state.received[0].n : 0;
+    if (newest !== last) {
+      last = newest;
+      received = state.received;
+      list();
+    }
+  } catch {
+    document.getElementById("lost").hidden = false;
+  }
+  setTimeout(look, 1000);
+}
+look();
+</script>
+</body>
+</html>

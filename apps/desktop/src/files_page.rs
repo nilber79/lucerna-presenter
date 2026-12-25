@@ -196,10 +196,10 @@ impl OperatorWindow {
         let copying = self.ui.files_work == Some(Work::Copying);
         // The open run of show is opened again from the new place, which
         // isn't for the middle of a service.
-        let live = self.live.read(cx).snapshot().is_live();
+        let live = self.on_screens(cx);
         let can = !copying && !live;
         let why = if live {
-            "Not while something is on the screens"
+            "Click Clear all in Present first, or turn the outputs off"
         } else if copying {
             "The files are being copied"
         } else {
@@ -212,6 +212,10 @@ impl OperatorWindow {
         };
         let show = folder.clone();
         let note = match &self.ui.files_work {
+            None if live => Some(detail(
+                "Something is on the screens now. To move your files, click Clear all in Present or \
+                 turn the outputs off.",
+            )),
             Some(Work::Copying) => Some(detail("Copying your files\u{2026}")),
             Some(Work::Done(words)) => Some(detail(words.clone())),
             Some(Work::Failed(words)) => Some(detail(words.clone()).text_color(theme::alert())),

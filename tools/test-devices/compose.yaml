@@ -1,0 +1,19 @@
+# Pretend TVs and equipment for trying Lucerna's commands and TV controls.
+# Docker fetches and builds them from GitHub, so this file is all it needs.
+# The page is at http://<this computer>:7390. Keep it on your own network.
+services:
+  lucerna-test-devices:
+    build: https://github.com/nilber79/lucerna-presenter.git#claude/project-thread-91vhu2:tools/test-devices
+    container_name: lucerna-test-devices
+    restart: unless-stopped
+    environment:
+      TZ: America/New_York
+    ports:
+      - "7390:7390"      # the page, web requests and the Sony TV
+      - "7391:7391/udp"  # OSC
+      - "7392:7392"      # text over TCP
+      - "7392:7392/udp"  # text over UDP
+      - "4352:4352"      # the projector
+      - "8060:8060"      # the Roku TV
+      - "9761:9761"      # the LG TV
+      - "9:9/udp"        # wakes the LG TV

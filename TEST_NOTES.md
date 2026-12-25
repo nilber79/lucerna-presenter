@@ -16,3 +16,4 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Setup, Commands: send web requests, OSC, MIDI or network text from the top bar, an action or the calendar.
 - Outputs: turn TVs and projectors on and off and set their input (LG, Sony Bravia, Roku, PJLink, or your own commands).
 - Setup, Files: choose the folder Lucerna keeps your files in.
+- Fixed: Setup, Files let you choose a folder again after a slide was shown and cleared.
