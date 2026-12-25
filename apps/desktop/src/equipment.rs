@@ -15,7 +15,7 @@ use std::{
 
 use gpui::{Context, Entity, Task};
 use lucerna_control::{
-    Message, Method, MidiKind,
+    Message, Method, MidiKind, ObsRequest,
     screen::{Kind, Screen, State},
 };
 use lucerna_core::{ALL_TVS, projection::fill};
@@ -481,6 +481,25 @@ fn message(command: &CommandSetting, variables: &BTreeMap<String, String>) -> Me
             udp: command.how == "udp",
             text: fill(&command.text, &values(|v| v.replace('\\', "\\\\"))),
         },
+        "obs" => {
+            let name = fill(&command.text, variables).trim().to_string();
+            Message::Obs {
+                to: command.address.clone(),
+                password: command.extra.clone(),
+                request: match command.how.as_str() {
+                    "record_start" => ObsRequest::Record(true),
+                    "record_stop" => ObsRequest::Record(false),
+                    "stream_start" => ObsRequest::Stream(true),
+                    "stream_stop" => ObsRequest::Stream(false),
+                    "camera_start" => ObsRequest::VirtualCamera(true),
+                    "camera_stop" => ObsRequest::VirtualCamera(false),
+                    "replay" => ObsRequest::SaveReplay,
+                    "mute" => ObsRequest::Mute(name, true),
+                    "unmute" => ObsRequest::Mute(name, false),
+                    _ => ObsRequest::Scene(name),
+                },
+            }
+        }
         "midi" => Message::Midi {
             device: command.extra.clone(),
             kind: match command.how.as_str() {

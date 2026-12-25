@@ -92,7 +92,7 @@ const SETUP: Groups = &[
 ];
 
 const OUTPUTS: Groups = &[
-    ("Slides", &[Section::Outputs, Section::SavedLooks]),
+    ("Displays", &[Section::Outputs, Section::SavedLooks]),
     ("Equipment", &[Section::Tvs, Section::Browsers]),
 ];
 

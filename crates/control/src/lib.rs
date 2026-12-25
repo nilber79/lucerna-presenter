@@ -5,6 +5,7 @@
 //! thread that draws. Problems come back as words for the operator.
 
 mod midi;
+mod obs;
 pub mod screen;
 
 use std::{
@@ -16,6 +17,7 @@ use std::{
 use rosc::{OscMessage, OscPacket, OscType};
 
 pub use midi::{MidiKind, outputs as midi_outputs};
+pub use obs::ObsRequest;
 
 /// How long equipment gets to answer.
 const PATIENCE: Duration = Duration::from_secs(4);
@@ -45,6 +47,15 @@ pub enum Message {
         header: String,
         /// What is sent along. JSON is marked as that.
         body: String,
+    },
+    /// Something for OBS to do, through its WebSocket server.
+    Obs {
+        /// The computer, with a port if it isn't OBS's usual one.
+        to: String,
+        /// The password set in OBS. Empty if there is none.
+        password: String,
+        /// What it shall do.
+        request: ObsRequest,
     },
     /// An OSC message over UDP.
     Osc {
@@ -88,6 +99,11 @@ pub fn send(message: &Message) -> Result<(), String> {
             header,
             body,
         } => web(*method, address, header, body).map(|_| ()),
+        Message::Obs {
+            to,
+            password,
+            request,
+        } => obs::send(to, password, request),
         Message::Osc { to, path, values } => osc(to, path, values),
         Message::Text { to, udp, text } => words(to, *udp, &bytes(text)?),
         Message::Midi {

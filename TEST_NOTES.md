@@ -23,3 +23,4 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Outputs, TVs and projectors: groups that are controlled as one, and the same switch that outputs have.
 - Tab goes to the next field and Shift+Tab to the one before. A click anywhere in a field's box types in it.
 - An LG with a wrong keycode says so, and what still works.
+- Setup, Commands: OBS directly, through its own WebSocket server: scenes, recording, streaming, muting, the virtual camera and the replay buffer.

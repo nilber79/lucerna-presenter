@@ -17,7 +17,7 @@ python tools/test-devices/devices.py
 
 Then open `http://<that computer>:7390`. Each card says what to type in Lucerna. There is no password on the page, so keep it on your own network.
 
-The pretend OBS is run by Companion's buttons, which is also how Lucerna reaches a real OBS.
+The pretend OBS is run by the pretend Companion's buttons only. Lucerna can also talk to an OBS directly, which this doesn't imitate: use a real OBS, or another stand-in for its WebSocket server (version 5).
 
 MIDI doesn't travel over a network. On the computer with Lucerna, save the MIDI page from its card and open the saved file in Edge or Chrome. It listens to that computer's MIDI devices, such as a loopback.
 

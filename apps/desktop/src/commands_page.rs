@@ -21,8 +21,9 @@ use crate::{
 
 /// The kinds of commands: how the settings call them, what the operator
 /// sees, and what a new one is called.
-const KINDS: [(&str, &str); 4] = [
+const KINDS: [(&str, &str); 5] = [
     ("web", "Web request (HTTP)"),
+    ("obs", "OBS"),
     ("osc", "OSC"),
     ("midi", "MIDI"),
     ("text", "Network text (TCP or UDP)"),
@@ -31,6 +32,19 @@ const KINDS: [(&str, &str); 4] = [
 const METHODS: [(&str, &str); 3] = [("get", "GET"), ("post", "POST"), ("put", "PUT")];
 
 const CARRIERS: [(&str, &str); 2] = [("tcp", "TCP"), ("udp", "UDP")];
+
+const OBS: [(&str, &str); 10] = [
+    ("scene", "Go to a scene"),
+    ("record_start", "Start recording"),
+    ("record_stop", "Stop recording"),
+    ("stream_start", "Start streaming"),
+    ("stream_stop", "Stop streaming"),
+    ("mute", "Mute a source"),
+    ("unmute", "Unmute a source"),
+    ("camera_start", "Start the virtual camera"),
+    ("camera_stop", "Stop the virtual camera"),
+    ("replay", "Save the replay buffer"),
+];
 
 const MIDI: [(&str, &str); 5] = [
     ("note", "Note, pressed and let go"),
@@ -197,7 +211,7 @@ impl OperatorWindow {
                         page(
                             "Commands",
                             "Things to send to other equipment and programs: lights, a video \
-                             switcher, a sound desk, or Companion, which can also run OBS. Send one from the top bar, \
+                             switcher, a sound desk, OBS or Companion. Send one from the top bar, \
                              or put it in an action or on the calendar.",
                         )
                         .px_4()
@@ -336,6 +350,56 @@ impl OperatorWindow {
                          its value.",
                     ),
                 )),
+            "obs" => {
+                let named = match command.how.as_str() {
+                    "mute" | "unmute" => Some(("Source", "Mic/Aux")),
+                    how if how == "scene" || OBS.iter().all(|(key, _)| *key != how) => {
+                        Some(("Scene", "Camera"))
+                    }
+                    _ => None,
+                };
+                fields
+                    .child(labeled(
+                        "To",
+                        told(
+                            typed(
+                                self,
+                                CommandPart::Address,
+                                &command.address,
+                                "192.168.1.20",
+                                cx,
+                            ),
+                            "obs-to",
+                            "The IP address of the computer with OBS, or localhost for this one. \
+                             In OBS, open Tools, WebSocket Server Settings, and turn the server \
+                             on. If its port there isn\u{2019}t 4455, add it here, such as \
+                             192.168.1.20:4460.",
+                        ),
+                    ))
+                    .child(labeled(
+                        "Password",
+                        told(
+                            typed(self, CommandPart::Extra, &command.extra, "None", cx),
+                            "obs-password",
+                            "In OBS, click Show Connect Info in the WebSocket Server Settings.",
+                        ),
+                    ))
+                    .child(labeled(
+                        "Does",
+                        self.command_choice("command-how", id, &OBS, &command.how, how, cx),
+                    ))
+                    .children(named.map(|(name, empty)| {
+                        labeled(
+                            name,
+                            told(
+                                typed(self, CommandPart::Text, &command.text, empty, cx),
+                                "obs-name",
+                                "Its name exactly as in OBS. A variable in braces, such as \
+                                 {Scene}, sends its value.",
+                            ),
+                        )
+                    }))
+            }
             "text" => fields
                 .child(labeled(
                     "Over",
