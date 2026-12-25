@@ -230,7 +230,7 @@ impl OperatorWindow {
                 .h(px(28.0))
                 .child(icon("timer", 15.0, theme::mist()))
                 .child("After")
-                .child(self.field(
+                .child(self.boxed_field(
                     Field::NextAfter(Some(cursor)),
                     &next_after_text(slide.cue.next_after_ms),
                     "Off",

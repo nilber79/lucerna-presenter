@@ -607,7 +607,8 @@ impl OperatorWindow {
                         div()
                             .flex()
                             .when(item.seconds.is_none(), |d| d.text_color(theme::mist()))
-                            .child(self.field(
+                            .flex_1()
+                            .child(self.boxed_field(
                                 Field::PlaylistItemSeconds(id, index),
                                 &format!("{seconds} s"),
                                 "8 s",
@@ -1053,20 +1054,29 @@ impl OperatorWindow {
             ),
             Field::TvName(id) => {
                 if !text.is_empty() {
+                    self.change_tv_group(id, |g| g.name = text.clone(), cx);
                     self.change_tv(id, |t| t.name = text, cx);
                 }
             }
             Field::TvText(id, part) => {
+                let mut changed = false;
                 self.change_tv(
                     id,
-                    |t| match part {
-                        TvPart::Address => t.address = text,
-                        TvPart::Mac => t.mac = text,
-                        TvPart::Code => t.code = text,
+                    |t| {
+                        let old = match part {
+                            TvPart::Address => &mut t.address,
+                            TvPart::Mac => &mut t.mac,
+                            TvPart::Code => &mut t.code,
+                        };
+                        changed = *old != text;
+                        *old = text;
                     },
                     cx,
                 );
-                self.equipment.update(cx, |e, cx| e.changed(id, cx));
+                // Asking anew stops what it is doing, such as turning on.
+                if changed {
+                    self.equipment.update(cx, |e, cx| e.changed(id, cx));
+                }
             }
             Field::OverlayName(id) => self.rename_overlay(id, text.trim(), cx),
             Field::MessageName(id) => {

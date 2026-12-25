@@ -26,7 +26,13 @@
   th { color: #a9b4c4; font-weight: 500; }
   td:nth-child(-n+2) { white-space: nowrap; }
   td:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
-  button { margin-top: 10px; padding: 6px 14px; border: 0; border-radius: 6px; background: #f5a623; color: #071426; font: inherit; font-weight: 600; cursor: pointer; }
+  a { display: inline-block; margin-top: 10px; padding: 6px 14px; border-radius: 6px; background: #f5a623; color: #071426; font-weight: 600; text-decoration: none; }
+  .wide { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+  .buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .button { min-height: 62px; padding: 6px; display: grid; align-content: center; justify-items: center; text-align: center; background: #000; border: 1px solid #26405f; border-radius: 6px; font-size: 13px; }
+  .button small { color: #a9b4c4; }
+  .lit, .lit small { background: #f5a623; color: #071426; }
+  .card table { margin-top: 12px; }
   #lost { color: #ff6b6b; }
 </style>
 </head>
@@ -41,6 +47,9 @@
 
   <h2>Setup, Commands</h2>
   <div class="cards" id="commands"></div>
+
+  <h2>Programs and desks, also through Setup, Commands</h2>
+  <div class="cards wide" id="programs"></div>
 
   <h2>What came in</h2>
   <div class="scroll"><table>
@@ -85,44 +94,54 @@ document.getElementById("commands").append(
   card("Network text", [["To", `${host}:7392`], ["Over", "TCP or UDP"]]),
 );
 
-// MIDI doesn't travel over a network: this browser listens for it on the
-// computer it runs on.
-const midi = card("MIDI", [["Device", "Default Basic App Loopback, or another MIDI loopback"]]);
-const listen = make("button", "Listen in this browser");
-midi.append(listen);
+// MIDI doesn't travel over a network, and browsers only listen to it on a
+// page from their own computer. Saved and opened there, this one counts.
+const midi = card("MIDI", []);
+const here = window.isSecureContext;
+midi.append(make("p", here ? "Shows the MIDI messages on this computer." : "Do this on the computer with Lucerna: save this page, then open the saved file in Edge or Chrome."));
+const link = make("a", here ? "Open the MIDI page" : "Save the MIDI page");
+link.href = "midi.html";
+if (!here) link.download = "Lucerna MIDI test.html";
+midi.append(link);
 document.getElementById("commands").append(midi);
-const heard = [];
-listen.addEventListener("click", async () => {
-  const say = (text) => listen.replaceWith(make("p", text));
-  if (!navigator.requestMIDIAccess) {
-    say("Browsers only listen on localhost, in Edge or Chrome. Run the test devices on the computer with Lucerna and open http://localhost:7390.");
-    return;
-  }
-  try {
-    const access = await navigator.requestMIDIAccess();
-    const inputs = [...access.inputs.values()];
-    for (const input of inputs) {
-      input.addEventListener("midimessage", ({ data }) => {
-        const [first, one, two] = data;
-        if (first >= 0xf0) return;
-        const kind = { 8: "Note off", 9: "Note on", 11: "Control", 12: "Program" }[first >> 4] ?? "Other";
-        const at = new Date().toTimeString().slice(0, 8);
-        heard.unshift({ at, to: "MIDI", text: `${kind} ${one}${two === undefined ? "" : `, value ${two}`}, channel ${(first & 15) + 1}   on ${input.name}` });
-        heard.length = Math.min(heard.length, 200);
-        list();
-      });
-    }
-    say(inputs.length ? `Listening to ${inputs.map((i) => i.name).join(", ")}` : "This computer has no MIDI device to listen to.");
-  } catch {
-    say("The browser didn't allow it.");
-  }
-});
+
+const companion = card("Companion, with OBS", [
+  ["Web request", `POST http://${host}:7393/api/location/1/0/0/press`],
+  ["OSC", `${host}:7394, /location/1/0/0/press`],
+  ["", "The numbers are page, row and column, as in a real Companion, whose ports are 8000 and 12321."],
+]);
+const buttons = make("div");
+buttons.className = "buttons";
+const obs = make("p");
+companion.append(buttons, obs);
+const desk = card("Sound desk (X32, M32)", [
+  ["OSC to", `${host}:10023`],
+  ["Mute", "/ch/01/mix/on with 0, or 1 to turn it on"],
+  ["Fader", "/ch/01/mix/fader with 0.0 to 1.0"],
+]);
+const strips = make("table");
+desk.append(strips);
+document.getElementById("programs").append(companion, desk);
+
+function programs(state) {
+  buttons.replaceChildren(...state.buttons.flatMap((row, r) => row.map((name, c) => {
+    const button = make("div", name);
+    button.className = name === state.pressed ? "button lit" : "button";
+    button.append(make("small", `1/${r}/${c}`));
+    return button;
+  })));
+  obs.textContent = `OBS: ${state.obs.recording ? "recording" : "not recording"}, scene ${state.obs.scene}`;
+  strips.replaceChildren(...state.desk.map((strip) => {
+    const row = make("tr");
+    row.append(make("td", strip.name), make("td", strip.address), make("td", strip.on ? strip.level : `Muted (${strip.level})`));
+    return row;
+  }));
+}
 
 let received = [];
 function list() {
-  const all = [...received, ...heard].sort((a, b) => b.at.localeCompare(a.at));
-  if (!all.length) return;
-  document.getElementById("received").replaceChildren(...all.map((r) => {
+  if (!received.length) return;
+  document.getElementById("received").replaceChildren(...received.map((r) => {
     const row = make("tr");
     row.append(make("td", r.at), make("td", r.to), make("td", r.text));
     return row;
@@ -139,6 +158,7 @@ async function look() {
       box.classList.toggle("on", now.power === "on");
       screen.textContent = { on: `HDMI ${now.hdmi}`, starting: "Starting…", off: "Off" }[now.power];
     }
+    programs(state);
     const newest = state.received.length ? state.received[0].n : 0;
     if (newest !== last) {
       last = newest;

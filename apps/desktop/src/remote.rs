@@ -230,6 +230,7 @@ impl Remote {
                 .tvs
                 .iter()
                 .map(|t| (t.id, t.name.clone()))
+                .chain(settings.tv_groups.iter().map(|g| (g.id, g.name.clone())))
                 .collect(),
             looks: settings
                 .looks

@@ -210,7 +210,7 @@ impl OperatorWindow {
     }
 
     /// Creates the view, redrawing when live state or outputs change.
-    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+    pub fn new(parts: Parts, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Parts {
             live,
             outputs,
@@ -272,9 +272,16 @@ impl OperatorWindow {
             cx.subscribe(&design_words, |this, _, event, cx| {
                 this.design_words_event(*event, cx)
             }),
-            cx.subscribe(&field_editor, |this, _, event, cx| {
-                this.field_event(*event, cx)
-            }),
+            cx.subscribe_in(
+                &field_editor,
+                window,
+                |this, _, event, window, cx| match *event {
+                    crate::text_edit::EditorEvent::Tab(forward) => {
+                        this.tab_field(forward, window, cx)
+                    }
+                    event => this.field_event(event, cx),
+                },
+            ),
             cx.subscribe(&show_search, |this, _, event, cx| {
                 this.search_event(*event, cx)
             }),
@@ -549,6 +556,7 @@ impl Render for OperatorWindow {
         self.viewport = window.viewport_size();
         self.follow_live(cx);
         self.previews_moving.set(false);
+        self.ui.fields.borrow_mut().clear();
         self.ui.scripture = self.ui.scripture.filter(|on| *on == self.screen);
         if self.screen != Screen::Present {
             // Coming back to Present shows what is up, not how it came.
@@ -563,9 +571,10 @@ impl Render for OperatorWindow {
             match self.screen {
                 Screen::Present => self.present(cx).into_any_element(),
                 Screen::Prepare => self.prepare(cx).into_any_element(),
-                Screen::Library | Screen::Setup => self.library_screen(cx).into_any_element(),
+                Screen::Library | Screen::Setup | Screen::Outputs => {
+                    self.library_screen(cx).into_any_element()
+                }
                 Screen::Sound => self.sound_screen(cx).into_any_element(),
-                Screen::Outputs => self.outputs_screen(cx).into_any_element(),
             }
         };
         if self.previews_moving.get() {

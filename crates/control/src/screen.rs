@@ -127,6 +127,7 @@ impl Screen {
     pub fn turn_off(&self) -> Result<(), String> {
         match self.kind {
             Kind::Lg => match self.lg("POWER off") {
+                Ok(answer) if answer.starts_with("ERR") => Err("It didn't turn off".into()),
                 Ok(_) => Ok(()),
                 // Off already, or gone before it answered.
                 Err(Problem::Silent) => Ok(()),
@@ -220,7 +221,11 @@ impl Screen {
             return Err(Problem::Silent);
         }
         lg_open(&cipher, &answer).ok_or_else(|| {
-            Problem::Said("It answered in a way that can't be read. Check the keycode".into())
+            Problem::Said(
+                "Wrong keycode. It can still be turned on, which needs none, but not off or to \
+                 another input"
+                    .into(),
+            )
         })
     }
 
@@ -484,7 +489,10 @@ fn lg_open(cipher: &Aes128, answer: &[u8]) -> Option<String> {
     }
     let end = text.iter().position(|b| *b == b'\n')?;
     let line = std::str::from_utf8(&text[..end]).ok()?;
-    Some(line.trim_matches(['\0', '\r', ' ']).to_string())
+    let line = line.trim_matches(['\0', '\r', ' ']);
+    // What another keycode locked can end in a line by chance.
+    let words = !line.is_empty() && line.chars().all(|c| c == ' ' || c.is_ascii_graphic());
+    words.then(|| line.to_string())
 }
 
 #[cfg(test)]

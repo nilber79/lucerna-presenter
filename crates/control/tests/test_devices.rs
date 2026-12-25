@@ -32,7 +32,11 @@ fn goes_through(tv: Screen, off: State) {
             code: "WRONG000".into(),
             ..tv.clone()
         };
-        assert!(wrong.state().is_err());
+        let said = wrong.state().unwrap_err();
+        if tv.kind == Kind::Lg {
+            assert!(said.contains("keycode"), "{said}");
+            assert!(wrong.turn_off().is_err());
+        }
     }
     tv.turn_off().unwrap();
     assert_eq!(tv.state(), Ok(off));
@@ -91,6 +95,21 @@ fn commands() {
         values: "1 0.5 true \"two words\"".into(),
     })
     .unwrap();
+    // The pretend Companion says no to a button it doesn't have.
+    let press = |button: &str| {
+        let address = format!("127.0.0.1:7393/api/location/{button}/press");
+        send(&web(&address, Method::Post, ""))
+    };
+    press("1/1/0").unwrap();
+    assert!(press("1/9/9").is_err());
+    let osc = |to: &str, path: &str, values: &str| Message::Osc {
+        to: to.into(),
+        path: path.into(),
+        values: values.into(),
+    };
+    send(&osc("127.0.0.1:7394", "/location/1/1/3/press", "")).unwrap();
+    send(&osc("127.0.0.1:10023", "/ch/01/mix/on", "0")).unwrap();
+    send(&osc("127.0.0.1:10023", "/ch/02/mix/fader", "0.5")).unwrap();
     for udp in [false, true] {
         send(&Message::Text {
             to: "127.0.0.1:7392".into(),

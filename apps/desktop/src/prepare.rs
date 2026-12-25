@@ -137,6 +137,7 @@ impl OperatorWindow {
             EditorEvent::Entered
             | EditorEvent::Up
             | EditorEvent::Down
+            | EditorEvent::Tab(_)
             | EditorEvent::Back
             | EditorEvent::Forward => {}
         }

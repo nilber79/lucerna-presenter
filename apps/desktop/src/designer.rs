@@ -1151,7 +1151,7 @@ impl OperatorWindow {
                     .gap_2()
                     .text_size(px(12.0))
                     .child(div().text_color(theme::mist()).child("Code"))
-                    .child(self.field(
+                    .child(self.boxed_field(
                         Field::ColorCode(target),
                         &current.map(Color::to_hex).unwrap_or_default(),
                         "#ffffff",
@@ -1792,7 +1792,7 @@ impl OperatorWindow {
                         .text_color(theme::mist())
                         .child(label),
                 )
-                .child(self.field(
+                .child(self.boxed_field(
                     Field::Place(which),
                     &shown,
                     if which == 4 { "0\u{00b0}" } else { "0%" },
@@ -2511,11 +2511,11 @@ impl OperatorWindow {
         panel
             .child(line(
                 "Start at",
-                self.field(Field::MediaTime(false), &time(media.start_ms), "0:00", cx),
+                self.boxed_field(Field::MediaTime(false), &time(media.start_ms), "0:00", cx),
             ))
             .child(line(
                 "End at",
-                self.field(Field::MediaTime(true), &time(media.end_ms), "Its end", cx),
+                self.boxed_field(Field::MediaTime(true), &time(media.end_ms), "Its end", cx),
             ))
             .child(line(
                 "Sound level",
@@ -2625,7 +2625,7 @@ impl OperatorWindow {
                     .items_center()
                     .gap_2()
                     .w(px(148.0))
-                    .child(self.field(
+                    .child(self.boxed_field(
                         Field::NextAfter(None),
                         &crate::slide_menu::next_after_text(s.cue.next_after_ms),
                         "Off",

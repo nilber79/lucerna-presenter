@@ -19,3 +19,7 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Fixed: Setup, Files let you choose a folder again after a slide was shown and cleared.
 - Designer: rotate text boxes, pictures and shapes with the knob above them, the toolbar or a typed angle. Rotated items from PowerPoint stay rotated.
 - Designer: zoom is in the top toolbar, and alignment, order and grouping are in two menus.
+- Outputs: four pages, for outputs, looks, TVs and projectors, and phones and browsers. The settings of what is picked are at the right.
+- Outputs, TVs and projectors: groups that are controlled as one, and the same switch that outputs have.
+- Tab goes to the next field and Shift+Tab to the one before. A click anywhere in a field's box types in it.
+- An LG with a wrong keycode says so, and what still works.

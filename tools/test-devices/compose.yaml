@@ -16,4 +16,7 @@ services:
       - "4352:4352"      # the projector
       - "8060:8060"      # the Roku TV
       - "9761:9761"      # the LG TV
+      - "7393:7393"      # Companion
+      - "7394:7394/udp"  # Companion over OSC
+      - "10023:10023/udp"  # the sound desk
       - "9:9/udp"        # wakes the LG TV

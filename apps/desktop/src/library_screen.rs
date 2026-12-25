@@ -40,9 +40,16 @@ pub(crate) enum Section {
     Usage,
     Shortcuts,
     Files,
+    /// The displays and what Lucerna sends to each.
+    Outputs,
+    /// Every output's settings under one name.
+    SavedLooks,
+    Tvs,
+    /// Phones and browsers that connect.
+    Browsers,
 }
 
-/// The sections of the Library and of Setup under their headings.
+/// The sections of the Library, Setup and Outputs under their headings.
 type Groups = &'static [(&'static str, &'static [Section])];
 
 const LIBRARY: Groups = &[
@@ -84,12 +91,19 @@ const SETUP: Groups = &[
     ("Lucerna", &[Section::Shortcuts, Section::Files]),
 ];
 
+const OUTPUTS: Groups = &[
+    ("Slides", &[Section::Outputs, Section::SavedLooks]),
+    ("Equipment", &[Section::Tvs, Section::Browsers]),
+];
+
 impl Section {
     /// The screen it is on.
     pub(crate) fn screen(self) -> Screen {
         let on = |groups: Groups| groups.iter().any(|(_, list)| list.contains(&self));
         if on(SETUP) {
             Screen::Setup
+        } else if on(OUTPUTS) {
+            Screen::Outputs
         } else {
             Screen::Library
         }
@@ -115,6 +129,10 @@ impl Section {
             Section::Usage => "Song usage",
             Section::Shortcuts => "Shortcuts",
             Section::Files => "Files",
+            Section::Outputs => "Outputs",
+            Section::SavedLooks => "Looks",
+            Section::Tvs => "TVs and projectors",
+            Section::Browsers => "Phones and browsers",
         }
     }
 
@@ -138,6 +156,10 @@ impl Section {
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
             Section::Files => "folder",
+            Section::Outputs => "monitor",
+            Section::SavedLooks => "layers",
+            Section::Tvs => "tv",
+            Section::Browsers => "smartphone",
         }
     }
 }
@@ -322,11 +344,12 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    /// Opens the Library or Setup where it was last.
+    /// Opens the Library, Setup or Outputs where it was last.
     pub(crate) fn open_sections(&mut self, screen: Screen, cx: &mut Context<Self>) {
         let last = self.ui.sections;
         let section = match screen {
             Screen::Setup => last.1.unwrap_or(Section::Timers),
+            Screen::Outputs => last.2.unwrap_or(Section::Outputs),
             _ => last.0.unwrap_or(Section::Shows),
         };
         if self.ui.section == section {
@@ -343,6 +366,7 @@ impl OperatorWindow {
     pub(crate) fn library_screen(&mut self, cx: &mut Context<Self>) -> Div {
         match self.screen {
             Screen::Setup => self.ui.sections.1 = Some(self.ui.section),
+            Screen::Outputs => self.ui.sections.2 = Some(self.ui.section),
             _ => self.ui.sections.0 = Some(self.ui.section),
         }
         let body: AnyElement = match self.ui.section {
@@ -363,6 +387,10 @@ impl OperatorWindow {
             Section::Files => self.files_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
+            Section::Outputs => self.outputs_section(cx).into_any_element(),
+            Section::SavedLooks => self.saved_looks_section(cx).into_any_element(),
+            Section::Tvs => self.tvs_section(cx).into_any_element(),
+            Section::Browsers => self.browsers_section(cx).into_any_element(),
         };
         div()
             .flex_1()
@@ -374,7 +402,7 @@ impl OperatorWindow {
 
     fn library_nav(&self, cx: &mut Context<Self>) -> Div {
         let mut nav = div()
-            .w(px(210.0))
+            .w(px(226.0))
             .flex_none()
             .h_full()
             .flex()
@@ -384,10 +412,10 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_r_1()
             .border_color(theme::line());
-        let groups = if self.screen == Screen::Setup {
-            SETUP
-        } else {
-            LIBRARY
+        let groups = match self.screen {
+            Screen::Setup => SETUP,
+            Screen::Outputs => OUTPUTS,
+            _ => LIBRARY,
         };
         let sections = groups
             .iter()
@@ -436,7 +464,11 @@ impl OperatorWindow {
             Section::Calendar => settings.events.len(),
             Section::Presentations => document.library().len(),
             Section::Bibles => crate::scripture::list(cx).len(),
-            Section::Media | Section::Usage | Section::Shortcuts | Section::Files => {
+            Section::Media
+            | Section::Usage
+            | Section::Shortcuts
+            | Section::Files
+            | Section::Browsers => {
                 return None;
             }
             Section::Playlists => settings.playlists.len(),
@@ -450,6 +482,9 @@ impl OperatorWindow {
             Section::Actions => self.sequences.read(cx).list().len(),
             Section::Variables => settings.variables.len(),
             Section::Commands => settings.commands.len(),
+            Section::Outputs => self.outputs.read(cx).list().len(),
+            Section::SavedLooks => settings.looks.len(),
+            Section::Tvs => settings.tvs.len(),
         })
     }
 
@@ -747,7 +782,7 @@ impl OperatorWindow {
             ))
             .child(labeled(
                 "Tags",
-                self.field(
+                self.boxed_field(
                     Field::ShowTags(path.clone()),
                     &show.tags.join(", "),
                     "Add tags",
@@ -1179,7 +1214,7 @@ impl OperatorWindow {
             )
             .child(labeled(
                 "Tags",
-                self.field(
+                self.boxed_field(
                     Field::LibraryTags(path),
                     &entry.tags.join(", "),
                     "Add tags",

@@ -40,6 +40,8 @@ actions!(
         SelectHome,
         SelectEnd,
         Newline,
+        NextField,
+        PreviousField,
         Paste,
         Copy,
         Cut,
@@ -76,6 +78,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new("enter", Newline, ctx),
         KeyBinding::new("escape", Done, ctx),
+        KeyBinding::new("tab", NextField, ctx),
+        KeyBinding::new("shift-tab", PreviousField, ctx),
         KeyBinding::new(all, SelectAll, ctx),
         KeyBinding::new(paste, Paste, ctx),
         KeyBinding::new(copy, Copy, ctx),
@@ -109,6 +113,9 @@ pub enum EditorEvent {
     Back,
     /// The right arrow in an empty box above a list.
     Forward,
+    /// Tab (true) or Shift+Tab in a one-line box: on to the field after or
+    /// before it.
+    Tab(bool),
     /// The box lost the keyboard, for whatever reason.
     Left,
 }
@@ -454,6 +461,18 @@ impl TextEditor {
             if !self.stays {
                 self.finish(window, cx);
             }
+        }
+    }
+
+    fn next_field(&mut self, _: &NextField, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multiline {
+            cx.emit(EditorEvent::Tab(true));
+        }
+    }
+
+    fn previous_field(&mut self, _: &PreviousField, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multiline {
+            cx.emit(EditorEvent::Tab(false));
         }
     }
 
@@ -1166,6 +1185,8 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::select_end))
             .on_action(cx.listener(Self::newline))
             .on_action(cx.listener(Self::done))
+            .on_action(cx.listener(Self::next_field))
+            .on_action(cx.listener(Self::previous_field))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))

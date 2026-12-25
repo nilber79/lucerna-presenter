@@ -274,6 +274,7 @@ fn main() -> std::process::ExitCode {
                             usage,
                             updates,
                         },
+                        window,
                         cx,
                     )
                 });

@@ -270,8 +270,10 @@ impl OperatorWindow {
                 Step::TvOn(id, _) | Step::TvInput(id, _) => settings
                     .tvs
                     .iter()
-                    .find(|t| t.id == *id)
-                    .map(|t| t.name.clone()),
+                    .map(|t| (t.id, &t.name))
+                    .chain(settings.tv_groups.iter().map(|g| (g.id, &g.name)))
+                    .find(|(i, _)| i == id)
+                    .map(|(_, name)| name.clone()),
                 Step::RunAction(id) => self
                     .sequences
                     .read(cx)
@@ -507,6 +509,12 @@ impl OperatorWindow {
                     .tvs
                     .iter()
                     .map(|t| pick(t.name.clone(), step(t.id)))
+                    .chain(
+                        settings
+                            .tv_groups
+                            .iter()
+                            .map(|g| pick(g.name.clone(), step(g.id))),
+                    )
                     .chain([pick("All TVs".into(), step(ALL_TVS))])
                     .collect()
             }

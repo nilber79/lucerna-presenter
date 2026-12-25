@@ -1,7 +1,8 @@
 """Pretend equipment for trying Lucerna's commands and TV controls.
 
-Starts an LG TV, a Sony Bravia, a Roku TV and a PJLink projector that are
-only programs, and listens for web requests, OSC and text. A web page shows
+Starts an LG TV, a Sony Bravia, a Roku TV, a PJLink projector, a Companion
+that runs an OBS, and an X32 sound desk that are only programs, and listens
+for web requests, OSC and text. A web page shows
 what they are doing and everything that came in. For testing at home: there
 is no password on the page, so don't open it to the internet.
 """
@@ -27,6 +28,10 @@ LG_PORT = 9761
 ROKU_PORT = 8060
 PJLINK_PORT = 4352
 WAKE_PORT = 9
+# A real Companion has 8000 and 12321, which other programs often have too.
+COMPANION_PORT = 7393
+COMPANION_OSC_PORT = 7394
+DESK_PORT = 10023
 
 KEYCODE = "LUCERNA1"
 SONY_KEY = "lucerna"
@@ -36,6 +41,7 @@ PJLINK_PASSWORD = "lucerna"
 START = 5
 
 PAGE = Path(__file__).with_name("page.html").read_bytes()
+MIDI_PAGE = Path(__file__).with_name("midi.html").read_bytes()
 
 lock = threading.RLock()
 received = deque(maxlen=200)
@@ -154,7 +160,9 @@ def answer_lg(connection, _):
     if lg.now() != "on":
         return
     command = lg_open(packet)
-    if command is None:
+    # What another keycode locked can look like a word by chance.
+    known = ("CURRENT_APP", "POWER", "INPUT_SELECT", "APP_LAUNCH")
+    if command is None or command.partition(" ")[0] not in known:
         log(lg.name, "A command with the wrong keycode")
         # Locked with the right one, so the sender can't read it.
         connection.sendall(lg_lock("ERROR"))
@@ -252,23 +260,110 @@ def osc_word(packet, at):
     return packet[at:end].decode("utf-8", "replace"), (end // 4 + 1) * 4
 
 
-def take_osc(packet, sender):
+def osc_open(packet):
+    """The address and the values of an OSC message."""
+    address, at = osc_word(packet, 0)
+    kinds, at = osc_word(packet, at)
+    values = []
+    for kind in kinds[1:]:
+        if kind in "if":
+            values.append(round(struct.unpack_from(f">{kind}", packet, at)[0], 5))
+            at += 4
+        elif kind == "s":
+            word, at = osc_word(packet, at)
+            values.append(word)
+        else:
+            values.append({"T": True, "F": False}.get(kind, f"({kind})"))
+    return address, values
+
+
+def osc_listener(name, act=lambda address, values: None):
+    """Logs every message for `name`, with what `act` says came of it."""
+
+    def take(packet, sender):
+        try:
+            address, values = osc_open(packet)
+        except (ValueError, struct.error):
+            log(name, f"Not OSC: {shown(packet)}   from {sender}")
+            return
+        words = " ".join(json.dumps(v, ensure_ascii=False) for v in values)
+        came = act(address, values)
+        log(name, f"{address}  {words}{f'   {came}' if came else ''}   from {sender}")
+
+    return take
+
+
+# Companion: buttons by page, row and column, over the web and OSC. Some of
+# them run the pretend OBS, as Companion runs a real one.
+
+BUTTONS = [
+    ["Lights up", "Lights down", "House music", "Doors open"],
+    ["OBS: record", "OBS: stop", "OBS: camera", "OBS: slides"],
+]
+obs = {"recording": False, "scene": "Camera"}
+pressed = {"button": None, "until": 0.0}
+
+
+def press(path):
+    """Presses the button of a path like /location/1/0/2/press."""
+    parts = path.strip("/").split("/")
+    if len(parts) != 5 or parts[0] != "location" or parts[4] not in ("press", "down", "up"):
+        return None
     try:
-        address, at = osc_word(packet, 0)
-        kinds, at = osc_word(packet, at)
-        values = []
-        for kind in kinds[1:]:
-            if kind in "if":
-                values.append(str(round(struct.unpack_from(f">{kind}", packet, at)[0], 5)))
-                at += 4
-            elif kind == "s":
-                word, at = osc_word(packet, at)
-                values.append(json.dumps(word, ensure_ascii=False))
-            else:
-                values.append({"T": "true", "F": "false"}.get(kind, f"({kind})"))
-        log("OSC", f"{address}  {' '.join(values)}   from {sender}")
-    except (ValueError, struct.error):
-        log("OSC", f"Not OSC: {shown(packet)}   from {sender}")
+        page, row, column = map(int, parts[1:4])
+        button = BUTTONS[row][column] if page == 1 and min(row, column) >= 0 else None
+    except (ValueError, IndexError):
+        button = None
+    if button is None:
+        return "There is no button there"
+    if parts[4] == "up":
+        return f"Let go of {button}"
+    with lock:
+        pressed.update(button=button, until=time.monotonic() + 2)
+        if button in ("OBS: record", "OBS: stop"):
+            obs["recording"] = button == "OBS: record"
+        elif button.startswith("OBS: "):
+            obs["scene"] = button.removeprefix("OBS: ").capitalize()
+    return f"Pressed {button}"
+
+
+# Sound desk: a Behringer X32 or Midas M32 over OSC
+
+NAMES = {"/ch/01": "Pastor", "/ch/02": "Vocals", "/ch/03": "Piano", "/main/st": "Main"}
+desk = {strip: {"name": name, "on": True, "fader": 0.75} for strip, name in NAMES.items()}
+
+
+def decibels(fader):
+    """What the desk writes beside a fader that stands at 0 to 1."""
+    if fader <= 0:
+        return "off"
+    if fader >= 0.5:
+        db = fader * 40 - 30
+    elif fader >= 0.25:
+        db = fader * 80 - 50
+    elif fader >= 0.0625:
+        db = fader * 160 - 70
+    else:
+        db = fader * 480 - 90
+    return f"{db:+.1f} dB"
+
+
+def set_desk(address, values):
+    strip, _, what = address.partition("/mix/")
+    if strip not in desk or what not in ("on", "fader"):
+        return "This pretend desk doesn't have that"
+    value = values[0] if values else None
+    whole = isinstance(value, int) and not isinstance(value, bool)
+    name = desk[strip]["name"]
+    with lock:
+        if what == "on" and whole and value in (0, 1):
+            desk[strip]["on"] = value == 1
+            return f"{name} {'on' if value else 'muted'}"
+        # As on the desk, a fader only takes a decimal number.
+        if what == "fader" and isinstance(value, float) and 0 <= value <= 1:
+            desk[strip]["fader"] = value
+            return f"{name} at {decibels(value)}"
+    return "It wants 1 or 0" if what == "on" else "It wants a decimal number from 0.0 to 1.0"
 
 
 # Web: the page, the Sony TV, the Roku TV and requests of any kind
@@ -295,6 +390,8 @@ class Main(Web):
         body = self.body()
         if self.command == "GET" and self.path == "/":
             self.send(200, PAGE, "text/html; charset=utf-8")
+        elif self.command == "GET" and self.path == "/midi.html":
+            self.send(200, MIDI_PAGE, "text/html; charset=utf-8")
         elif self.command == "GET" and self.path == "/state":
             self.send(200, json.dumps(state()), "application/json")
         elif self.command == "GET" and self.path == "/favicon.ico":
@@ -377,11 +474,33 @@ class Roku(Web):
         self.send(200, "")
 
 
+class Companion(Web):
+    def do_POST(self):
+        self.body()
+        path = self.path.partition("?")[0]
+        came = press(path.removeprefix("/api")) if path.startswith("/api/") else None
+        log("Companion", f"POST {self.path}   {came or 'It has no such address'}")
+        self.send(200 if came and came.startswith(("Pressed", "Let")) else 404, "ok" if came else "")
+
+    def do_GET(self):
+        log("Companion", f"GET {self.path}   Buttons need POST")
+        self.send(404, "")
+
+    do_PUT = do_GET
+
+
 def state():
     screens = {"lg": lg, "sony": sony, "roku": roku, "pjlink": projector}
     with lock:
         return {
             "screens": {name: screen.state() for name, screen in screens.items()},
+            "buttons": BUTTONS,
+            "pressed": pressed["button"] if time.monotonic() < pressed["until"] else None,
+            "obs": obs,
+            "desk": [
+                {**strip, "address": address, "level": decibels(strip["fader"])}
+                for address, strip in desk.items()
+            ],
             "received": list(received),
         }
 
@@ -391,10 +510,13 @@ def main():
     serve_tcp(PJLINK_PORT, answer_pjlink)
     serve_tcp(TEXT_PORT, answer_text)
     serve_udp(TEXT_PORT, lambda p, s: log("Text over UDP", f"{shown(p)}   from {s}"))
-    serve_udp(OSC_PORT, take_osc)
+    serve_udp(OSC_PORT, osc_listener("OSC"))
+    serve_udp(COMPANION_OSC_PORT, osc_listener("Companion", lambda address, _: press(address)))
+    serve_udp(DESK_PORT, osc_listener("Sound desk", set_desk))
     serve_udp(WAKE_PORT, take_wake)
-    web = ThreadingHTTPServer(("", ROKU_PORT), Roku)
-    threading.Thread(target=web.serve_forever, daemon=True).start()
+    for port, device in ((ROKU_PORT, Roku), (COMPANION_PORT, Companion)):
+        web = ThreadingHTTPServer(("", port), device)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
     print(f"Open http://<this computer>:{PAGE_PORT} in a browser", flush=True)
     ThreadingHTTPServer(("", PAGE_PORT), Main).serve_forever()
 

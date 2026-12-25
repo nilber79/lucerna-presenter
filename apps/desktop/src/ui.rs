@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::{
+    commands_page::boxed,
     icons::icon,
     library_screen::Section,
     operator::OperatorWindow,
@@ -165,13 +166,11 @@ pub(crate) struct UiState {
     /// The part of a zoom step the wheel has turned so far.
     pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
-    /// How far the Outputs screen is scrolled.
-    pub(crate) outputs_scroll: gpui::ScrollHandle,
     pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
-    /// The sections the Library and Setup were at last.
-    pub(crate) sections: (Option<Section>, Option<Section>),
+    /// The sections the Library, Setup and Outputs were at last.
+    pub(crate) sections: (Option<Section>, Option<Section>, Option<Section>),
     pub picked_show: Option<std::path::PathBuf>,
     pub show_filter: Option<String>,
     /// Lists only what has this tag.
@@ -219,6 +218,8 @@ pub(crate) struct UiState {
     pub(crate) usage_all: bool,
     /// The field being typed in.
     pub field: Option<Field>,
+    /// Every field on screen with what is in it, in order, for the Tab key.
+    pub(crate) fields: std::cell::RefCell<Vec<(Field, String)>>,
     /// The right-click menu: where it is and what is in it.
     pub(crate) context: Option<(gpui::Point<gpui::Pixels>, std::rc::Rc<Vec<ContextRow>>)>,
 }
@@ -902,6 +903,7 @@ impl OperatorWindow {
         empty: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.on_screen(&field, value);
         if self.ui.field.as_ref() == Some(&field) {
             return div()
                 .flex_1()
@@ -929,6 +931,70 @@ impl OperatorWindow {
             }))
             .child(shown)
             .into_any_element()
+    }
+
+    /// `field` in a box, for forms. A click anywhere in the box types in it.
+    pub(crate) fn boxed_field(
+        &self,
+        field: Field,
+        value: &str,
+        empty: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.on_screen(&field, value);
+        let id = ElementId::Name(format!("field-{field:?}").into());
+        if self.ui.field.as_ref() == Some(&field) {
+            // It draws its own box.
+            return div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .max_w(px(520.0))
+                .child(self.field_editor.clone());
+        }
+        let shown = if value.is_empty() { empty } else { value }.to_string();
+        let value = value.to_string();
+        boxed(div().truncate().child(shown))
+            .id(id)
+            .cursor_text()
+            .when(value.is_empty(), |d| d.text_color(theme::slate()))
+            .hover(|s| s.border_color(theme::mist()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.edit_field(field.clone(), &value, window, cx);
+            }))
+    }
+
+    /// Notes that `field` is on screen, for the Tab key.
+    fn on_screen(&self, field: &Field, value: &str) {
+        self.ui
+            .fields
+            .borrow_mut()
+            .push((field.clone(), value.to_string()));
+    }
+
+    /// Ends typing in this field and goes to the one after or before it.
+    pub(crate) fn tab_field(
+        &mut self,
+        forward: bool,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = {
+            let fields = self.ui.fields.borrow();
+            let here = fields
+                .iter()
+                .position(|(f, _)| Some(f) == self.ui.field.as_ref());
+            here.and_then(|at| {
+                let to = if forward { at + 1 } else { at.checked_sub(1)? };
+                fields.get(to).cloned()
+            })
+        };
+        self.field_event(EditorEvent::Done, cx);
+        match next {
+            Some((field, value)) => self.edit_field(field, &value, window, cx),
+            None => window.focus(&self.focus, cx),
+        }
     }
 
     /// Starts typing in `field`.

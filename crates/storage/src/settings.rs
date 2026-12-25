@@ -113,6 +113,8 @@ pub struct Settings {
     pub commands: Vec<CommandSetting>,
     /// The TVs and projectors controlled over the network.
     pub tvs: Vec<TvSetting>,
+    /// TVs and projectors controlled as one.
+    pub tv_groups: Vec<TvGroupSetting>,
     /// Where runs of show and the library are kept; `None` is the usual
     /// folder in Documents.
     pub files_folder: Option<PathBuf>,
@@ -439,6 +441,18 @@ pub struct TvSetting {
     pub input_command: u32,
 }
 
+/// TVs and projectors controlled as one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TvGroupSetting {
+    /// Stable id. No TV has the same one, so steps can name either.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// The TVs in it, by id.
+    pub tvs: Vec<u32>,
+}
+
 /// Which screens a message or overlay is on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -672,6 +686,7 @@ impl Default for Settings {
             media_as_list: false,
             commands: Vec::new(),
             tvs: Vec::new(),
+            tv_groups: Vec::new(),
             files_folder: None,
         }
     }

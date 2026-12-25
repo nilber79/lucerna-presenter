@@ -10,6 +10,7 @@ use lucerna_storage::shows::ShowEntry;
 
 use crate::{
     icons::icon,
+    library_screen::Section,
     operator::{OperatorWindow, Screen},
     outputs::{OutputInfo, Status},
     present::tooltip_view,
@@ -32,6 +33,41 @@ fn light(on: bool) -> Div {
         .rounded_full()
         .when(on, |d| d.bg(theme::warm_gold()))
         .when(!on, |d| d.border_1().border_color(theme::mist()))
+}
+
+/// The switch of something that is on or off, an output or a TV: its light
+/// and a word for what it is doing.
+pub(crate) fn power_pill(
+    id: impl Into<gpui::SharedString>,
+    on: bool,
+    text: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.0))
+        .px_2()
+        .py(px(2.0))
+        .rounded_full()
+        .bg(theme::deep_navy())
+        .border_1()
+        .border_color(if on {
+            theme::warm_gold()
+        } else {
+            theme::line_strong()
+        })
+        .text_size(px(12.0))
+        .text_color(if on {
+            theme::soft_white()
+        } else {
+            theme::mist()
+        })
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme::mist()))
+        .child(light(on))
+        .child(text.into())
 }
 
 impl OperatorWindow {
@@ -79,10 +115,9 @@ impl OperatorWindow {
         let id = output.id;
         let has_display = output.target.is_some();
         let tip = self.output_tip(output, cx);
-        let settings = |this: &mut Self, cx: &mut Context<Self>| {
-            this.screen = Screen::Outputs;
-            this.ui.popover = None;
-            cx.notify();
+        let settings = move |this: &mut Self, cx: &mut Context<Self>| {
+            this.go_to(Section::Outputs, cx);
+            this.ui.picked_id = Some(id);
         };
         button
             .cursor_pointer()
@@ -115,29 +150,7 @@ impl OperatorWindow {
             Status::Live(_) => (true, "On"),
             Status::Lost => (false, "Display lost"),
         };
-        let button = div()
-            .id(ElementId::Name(format!("switch-{}", output.id).into()))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(6.0))
-            .px_2()
-            .py(px(2.0))
-            .rounded_full()
-            .border_1()
-            .border_color(if on {
-                theme::warm_gold()
-            } else {
-                theme::line_strong()
-            })
-            .text_color(if on {
-                theme::soft_white()
-            } else {
-                theme::mist()
-            })
-            .hover(|s| s.border_color(theme::mist()))
-            .child(light(on))
-            .child(text);
+        let button = power_pill(format!("switch-{}", output.id), on, text);
         self.switches_output(button, output, cx)
     }
 
@@ -326,7 +339,9 @@ impl OperatorWindow {
                             this.leave_bench(cx);
                         }
                         match screen {
-                            Screen::Library | Screen::Setup => this.open_sections(screen, cx),
+                            Screen::Library | Screen::Setup | Screen::Outputs => {
+                                this.open_sections(screen, cx)
+                            }
                             _ => this.screen = screen,
                         }
                         this.ui.popover = None;

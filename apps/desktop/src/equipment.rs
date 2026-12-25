@@ -81,6 +81,8 @@ struct Seen {
     turn: Arc<AtomicU64>,
     /// Whether it is being asked right now.
     asked: bool,
+    /// The code it last answered to.
+    proven: Option<String>,
 }
 
 /// The commands, TVs and projectors of the settings, at work.
@@ -128,6 +130,21 @@ impl Equipment {
     /// What is known about a TV.
     pub fn tv(&self, id: u32) -> Tv {
         self.seen.get(&id).map(|s| s.tv.clone()).unwrap_or_default()
+    }
+
+    /// Whether the TV has answered to `code`, so it is the right one.
+    pub fn proven(&self, id: u32, code: &str) -> bool {
+        let seen = self.seen.get(&id);
+        seen.is_some_and(|s| s.proven.as_deref() == Some(code))
+    }
+
+    /// What is known about TVs together: on or off if all are, and how many
+    /// are on.
+    pub fn together(&self, ids: &[u32]) -> (Option<bool>, usize) {
+        let states: Vec<_> = ids.iter().map(|id| self.tv(*id).on()).collect();
+        let on = states.iter().filter(|s| **s == Some(true)).count();
+        let first = states.first().copied().flatten();
+        (first.filter(|f| states.iter().all(|s| *s == Some(*f))), on)
     }
 
     /// What came of a command when it was sent last.
@@ -236,7 +253,17 @@ impl Equipment {
 
     /// The TVs `id` stands for.
     fn tvs(&self, id: u32, cx: &Context<Self>) -> Result<Vec<TvSetting>, String> {
-        let tvs = &self.settings.read(cx).get().tvs;
+        let settings = self.settings.read(cx).get();
+        let tvs = &settings.tvs;
+        if let Some(group) = settings.tv_groups.iter().find(|g| g.id == id) {
+            let mut tvs = tvs.clone();
+            tvs.retain(|t| group.tvs.contains(&t.id));
+            return if tvs.is_empty() {
+                Err(format!("{} has no TVs in it yet", group.name))
+            } else {
+                Ok(tvs)
+            };
+        }
         if id == ALL_TVS {
             return if tvs.is_empty() {
                 Err("There are no TVs or projectors in Outputs yet".into())
@@ -250,7 +277,7 @@ impl Equipment {
             .ok_or("That TV was deleted".into())
     }
 
-    /// Turns a TV on or off, or all of them ([`ALL_TVS`]). Off cancels an On
+    /// Turns a TV or a group on or off, or all TVs ([`ALL_TVS`]). Off cancels an On
     /// that is still waiting for the TV to start, and the other way around.
     pub fn turn(&mut self, id: u32, on: bool, cx: &mut Context<Self>) -> Option<String> {
         let tvs = match self.tvs(id, cx) {
@@ -316,7 +343,7 @@ impl Equipment {
         (!problems.is_empty()).then(|| problems.join(". "))
     }
 
-    /// Puts a TV on an HDMI input, or all of them ([`ALL_TVS`]).
+    /// Puts a TV or a group on an HDMI input, or all TVs ([`ALL_TVS`]).
     pub fn set_input(&mut self, id: u32, hdmi: u8, cx: &mut Context<Self>) -> Option<String> {
         let tvs = match self.tvs(id, cx) {
             Ok(tvs) => tvs,
@@ -368,7 +395,7 @@ impl Equipment {
                 continue;
             }
             seen.asked = true;
-            let id = tv.id;
+            let (id, code) = (tv.id, tv.code);
             self.on_line(
                 &format!("tv {id}"),
                 move || screen.state(),
@@ -376,6 +403,9 @@ impl Equipment {
                 move |this, state| {
                     let seen = this.seen.entry(id).or_default();
                     seen.asked = false;
+                    if matches!(&state, Ok(s) if *s != State::Silent) {
+                        seen.proven = Some(code);
+                    }
                     // Told to turn on or off since: this answer is old.
                     if !matches!(seen.tv, Tv::Turning(_)) {
                         seen.tv = state.map_or_else(Tv::Problem, Tv::Is);

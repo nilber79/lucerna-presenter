@@ -1,22 +1,24 @@
 //! TVs and projectors: how they are set up on the Outputs screen, and their
 //! controls in the top bar's pop-up.
 
-use gpui::{Context, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, FontWeight, MouseButton, Stateful, div, prelude::*, px};
 use lucerna_control::screen::State;
 use lucerna_core::ALL_TVS;
-use lucerna_storage::settings::TvSetting;
+use lucerna_storage::settings::{TvGroupSetting, TvSetting};
 
 use crate::{
     arrange::Arranged,
-    commands_page::{boxed, named, told},
+    commands_page::{named, told},
     equipment::Tv,
+    icons::icon,
     library_lists::new_id,
-    library_screen::labeled,
+    library_screen::{Section, labeled, side},
     operator::OperatorWindow,
-    outputs_screen::title,
+    outputs_screen::{listed_row, section_page, title},
     present::tooltip_view,
+    shell::power_pill,
     theme,
-    ui::{Choice, Field, TvPart, choice, detail, push_button},
+    ui::{Choice, Field, TvPart, choice, context_row, detail, push_button, switch},
 };
 
 /// How a TV can be controlled, as the settings call it and in words.
@@ -101,106 +103,218 @@ impl OperatorWindow {
         cx.notify();
     }
 
-    /// The two buttons that turn a TV on and off, the one that holds lit.
-    /// Two, since what it is doing isn't always known.
-    fn tv_power(&self, id: u32, now: &Tv, cx: &mut Context<Self>) -> Div {
-        let on = now.on();
+    /// The switch of a TV or of several, the same one outputs have. A
+    /// right-click offers on and off by themselves, for when what it says
+    /// can't be right: some TVs don't tell what they are doing.
+    fn tv_switch(
+        &self,
+        id: u32,
+        on: Option<bool>,
+        word: impl Into<gpui::SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let to = on != Some(true);
+        // Not over the open right-click menu.
+        let menu = self.ui.context.is_some();
+        power_pill(format!("tv-switch-{id}"), !to, word)
+            .when(!menu, |d| {
+                d.tooltip(move |_, cx| {
+                    let tip = if to {
+                        "Click to turn on. Right-click for more."
+                    } else {
+                        "Click to turn off. Right-click for more."
+                    };
+                    tooltip_view(tip.into(), cx)
+                })
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.turn_tv(id, to, cx)
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let rows = vec![
+                        context_row("tv", "Turn on", move |this, _, cx| {
+                            this.turn_tv(id, true, cx)
+                        }),
+                        context_row("monitor-off", "Turn off", move |this, _, cx| {
+                            this.turn_tv(id, false, cx)
+                        }),
+                        context_row("settings", "Settings", move |this, _, cx| {
+                            this.go_to(Section::Tvs, cx);
+                            this.ui.picked_id = Some(id);
+                        }),
+                    ];
+                    this.open_context(e.position, rows, cx);
+                }),
+            )
+    }
+
+    /// The switch of one TV. One that is run by the operator's commands never
+    /// says what it is doing, so it has on and off by themselves: one switch
+    /// would have to guess which is meant.
+    fn one_tv_switch(&self, tv: &TvSetting, now: &Tv, cx: &mut Context<Self>) -> Div {
+        let id = tv.id;
+        let row = div().flex().flex_none().gap_1();
+        if tv.kind != "commands" {
+            return row.child(self.tv_switch(id, now.on(), word(now), cx));
+        }
         let button = |label: &'static str, to: bool, cx: &mut Context<Self>| {
-            let lit = on == Some(to);
-            push_button(format!("tv-{id}-{label}"), None, label, false)
-                .when(lit && to, |d| d.border_color(theme::warm_gold()))
-                .when(lit && !to, |d| d.border_color(theme::mist()))
-                .when(!lit, |d| d.text_color(theme::mist()))
-                .on_click(cx.listener(move |this, _, _, cx| this.turn_tv(id, to, cx)))
+            power_pill(
+                format!("tv-{label}-{id}"),
+                to && now.on() == Some(true),
+                label,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.turn_tv(id, to, cx)
+            }))
         };
-        div()
-            .flex()
-            .flex_none()
-            .gap_1()
-            .child(button("On", true, cx))
+        row.child(button("On", true, cx))
             .child(button("Off", false, cx))
     }
 
-    /// Every TV with its power and input, for the top bar's pop-up.
-    pub(crate) fn tv_controls(&self, cx: &mut Context<Self>) -> Div {
-        let tvs = self.settings.read(cx).get().tvs.clone();
-        let mut rows = div().flex().flex_col().gap_2();
+    /// The switch of several TVs together.
+    fn tvs_switch(&self, id: u32, tvs: &[u32], cx: &mut Context<Self>) -> Stateful<Div> {
+        let (on, count) = self.equipment.read(cx).together(tvs);
+        let word = match on {
+            Some(true) => "On".to_string(),
+            Some(false) => "Off".into(),
+            None => format!("{count} of {} on", tvs.len()),
+        };
+        self.tv_switch(id, on, word, cx)
+    }
+
+    /// The list of inputs that sends a TV or several to one.
+    fn tv_input(&self, id: u32, shown: String, cx: &mut Context<Self>) -> Div {
+        let inputs: Vec<Choice> = (1..=INPUTS)
+            .map(|n| {
+                choice(input_name(n), move |this: &mut Self, _, cx| {
+                    let problem = this.equipment.update(cx, |e, cx| e.set_input(id, n, cx));
+                    this.tell_problem(problem, cx);
+                })
+            })
+            .collect();
+        self.dropdown(format!("tv-input-{id}"), shown, 100.0, inputs, cx)
+    }
+
+    /// Every group and TV with its power and input, for the top bar's
+    /// pop-up.
+    pub(crate) fn tv_controls(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let settings = self.settings.read(cx).get();
+        let (tvs, groups) = (settings.tvs.clone(), settings.tv_groups.clone());
+        let row = |name: String, note: Option<Div>| {
+            div().flex().items_center().gap_3().min_h(px(36.0)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().child(name))
+                    .children(note),
+            )
+        };
+        // As wide as the longest word, so the lists before it line up.
+        let switches = || div().w(px(104.0)).flex_none().flex();
+        let mut rows = div()
+            .id("tv-rows")
+            .max_h(px(420.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_2();
+        let mut together: Vec<(u32, String, Vec<u32>)> = groups
+            .into_iter()
+            .map(|g| (g.id, g.name.clone(), members(&g, &tvs)))
+            .filter(|(_, _, tvs)| !tvs.is_empty())
+            .collect();
+        if tvs.len() > 1 {
+            let all = tvs.iter().map(|t| t.id).collect();
+            together.push((ALL_TVS, "All".into(), all));
+        }
+        let lines = !together.is_empty();
+        for (id, name, tvs) in together {
+            rows = rows.child(
+                row(name, None)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(self.tv_input(id, "Input".into(), cx))
+                    .child(switches().child(self.tvs_switch(id, &tvs, cx))),
+            );
+        }
+        if lines {
+            rows = rows.child(div().h(px(1.0)).flex_none().bg(theme::line()));
+        }
         for tv in &tvs {
             let id = tv.id;
             let now = self.equipment.read(cx).tv(id);
-            let own = tv.kind == "commands";
-            let inputs: Vec<Choice> = if own {
-                Vec::new()
-            } else {
-                (1..=INPUTS)
-                    .map(|n| {
-                        choice(input_name(n), move |this: &mut Self, _, cx| {
-                            let problem = this.equipment.update(cx, |e, cx| e.set_input(id, n, cx));
-                            this.tell_problem(problem, cx);
-                        })
-                    })
-                    .collect()
-            };
-            let input = if own {
-                (tv.input_command > 0).then(|| {
-                    div().child(
-                        push_button(format!("tv-input-{id}"), None, "Set input", false).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                let problem =
-                                    this.equipment.update(cx, |e, cx| e.set_input(id, 1, cx));
-                                this.tell_problem(problem, cx);
-                            }),
-                        ),
-                    )
-                })
-            } else {
+            let input = if tv.kind != "commands" {
                 let shown = match now {
                     Tv::Is(State::On(hdmi)) if hdmi > 0 => input_name(hdmi),
                     _ => "Input".into(),
                 };
-                Some(self.dropdown(format!("tv-input-{id}"), shown, 100.0, inputs, cx))
+                Some(self.tv_input(id, shown, cx).into_any_element())
+            } else {
+                (tv.input_command > 0).then(|| {
+                    push_button(format!("tv-input-{id}"), None, "Set input", false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let problem = this.equipment.update(cx, |e, cx| e.set_input(id, 1, cx));
+                            this.tell_problem(problem, cx);
+                        }))
+                        .into_any_element()
+                })
             };
+            let note = tv_note(tv, &now)
+                .map(|note| div().child(told_in_full(id, note, matches!(now, Tv::Problem(_)))));
             rows = rows.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .min_h(px(44.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().child(tv.name.clone()))
-                            .child(tv_status(id, own, &now)),
-                    )
+                row(tv.name.clone(), note)
                     .children(input)
-                    .child(self.tv_power(id, &now, cx)),
+                    .child(switches().child(self.one_tv_switch(tv, &now, cx))),
             );
         }
-        let all = |label: &'static str, on: bool, cx: &mut Context<Self>| {
-            push_button(format!("tvs-all-{on}"), None, label, false)
-                .on_click(cx.listener(move |this, _, _, cx| this.turn_tv(ALL_TVS, on, cx)))
-        };
-        rows.when(tvs.len() > 1, |d| {
-            d.child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(all("Turn all on", true, cx))
-                    .child(all("Turn all off", false, cx)),
-            )
-        })
+        rows
     }
 
-    /// The part of the Outputs screen where TVs and projectors are set up.
-    pub(crate) fn tvs_part(&self, cx: &mut Context<Self>) -> Div {
-        let tvs = self.settings.read(cx).get().tvs.clone();
+    /// Changes a group of TVs.
+    pub(crate) fn change_tv_group(
+        &mut self,
+        id: u32,
+        change: impl FnOnce(&mut TvGroupSetting),
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |s, cx| {
+            s.update(
+                |s| {
+                    if let Some(group) = s.tv_groups.iter_mut().find(|g| g.id == id) {
+                        change(group);
+                    }
+                },
+                cx,
+            )
+        });
+        cx.notify();
+    }
+
+    /// An id that no TV and no group has.
+    fn new_tv_id(&self, cx: &Context<Self>) -> u32 {
+        let settings = self.settings.read(cx).get();
+        let groups = settings.tv_groups.iter().map(|g| g.id);
+        new_id(settings.tvs.iter().map(|t| t.id).chain(groups))
+    }
+
+    /// The page where TVs and projectors are set up: the groups and TVs, and
+    /// at the right the settings of the one picked.
+    pub(crate) fn tvs_section(&self, cx: &mut Context<Self>) -> Div {
+        let settings = self.settings.read(cx).get();
+        let (tvs, groups) = (settings.tvs.clone(), settings.tv_groups.clone());
+        let picked = self.ui.picked_id;
+        let group = groups.iter().find(|g| Some(g.id) == picked);
+        let tv = tvs.iter().find(|t| Some(t.id) == picked).or(tvs.first());
+        let picked = group.map(|g| g.id).or(tv.map(|t| t.id));
         let adds = KINDS
             .iter()
             .map(|(kind, label)| {
                 choice(*label, move |this: &mut Self, window, cx| {
-                    let id = new_id(this.settings.read(cx).get().tvs.iter().map(|t| t.id));
+                    let id = this.new_tv_id(cx);
                     let name = format!("TV {id}");
                     let tv = TvSetting {
                         id,
@@ -210,11 +324,27 @@ impl OperatorWindow {
                     };
                     this.settings
                         .update(cx, |s, cx| s.update(|s| s.tvs.push(tv), cx));
+                    this.ui.picked_id = Some(id);
                     this.edit_field(Field::TvName(id), &name, window, cx);
                 })
             })
             .collect();
-        let mut col = div().flex().flex_col().gap_3().child(
+        let row = |id: u32, icon_name, name: String, note: Div, cx: &mut Context<Self>| {
+            listed_row(format!("tv-{id}"), picked == Some(id))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ui.picked_id = Some(id);
+                    cx.notify();
+                }))
+                .child(icon(icon_name, 18.0, theme::mist()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
+                        .child(note),
+                )
+        };
+        let mut list = div().flex().flex_col().gap_2().child(
             title(
                 "TVs and projectors",
                 "Turns TVs and projectors on and off over the network and sets their input. They \
@@ -223,15 +353,164 @@ impl OperatorWindow {
             )
             .child(self.dropdown("add-tv", "Add a TV or projector", 210.0, adds, cx)),
         );
-        for (index, tv) in tvs.iter().enumerate() {
-            let card = self.tv_card(tv, cx);
-            col = col.child(self.arranged(Arranged::Tvs, index, &tv.name, card, cx));
+        if tvs.is_empty() {
+            list = list.child(detail("No TVs or projectors yet."));
         }
-        col
+        for (index, tv) in tvs.iter().enumerate() {
+            let now = self.equipment.read(cx).tv(tv.id);
+            let note = match tv_note(tv, &now) {
+                Some(note) => div().child(told_in_full(tv.id, note, matches!(now, Tv::Problem(_)))),
+                None => detail(match now {
+                    Tv::Is(State::On(hdmi)) if hdmi > 0 => input_name(hdmi),
+                    _ => named(&KINDS, &tv.kind).into(),
+                }),
+            };
+            let card =
+                row(tv.id, "tv", tv.name.clone(), note, cx).child(self.one_tv_switch(tv, &now, cx));
+            let card = div().flex().child(card);
+            list = list.child(self.arranged(Arranged::Tvs, index, &tv.name, card, cx));
+        }
+        let mut together = div().flex().flex_col().gap_2().child(
+            title(
+                "Groups",
+                "TVs that are controlled as one, such as the two at the front of house. A group \
+                 has one switch and one input list in the top bar, and actions, the calendar and \
+                 phones can use it like a TV. A TV can be in more than one.",
+            )
+            .child(
+                push_button("add-tv-group", Some("plus"), "Add group", false).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        let id = this.new_tv_id(cx);
+                        let group = TvGroupSetting {
+                            id,
+                            name: "New group".into(),
+                            tvs: Vec::new(),
+                        };
+                        this.settings
+                            .update(cx, |s, cx| s.update(|s| s.tv_groups.push(group), cx));
+                        this.ui.picked_id = Some(id);
+                        this.edit_field(Field::TvName(id), "New group", window, cx);
+                    }),
+                ),
+            ),
+        );
+        for g in &groups {
+            let inside = members(g, &tvs);
+            let names: Vec<&str> = tvs
+                .iter()
+                .filter(|t| inside.contains(&t.id))
+                .map(|t| t.name.as_str())
+                .collect();
+            let note = detail(if names.is_empty() {
+                "Choose its TVs at the right".into()
+            } else {
+                names.join(", ")
+            })
+            .truncate();
+            let switch = (!inside.is_empty()).then(|| self.tvs_switch(g.id, &inside, cx));
+            together = together.child(
+                div()
+                    .flex()
+                    .child(row(g.id, "group", g.name.clone(), note, cx).children(switch)),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .child(section_page("tvs-main").child(list).child(together))
+            .children(match (group, tv) {
+                (Some(group), _) => Some(self.tv_group_side(group, &tvs, cx)),
+                (None, Some(tv)) => Some(self.tv_side(tv, cx)),
+                _ => None,
+            })
     }
 
-    fn tv_card(&self, tv: &TvSetting, cx: &mut Context<Self>) -> Div {
+    /// The name at the top of the settings of a TV or group, and its delete
+    /// button.
+    fn tv_head(
+        &self,
+        id: u32,
+        name: &str,
+        tip: &'static str,
+        cx: &mut Context<Self>,
+        delete: impl Fn(&mut lucerna_storage::settings::Settings) + Clone + 'static,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.field(Field::TvName(id), name, "Name", cx)),
+            )
+            .child(
+                self.delete_button(format!("tv-delete-{id}"), tip, cx, move |this, cx| {
+                    let delete = delete.clone();
+                    this.settings
+                        .update(cx, |s, cx| s.update(move |s| delete(s), cx));
+                    this.ui.picked_id = None;
+                }),
+            )
+    }
+
+    /// Which TVs are in a group.
+    fn tv_group_side(
+        &self,
+        group: &TvGroupSetting,
+        tvs: &[TvSetting],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = group.id;
+        let mut panel = side("tv-side", 350.0)
+            .child(self.tv_head(
+                id,
+                &group.name,
+                "Delete this group. Its TVs stay.",
+                cx,
+                move |s| s.tv_groups.retain(|g| g.id != id),
+            ))
+            .child(detail("In this group"));
+        for tv in tvs {
+            let (member, inside) = (tv.id, group.tvs.contains(&tv.id));
+            panel = panel.child(
+                switch(format!("in-group-{member}"), tv.name.clone(), inside).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.change_tv_group(
+                            id,
+                            |g| {
+                                if inside {
+                                    g.tvs.retain(|t| *t != member);
+                                } else {
+                                    g.tvs.push(member);
+                                }
+                            },
+                            cx,
+                        )
+                    }),
+                ),
+            );
+        }
+        if tvs.is_empty() {
+            panel = panel.child(detail("Add the TVs first."));
+        }
+        panel
+    }
+
+    /// The settings of a TV.
+    fn tv_side(&self, tv: &TvSetting, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = tv.id;
+        // First, as Tab goes through the fields in the order they are made.
+        let head = self.tv_head(id, &tv.name, "Delete this TV", cx, move |s| {
+            s.tvs.retain(|t| t.id != id);
+            for group in &mut s.tv_groups {
+                group.tvs.retain(|t| *t != id);
+            }
+        });
         let now = self.equipment.read(cx).tv(id);
         let kinds = KINDS
             .iter()
@@ -243,7 +522,7 @@ impl OperatorWindow {
             })
             .collect();
         let typed = |part, value: &str, empty, cx: &mut Context<Self>| {
-            boxed(self.field(Field::TvText(id, part), value, empty, cx)).max_w(px(260.0))
+            self.boxed_field(Field::TvText(id, part), value, empty, cx)
         };
         let mut fields = div().flex().flex_col().gap_2().child(labeled(
             "Controlled as",
@@ -251,7 +530,7 @@ impl OperatorWindow {
                 self.dropdown(
                     format!("tv-kind-{id}"),
                     named(&KINDS, &tv.kind),
-                    260.0,
+                    172.0,
                     kinds,
                     cx,
                 ),
@@ -324,56 +603,28 @@ impl OperatorWindow {
                     self.dropdown(
                         format!("tv-goes-{id}"),
                         input_name(tv.input),
-                        150.0,
+                        172.0,
                         inputs,
                         cx,
                     ),
                 ));
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(if now.on() == Some(true) {
-                theme::warm_gold()
-            } else {
-                theme::line()
-            })
-            .bg(theme::deep_navy())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .w(px(190.0))
-                            .flex_none()
-                            .flex()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(self.field(Field::TvName(id), &tv.name, "Name", cx)),
-                    )
-                    .child(div().flex_1().min_w_0().child(tv_status(
-                        id,
-                        tv.kind == "commands",
-                        &now,
-                    )))
-                    .child(self.tv_power(id, &now, cx))
-                    .child(self.delete_button(
-                        format!("tv-delete-{id}"),
-                        "Delete this TV",
-                        cx,
-                        move |this, cx| {
-                            this.settings
-                                .update(cx, |s, cx| s.update(|s| s.tvs.retain(|t| t.id != id), cx))
-                        },
-                    )),
-            )
+        // Off, an LG can't tell whether the keycode is right.
+        let unproven = tv.kind == "lg"
+            && now == Tv::Is(State::Silent)
+            && !tv.code.is_empty()
+            && !self.equipment.read(cx).proven(id, &tv.code);
+        side("tv-side", 350.0)
+            .child(head)
             .child(fields)
+            .children(match &now {
+                Tv::Problem(problem) => Some(detail(problem.clone()).text_color(theme::alert())),
+                _ if unproven => Some(detail(
+                    "It is off or not on this network. Whether the keycode is right shows once \
+                     it is on.",
+                )),
+                _ => None,
+            })
     }
 
     /// Chooses the command that does something for a TV.
@@ -400,24 +651,63 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        self.dropdown(format!("tv-{what}-{id}"), shown, 260.0, choices, cx)
+        self.dropdown(format!("tv-{what}-{id}"), shown, 172.0, choices, cx)
     }
 }
 
-/// What a TV is doing, in a line.
-fn tv_status(id: u32, own: bool, now: &Tv) -> Stateful<Div> {
-    let words: SharedString = match now {
-        Tv::Unknown if own => "Run by your commands".into(),
-        now => now.words().into(),
-    };
-    let whole = words.to_string();
-    detail(words)
-        .id(ElementId::Name(format!("tv-status-{id}").into()))
+/// The TVs of a group that still exist.
+fn members(group: &TvGroupSetting, tvs: &[TvSetting]) -> Vec<u32> {
+    let there = tvs.iter().map(|t| t.id);
+    there.filter(|id| group.tvs.contains(id)).collect()
+}
+
+/// The word on a TV's switch.
+fn word(now: &Tv) -> &'static str {
+    match now {
+        Tv::Is(State::On(_)) | Tv::Told(true) => "On",
+        Tv::Is(State::Off | State::Silent) | Tv::Told(false) => "Off",
+        Tv::Is(State::Busy) => "Busy",
+        Tv::Turning(true) => "Turning on",
+        Tv::Turning(false) => "Turning off",
+        Tv::Unknown => "Not known",
+        Tv::Problem(_) => "Problem",
+    }
+}
+
+/// What there is to say about a TV that its switch doesn't.
+fn tv_note(tv: &TvSetting, now: &Tv) -> Option<String> {
+    match now {
+        Tv::Is(State::On(_) | State::Off) | Tv::Turning(_) => None,
+        Tv::Unknown if tv.kind == "commands" => Some("Run by your commands".into()),
+        now => Some(now.words()),
+    }
+}
+
+/// `note` in one line, whole in its tooltip.
+fn told_in_full(id: u32, note: String, problem: bool) -> Stateful<Div> {
+    let whole = note.clone();
+    detail(note)
+        .id(ElementId::Name(format!("tv-note-{id}").into()))
         .tooltip(move |_, cx| tooltip_view(whole.clone(), cx))
         .truncate()
-        .text_color(match now {
-            Tv::Problem(_) => theme::alert(),
-            now if now.on() == Some(true) => theme::warm_gold(),
-            _ => theme::mist(),
-        })
+        .when(problem, |d| d.text_color(theme::alert()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_leaves_out_tvs_that_are_gone() {
+        let tv = |id| TvSetting {
+            id,
+            ..TvSetting::default()
+        };
+        let group = TvGroupSetting {
+            id: 9,
+            name: "FOH".into(),
+            tvs: vec![3, 1, 7],
+        };
+        assert_eq!(members(&group, &[tv(1), tv(2), tv(3)]), [1, 3]);
+    }
 }

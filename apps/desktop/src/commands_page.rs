@@ -9,7 +9,7 @@ use crate::{
     icons::icon,
     library_lists::new_id,
     library_screen::{Section, labeled, page, pick_side},
-    operator::{OperatorWindow, Screen},
+    operator::OperatorWindow,
     present::info,
     shell::BAR_HEIGHT,
     theme,
@@ -197,7 +197,7 @@ impl OperatorWindow {
                         page(
                             "Commands",
                             "Things to send to other equipment and programs: lights, a video \
-                             switcher, a sound desk, OBS or Companion. Send one from the top bar, \
+                             switcher, a sound desk, or Companion, which can also run OBS. Send one from the top bar, \
                              or put it in an action or on the calendar.",
                         )
                         .px_4()
@@ -298,7 +298,7 @@ impl OperatorWindow {
         );
         let how = |c: &mut CommandSetting, key| c.how = key;
         let typed = |this: &Self, part, value: &str, empty, cx: &mut Context<Self>| {
-            boxed(this.field(Field::CommandText(id, part), value, empty, cx))
+            this.boxed_field(Field::CommandText(id, part), value, empty, cx)
         };
         let mut fields = div()
             .flex()
@@ -634,17 +634,13 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(head("TVs and projectors").child(
-                        gear("tv-settings", "Set them up in Outputs").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.ui.popover = None;
-                                this.screen = Screen::Outputs;
-                                // After the displays, outputs and looks.
-                                this.ui.outputs_scroll.scroll_to_item(3);
-                                cx.notify();
-                            },
-                        )),
-                    ))
+                    .child(
+                        head("TVs and projectors").child(
+                            gear("tv-settings", "Set them up in Outputs").on_click(
+                                cx.listener(|this, _, _, cx| this.go_to(Section::Tvs, cx)),
+                            ),
+                        ),
+                    )
                     .child(tvs)
             }))
             .children((!commands.is_empty()).then(|| {

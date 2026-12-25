@@ -421,7 +421,7 @@ impl OperatorWindow {
             .child(detail(when(&event)))
             .child(labeled(
                 "Time",
-                self.field(
+                self.boxed_field(
                     Field::EventTime(id),
                     &time_of_day(event.seconds),
                     "10:00",
@@ -436,7 +436,7 @@ impl OperatorWindow {
             RepeatSetting::Once(date) => {
                 panel = panel.child(labeled(
                     "Date",
-                    self.field(Field::EventDate(id), &show_date(date), "Set a date", cx),
+                    self.boxed_field(Field::EventDate(id), &show_date(date), "Set a date", cx),
                 ));
             }
             RepeatSetting::Weekly { days, from, .. } => {
@@ -463,7 +463,7 @@ impl OperatorWindow {
                 }
                 panel = panel.child(row).child(labeled(
                     "Starting",
-                    self.field(
+                    self.boxed_field(
                         Field::EventDate(id),
                         &if from.is_empty() {
                             String::new()
