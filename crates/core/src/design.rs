@@ -148,6 +148,12 @@ pub struct TextStyle {
 }
 
 impl TextStyle {
+    /// Takes the background and border away.
+    pub fn remove_panel(&mut self) {
+        self.fill = None;
+        self.border = None;
+    }
+
     /// The box behind the words as a shape, if it has any.
     pub fn panel(&self) -> Option<Shape> {
         (self.fill.is_some() || self.border.is_some()).then_some(Shape {

@@ -2,6 +2,8 @@
 //! everywhere: icon buttons, buttons, tabs, search boxes, menus, and names
 //! that become a text box when clicked.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, Context, Div, ElementId, Entity, Focusable, FontWeight, MouseButton, SharedString,
     Stateful, div, prelude::*, px,
@@ -16,6 +18,9 @@ use crate::{
     text_edit::{EditorEvent, TextEditor},
     theme,
 };
+
+/// Takes the number typed or stepped to.
+type SetNumber = Rc<dyn Fn(&mut OperatorWindow, f32, &mut Context<OperatorWindow>)>;
 
 /// The words, the translation searched, and the verses found.
 type BibleHits = (
@@ -63,6 +68,8 @@ pub(crate) enum SideTab {
 /// A name or value typed in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Field {
+    /// The number of a stepper, by the stepper's id.
+    Number(String),
     /// A run of show's name, by its file.
     ShowName(std::path::PathBuf),
     /// The open run of show's date.
@@ -83,6 +90,8 @@ pub(crate) enum Field {
     LibraryName(std::path::PathBuf),
     /// A library presentation's tags, by its file.
     LibraryTags(std::path::PathBuf),
+    /// The tags of a template or layout (see [`design_key`]).
+    DesignTags(String),
     /// A tag's name, everywhere.
     TagName(String),
     /// The address of a web page to add, and a page's name by its address.
@@ -126,8 +135,6 @@ pub(crate) enum Field {
     ItemTags,
     /// A color by its code, in the designer.
     ColorCode(crate::slide_editor::HexTarget),
-    /// The selected box's left, top, width, height or turn, by number.
-    Place(u8),
     /// Where the slide's video starts or (true) ends.
     MediaTime(bool),
     /// A song's author, copyright, CCLI number or key, by number.
@@ -170,6 +177,8 @@ pub(crate) struct UiState {
     /// The part of a zoom step the wheel has turned so far.
     pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
+    /// Where the slide lay in it when it was last drawn.
+    pub(crate) design_place: std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>,
     pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
@@ -216,6 +225,8 @@ pub(crate) struct UiState {
     pub(crate) search_media: Vec<std::path::PathBuf>,
     /// What the next keys pressed shall do, and what came of the last.
     pub(crate) keys_for: Option<String>,
+    /// The MIDI message being put together by hand, and what for.
+    pub(crate) midi_by_hand: Option<crate::midi_part::ByHand>,
     pub(crate) keys_note: Option<String>,
     /// The files being copied to another folder, or what came of it.
     pub(crate) files_work: Option<crate::files_page::Work>,
@@ -226,12 +237,28 @@ pub(crate) struct UiState {
     pub field: Option<Field>,
     /// Every field on screen with what is in it, in order, for the Tab key.
     pub(crate) fields: std::cell::RefCell<Vec<(Field, String)>>,
+    /// What each stepper on screen does with a new number, by its id.
+    pub(crate) numbers: std::cell::RefCell<std::collections::HashMap<String, SetNumber>>,
     /// The right-click menu: where it is and what is in it.
-    pub(crate) context: Option<(gpui::Point<gpui::Pixels>, std::rc::Rc<Vec<ContextRow>>)>,
+    pub(crate) context: Option<ContextMenu>,
 }
 
 /// A row of a right-click menu: its icon, its words and what it does.
 pub(crate) type ContextRow = (&'static str, SharedString, Pick);
+
+/// The open right-click menu.
+#[derive(Clone)]
+pub(crate) struct ContextMenu {
+    at: gpui::Point<gpui::Pixels>,
+    /// What it is about, above its rows.
+    title: SharedString,
+    rows: Rc<Vec<ContextRow>>,
+}
+
+/// A line between two groups of a right-click menu.
+pub(crate) fn context_line() -> ContextRow {
+    ("", "".into(), Box::new(|_, _, _| {}))
+}
 
 /// Makes a [`ContextRow`].
 pub(crate) fn context_row(
@@ -257,56 +284,31 @@ pub(crate) fn choice(
     (label.into(), Box::new(pick))
 }
 
-/// A number with a minus and a plus beside it. `step` gets -1 or 1, five
-/// times that with Shift.
-pub(crate) fn stepper(
-    id: impl Into<String>,
-    value: impl Into<SharedString>,
-    cx: &mut Context<OperatorWindow>,
-    step: impl Fn(&mut OperatorWindow, i32, &mut Context<OperatorWindow>) + 'static,
-) -> Div {
-    let id: String = id.into();
-    let step = std::rc::Rc::new(step);
-    let button = |name: &'static str, by: i32, cx: &mut Context<OperatorWindow>| {
-        let step = step.clone();
-        div()
-            .id(ElementId::Name(format!("{id}-{name}").into()))
-            .size(px(28.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::line()))
-            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
-                cx.stop_propagation();
-                let by = if e.modifiers().shift { by * 5 } else { by };
-                step(this, by, cx);
-                cx.notify();
-            }))
-            .child(icon(name, 14.0, theme::mist()))
-    };
-    let less = button("minus", -1, cx);
-    let more = button("plus", 1, cx);
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded_md()
-        .border_1()
-        .border_color(theme::line_strong())
-        .bg(theme::raised())
-        .text_size(px(13.0))
-        .child(less)
-        .child(
-            div()
-                .min_w(px(34.0))
-                .px_1()
-                .flex()
-                .justify_center()
-                .whitespace_nowrap()
-                .child(value.into()),
-        )
-        .child(more)
+/// The first number in what was typed: "5", "-3.5 dB" or "HDMI 2".
+fn typed_number(text: &str) -> Option<f32> {
+    let text = text.replace('\u{2212}', "-").replace(',', ".");
+    let start = text.find(|c: char| c.is_ascii_digit() || c == '.')?;
+    let rest = &text[start..];
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(rest.len());
+    let number: f32 = rest[..end].trim_end_matches('.').parse().ok()?;
+    Some(if text[..start].ends_with('-') {
+        -number
+    } else {
+        number
+    })
+}
+
+/// `value` moved by `by` steps, onto a whole number of steps.
+fn stepped(value: f32, step: f32, by: i32) -> f32 {
+    // Counted in steps, so that 0.1 + 0.1 + 0.1 is 0.3.
+    let steps = (value / step).round() + by as f32;
+    if step < 1.0 {
+        steps / (1.0 / step).round()
+    } else {
+        steps * step
+    }
 }
 
 /// A setting that is on or off, with its name.
@@ -631,16 +633,21 @@ impl OperatorWindow {
     pub(crate) fn open_context(
         &mut self,
         at: gpui::Point<gpui::Pixels>,
+        title: impl Into<SharedString>,
         rows: Vec<ContextRow>,
         cx: &mut Context<Self>,
     ) {
-        self.ui.context = Some((at, std::rc::Rc::new(rows)));
+        self.ui.context = Some(ContextMenu {
+            at,
+            title: title.into(),
+            rows: Rc::new(rows),
+        });
         cx.notify();
     }
 
     /// The open right-click menu.
     pub(crate) fn context_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (at, rows) = self.ui.context.clone()?;
+        let ContextMenu { at, title, rows } = self.ui.context.clone()?;
         let mut list = div()
             .id("context-menu")
             .min_w(px(180.0))
@@ -654,8 +661,27 @@ impl OperatorWindow {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.ui.context = None;
                 cx.notify();
-            }));
+            }))
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .pb(px(6.0))
+                    .mb_1()
+                    .max_w(px(260.0))
+                    .truncate()
+                    .border_b_1()
+                    .border_color(theme::line_strong())
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::mist())
+                    .child(title),
+            );
         for (n, (icon_name, label, _)) in rows.iter().enumerate() {
+            if label.is_empty() {
+                list = list.child(div().h(px(1.0)).my_1().bg(theme::line_strong()));
+                continue;
+            }
             let rows = rows.clone();
             list = list.child(
                 menu_row(format!("context-{n}"), icon_name, label.clone()).on_click(cx.listener(
@@ -900,6 +926,93 @@ impl OperatorWindow {
         holder
     }
 
+    /// A number with a minus and a plus beside it, which go by `step` or,
+    /// with Shift, five times that. A click on the number types another.
+    /// `set` gets the new value and keeps it within its limits.
+    pub(crate) fn stepper(
+        &self,
+        id: impl Into<String>,
+        (value, step): (f32, f32),
+        shown: impl Into<String>,
+        cx: &mut Context<Self>,
+        set: impl Fn(&mut Self, f32, &mut Context<Self>) + 'static,
+    ) -> Div {
+        let id: String = id.into();
+        let shown: String = shown.into();
+        let set: SetNumber = Rc::new(set);
+        let field = Field::Number(id.clone());
+        self.on_screen(&field, &shown);
+        self.ui.numbers.borrow_mut().insert(id.clone(), set.clone());
+        let typing = self.ui.field.as_ref() == Some(&field);
+        let button = |name: &'static str, by: i32, cx: &mut Context<Self>| {
+            let set = set.clone();
+            div()
+                .id(ElementId::Name(format!("{id}-{name}").into()))
+                .size(px(28.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::line()))
+                .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let by = if e.modifiers().shift { by * 5 } else { by };
+                    set(this, stepped(value, step, by), cx);
+                    cx.notify();
+                }))
+                .child(icon(name, 14.0, theme::mist()))
+        };
+        let less = button("minus", -1, cx);
+        let more = button("plus", 1, cx);
+        let middle = div()
+            .id(ElementId::Name(format!("{id}-number").into()))
+            .min_w(px(40.0))
+            .h(px(28.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .whitespace_nowrap();
+        let middle = if typing {
+            middle.w(px(58.0)).child(self.field_editor.clone())
+        } else {
+            let value = shown.clone();
+            middle
+                .px_1()
+                .cursor_text()
+                .hover(|s| s.bg(theme::line()))
+                .tooltip(|_, cx| tooltip_view("Click to type a number".into(), cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.edit_field(field.clone(), &value, window, cx);
+                }))
+                .child(shown)
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded_md()
+            .border_1()
+            .border_color(if typing {
+                theme::preview_blue()
+            } else {
+                theme::line_strong()
+            })
+            .bg(theme::raised())
+            .text_size(px(13.0))
+            .child(less)
+            .child(middle)
+            .child(more)
+    }
+
+    /// A number was typed into a stepper.
+    pub(crate) fn number_typed(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        let set = self.ui.numbers.borrow().get(id).cloned();
+        if let (Some(set), Some(value)) = (set, typed_number(text)) {
+            set(self, value, cx);
+        }
+    }
+
     /// `value` as words that turn into a text box when clicked. What is
     /// typed goes to [`OperatorWindow::field_typed`].
     pub(crate) fn field(
@@ -1011,8 +1124,10 @@ impl OperatorWindow {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
+        let bare = matches!(field, Field::Number(_));
         self.ui.field = Some(field);
         self.field_editor.update(cx, |e, cx| {
+            e.bare = bare;
             e.set_text(value, cx);
             e.select_everything(cx);
         });
@@ -1032,5 +1147,27 @@ impl OperatorWindow {
         let text = self.field_editor.read(cx).text().trim().to_string();
         self.field_typed(field, text, cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{stepped, typed_number};
+
+    #[test]
+    fn typed_numbers_come_with_or_without_their_unit() {
+        assert_eq!(typed_number("53%"), Some(53.0));
+        assert_eq!(typed_number(" -3,5 dB"), Some(-3.5));
+        assert_eq!(typed_number("HDMI 2"), Some(2.0));
+        assert_eq!(typed_number(".5 s"), Some(0.5));
+        assert_eq!(typed_number("Off"), None);
+    }
+
+    #[test]
+    fn steps_are_even_from_any_value() {
+        assert_eq!(stepped(52.9, 1.0, 1), 54.0);
+        assert_eq!(stepped(0.3, 0.1, -1), 0.2);
+        assert_eq!(stepped(100.0, 1.0, -5), 95.0);
+        assert_eq!(stepped(90.0, 15.0, 1), 105.0);
     }
 }

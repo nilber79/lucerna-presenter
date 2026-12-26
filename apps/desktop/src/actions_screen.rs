@@ -12,7 +12,7 @@ use crate::{
     operator::OperatorWindow,
     run_list::Ghost,
     theme,
-    ui::{Choice, Field, choice, detail, heading, icon_button, push_button, stepper, switch},
+    ui::{Choice, Field, choice, detail, heading, icon_button, push_button, switch},
 };
 
 /// A step being dragged to a new place.
@@ -634,12 +634,13 @@ impl OperatorWindow {
         match step {
             Step::Wait(seconds) => {
                 let seconds = *seconds;
-                controls.child(stepper(
+                controls.child(self.stepper(
                     format!("step-n-{index}"),
+                    (seconds as f32, 1.0),
                     format!("{seconds} s"),
                     cx,
-                    move |this, by, cx| {
-                        let n = seconds.saturating_add_signed(by).max(1);
+                    move |this, to, cx| {
+                        let n = to.round().max(1.0) as u32;
                         this.set_step(home, index, Step::Wait(n), cx)
                     },
                 ))
@@ -665,24 +666,26 @@ impl OperatorWindow {
             }
             Step::TvInput(tv, hdmi) => {
                 let (tv, hdmi) = (*tv, *hdmi);
-                controls.child(stepper(
+                controls.child(self.stepper(
                     format!("step-n-{index}"),
+                    (f32::from(hdmi), 1.0),
                     format!("HDMI {hdmi}"),
                     cx,
-                    move |this, by, cx| {
-                        let hdmi = (i32::from(hdmi) + by).clamp(1, 9) as u8;
+                    move |this, to, cx| {
+                        let hdmi = to.round().clamp(1.0, 9.0) as u8;
                         this.set_step(home, index, Step::TvInput(tv, hdmi), cx)
                     },
                 ))
             }
             Step::ShowRow { row, slide } => {
                 let (row, slide) = (row.clone(), *slide);
-                controls.child(stepper(
+                controls.child(self.stepper(
                     format!("step-n-{index}"),
+                    (slide as f32 + 1.0, 1.0),
                     format!("Slide {}", slide + 1),
                     cx,
-                    move |this, by, cx| {
-                        let slide = slide.saturating_add_signed(by as isize);
+                    move |this, to, cx| {
+                        let slide = to.round().max(1.0) as usize - 1;
                         let row = row.clone();
                         this.set_step(home, index, Step::ShowRow { row, slide }, cx)
                     },
@@ -690,16 +693,17 @@ impl OperatorWindow {
             }
             Step::SetFader(strip, db) => {
                 let (strip, db) = (strip.clone(), *db);
-                controls.child(stepper(
+                controls.child(self.stepper(
                     format!("step-n-{index}"),
+                    (db as f32, 1.0),
                     if db <= -60 {
                         "Off".to_string()
                     } else {
                         format!("{db} dB")
                     },
                     cx,
-                    move |this, by, cx| {
-                        let db = (db + by).clamp(-60, 10);
+                    move |this, to, cx| {
+                        let db = (to.round() as i32).clamp(-60, 10);
                         this.set_step(home, index, Step::SetFader(strip.clone(), db), cx)
                     },
                 ))

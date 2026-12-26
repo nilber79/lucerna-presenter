@@ -6,17 +6,18 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::
 use lucerna_core::{Credits, Cursor, Item, ItemKind, Song};
 
 use crate::{
+    design_pages::template_key,
     docks::Dock,
     document::Bench,
     operator::OperatorWindow,
     present::tooltip_view,
-    run_list::{Ghost, LibraryDrag},
+    run_list::{Ghost, LibraryDrag, TemplateDrag},
     slide,
     text_edit::EditorEvent,
     theme,
     ui::{
-        Field, choice, detail, heading, icon_button, pill, push_button, search_box, stepper, tab,
-        tab_row,
+        Field, choice, context_line, context_row, detail, heading, icon_button, pill, push_button,
+        search_box, tab, tab_row,
     },
 };
 
@@ -36,6 +37,9 @@ fn editor_text(item: &Item) -> String {
         None => item.slides_text(),
     }
 }
+
+/// The templates among what the library tab can list.
+const TEMPLATES: &str = "Template";
 
 impl OperatorWindow {
     /// Keeps the designer and the words and notes boxes on the item being
@@ -266,6 +270,7 @@ impl OperatorWindow {
     fn library_dock(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let query = self.show_search.read(cx).text().to_string();
         let kind = self.library_kind;
+        let templates = kind == Some(TEMPLATES);
         let tag = self.library_tag.clone();
         let document = self.document.read(cx);
         let entries: Vec<_> = document
@@ -276,7 +281,18 @@ impl OperatorWindow {
             .filter(|e| e.matches(&query))
             .cloned()
             .collect();
-        let tags = document.all_tags();
+        let tags: Vec<String> = if templates {
+            let mut tags: Vec<String> = document
+                .templates()
+                .iter()
+                .flat_map(|t| self.design_tags(&template_key(&t.name), cx))
+                .collect();
+            tags.sort_by_key(|t| (t.to_lowercase(), t.clone()));
+            tags.dedup_by_key(|t| t.to_lowercase());
+            tags
+        } else {
+            document.all_tags().into_iter().map(|(t, _)| t).collect()
+        };
         let open = self
             .benching
             .then(|| self.bench.read(cx).presentation().items.first())
@@ -286,6 +302,7 @@ impl OperatorWindow {
             ("Everything", None),
             ("Songs", Some("Song")),
             ("Presentations", Some("Presentation")),
+            ("Slide templates", Some(TEMPLATES)),
         ];
         let shown = kinds
             .iter()
@@ -293,12 +310,18 @@ impl OperatorWindow {
             .map_or("Everything", |(n, _)| *n);
         let kinds = kinds
             .into_iter()
-            .map(|(name, kind)| choice(name, move |this: &mut Self, _, _| this.library_kind = kind))
+            .map(|(name, kind)| {
+                choice(name, move |this: &mut Self, _, _| {
+                    this.library_kind = kind;
+                    // Templates have tags of their own.
+                    this.library_tag = None;
+                })
+            })
             .collect();
         let mut tag_choices = vec![choice("Any tag", |this: &mut Self, _, _| {
             this.library_tag = None
         })];
-        tag_choices.extend(tags.into_iter().map(|(name, _)| {
+        tag_choices.extend(tags.into_iter().map(|name| {
             choice(name.clone(), move |this: &mut Self, _, _| {
                 this.library_tag = Some(name.clone())
             })
@@ -313,7 +336,9 @@ impl OperatorWindow {
             .gap(px(2.0))
             .px_2()
             .overflow_y_scroll();
-        if entries.is_empty() {
+        if templates {
+            list = list.child(self.template_cards(&query, tag.as_deref(), cx));
+        } else if entries.is_empty() {
             list = list.child(
                 detail(if query.trim().is_empty() {
                     "Nothing here yet. New songs and presentations are kept in the library."
@@ -418,8 +443,14 @@ impl OperatorWindow {
                     .child(search_box(&self.show_search).flex_1())
                     .child(crate::present::info(
                         "library-dock-info",
-                        "Click one to open and edit it. To add one to the run of show, use its + \
-                         or drag it onto the tabs above.",
+                        if templates {
+                            "A template is how the words of a slide look: font, color, place and \
+                             background. Click one to use it on the slide you are designing (a \
+                             song takes it whole), or drag it onto a slide. Right-click for more."
+                        } else {
+                            "Click one to open and edit it. To add one to the run of show, use \
+                             its + or drag it onto the tabs above."
+                        },
                     )),
             )
             .child(
@@ -437,6 +468,151 @@ impl OperatorWindow {
                     )),
             )
             .child(list)
+    }
+
+    /// The slide templates as pictures, to click or drag onto a slide.
+    fn template_cards(&self, query: &str, tag: Option<&str>, cx: &mut Context<Self>) -> Div {
+        let query = query.trim().to_lowercase();
+        let templates: Vec<_> = self
+            .document
+            .read(cx)
+            .templates()
+            .iter()
+            .filter(|t| t.name.to_lowercase().contains(&query))
+            .filter(|t| {
+                let tags = self.design_tags(&template_key(&t.name), cx);
+                tag.is_none_or(|tag| crate::library_screen::has_tag(&tags, tag))
+            })
+            .cloned()
+            .collect();
+        let now = self
+            .design_item(cx)
+            .and_then(|item| self.template_of(&item));
+        let room = self.dock_width(Dock::PrepareLeft, cx) - 28.0;
+        let columns = (room / 140.0).floor().max(1.0);
+        let width = (room - 8.0 * (columns - 1.0)) / columns - 10.0;
+        let mut grid = div().flex().flex_wrap().gap_2().px_1();
+        if templates.is_empty() {
+            grid = grid.child(
+                detail(if query.is_empty() && tag.is_none() {
+                    "No templates yet. Design a slide, then choose \u{201c}Save this look as a \
+                     new template\u{201d} in the template list at the top right."
+                } else {
+                    "Nothing matches."
+                })
+                .p_2(),
+            );
+        }
+        for template in templates {
+            let name = template.name.clone();
+            let on = now.as_ref() == Some(&name);
+            let backdrop = self.slide_backdrop(&template.slide, cx);
+            let (used, menu, ghost) = (name.clone(), name.clone(), name.clone());
+            grid = grid.child(
+                div()
+                    .id(ElementId::Name(format!("dock-template-{name}").into()))
+                    .p_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if on {
+                        theme::preview_blue()
+                    } else {
+                        theme::line()
+                    })
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(theme::mist()))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.use_template(&used, false, cx)),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            this.dock_template_menu(&menu, e.position, cx)
+                        }),
+                    )
+                    .on_drag(TemplateDrag(name.clone()), move |_, _, _, cx| {
+                        let ghost = ghost.clone();
+                        cx.new(|_| Ghost(ghost))
+                    })
+                    .child(slide::canvas_with_video(
+                        &template.slide.elements,
+                        template.slide.fill,
+                        backdrop,
+                        size(px(width), px(width / slide::ASPECT)),
+                    ))
+                    .child(
+                        div()
+                            .w(px(width))
+                            .pt_1()
+                            .truncate()
+                            .text_size(px(12.0))
+                            .child(name),
+                    ),
+            );
+        }
+        grid
+    }
+
+    fn dock_template_menu(
+        &mut self,
+        name: &str,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let song = self.design_item(cx).is_some_and(|i| i.song.is_some());
+        let (one, all, edit) = (name.to_string(), name.to_string(), name.to_string());
+        let mut rows = vec![context_row(
+            "check",
+            if song {
+                "Use on this song"
+            } else {
+                "Use on this slide"
+            },
+            move |this, _, cx| this.use_template(&one, false, cx),
+        )];
+        if !song {
+            rows.push(context_row(
+                "copy",
+                "Use on every slide",
+                move |this, _, cx| this.use_template(&all, true, cx),
+            ));
+        }
+        rows.push(context_line());
+        rows.push(context_row(
+            "pencil",
+            "Edit the template",
+            move |this, _, cx| this.edit_template(&edit, cx),
+        ));
+        self.open_context(at, name.to_string(), rows, cx);
+    }
+
+    /// Puts the slide being designed (or all of them, or the whole song) in
+    /// a template.
+    pub(crate) fn use_template(&mut self, name: &str, all: bool, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let Some(cursor) = self.design.as_ref().map(|d| d.cursor) else {
+            return;
+        };
+        let song = self.design_item(cx).is_some_and(|i| i.song.is_some());
+        self.undoable(cx, |d, cx| {
+            if song {
+                d.set_song_template(cursor.item, Some(name), cx)
+            } else {
+                d.use_template(cursor, name, all, cx)
+            }
+        });
+        cx.notify();
+    }
+
+    /// The template of the song, or of the slide being designed.
+    fn template_of(&self, item: &Item) -> Option<String> {
+        match &item.song {
+            Some(song) => song.template.as_ref().map(|t| t.name.clone()),
+            None => {
+                let slide = self.design.as_ref().map_or(0, |d| d.cursor.slide);
+                item.slides.get(slide).and_then(|s| s.template.clone())
+            }
+        }
     }
 
     // What is being edited.
@@ -534,18 +710,22 @@ impl OperatorWindow {
         let slides = item.kind == ItemKind::Slides;
         let header = header
             .child(
-                title(div().min_w_0().max_w(px(320.0)).flex()).child(self.field(
-                    Field::ItemName,
-                    &item.name,
-                    "Name",
-                    cx,
-                )),
+                title(
+                    div()
+                        .min_w_0()
+                        .max_w(px(320.0))
+                        .flex()
+                        // Room to type in, whatever the name is now.
+                        .when(self.ui.field == Some(Field::ItemName), |d| d.w(px(320.0))),
+                )
+                .child(self.field(Field::ItemName, &item.name, "Name", cx)),
             )
             .children(slides.then(|| {
                 div()
                     .min_w_0()
                     .max_w(px(220.0))
                     .flex()
+                    .when(self.ui.field == Some(Field::ItemTags), |d| d.w(px(220.0)))
                     .text_size(px(13.0))
                     .text_color(theme::mist())
                     .child(self.field(Field::ItemTags, &item.tags.join(", "), "Add tags", cx))
@@ -603,13 +783,7 @@ impl OperatorWindow {
             .as_ref()
             .map_or(Cursor::new(index, 0), |d| d.cursor);
         let song = item.song.is_some();
-        let current = match &item.song {
-            Some(song) => song.template.as_ref().map(|t| t.name.clone()),
-            None => item
-                .slides
-                .get(cursor.slide)
-                .and_then(|s| s.template.clone()),
-        };
+        let current = self.template_of(item);
         let shown = match current.as_deref() {
             None => "No template".to_string(),
             Some("") => "Its own design".to_string(),
@@ -630,15 +804,7 @@ impl OperatorWindow {
         }
         for name in names {
             choices.push(choice(name.clone(), move |this: &mut Self, _, cx| {
-                this.commit_typing(cx);
-                let name = name.clone();
-                this.undoable(cx, |d, cx| {
-                    if song {
-                        d.set_song_template(index, Some(&name), cx)
-                    } else {
-                        d.use_template(cursor, &name, false, cx)
-                    }
-                })
+                this.use_template(&name, false, cx)
             }));
         }
         let named = current.filter(|n| !n.is_empty());
@@ -668,10 +834,26 @@ impl OperatorWindow {
             "Save this look as a new template",
             |this: &mut Self, _, cx| this.save_as_template(cx),
         ));
+        choices.push(choice("Choose from pictures", |this: &mut Self, _, _| {
+            this.left_tab = LeftTab::Library;
+            this.library_kind = Some(TEMPLATES);
+            this.library_tag = None;
+        }));
         choices.push(choice("See all templates", |this: &mut Self, _, cx| {
             this.go_to(crate::library_screen::Section::Templates, cx)
         }));
-        self.dropdown("template", shown, 172.0, choices, cx)
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(self.dropdown("template", shown, 172.0, choices, cx))
+            .child(crate::present::info(
+                "template-info",
+                "A template is how the words of a slide look. What you design here is what the \
+                 audience gets: an output whose layout (Outputs, Layouts) is Slides shows it just \
+                 like this. Only a layout made for words, such as the ones for a stage, draws the \
+                 words its own way.",
+            ))
     }
 
     /// Saves the slide's look as a template named after the item, and makes
@@ -951,19 +1133,16 @@ impl OperatorWindow {
                                     .items_center()
                                     .gap_2()
                                     .child(detail("Lines on a slide"))
-                                    .child(stepper(
+                                    .child(self.stepper(
                                         "lines-per-slide",
+                                        (f32::from(song.lines_per_slide), 1.0),
                                         format!("{}", song.lines_per_slide),
                                         cx,
-                                        move |this, by, cx| {
+                                        move |this, to, cx| {
                                             this.undoable(cx, |d, cx| {
-                                                let lines = d.presentation().items[index]
-                                                    .song
-                                                    .as_ref()
-                                                    .map_or(2, |s| s.lines_per_slide);
-                                                let lines = (i32::from(lines) + by).clamp(
-                                                    i32::from(Song::MIN_LINES),
-                                                    i32::from(Song::MAX_LINES),
+                                                let lines = to.round().clamp(
+                                                    f32::from(Song::MIN_LINES),
+                                                    f32::from(Song::MAX_LINES),
                                                 );
                                                 d.song_set_lines(index, lines as u8, cx)
                                             });

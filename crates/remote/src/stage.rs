@@ -112,6 +112,11 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
             .map(|t| t.style.clone())
             .unwrap_or_default()
     };
+    let mut style = style;
+    let from_elsewhere = source.is_some() || element.words().is_some_and(|w| !w.trim().is_empty());
+    if from_elsewhere && text.trim().is_empty() && !matches!(source, Some(BoxContent::Clock)) {
+        style.remove_panel();
+    }
     let bounds = element.bounds;
     Some(json!({
         "x": bounds.x,

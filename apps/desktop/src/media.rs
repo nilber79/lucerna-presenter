@@ -558,7 +558,7 @@ impl Media {
             let displays = crate::outputs::read_displays(&self.setup.displays, cx);
             displays
                 .iter()
-                .find(|d| d.key == key)
+                .find(|d| d.key == key || d.old_key.as_deref() == Some(key))
                 .or_else(|| displays.iter().find(|d| d.name == name))
                 .map(|d| crate::outputs::area(d, cx))
         });

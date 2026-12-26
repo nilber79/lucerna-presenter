@@ -88,6 +88,9 @@ pub struct Settings {
     pub songs: Vec<SongInfo>,
     /// Playlists of music, videos and pictures.
     pub playlists: Vec<PlaylistSetting>,
+    /// Tags of templates and layouts, by what they are and their name
+    /// ("template:Welcome") or id ("layout:slides").
+    pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
     /// Keys the operator changed. What isn't here has its usual keys.
     pub shortcuts: Vec<ShortcutSetting>,
     /// MIDI devices Lucerna doesn't listen to, by name.
@@ -700,6 +703,7 @@ impl Default for Settings {
             messages: Vec::new(),
             overlays: Vec::new(),
             shortcuts: Vec::new(),
+            design_tags: Default::default(),
             midi_off: Vec::new(),
             displays: Vec::new(),
             looks: Vec::new(),

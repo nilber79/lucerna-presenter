@@ -161,11 +161,8 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         .top(px(b.y * height))
         .w(px(b.width * width))
         .h(px(b.height * height));
-    // Behind the words, and only while there are any.
-    let panel = element
-        .text_box()
-        .filter(|text| !text.text().trim().is_empty())
-        .and_then(|text| text.style.panel());
+    // Behind the words, also while there are none yet.
+    let panel = element.text_box().and_then(|text| text.style.panel());
     if element.turn != 0.0 {
         let element = element.clone();
         return frame.child(

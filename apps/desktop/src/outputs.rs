@@ -15,7 +15,7 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use lucerna_storage::settings::{DisplaySetting, LookOutput, LookSetting, OutputSetting};
+use lucerna_storage::settings::{DisplaySetting, LookOutput, LookSetting, OutputSetting, Settings};
 
 use crate::{
     live::Live, media::Media, output_window::OutputWindow, settings::AppSettings, timers::Timers,
@@ -43,6 +43,8 @@ pub enum Status {
 pub struct DisplayInfo {
     /// Stable identity used to find the display again after it is replugged.
     pub key: String,
+    /// The key that versions before 0.2.0 test 5 gave it, if different.
+    pub old_key: Option<String>,
     /// The platform's current id.
     pub id: DisplayId,
     /// Position and size in logical pixels.
@@ -152,7 +154,7 @@ impl Outputs {
             this.release_layouts(cx);
             cx.notify();
         });
-        let displays = read_displays(&settings.read(cx).get().displays, cx);
+        let displays = known_displays(&settings, cx);
         let saved = settings.read(cx).get().outputs.clone();
         let outputs: Vec<Output> = if saved.is_empty() {
             let mut others = displays
@@ -737,7 +739,10 @@ impl Outputs {
 
     fn display_event(&mut self, event: DisplayEvent, cx: &mut Context<Self>) {
         let before = self.displays.clone();
-        self.displays = read_displays(&self.settings.read(cx).get().displays, cx);
+        self.displays = known_displays(&self.settings, cx);
+        for output in &mut self.outputs {
+            renew(&mut output.target, &self.displays);
+        }
         let name_of = |id: DisplayId, list: &[DisplayInfo]| {
             list.iter()
                 .find(|d| d.id == id)
@@ -877,6 +882,58 @@ pub fn describe(display: &DisplayInfo) -> String {
     )
 }
 
+/// Reads the displays, after giving what the settings say about them the keys
+/// of today.
+fn known_displays(settings: &Entity<AppSettings>, cx: &mut App) -> Vec<DisplayInfo> {
+    let displays = read_displays(&settings.read(cx).get().displays, cx);
+    let mut renewed = settings.read(cx).get().clone();
+    if !renew_keys(&mut renewed, &displays) {
+        return displays;
+    }
+    settings.update(cx, |s, cx| s.update(|s| *s = renewed, cx));
+    read_displays(&settings.read(cx).get().displays, cx)
+}
+
+/// Replaces an old key by the one its display has now.
+fn renew(key: &mut Option<String>, displays: &[DisplayInfo]) -> bool {
+    let now = displays
+        .iter()
+        .find(|d| key.is_some() && d.old_key == *key)
+        .map(|d| d.key.clone());
+    let found = now.is_some();
+    if found {
+        *key = now;
+    }
+    found
+}
+
+/// Moves names, outputs and looks from the old keys of the connected
+/// displays to their keys of today. Returns whether there were any.
+fn renew_keys(settings: &mut Settings, displays: &[DisplayInfo]) -> bool {
+    let mut changed = false;
+    for display in displays {
+        let Some(old) = &display.old_key else {
+            continue;
+        };
+        let Some(at) = settings.displays.iter().position(|d| d.key == *old) else {
+            continue;
+        };
+        changed = true;
+        if settings.displays.iter().any(|d| d.key == display.key) {
+            settings.displays.remove(at);
+        } else {
+            settings.displays[at].key = display.key.clone();
+        }
+    }
+    for output in &mut settings.outputs {
+        changed |= renew(&mut output.display, displays);
+    }
+    for output in settings.looks.iter_mut().flat_map(|l| &mut l.outputs) {
+        changed |= renew(&mut output.display, displays);
+    }
+    changed
+}
+
 /// Reads the displays, main display first, then the others from left to
 /// right and top to bottom.
 pub fn read_displays(named: &[DisplaySetting], cx: &App) -> Vec<DisplayInfo> {
@@ -971,12 +1028,20 @@ fn info(
         f32::from(size.width).round() as u32,
         f32::from(size.height).round() as u32,
     );
+    // On Windows, GPUI's UUID comes from the display's number, which Windows
+    // can hand to another display when it starts.
     #[cfg(windows)]
-    let (number, pixels) = crate::platform_windows::display(id).unwrap_or((0, scaled));
+    let (number, pixels, path) = crate::platform_windows::display(id)
+        .map_or((0, scaled, None), |m| (m.number, m.pixels, m.path));
     #[cfg(not(windows))]
-    let (number, pixels) = (0, scaled);
+    let (number, pixels, path) = (0, scaled, None);
+    let (key, old_key) = match path {
+        Some(path) => (path, Some(key)),
+        None => (key, None),
+    };
     DisplayInfo {
         key,
+        old_key,
         id,
         bounds: display.bounds(),
         primary: primary == Some(id),
@@ -1046,6 +1111,7 @@ mod tests {
     fn display(id: u64, x: f32, y: f32, w: f32, h: f32, primary: bool) -> DisplayInfo {
         DisplayInfo {
             key: format!("k{id}"),
+            old_key: Some(format!("old{id}")),
             id: DisplayId::new(id),
             bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
             primary,
@@ -1053,6 +1119,47 @@ mod tests {
             number: 0,
             pixels: (w as u32, h as u32),
         }
+    }
+
+    #[test]
+    fn names_outputs_and_looks_move_to_the_new_keys_once() {
+        let displays = [
+            display(1, 0.0, 0.0, 1280.0, 800.0, true),
+            display(2, 1280.0, 0.0, 1920.0, 1080.0, false),
+        ];
+        let output = |on: &str| OutputSetting {
+            id: 1,
+            name: "Audience".into(),
+            role: String::new(),
+            display: Some(on.into()),
+            layout: None,
+            resolution: None,
+            fade_ms: 0,
+        };
+        let mut settings = Settings {
+            displays: vec![DisplaySetting {
+                key: "old2".into(),
+                name: "FOH".into(),
+            }],
+            outputs: vec![output("old2"), output("not connected")],
+            looks: vec![LookSetting {
+                outputs: vec![LookOutput {
+                    display: Some("old1".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(renew_keys(&mut settings, &displays));
+        assert_eq!(settings.displays[0].key, "k2");
+        assert_eq!(settings.outputs[0].display.as_deref(), Some("k2"));
+        assert_eq!(
+            settings.outputs[1].display.as_deref(),
+            Some("not connected")
+        );
+        assert_eq!(settings.looks[0].outputs[0].display.as_deref(), Some("k1"));
+        assert!(!renew_keys(&mut settings, &displays));
     }
 
     #[test]

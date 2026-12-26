@@ -77,7 +77,7 @@ impl OperatorWindow {
                         icon_button(
                             format!("companion-get-{at}"),
                             "refresh-cw",
-                            "Get the value it has now",
+                            "Refresh value",
                             false,
                             !name.is_empty(),
                         )

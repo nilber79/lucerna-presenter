@@ -37,15 +37,20 @@ pub fn fill(text: &str, variables: &BTreeMap<String, String>) -> String {
     out
 }
 
-/// Slide elements with their variables filled in.
+/// Slide elements with their variables filled in. A text box whose words come
+/// from variables that are empty now loses its background and border too.
 pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>) -> Vec<Element> {
     elements
         .iter()
         .map(|element| {
             let mut element = element.clone();
             if let Some(text) = element.text_box_mut() {
+                let had_words = !text.text().trim().is_empty();
                 for run in &mut text.runs {
                     run.text = fill(&run.text, variables);
+                }
+                if had_words && text.text().trim().is_empty() {
+                    text.style.remove_panel();
                 }
             }
             element

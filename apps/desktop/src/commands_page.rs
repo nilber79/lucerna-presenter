@@ -15,7 +15,7 @@ use crate::{
     theme,
     ui::{
         Choice, CommandPart, Field, Popover, choice, detail, float, heading, icon_button,
-        push_button, stepper,
+        push_button,
     },
 };
 
@@ -555,8 +555,9 @@ impl OperatorWindow {
                       most: i32,
                       set: fn(&mut CommandSetting, u8),
                       cx: &mut Context<Self>| {
-            stepper(name, value.to_string(), cx, move |this, by, cx| {
-                let value = (i32::from(value) + by).clamp(least, most) as u8;
+            let now = (f32::from(value), 1.0);
+            self.stepper(name, now, value.to_string(), cx, move |this, to, cx| {
+                let value = (to.round() as i32).clamp(least, most) as u8;
                 this.change_command(id, |c| set(c, value), cx)
             })
         };
@@ -620,7 +621,7 @@ impl OperatorWindow {
                         cx,
                     ),
                     "midi-steps",
-                    "Hold Shift to go five at a time. Numbers count from 0 to 127; equipment \
+                    "Click the number to type one. Numbers count from 0 to 127; equipment \
                      that counts from 1 shows one more.",
                 ),
             ))

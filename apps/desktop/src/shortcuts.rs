@@ -311,6 +311,7 @@ impl OperatorWindow {
         // With no key bound to anything, the next press only comes here.
         cx.clear_key_bindings();
         self.ui.keys_for = Some(what);
+        self.ui.midi_by_hand = None;
         self.ui.keys_note = None;
         self.follow_midi(cx);
         window.focus(&self.focus, cx);
@@ -380,6 +381,12 @@ impl OperatorWindow {
         let Some(what) = self.ui.keys_for.clone() else {
             return;
         };
+        self.give_midi(&what, press, cx);
+        self.stop_listening(cx);
+    }
+
+    /// Lets the MIDI message `press` do `what`, and nothing else anymore.
+    pub(crate) fn give_midi(&mut self, what: &str, press: &str, cx: &mut Context<Self>) {
         let mut before = None;
         for (other, label) in self.shortcut_list(cx) {
             let mut has = midi_of(&other, self.settings.read(cx).get());
@@ -389,13 +396,12 @@ impl OperatorWindow {
                 self.set_midi(&other, has, cx);
             }
         }
-        let mut has = midi_of(&what, self.settings.read(cx).get());
+        let mut has = midi_of(what, self.settings.read(cx).get());
         if !has.iter().any(|m| m == press) {
             has.push(press.to_string());
         }
-        self.set_midi(&what, has, cx);
-        self.stop_listening(cx);
-        let any = by_number(&what);
+        self.set_midi(what, has, cx);
+        let any = by_number(what);
         self.ui.keys_note = before.map(|label| {
             format!(
                 "{} did \u{201c}{label}\u{201d} before.",
@@ -513,8 +519,12 @@ impl OperatorWindow {
                 );
             }
             let add = what.clone();
-            caps = caps.child(if waiting {
-                div()
+            let by_hand = self.ui.midi_by_hand.as_ref().filter(|m| m.what == what);
+            caps = caps.child(if let Some(message) = by_hand {
+                self.midi_by_hand(message, cx).into_any_element()
+            } else if waiting {
+                let hand = what.clone();
+                let listening = div()
                     .px_2()
                     .py(px(3.0))
                     .rounded_md()
@@ -525,7 +535,27 @@ impl OperatorWindow {
                         "Press something on the MIDI device\u{2026} (Esc to stop)"
                     } else {
                         "Press the keys, or a MIDI button\u{2026} (Esc to stop)"
-                    })
+                    });
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(listening)
+                    .child(
+                        push_button(
+                            format!("midi-hand-{what}"),
+                            None,
+                            "Enter a MIDI message",
+                            false,
+                        )
+                        .h(px(28.0))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.stop_listening(cx);
+                            this.ui.midi_by_hand = Some(midi_part::ByHand::new(&hand));
+                            cx.notify();
+                        })),
+                    )
                     .into_any_element()
             } else {
                 icon_button(
@@ -590,8 +620,9 @@ impl OperatorWindow {
                 "Shortcuts",
                 "Keys for running the show. They work in every window, but not while you type \
                  in a text box, unless they use Ctrl, Alt or Cmd. Actions you make in the Library \
-                 can have keys too. Keys, pads and buttons of a MIDI device work the same way: \
-                 click +, then press the button on the device.",
+                 can have keys too. Click + and press the keys. To use a pad or button of a MIDI \
+                 device (a small keyboard or pad controller, or another program that sends MIDI), \
+                 click + and press it there, or enter the message it sends.",
             ))
             .child(self.midi_devices(cx))
             .children(

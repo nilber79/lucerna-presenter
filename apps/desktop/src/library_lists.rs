@@ -16,8 +16,7 @@ use crate::{
     theme,
     timers::time_of_day,
     ui::{
-        CommandPart, Field, TvPart, choice, detail, heading, icon_button, pill, push_button,
-        stepper, switch,
+        CommandPart, Field, TvPart, choice, detail, heading, icon_button, pill, push_button, switch,
     },
 };
 
@@ -631,17 +630,15 @@ impl OperatorWindow {
             .children((!music).then(|| {
                 labeled(
                     "Each picture",
-                    stepper(
+                    self.stepper(
                         "pl-seconds",
+                        (playlist.picture_seconds as f32, 1.0),
                         format!("{} s", playlist.picture_seconds),
                         cx,
-                        move |this, by, cx| {
+                        move |this, to, cx| {
                             this.change_playlist(
                                 id,
-                                |p| {
-                                    p.picture_seconds =
-                                        p.picture_seconds.saturating_add_signed(by).clamp(1, 3600)
-                                },
+                                |p| p.picture_seconds = to.round().clamp(1.0, 3600.0) as u32,
                                 cx,
                             )
                         },
@@ -651,21 +648,19 @@ impl OperatorWindow {
             .children(music.then(|| {
                 labeled(
                     "Crossfade",
-                    stepper(
+                    self.stepper(
                         "pl-fade",
+                        (playlist.fade_seconds as f32, 1.0),
                         if playlist.fade_seconds == 0 {
                             "Off".to_string()
                         } else {
                             format!("{} s", playlist.fade_seconds)
                         },
                         cx,
-                        move |this, by, cx| {
+                        move |this, to, cx| {
                             this.change_playlist(
                                 id,
-                                |p| {
-                                    p.fade_seconds =
-                                        p.fade_seconds.saturating_add_signed(by).min(20)
-                                },
+                                |p| p.fade_seconds = to.round().clamp(0.0, 20.0) as u32,
                                 cx,
                             )
                         },
@@ -1162,10 +1157,25 @@ impl OperatorWindow {
                     self.change_show_slide(cursor, cx, |s| s.cue.next_after_ms = ms);
                 }
             }
-            Field::ColorCode(_)
-            | Field::Place(_)
-            | Field::MediaTime(_)
-            | Field::NextAfter(None) => self.design_field_typed(field, &text, cx),
+            Field::DesignTags(key) => {
+                let tags = tags(&text);
+                self.settings.update(cx, |s, cx| {
+                    s.update(
+                        |s| {
+                            if tags.is_empty() {
+                                s.design_tags.remove(&key);
+                            } else {
+                                s.design_tags.insert(key, tags);
+                            }
+                        },
+                        cx,
+                    )
+                });
+            }
+            Field::Number(id) => self.number_typed(&id, &text, cx),
+            Field::ColorCode(_) | Field::MediaTime(_) | Field::NextAfter(None) => {
+                self.design_field_typed(field, &text, cx)
+            }
             Field::TemplateName(_) | Field::LayoutName(_) => self.rename_design(&field, &text, cx),
             Field::EventName(_) | Field::EventTime(_) | Field::EventDate(_) => {
                 self.event_field_typed(field, text, cx)

@@ -149,6 +149,10 @@ pub struct TextEditor {
     /// The x the cursor keeps when moving up and down past short lines.
     goal_x: Option<Pixels>,
     drawn: Option<Drawn>,
+    /// How far a single line longer than its box is moved to the left.
+    slid: Pixels,
+    /// Without a box of its own, inside a control that has one.
+    pub(crate) bare: bool,
     /// The text box of a slide whose words are typed right on it, and the
     /// slide's height: the slide draws the words, this only the cursor and
     /// the selection.
@@ -199,6 +203,8 @@ impl TextEditor {
             is_selecting: false,
             goal_x: None,
             drawn: None,
+            slid: px(0.),
+            bare: false,
             on_slide: None,
             turned: (0.0, gpui::Size::default()),
             rows: Vec::new(),
@@ -910,6 +916,7 @@ impl TextEditor {
                 Bounds::from_corners(spot(x - 1.0, row.top), spot(x + 1.0, row.top + row.height))
             });
         Prepaint {
+            origin: bounds.origin,
             lines: Vec::new(),
             selection,
             cursor,
@@ -953,6 +960,8 @@ struct TextElement {
 }
 
 struct Prepaint {
+    /// Where the text starts.
+    origin: Point<Pixels>,
     lines: Vec<(usize, WrappedLine, Pixels)>,
     selection: Vec<Bounds<Pixels>>,
     cursor: Option<Bounds<Pixels>>,
@@ -1087,8 +1096,14 @@ impl Element for TextElement {
                 editor.slide_marks(bounds, line_height)
             });
         }
-        let (lines, kept, empty) = {
+        let (lines, kept, empty, room) = {
             let editor = self.editor.read(cx);
+            // One line never wraps; it moves along with the cursor.
+            let room = if editor.multiline {
+                bounds.size.width
+            } else {
+                px(100_000.)
+            };
             let empty = editor.content.is_empty();
             let text = if empty {
                 editor.placeholder.to_string()
@@ -1097,22 +1112,44 @@ impl Element for TextElement {
             };
             // Shaped twice, once to draw and once to keep for the mouse
             // and the arrow keys; the second comes from GPUI's cache.
-            let lines = shape(&text, empty, bounds.size.width, window);
+            let lines = shape(&text, empty, room, window);
             let kept = if empty {
                 Vec::new()
             } else {
-                shape(&text, false, bounds.size.width, window)
+                shape(&text, false, room, window)
             };
-            (lines, kept, empty)
+            (lines, kept, empty, room)
         };
         // Selection and cursor are found from the new layout, so store it
         // first.
+        let seen = bounds.size.width;
+        let mut bounds = bounds;
         let (selected, cursor_offset) = self.editor.update(cx, |editor, _| {
+            let long = kept
+                .iter()
+                .map(|(_, line, _)| line.size(line_height).width)
+                .fold(px(0.), Pixels::max);
             editor.drawn = Some(Drawn {
                 bounds,
                 line_height,
                 lines: kept,
             });
+            if !editor.multiline {
+                // All of it selected starts at its beginning.
+                let at = if editor.selected_range == (0..editor.content.len()) {
+                    px(0.)
+                } else {
+                    editor
+                        .point_for_offset(editor.cursor_offset())
+                        .map_or(px(0.), |p| p.x)
+                };
+                editor.slid = slid(editor.slid, at, long + px(2.), seen);
+                bounds.origin.x -= editor.slid;
+                bounds.size.width = seen.max(long) + editor.slid;
+                if let Some(drawn) = &mut editor.drawn {
+                    drawn.bounds = bounds;
+                }
+            }
             (editor.selected_range.clone(), editor.cursor_offset())
         });
         let editor = self.editor.read(cx);
@@ -1147,7 +1184,7 @@ impl Element for TextElement {
                             b.x
                         }
                     } else {
-                        bounds.size.width
+                        room.min(bounds.size.width)
                     };
                     selection.push(Bounds::from_corners(
                         bounds.origin + point(left, *top + y),
@@ -1167,6 +1204,7 @@ impl Element for TextElement {
             None
         };
         Prepaint {
+            origin: bounds.origin,
             lines,
             selection,
             cursor,
@@ -1204,25 +1242,39 @@ impl Element for TextElement {
             }
             return;
         }
-        for selection in prepaint.selection.drain(..) {
-            window.paint_quad(fill(selection, theme::preview_blue().opacity(0.35)));
-        }
-        for (_, line, top) in &prepaint.lines {
-            let _ = line.paint(
-                bounds.origin + point(px(0.), *top),
-                prepaint.line_height,
-                gpui::TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
-        }
-        if focus_handle.is_focused(window)
-            && let Some(cursor) = prepaint.cursor.take()
-        {
-            window.paint_quad(fill(cursor, theme::warm_gold()));
-        }
+        // A long single line shows only its part inside the box.
+        let own_box = self.editor.read(cx).on_slide.is_none();
+        let mask = own_box.then_some(gpui::ContentMask { bounds });
+        window.with_content_mask(mask, |window| {
+            for selection in prepaint.selection.drain(..) {
+                window.paint_quad(fill(selection, theme::preview_blue().opacity(0.35)));
+            }
+            for (_, line, top) in &prepaint.lines {
+                let _ = line.paint(
+                    prepaint.origin + point(px(0.), *top),
+                    prepaint.line_height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+            if focus_handle.is_focused(window)
+                && let Some(cursor) = prepaint.cursor.take()
+            {
+                window.paint_quad(fill(cursor, theme::warm_gold()));
+            }
+        });
     }
+}
+
+/// How far a line `long` wide is moved to the left in a box `seen` wide so
+/// that the cursor `at` shows, moving it no more than needed.
+fn slid(now: Pixels, at: Pixels, long: Pixels, seen: Pixels) -> Pixels {
+    now.max(at + px(2.) - seen)
+        .min(at)
+        .min(long - seen)
+        .max(px(0.))
 }
 
 impl Render for TextEditor {
@@ -1275,6 +1327,13 @@ impl Render for TextEditor {
             });
         if on_slide {
             return base.size_full();
+        }
+        if self.bare {
+            return base
+                .w_full()
+                .px_1()
+                .text_size(px(13.))
+                .bg(theme::midnight_navy());
         }
         base.w_full()
             .px_3()

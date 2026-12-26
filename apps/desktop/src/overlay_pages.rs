@@ -16,7 +16,7 @@ use crate::{
     operator::OperatorWindow,
     overlays::Start,
     slide, theme,
-    ui::{Field, choice, detail, icon_button, push_button, stepper},
+    ui::{Field, choice, detail, icon_button, push_button},
 };
 
 /// What a message without a template looks like.
@@ -144,19 +144,20 @@ impl OperatorWindow {
 
     /// How long it stays before it goes away by itself.
     fn stays(&self, kind: OverlayKind, id: u32, seconds: u32, cx: &mut Context<Self>) -> Div {
-        div().flex_none().child(stepper(
+        div().flex_none().child(self.stepper(
             format!("stays-{kind:?}-{id}"),
+            (seconds as f32, 1.0),
             if seconds == 0 {
                 "Never".to_string()
             } else {
                 format!("{seconds} s")
             },
             cx,
-            move |this, by, cx| {
+            move |this, to, cx| {
                 this.change_shown(
                     kind,
                     id,
-                    |_, stays, _| *stays = stays.saturating_add_signed(by),
+                    |_, stays, _| *stays = to.round().max(0.0) as u32,
                     cx,
                 )
             },

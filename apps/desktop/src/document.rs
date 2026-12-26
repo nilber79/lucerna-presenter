@@ -968,11 +968,14 @@ impl Document {
         });
     }
 
-    /// Removes item `index`. The live item can't be removed.
+    /// Removes item `index`. The live item can't be removed; see
+    /// [`crate::operator::OperatorWindow::remove_row`], which lets go of one
+    /// that nobody sees.
     pub fn remove_item(&mut self, index: usize, cx: &mut Context<Self>) {
         let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
         if live_item == Some(index) {
-            self.message = said("The live item can't be removed. Move off it first.".into());
+            self.message =
+                said("This is on the screens. Clear the slide first, then remove it.".into());
             cx.notify();
             return;
         }

@@ -569,6 +569,7 @@ impl Render for OperatorWindow {
         self.follow_live(cx);
         self.previews_moving.set(false);
         self.ui.fields.borrow_mut().clear();
+        self.ui.numbers.borrow_mut().clear();
         self.ui.scripture = self.ui.scripture.filter(|on| *on == self.screen);
         if self.screen != Screen::Present {
             // Coming back to Present shows what is up, not how it came.

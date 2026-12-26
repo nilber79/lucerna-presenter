@@ -10,7 +10,7 @@ use lucerna_storage::settings::Settings;
 use crate::{
     operator::OperatorWindow,
     shortcuts, theme,
-    ui::{detail, heading, switch},
+    ui::{choice, detail, heading, push_button, switch},
 };
 
 /// The things only MIDI does: a message that carries a number.
@@ -30,6 +30,32 @@ pub(crate) struct Midi {
     listener: Option<(MidiListener, Task<()>)>,
     /// What the listener was told last.
     told: Option<(bool, Vec<String>)>,
+}
+
+/// A MIDI message put together by hand.
+#[derive(Debug, Clone)]
+pub(crate) struct ByHand {
+    /// What it will do.
+    pub(crate) what: String,
+    kind: &'static str,
+    channel: u8,
+    number: u8,
+}
+
+impl ByHand {
+    pub(crate) fn new(what: &str) -> Self {
+        Self {
+            what: what.to_string(),
+            kind: if by_number(what) { "program" } else { "note" },
+            channel: 1,
+            number: if by_number(what) { 0 } else { 60 },
+        }
+    }
+
+    /// The way settings keep it.
+    fn written(&self) -> String {
+        format!("{}/{}/{}", self.kind, self.channel, self.number)
+    }
 }
 
 /// A press the way settings keep it: "note/1/60".
@@ -180,6 +206,86 @@ impl OperatorWindow {
         }
     }
 
+    /// The fields to put a MIDI message together.
+    pub(crate) fn midi_by_hand(&self, message: &ByHand, cx: &mut Context<Self>) -> Div {
+        let kinds = [
+            ("note", "Note"),
+            ("control", "Controller"),
+            ("program", "Program"),
+        ];
+        let shown = kinds
+            .iter()
+            .find(|(kind, _)| *kind == message.kind)
+            .map_or("Note", |(_, name)| *name);
+        let choices = kinds
+            .into_iter()
+            .map(|(kind, name)| {
+                choice(name, move |this: &mut Self, _, _| {
+                    if let Some(m) = &mut this.ui.midi_by_hand {
+                        m.kind = kind;
+                    }
+                })
+            })
+            .collect();
+        // Every program counts where a number is asked for.
+        let any = by_number(&message.what) && message.kind == "program";
+        let named = |name: &'static str| {
+            div()
+                .text_size(px(13.0))
+                .text_color(theme::mist())
+                .child(name)
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(self.dropdown("midi-hand-kind", shown, 120.0, choices, cx))
+            .children((!any).then(|| {
+                self.stepper(
+                    "midi-hand-number",
+                    (f32::from(message.number), 1.0),
+                    message.number.to_string(),
+                    cx,
+                    |this, to, _| {
+                        if let Some(m) = &mut this.ui.midi_by_hand {
+                            m.number = to.round().clamp(0.0, 127.0) as u8;
+                        }
+                    },
+                )
+            }))
+            .child(named("Channel"))
+            .child(self.stepper(
+                "midi-hand-channel",
+                (f32::from(message.channel), 1.0),
+                message.channel.to_string(),
+                cx,
+                |this, to, _| {
+                    if let Some(m) = &mut this.ui.midi_by_hand {
+                        m.channel = to.round().clamp(1.0, 16.0) as u8;
+                    }
+                },
+            ))
+            .child(
+                push_button("midi-hand-add", Some("check"), "Add", true)
+                    .h(px(28.0))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(m) = this.ui.midi_by_hand.take() {
+                            this.give_midi(&m.what, &m.written(), cx);
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                push_button("midi-hand-cancel", None, "Cancel", false)
+                    .h(px(28.0))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ui.midi_by_hand = None;
+                        cx.notify();
+                    })),
+            )
+    }
+
     /// The devices found, each with a switch.
     pub(crate) fn midi_devices(&self, cx: &mut Context<Self>) -> Div {
         let devices = self
@@ -196,7 +302,8 @@ impl OperatorWindow {
             .child(heading("MIDI devices"));
         if devices.is_empty() {
             return list.child(detail(
-                "None connected. A device you plug in shows up here.",
+                "None connected. A pad controller or keyboard you plug in shows up here, and so \
+                 does another program's MIDI port.",
             ));
         }
         for (n, device) in devices.into_iter().enumerate() {

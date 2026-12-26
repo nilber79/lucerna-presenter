@@ -19,10 +19,11 @@ use crate::{
     media_library::MediaDrag,
     operator::OperatorWindow,
     present::tooltip_view,
+    run_list::TemplateDrag,
     slide,
     slide_editor::{Align, HexTarget, align, space_evenly, zoom_crop},
     theme,
-    ui::{Choice, Field, choice, detail, heading, icon_button, stepper, switch},
+    ui::{Choice, Field, choice, detail, heading, icon_button, switch},
 };
 
 /// Width of the panel on the right.
@@ -361,11 +362,7 @@ impl OperatorWindow {
         let fitting = slide::fit(size(px(room_w.max(240.0)), px(room_h.max(135.0))));
         let zoom = self.ui.design_zoom.unwrap_or(1.0);
         let canvas = size(fitting.width * zoom, fitting.height * zoom);
-        // At least the whole room, so a small slide sits in its middle.
-        let around = size(
-            px((room_w + 64.0).max(f32::from(canvas.width) + 64.0)),
-            px((room_h + 40.0).max(f32::from(canvas.height) + 40.0)),
-        );
+        let (around, at) = self.place_canvas(&slide, canvas, (room_w + 64.0, room_h + 40.0));
         div()
             .flex_1()
             .min_h_0()
@@ -393,12 +390,10 @@ impl OperatorWindow {
                                     .track_scroll(&self.ui.design_scroll)
                                     .child(
                                         div()
+                                            .relative()
+                                            .flex_none()
                                             .w(around.width)
                                             .h(around.height)
-                                            .flex()
-                                            .flex_none()
-                                            .items_center()
-                                            .justify_center()
                                             .on_scroll(cx.listener(
                                                 |this, e: &gpui::ScrollEvent, _, cx| {
                                                     if let Some(by) =
@@ -409,7 +404,13 @@ impl OperatorWindow {
                                                     }
                                                 },
                                             ))
-                                            .child(self.design_canvas(&slide, canvas, cx)),
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .left(at.x)
+                                                    .top(at.y)
+                                                    .child(self.design_canvas(&slide, canvas, cx)),
+                                            ),
                                     ),
                             )
                             .children((!one).then(|| self.filmstrip(design.cursor, cx))),
@@ -417,6 +418,70 @@ impl OperatorWindow {
                     .child(self.panel(&slide, cx)),
             )
             .child(self.status_line(&slide, cx))
+    }
+
+    /// Where the slide lies in what can be scrolled, and how large that is:
+    /// at least the whole room, with place for what hangs over the slide's
+    /// edges or is parked beside it. The middle of the room stays on the
+    /// same spot of the slide when any of this changes.
+    fn place_canvas(
+        &self,
+        slide: &Slide,
+        canvas: gpui::Size<gpui::Pixels>,
+        room: (f32, f32),
+    ) -> (gpui::Size<gpui::Pixels>, gpui::Point<gpui::Pixels>) {
+        let (width, height) = (f32::from(canvas.width), f32::from(canvas.height));
+        let [left, top, right, bottom] = crate::slide_editor::spill(slide);
+        let x = (left * width + 32.0).max((room.0 - width) / 2.0);
+        let y = (top * height + 20.0).max((room.1 - height) / 2.0);
+        let around = size(
+            px((x + (1.0 + right) * width + 32.0).max(room.0)),
+            px((y + (1.0 + bottom) * height + 20.0).max(room.1)),
+        );
+        let now = gpui::Bounds::new(gpui::point(px(x), px(y)), canvas);
+        if let Some(was) = self.ui.design_place.replace(Some(now))
+            && was != now
+        {
+            let scroll = &self.ui.design_scroll;
+            let (at, seen) = (scroll.offset(), scroll.bounds().size);
+            let keep = |at: gpui::Pixels, seen: gpui::Pixels, was: [gpui::Pixels; 2], now| {
+                let [now_at, now_size]: [gpui::Pixels; 2] = now;
+                let spot = (seen / 2.0 - at - was[0]) / was[1].max(px(1.0));
+                (seen / 2.0 - now_at - now_size * spot).min(px(0.0))
+            };
+            scroll.set_offset(gpui::point(
+                keep(
+                    at.x,
+                    seen.width,
+                    [was.origin.x, was.size.width],
+                    [now.origin.x, now.size.width],
+                ),
+                keep(
+                    at.y,
+                    seen.height,
+                    [was.origin.y, was.size.height],
+                    [now.origin.y, now.size.height],
+                ),
+            ));
+        }
+        (around, now.origin)
+    }
+
+    /// Makes the slide small enough to see everything that is beside it too.
+    fn zoom_to_all(&mut self, cx: &mut Context<Self>) {
+        let Some(slide) = self.design_slide(cx) else {
+            return;
+        };
+        let Some(place) = self.ui.design_place.get() else {
+            return;
+        };
+        let [left, top, right, bottom] = crate::slide_editor::spill(&slide);
+        let room = self.ui.design_scroll.bounds().size;
+        let was = self.ui.design_zoom.unwrap_or(1.0);
+        let wide = (f32::from(room.width) - 64.0) / (1.0 + left + right);
+        let high = (f32::from(room.height) - 40.0) / (1.0 + top + bottom);
+        let by = (wide / f32::from(place.size.width)).min(high / f32::from(place.size.height));
+        self.set_design_zoom(was, (was * by).clamp(0.25, 1.0), cx);
     }
 
     /// Makes the slide being designed larger or smaller around the middle
@@ -434,15 +499,6 @@ impl OperatorWindow {
             return;
         }
         self.ui.design_zoom = (now != 1.0).then_some(now);
-        let scroll = &self.ui.design_scroll;
-        let room = scroll.bounds().size;
-        let at = scroll.offset();
-        let keep =
-            |at: gpui::Pixels, room: gpui::Pixels| (at - room / 2.0) * (now / was) + room / 2.0;
-        scroll.set_offset(gpui::point(
-            keep(at.x, room.width).min(px(0.0)),
-            keep(at.y, room.height).min(px(0.0)),
-        ));
         cx.notify();
     }
 
@@ -571,6 +627,10 @@ impl OperatorWindow {
         let zooms = std::iter::once(choice("Fit", |this: &mut Self, _, cx| {
             this.zoom_design(None, cx)
         }))
+        .chain(std::iter::once(choice(
+            "Fit with everything beside the slide",
+            |this: &mut Self, _, cx| this.zoom_to_all(cx),
+        )))
         .chain([0.5_f32, 0.75, 1.5, 2.0, 3.0, 4.0].map(|to| {
             choice(
                 format!("{:.0}%", to * 100.0),
@@ -1220,6 +1280,12 @@ impl OperatorWindow {
                         this.open_design(cursor, cx);
                         this.drop_media(&drag.path, false, cx);
                     }))
+                    .drag_over::<TemplateDrag>(|s, _, _, _| s.opacity(0.6))
+                    .on_drop(cx.listener(move |this, drag: &TemplateDrag, _, cx| {
+                        this.commit_typing(cx);
+                        this.open_design(cursor, cx);
+                        this.use_template(&drag.0, false, cx);
+                    }))
                     .when(!song, |d| {
                         d.on_drag(SlideDrag(n), move |_, _, _, cx| {
                             let ghost = ghost.clone();
@@ -1778,44 +1844,53 @@ impl OperatorWindow {
         }
         let b = e.bounds;
         let turns = !e.source.as_ref().is_some_and(BoxContent::is_picture);
-        let place = |label: &'static str, which: u8, value: f32, cx: &mut Context<Self>| {
-            let shown = if which == 4 {
-                format!("{value}\u{00b0}")
-            } else {
-                format!("{:.1}%", value * 100.0)
-            };
-            div()
-                .w(px(104.0))
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_size(px(13.0))
-                .child(
-                    div()
-                        .w(px(40.0))
-                        .text_size(px(12.0))
-                        .text_color(theme::mist())
-                        .child(label),
-                )
-                .child(self.boxed_field(
-                    Field::Place(which),
-                    &shown,
-                    if which == 4 { "0\u{00b0}" } else { "0%" },
+        let place = |label: &'static str,
+                     id: &'static str,
+                     value: f32,
+                     which: fn(&mut Rect, f32),
+                     cx: &mut Context<Self>| {
+            line(
+                label,
+                self.stepper(
+                    id,
+                    (value * 100.0, 1.0),
+                    percent_of(value),
                     cx,
-                ))
+                    move |this, to, cx| {
+                        this.edit_selected(cx, |e| which(&mut e.bounds, to / 100.0))
+                    },
+                ),
+            )
         };
-        panel.child(
-            div()
-                .pt_1()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(place("Left", 0, b.x, cx))
-                .child(place("Top", 1, b.y, cx))
-                .child(place("Width", 2, b.width, cx))
-                .child(place("Height", 3, b.height, cx))
-                .children(turns.then(|| place("Rotate", 4, e.turn, cx))),
-        )
+        panel
+            .child(place("Left", "place-left", b.x, |b, to| b.x = to, cx))
+            .child(place("Top", "place-top", b.y, |b, to| b.y = to, cx))
+            .child(place(
+                "Width",
+                "place-width",
+                b.width,
+                |b, to| b.width = to.max(0.01),
+                cx,
+            ))
+            .child(place(
+                "Height",
+                "place-height",
+                b.height,
+                |b, to| b.height = to.max(0.01),
+                cx,
+            ))
+            .children(turns.then(|| {
+                line(
+                    "Rotate",
+                    self.stepper(
+                        "place-turn",
+                        (e.turn, 1.0),
+                        format!("{}\u{00b0}", e.turn),
+                        cx,
+                        |this, to, cx| this.edit_selected(cx, |e| e.set_turn(to)),
+                    ),
+                )
+            }))
     }
 
     /// What a box of a stage layout can show.
@@ -1937,23 +2012,35 @@ impl OperatorWindow {
             col = col
                 .child(line(
                     "Takes",
-                    stepper("entrance-ms", seconds(e.ms), cx, |this, by, cx| {
-                        this.edit_selected(cx, |e| {
-                            if let Some(e) = &mut e.entrance {
-                                e.ms = (e.ms as i32 + by * 100).clamp(100, 10_000) as u32;
-                            }
-                        })
-                    }),
+                    self.stepper(
+                        "entrance-ms",
+                        secs(e.ms),
+                        seconds(e.ms),
+                        cx,
+                        |this, to, cx| {
+                            this.edit_selected(cx, |e| {
+                                if let Some(e) = &mut e.entrance {
+                                    e.ms = (to * 1000.0).round().clamp(100.0, 10_000.0) as u32;
+                                }
+                            })
+                        },
+                    ),
                 ))
                 .child(line(
                     "Waits",
-                    stepper("entrance-delay", seconds(e.delay_ms), cx, |this, by, cx| {
-                        this.edit_selected(cx, |e| {
-                            if let Some(e) = &mut e.entrance {
-                                e.delay_ms = (e.delay_ms as i32 + by * 100).clamp(0, 60_000) as u32;
-                            }
-                        })
-                    }),
+                    self.stepper(
+                        "entrance-delay",
+                        secs(e.delay_ms),
+                        seconds(e.delay_ms),
+                        cx,
+                        |this, to, cx| {
+                            this.edit_selected(cx, |e| {
+                                if let Some(e) = &mut e.entrance {
+                                    e.delay_ms = (to * 1000.0).round().clamp(0.0, 60_000.0) as u32;
+                                }
+                            })
+                        },
+                    ),
                 ))
                 .child(
                     crate::ui::push_button("entrance-play", Some("play"), "Try it", false)
@@ -2056,15 +2143,15 @@ impl OperatorWindow {
             .children(st.fill.map(|fill| {
                 line(
                     "Background opacity",
-                    stepper(
+                    self.stepper(
                         "box-opacity",
+                        (f32::from(fill.a) / 2.55, 1.0),
                         pct(f32::from(fill.a) / 255.0),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.edit_text(cx, |t| {
                                 if let Some(c) = &mut t.style.fill {
-                                    let seen = f32::from(c.a) / 255.0 + by as f32 * 0.05;
-                                    c.a = (seen.clamp(0.0, 1.0) * 255.0).round() as u8;
+                                    c.a = (unit(to) * 255.0).round() as u8;
                                 }
                             })
                         },
@@ -2078,14 +2165,14 @@ impl OperatorWindow {
             .children(st.border.map(|_| {
                 line(
                     "Border width",
-                    stepper(
+                    self.stepper(
                         "box-border-width",
+                        (st.border_width * 100.0, 0.1),
                         format!("{:.1}", st.border_width * 100.0),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.edit_text(cx, |t| {
-                                t.style.border_width =
-                                    (t.style.border_width + by as f32 * 0.001).clamp(0.001, 0.2)
+                                t.style.border_width = (to / 100.0).clamp(0.001, 0.2)
                             })
                         },
                     ),
@@ -2094,14 +2181,14 @@ impl OperatorWindow {
             .children(st.panel().map(|_| {
                 line(
                     "Round corners",
-                    stepper(
+                    self.stepper(
                         "box-corners",
+                        (st.corner_radius * 100.0, 1.0),
                         format!("{:.0}", st.corner_radius * 100.0),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.edit_text(cx, |t| {
-                                t.style.corner_radius =
-                                    (t.style.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
+                                t.style.corner_radius = (to / 100.0).clamp(0.0, 0.5)
                             })
                         },
                     ),
@@ -2109,14 +2196,13 @@ impl OperatorWindow {
             }))
             .child(line(
                 "Padding",
-                stepper(
+                self.stepper(
                     "box-padding",
+                    (st.padding * 100.0, 1.0),
                     format!("{:.0}", st.padding * 100.0),
                     cx,
-                    |this, by, cx| {
-                        this.edit_text(cx, |t| {
-                            t.style.padding = (t.style.padding + by as f32 * 0.01).clamp(0.0, 0.3)
-                        })
+                    |this, to, cx| {
+                        this.edit_text(cx, |t| t.style.padding = (to / 100.0).clamp(0.0, 0.3))
                     },
                 ),
             ))
@@ -2127,14 +2213,14 @@ impl OperatorWindow {
             .children(st.outline.map(|_| {
                 line(
                     "Outline width",
-                    stepper(
+                    self.stepper(
                         "outline-width",
+                        (st.outline_width * 100.0, 1.0),
                         format!("{:.0}", st.outline_width * 100.0),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.edit_text(cx, |t| {
-                                t.style.outline_width =
-                                    (t.style.outline_width + by as f32 * 0.01).clamp(0.01, 0.2)
+                                t.style.outline_width = (to / 100.0).clamp(0.01, 0.2)
                             })
                         },
                     ),
@@ -2183,14 +2269,15 @@ impl OperatorWindow {
             .children(st.scroll.map(|scroll| {
                 line(
                     "Speed",
-                    stepper(
+                    self.stepper(
                         "scroll-speed",
+                        (scroll.speed * 50.0, 1.0),
                         format!("{:.0}", scroll.speed * 50.0),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.edit_text(cx, |t| {
                                 if let Some(s) = &mut t.style.scroll {
-                                    s.speed = (s.speed + by as f32 * 0.02).clamp(0.02, 1.0);
+                                    s.speed = (to / 50.0).clamp(0.02, 1.0);
                                 }
                             })
                         },
@@ -2199,15 +2286,13 @@ impl OperatorWindow {
             }))
             .child(line(
                 "Line spacing",
-                stepper(
+                self.stepper(
                     "line-spacing",
+                    (st.line_spacing, 0.05),
                     format!("{:.2}", st.line_spacing),
                     cx,
-                    |this, by, cx| {
-                        this.edit_text(cx, |t| {
-                            t.style.line_spacing =
-                                (t.style.line_spacing + by as f32 * 0.05).clamp(0.6, 3.0)
-                        })
+                    |this, to, cx| {
+                        this.edit_text(cx, |t| t.style.line_spacing = to.clamp(0.6, 3.0))
                     },
                 ),
             ))
@@ -2248,32 +2333,34 @@ impl OperatorWindow {
             ))
             .child(line(
                 "Opacity",
-                stepper("picture-opacity", pct(p.opacity), cx, |this, by, cx| {
-                    this.edit_picture(cx, |p| {
-                        p.opacity = (p.opacity + by as f32 * 0.05).clamp(0.0, 1.0)
-                    })
-                }),
+                self.stepper(
+                    "picture-opacity",
+                    (p.opacity * 100.0, 1.0),
+                    pct(p.opacity),
+                    cx,
+                    |this, to, cx| this.edit_picture(cx, |p| p.opacity = unit(to)),
+                ),
             ))
             .child(line(
                 "Round corners",
-                stepper(
+                self.stepper(
                     "picture-corners",
+                    (p.corner_radius * 100.0, 1.0),
                     format!("{:.0}", p.corner_radius * 100.0),
                     cx,
-                    |this, by, cx| {
-                        this.edit_picture(cx, |p| {
-                            p.corner_radius = (p.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
-                        })
+                    |this, to, cx| {
+                        this.edit_picture(cx, |p| p.corner_radius = (to / 100.0).clamp(0.0, 0.5))
                     },
                 ),
             ))
             .child(line(
                 "Zoom in",
-                stepper(
+                self.stepper(
                     "picture-zoom",
+                    (zoom, 0.1),
                     format!("{zoom:.1}\u{00d7}"),
                     cx,
-                    |this, by, cx| this.edit_picture(cx, |p| zoom_crop(p, 1.1_f32.powi(by))),
+                    move |this, to, cx| this.edit_picture(cx, |p| zoom_crop(p, to.max(1.0) / zoom)),
                 ),
             ))
             .child(
@@ -2306,40 +2393,39 @@ impl OperatorWindow {
             ))
             .child(line(
                 if is_line { "Thickness" } else { "Edge width" },
-                stepper(
+                self.stepper(
                     "shape-width",
+                    (s.border_width * 100.0, 0.1),
                     format!("{:.1}", s.border_width * 100.0),
                     cx,
-                    |this, by, cx| {
-                        this.edit_shape(cx, |s| {
-                            s.border_width = (s.border_width + by as f32 * 0.001).clamp(0.001, 0.2)
-                        })
+                    |this, to, cx| {
+                        this.edit_shape(cx, |s| s.border_width = (to / 100.0).clamp(0.001, 0.2))
                     },
                 ),
             ))
             .children((s.kind == ShapeKind::RoundedRectangle).then(|| {
                 line(
                     "Round corners",
-                    stepper(
+                    self.stepper(
                         "shape-corners",
+                        (s.corner_radius * 100.0, 1.0),
                         format!("{:.0}", s.corner_radius * 100.0),
                         cx,
-                        |this, by, cx| {
-                            this.edit_shape(cx, |s| {
-                                s.corner_radius =
-                                    (s.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
-                            })
+                        |this, to, cx| {
+                            this.edit_shape(cx, |s| s.corner_radius = (to / 100.0).clamp(0.0, 0.5))
                         },
                     ),
                 )
             }))
             .child(line(
                 "Opacity",
-                stepper("shape-opacity", pct(s.opacity), cx, |this, by, cx| {
-                    this.edit_shape(cx, |s| {
-                        s.opacity = (s.opacity + by as f32 * 0.05).clamp(0.0, 1.0)
-                    })
-                }),
+                self.stepper(
+                    "shape-opacity",
+                    (s.opacity * 100.0, 1.0),
+                    pct(s.opacity),
+                    cx,
+                    |this, to, cx| this.edit_shape(cx, |s| s.opacity = unit(to)),
+                ),
             ))
     }
 
@@ -2407,14 +2493,15 @@ impl OperatorWindow {
                 ))
                 .child(line(
                     "Direction",
-                    stepper(
+                    self.stepper(
                         "blend-angle",
+                        (angle, 15.0),
                         format!("{angle:.0}\u{00b0}"),
                         cx,
-                        |this, by, cx| {
+                        |this, to, cx| {
                             this.design_edit(cx, |s, _| {
                                 if let Some(Fill::Gradient { angle, .. }) = &mut s.fill {
-                                    *angle = (*angle + by as f32 * 15.0).rem_euclid(360.0);
+                                    *angle = to.rem_euclid(360.0);
                                 }
                             })
                         },
@@ -2447,6 +2534,11 @@ impl OperatorWindow {
                     change(media);
                 }
             })
+        };
+        let light = if media.dim > 0 {
+            -(media.dim as i8)
+        } else {
+            media.filter.brightness
         };
         let time = |ms: u32| {
             if ms == 0 {
@@ -2499,61 +2591,60 @@ impl OperatorWindow {
             ))
             .child(line(
                 "Brightness",
-                stepper(
+                self.stepper(
                     "media-brightness",
-                    percent(if media.dim > 0 {
-                        -(media.dim as i8)
-                    } else {
-                        media.filter.brightness
-                    }),
+                    (f32::from(light), 1.0),
+                    percent(light),
                     cx,
                     // Darker is drawn over the picture, which costs nothing;
                     // only brighter changes the picture itself.
-                    move |this, by, cx| {
+                    move |this, to, cx| {
                         set(this, cx, &|m| {
-                            let now = i32::from(m.filter.brightness) - i32::from(m.dim);
-                            let new = (now + by * 5).clamp(-90, 100);
-                            m.dim = (-new).max(0) as u8;
-                            m.filter.brightness = new.max(0) as i8;
+                            let to = to.round().clamp(-90.0, 100.0);
+                            m.dim = (-to).max(0.0) as u8;
+                            m.filter.brightness = to.max(0.0) as i8;
                         })
                     },
                 ),
             ))
             .child(line(
                 "Contrast",
-                stepper(
+                self.stepper(
                     "media-contrast",
+                    (f32::from(media.filter.contrast), 1.0),
                     percent(media.filter.contrast),
                     cx,
-                    move |this, by, cx| {
+                    move |this, to, cx| {
                         set(this, cx, &|m| {
-                            m.filter.contrast = nudged(m.filter.contrast, by)
+                            m.filter.contrast = to.round().clamp(-100.0, 100.0) as i8
                         })
                     },
                 ),
             ))
             .child(line(
                 "Saturation",
-                stepper(
+                self.stepper(
                     "media-saturation",
+                    (f32::from(media.filter.saturation), 1.0),
                     percent(media.filter.saturation),
                     cx,
-                    move |this, by, cx| {
+                    move |this, to, cx| {
                         set(this, cx, &|m| {
-                            m.filter.saturation = nudged(m.filter.saturation, by)
+                            m.filter.saturation = to.round().clamp(-100.0, 100.0) as i8
                         })
                     },
                 ),
             ))
             .child(line(
                 "Blur",
-                stepper(
+                self.stepper(
                     "media-blur",
+                    (f32::from(media.filter.blur), 1.0),
                     format!("{}%", media.filter.blur),
                     cx,
-                    move |this, by, cx| {
+                    move |this, to, cx| {
                         set(this, cx, &|m| {
-                            m.filter.blur = (i32::from(m.filter.blur) + by * 5).clamp(0, 100) as u8
+                            m.filter.blur = to.round().clamp(0.0, 100.0) as u8
                         })
                     },
                 ),
@@ -2615,14 +2706,15 @@ impl OperatorWindow {
             ))
             .child(line(
                 "Sound level",
-                stepper(
+                self.stepper(
                     "media-trim",
+                    (media.trim_db as f32, 1.0),
                     format!("{:+} dB", media.trim_db),
                     cx,
-                    move |this, by, cx| {
+                    move |this, to, cx| {
                         set(this, cx, &|m| {
-                            m.trim_db =
-                                (m.trim_db + by).clamp(MediaRef::TRIM_MIN_DB, MediaRef::TRIM_MAX_DB)
+                            m.trim_db = (to.round() as i32)
+                                .clamp(MediaRef::TRIM_MIN_DB, MediaRef::TRIM_MAX_DB)
                         })
                     },
                 ),
@@ -2866,26 +2958,6 @@ impl OperatorWindow {
                 }
                 self.ui.menu = None;
             }
-            Field::Place(which) => {
-                let Ok(value) = text
-                    .trim_end_matches(['%', '\u{00b0}'])
-                    .trim()
-                    .parse::<f32>()
-                else {
-                    return;
-                };
-                if which == 4 {
-                    self.edit_selected(cx, |e| e.set_turn(value));
-                    return;
-                }
-                let value = value / 100.0;
-                self.edit_selected(cx, |e| match which {
-                    0 => e.bounds.x = value,
-                    1 => e.bounds.y = value,
-                    2 => e.bounds.width = value.max(0.01),
-                    _ => e.bounds.height = value.max(0.01),
-                });
-            }
             Field::NextAfter(_) => {
                 if let Some(ms) = crate::slide_menu::parse_next_after(text) {
                     self.design_edit(cx, |s, _| s.cue.next_after_ms = ms);
@@ -2923,9 +2995,20 @@ fn percent(value: i8) -> String {
     }
 }
 
-/// A percentage one step (or five) up or down.
-fn nudged(value: i8, by: i32) -> i8 {
-    (i32::from(value) + by * 5).clamp(-100, 100) as i8
+/// A part of the slide's size as a percentage, with a tenth if it has one.
+fn percent_of(value: f32) -> String {
+    let tenths = (value * 1000.0).round() / 10.0;
+    format!("{tenths}%")
+}
+
+/// A percentage as a part of 1.
+fn unit(percent: f32) -> f32 {
+    (percent / 100.0).clamp(0.0, 1.0)
+}
+
+/// Milliseconds as a stepper takes them: seconds, in tenths.
+fn secs(ms: u32) -> (f32, f32) {
+    (ms as f32 / 1000.0, 0.1)
 }
 
 fn fit_name(fit: PictureFit) -> &'static str {

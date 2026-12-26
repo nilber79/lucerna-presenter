@@ -3,14 +3,18 @@
 //! same list; rows drag to a new place in both.
 
 use gpui::{Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px};
-use lucerna_core::{Cursor, Item, ItemKind, MediaRef, Song, SongPart};
+use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Song, SongPart};
 
 use crate::{
     icons::icon,
+    library_screen::Section,
     operator::{OperatorWindow, Screen},
     present::tooltip_view,
     theme,
-    ui::{Field, Popover, detail, float, heading, icon_button, menu_row, search_box},
+    ui::{
+        Field, Popover, context_line, context_row, detail, float, heading, icon_button, menu_row,
+        search_box,
+    },
 };
 
 /// A row being dragged to a new place.
@@ -24,6 +28,10 @@ pub struct RowDrag {
 pub struct LibraryDrag {
     pub path: std::path::PathBuf,
 }
+
+/// A slide template being dragged onto a slide.
+#[derive(Debug, Clone)]
+pub struct TemplateDrag(pub String);
 
 /// What follows the pointer while something is dragged.
 pub(crate) struct Ghost(pub String);
@@ -82,9 +90,13 @@ impl OperatorWindow {
     pub(crate) fn run_list(&self, preparing: bool, cx: &mut Context<Self>) -> Div {
         let presentation = self.document.read(cx).presentation().clone();
         let live_item = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item);
+        let in_sight = self.slide_in_sight(cx);
         let mut list = div().flex().flex_col().gap(px(2.0)).px_2();
         for (index, item) in presentation.items.iter().enumerate() {
-            list = list.child(self.run_row(index, item, live_item == Some(index), preparing, cx));
+            list = list.child({
+                let live = live_item == Some(index);
+                self.run_row(index, item, (live, live && in_sight), preparing, cx)
+            });
         }
         if presentation.items.is_empty() {
             list = list.child(detail("Empty. Use + to add songs and more.").px_2().py_2());
@@ -105,6 +117,32 @@ impl OperatorWindow {
                     this.add_library_row(&drag.path, end.checked_sub(1), cx)
                 })),
         )
+    }
+
+    /// Whether the slide that is live is in front of anyone: not cleared, and
+    /// with an output on.
+    pub(crate) fn slide_in_sight(&self, cx: &gpui::App) -> bool {
+        self.live.read(cx).snapshot().shows_slide()
+            && self
+                .outputs
+                .read(cx)
+                .list()
+                .iter()
+                .any(|o| o.status != crate::outputs::Status::Off)
+    }
+
+    /// Takes a row out of the run of show. One whose slide nobody sees gives
+    /// up being live first.
+    pub(crate) fn remove_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        let snapshot = self.live.read(cx).snapshot();
+        let live_here = snapshot.cursor.is_some_and(|c| c.item == index);
+        if live_here && (snapshot.aside.is_some() || !self.slide_in_sight(cx)) {
+            self.live
+                .update(cx, |live, cx| live.apply(Command::LeavePlace, cx));
+        }
+        self.design = None;
+        self.document.update(cx, |d, cx| d.remove_item(index, cx));
+        cx.notify();
     }
 
     fn move_row(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
@@ -135,7 +173,7 @@ impl OperatorWindow {
         &self,
         index: usize,
         item: &Item,
-        is_live: bool,
+        (is_live, in_sight): (bool, bool),
         preparing: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -150,6 +188,13 @@ impl OperatorWindow {
                 .child(icon("grip-vertical", 14.0, theme::slate()));
         let row = div()
             .id(ElementId::Name(format!("order-{index}").into()))
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.row_menu(index, e.position, cx)
+                }),
+            )
             .group(group.clone())
             .flex()
             .items_center()
@@ -178,20 +223,19 @@ impl OperatorWindow {
                     icon_button(
                         format!("row-remove-{index}"),
                         "x",
-                        if is_live {
-                            "This is live. Move off it before removing it."
+                        if in_sight {
+                            "This is on the screens. Clear the slide before removing it."
                         } else {
                             "Remove from the run of show"
                         },
                         false,
-                        !is_live,
+                        !in_sight,
                     )
                     .size(px(26.0))
-                    .when(!is_live, |d| {
+                    .when(!in_sight, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.design = None;
-                            this.document.update(cx, |d, cx| d.remove_item(index, cx));
+                            this.remove_row(index, cx);
                         }))
                     }),
                 )
@@ -261,15 +305,118 @@ impl OperatorWindow {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(item.name.clone()),
+                        self.name_in_list(&Field::RowName(index), &item.name)
+                            .font_weight(FontWeight::MEDIUM),
                     )
                     .child(detail(self.row_detail(item, cx)).truncate()),
             )
             .children(run)
             .children(remove)
+    }
+
+    /// The right-click menu of a row.
+    fn row_menu(&mut self, index: usize, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let document = self.document.read(cx);
+        let count = document.presentation().items.len();
+        let kept = document.in_library(index);
+        let Some(item) = document.presentation().items.get(index).cloned() else {
+            return;
+        };
+        let title = item.name.clone();
+        let rename = item.name.clone();
+        let mut rows = Vec::new();
+        match item.kind {
+            ItemKind::Slides => {
+                rows.push(context_row(
+                    "play",
+                    "Show the first slide",
+                    move |this, _, cx| {
+                        this.selected_item = index;
+                        this.live
+                            .update(cx, |live, cx| live.show(Cursor::new(index, 0), cx))
+                    },
+                ));
+                rows.push(context_row(
+                    "pencil",
+                    "Edit in Prepare",
+                    move |this, _, cx| {
+                        this.leave_bench(cx);
+                        this.selected_item = index;
+                        this.design = None;
+                        this.screen = Screen::Prepare;
+                    },
+                ));
+            }
+            ItemKind::Action(_) | ItemKind::Playlist(_) => {
+                let run = match item.kind {
+                    ItemKind::Action(_) => "Run it",
+                    _ => "Play it",
+                };
+                rows.push(context_row("play", run, move |this, _, cx| {
+                    this.selected_item = index;
+                    this.run_row_now(index, cx)
+                }));
+                rows.push(context_row("pencil", "Edit", move |this, _, cx| {
+                    let (section, id) = match item.kind {
+                        ItemKind::Action(id) => (Section::Actions, id),
+                        ItemKind::Playlist(id) => (Section::Playlists, id),
+                        _ => return,
+                    };
+                    this.go_to(section, cx);
+                    this.ui.picked_id = Some(id);
+                }));
+            }
+            ItemKind::Header => {}
+        }
+        // An action's and a playlist's name are their own.
+        if matches!(item.kind, ItemKind::Slides | ItemKind::Header) {
+            rows.push(context_row(
+                "text-cursor-input",
+                "Rename",
+                move |this, window, cx| this.edit_field(Field::RowName(index), &rename, window, cx),
+            ));
+        }
+        rows.push(context_row("copy", "Duplicate", move |this, _, cx| {
+            let copy = this
+                .document
+                .read(cx)
+                .presentation()
+                .items
+                .get(index)
+                .cloned();
+            if let Some(copy) = copy {
+                this.document
+                    .update(cx, |d, cx| d.add_item(Some(index), copy, cx));
+            }
+        }));
+        if item.kind == ItemKind::Slides && !kept {
+            rows.push(context_row(
+                "save",
+                "Keep in the library",
+                move |this, _, cx| {
+                    this.document
+                        .update(cx, |d, cx| d.save_to_library(index, cx))
+                },
+            ));
+        }
+        rows.push(context_line());
+        if index > 0 {
+            rows.push(context_row("arrow-up", "Move up", move |this, _, cx| {
+                this.move_row(index, index - 1, cx)
+            }));
+        }
+        if index + 1 < count {
+            rows.push(context_row(
+                "arrow-down",
+                "Move down",
+                move |this, _, cx| this.move_row(index, index + 1, cx),
+            ));
+        }
+        rows.push(context_line());
+        rows.push(context_row("trash-2", "Remove", move |this, _, cx| {
+            this.remove_row(index, cx)
+        }));
+        self.open_context(at, title, rows, cx);
     }
 
     /// Runs an action row or plays a playlist row.

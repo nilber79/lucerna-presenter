@@ -84,6 +84,10 @@ pub enum Command {
     /// Stop showing the presentation. It stays loaded, and every layer
     /// clears.
     End,
+    /// Give up the live place in the run of show without touching anything
+    /// else: a background, a message or what is shown aside stays. Used when
+    /// the slide is out of sight and its item goes away.
+    LeavePlace,
     /// Set a variable's value. Slides show it wherever their words say
     /// `{name}`.
     SetVariable(String, String),
@@ -625,6 +629,17 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
                 events.push(Event::Ended);
             }
             Ok(events)
+        }
+        Command::LeavePlace => {
+            if !state.is_live() {
+                return Ok(vec![]);
+            }
+            state.cursor = None;
+            state.held = None;
+            state.slide_cleared = false;
+            state.all_cleared = false;
+            state.requested_background = None;
+            Ok(vec![Event::Ended])
         }
         Command::SetBackground(media) => {
             if state.background == media {
@@ -1290,6 +1305,36 @@ mod tests {
         let held = engine.snapshot();
         engine.apply(Command::Next).unwrap();
         assert_eq!(held.cursor, Some(Cursor::new(0, 0)));
+    }
+
+    #[test]
+    fn leaving_the_place_keeps_the_background_and_what_is_aside() {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::Load(Presentation::new(
+                1,
+                "Service",
+                vec![Item::new(1, "Song", vec![Slide::text(1, "Words")])],
+            )))
+            .unwrap();
+        engine.apply(Command::GoLive(None)).unwrap();
+        let clouds = MediaRef::looping("clouds.mp4");
+        engine
+            .apply(Command::SetBackground(Some(clouds.clone())))
+            .unwrap();
+        engine.apply(Command::ClearSlide).unwrap();
+        assert_eq!(
+            engine.apply(Command::LeavePlace).unwrap(),
+            vec![Event::Ended]
+        );
+        let now = engine.snapshot();
+        assert!(!now.is_live());
+        assert_eq!(now.background, Some(clouds));
+        // Its item can go now.
+        engine
+            .apply(Command::Update(Presentation::new(1, "Service", vec![])))
+            .unwrap();
+        assert_eq!(engine.apply(Command::LeavePlace).unwrap(), vec![]);
     }
 
     #[test]

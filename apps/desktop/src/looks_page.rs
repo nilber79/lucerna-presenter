@@ -294,7 +294,8 @@ impl OperatorWindow {
                 )
                 .child(self.dropdown(format!("look-on-{key}"), state, WIDTH, states, cx)),
         );
-        let Some(set) = set.filter(|o| o.on) else {
+        // Also while it's off: turning the output on later uses these.
+        let Some(set) = set else {
             return block;
         };
         let displays = self.outputs.read(cx).displays().to_vec();

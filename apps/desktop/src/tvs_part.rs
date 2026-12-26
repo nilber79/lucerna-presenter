@@ -151,7 +151,13 @@ impl OperatorWindow {
                 ));
             }
         }
-        self.open_context(at, rows, cx);
+        let settings = self.settings.read(cx).get();
+        let title = match settings.tvs.iter().find(|t| t.id == id) {
+            _ if tvs.len() > 1 => format!("{} TVs", tvs.len()),
+            Some(tv) => tv.name.clone(),
+            None => String::new(),
+        };
+        self.open_context(at, title, rows, cx);
     }
 
     pub(crate) fn change_tv(
@@ -235,7 +241,9 @@ impl OperatorWindow {
                             this.ui.picked_id = Some(id);
                         }));
                     }
-                    this.open_context(e.position, rows, cx);
+                    let tvs = &this.settings.read(cx).get().tvs;
+                    let title = tvs.iter().find(|t| t.id == id).map(|t| t.name.clone());
+                    this.open_context(e.position, title.unwrap_or_default(), rows, cx);
                 }),
             )
     }

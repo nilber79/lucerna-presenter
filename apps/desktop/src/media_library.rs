@@ -1104,7 +1104,8 @@ impl OperatorWindow {
                 this.forget_web_page(&remove, cx)
             }),
         ];
-        self.open_context(at, rows, cx);
+        let title = crate::background_bar::media_name(address);
+        self.open_context(at, title, rows, cx);
     }
 
     /// Plays a folder in the background, or as music if it holds only

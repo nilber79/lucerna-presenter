@@ -155,6 +155,7 @@ impl Live {
                 | Command::Next
                 | Command::Previous
                 | Command::End
+                | Command::LeavePlace
         ) {
             self.cued = None;
         }

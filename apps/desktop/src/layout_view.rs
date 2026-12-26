@@ -195,6 +195,10 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
                 .first()
                 .cloned()
                 .unwrap_or_else(|| lucerna_core::Run::plain(""));
+            // On an output, a box with nothing to say isn't there at all.
+            if inputs.output.is_some() && words.trim().is_empty() {
+                text.style.remove_panel();
+            }
             run.text = words;
             text.runs = vec![run];
             if late {

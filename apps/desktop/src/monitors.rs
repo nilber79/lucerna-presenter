@@ -16,7 +16,7 @@ use crate::{
     present::tooltip_view,
     run_list::Ghost,
     slide, theme,
-    ui::{SideTab, context_row, detail, float, icon_button, menu_row, tab, tab_row},
+    ui::{SideTab, context_line, context_row, detail, float, icon_button, menu_row, tab, tab_row},
 };
 
 /// What a box of the operator view shows.
@@ -428,6 +428,7 @@ impl OperatorWindow {
                 )
             })
             .collect();
+        rows.push(context_line());
         rows.push(context_row(
             "settings",
             "Output settings",
@@ -436,7 +437,8 @@ impl OperatorWindow {
                 this.ui.picked_id = Some(id);
             },
         ));
-        self.open_context(at, rows, cx);
+        let title = format!("Layout shown on {}", output.name);
+        self.open_context(at, title, rows, cx);
     }
 
     fn next_canvas(&self, area: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Div {

@@ -10,7 +10,7 @@ use crate::{
     library_screen::{Section, labeled, side},
     operator::{OperatorWindow, Screen},
     slide, theme,
-    ui::{Field, choice, detail, push_button, switch},
+    ui::{Field, choice, context_line, context_row, detail, push_button, switch},
 };
 
 /// Width of a card in the galleries.
@@ -22,7 +22,157 @@ pub(crate) fn for_verses(template: &Template) -> bool {
     template.placeholders().contains(&lucerna_core::REFERENCE)
 }
 
+/// What a template's tags are kept under in the settings.
+pub(crate) fn template_key(name: &str) -> String {
+    format!("template:{name}")
+}
+
+/// What a layout's tags are kept under.
+fn layout_key(id: &str) -> String {
+    format!("layout:{id}")
+}
+
 impl OperatorWindow {
+    /// The tags of a template or layout.
+    pub(crate) fn design_tags(&self, key: &str, cx: &gpui::App) -> Vec<String> {
+        let tags = &self.settings.read(cx).get().design_tags;
+        tags.get(key).cloned().unwrap_or_default()
+    }
+
+    /// Whether a template or layout has the tag its page is filtered by.
+    fn has_picked_tag(&self, key: &str, cx: &gpui::App) -> bool {
+        let tag = self.ui.show_tag.as_ref();
+        tag.is_none_or(|t| crate::library_screen::has_tag(&self.design_tags(key, cx), t))
+    }
+
+    /// Keeps the tags of a template or layout with its new name, or drops
+    /// them when it is gone.
+    fn move_design_tags(&mut self, from: &str, to: Option<&str>, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| {
+            if s.get().design_tags.contains_key(from) {
+                s.update(
+                    |s| {
+                        if let (Some(tags), Some(to)) = (s.design_tags.remove(from), to) {
+                            s.design_tags.insert(to.to_string(), tags);
+                        }
+                    },
+                    cx,
+                )
+            }
+        });
+    }
+
+    /// The tags in the settings of a template or layout, to type.
+    fn design_tags_line(&self, key: String, cx: &mut Context<Self>) -> Div {
+        let tags = self.design_tags(&key, cx).join(", ");
+        labeled(
+            "Tags",
+            self.boxed_field(Field::DesignTags(key), &tags, "Add tags", cx),
+        )
+    }
+
+    fn delete_template(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.document
+            .update(cx, |d, cx| d.remove_template(name, cx));
+        self.move_design_tags(&template_key(name), None, cx);
+        self.ui.picked_name = None;
+    }
+
+    fn delete_layout(&mut self, name: &str, cx: &mut Context<Self>) {
+        let _ = crate::layouts::remove(name, cx);
+        let id = format!("{}{name}", lucerna_core::CUSTOM);
+        self.move_design_tags(&layout_key(&id), None, cx);
+        self.ui.picked_name = None;
+        cx.notify();
+    }
+
+    /// The right-click menu of a template on its page.
+    fn template_menu(
+        &mut self,
+        template: &Template,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = template.name.clone();
+        self.ui.picked_name = Some(name.clone());
+        let key = template_key(&name);
+        let tags = self.design_tags(&key, cx).join(", ");
+        let copy = template.clone();
+        let (edit, rename, delete) = (name.clone(), name.clone(), name.clone());
+        let rows = vec![
+            context_row("pencil", "Edit", move |this, _, cx| {
+                this.edit_template(&edit, cx)
+            }),
+            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+                this.edit_field(Field::TemplateName(rename.clone()), &rename, window, cx)
+            }),
+            context_row("copy", "Make a copy", move |this, _, cx| {
+                this.new_template(&format!("{} copy", copy.name), Some(copy.slide.clone()), cx)
+            }),
+            context_row("tag", "Edit tags", move |this, window, cx| {
+                this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
+            }),
+            context_line(),
+            context_row("trash-2", "Delete", move |this, _, cx| {
+                this.delete_template(&delete, cx)
+            }),
+        ];
+        self.open_context(at, name, rows, cx);
+    }
+
+    /// The right-click menu of a layout on its page.
+    fn layout_menu(
+        &mut self,
+        layout: &Layout,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.picked_name = Some(layout.id.clone());
+        let own = layout.design.is_some();
+        let key = layout_key(&layout.id);
+        let tags = self.design_tags(&key, cx).join(", ");
+        let name = layout.name.clone();
+        let (edit, copy) = (layout.clone(), layout.clone());
+        let mut rows = vec![context_row("pencil", "Edit", move |this, _, cx| {
+            this.edit_any_layout(&edit, cx)
+        })];
+        if own {
+            let rename = name.clone();
+            rows.push(context_row(
+                "text-cursor-input",
+                "Rename",
+                move |this, window, cx| {
+                    this.edit_field(Field::LayoutName(rename.clone()), &rename, window, cx)
+                },
+            ));
+        }
+        rows.push(context_row("copy", "Make a copy", move |this, _, cx| {
+            this.copy_layout(&copy, cx)
+        }));
+        rows.push(context_row("tag", "Edit tags", move |this, window, cx| {
+            this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
+        }));
+        rows.push(context_line());
+        for output in self.outputs.read(cx).list() {
+            let (to, id) = (output.id, layout.id.clone());
+            let on = output.layout == layout.id;
+            rows.push(context_row(
+                if on { "check" } else { "monitor" },
+                format!("Show it on {}", output.name),
+                move |this, _, cx| this.outputs.update(cx, |o, cx| o.set_layout(to, &id, cx)),
+            ));
+        }
+        // The ones that come with Lucerna stay.
+        if own {
+            let delete = name.clone();
+            rows.push(context_line());
+            rows.push(context_row("trash-2", "Delete", move |this, _, cx| {
+                this.delete_layout(&delete, cx)
+            }));
+        }
+        self.open_context(at, name, rows, cx);
+    }
+
     /// The document Prepare works on: the run of show, or the bench.
     pub(crate) fn work(&self) -> &Entity<Document> {
         if self.benching {
@@ -161,8 +311,16 @@ impl OperatorWindow {
             .iter()
             .filter(|t| for_verses(t) == verses)
             .filter(|t| t.name.to_lowercase().contains(query.trim()))
+            .filter(|t| self.has_picked_tag(&template_key(&t.name), cx))
             .cloned()
             .collect();
+        let all = self.document.read(cx).templates();
+        let tags = all
+            .iter()
+            .filter(|t| for_verses(t) == verses)
+            .flat_map(|t| self.design_tags(&template_key(&t.name), cx))
+            .collect();
+        let filter = self.tag_filter(tags, cx);
         let picked = templates
             .iter()
             .find(|t| Some(&t.name) == self.ui.picked_name.as_ref())
@@ -171,20 +329,29 @@ impl OperatorWindow {
         let thumb = size(px(CARD), px(CARD / slide::ASPECT));
         let mut grid = div().flex().flex_wrap().gap_4();
         if templates.is_empty() {
-            grid = grid.child(detail(if !query.trim().is_empty() {
-                "Nothing matches."
-            } else if verses {
-                "None yet. A new one has a box for the verses and one for the reference."
-            } else {
-                "No templates yet. Make one here, or save any slide as one while you design it."
-            }));
+            grid = grid.child(detail(
+                if !query.trim().is_empty() || self.ui.show_tag.is_some() {
+                    "Nothing matches."
+                } else if verses {
+                    "None yet. A new one has a box for the verses and one for the reference."
+                } else {
+                    "No templates yet. Make one here, or save any slide as one while you design it."
+                },
+            ));
         }
         for template in &templates {
             let name = template.name.clone();
             let on = picked.as_ref().is_some_and(|p| p.name == name);
             let backdrop = self.slide_backdrop(&template.slide, cx);
+            let menu = template.clone();
             grid = grid.child(
                 card(format!("template-{name}"), &name, on)
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            this.template_menu(&menu, e.position, cx)
+                        }),
+                    )
                     .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_name = Some(name.clone());
                         if e.click_count() >= 2 {
@@ -222,7 +389,8 @@ impl OperatorWindow {
                         } else {
                             "A design for slides. A Placeholder is a box each slide fills with \
                              its own words or picture; everything else is the same on every \
-                             slide. Change a template and all its slides change."
+                             slide. Change a template and all its slides change. An output shows \
+                             slides in this look while its layout (Outputs, Layouts) is Slides."
                         },
                         push_button("template-new", Some("plus"), "New template", true).on_click(
                             cx.listener(move |this, _, _, cx| {
@@ -238,6 +406,7 @@ impl OperatorWindow {
                         ),
                         cx,
                     ))
+                    .children(filter.map(|f| div().flex().child(f)))
                     .child(grid),
             )
             .children(picked.map(|t| self.template_side(t, cx)))
@@ -301,11 +470,7 @@ impl OperatorWindow {
                         "template-delete",
                         "Delete it. Slides made from it keep their look.",
                         cx,
-                        move |this, cx| {
-                            this.document
-                                .update(cx, |d, cx| d.remove_template(&delete, cx));
-                            this.ui.picked_name = None;
-                        },
+                        move |this, cx| this.delete_template(&delete, cx),
                     )),
             )
             .children(shown.map(|s| {
@@ -322,6 +487,7 @@ impl OperatorWindow {
                     ))
                     .children((!verses).then(|| detail("With the words of the selected row")))
             }))
+            .child(self.design_tags_line(template_key(&name), cx))
             .child(labeled(
                 "Placeholders",
                 detail(
@@ -436,7 +602,15 @@ impl OperatorWindow {
     pub(crate) fn layouts_section(&self, cx: &mut Context<Self>) -> Div {
         let query = self.show_search.read(cx).text().to_lowercase();
         let mut layouts = crate::layouts::all(cx);
-        layouts.retain(|l| l.name.to_lowercase().contains(query.trim()));
+        let tags = layouts
+            .iter()
+            .flat_map(|l| self.design_tags(&layout_key(&l.id), cx))
+            .collect();
+        let filter = self.tag_filter(tags, cx);
+        layouts.retain(|l| {
+            l.name.to_lowercase().contains(query.trim())
+                && self.has_picked_tag(&layout_key(&l.id), cx)
+        });
         let picked = layouts
             .iter()
             .find(|l| Some(&l.id) == self.ui.picked_name.as_ref())
@@ -448,12 +622,21 @@ impl OperatorWindow {
             .or(layouts.first())
             .cloned();
         let mut grid = div().flex().flex_wrap().gap_4();
+        if layouts.is_empty() {
+            grid = grid.child(detail("Nothing matches."));
+        }
         for layout in &layouts {
             let id = layout.id.clone();
             let on = picked.as_ref().is_some_and(|p| p.id == id);
-            let open = layout.clone();
+            let (open, menu) = (layout.clone(), layout.clone());
             grid = grid.child(
                 card(format!("layout-{id}"), &layout.name, on)
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            this.layout_menu(&menu, e.position, cx)
+                        }),
+                    )
                     .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_name = Some(id.clone());
                         if e.click_count() >= 2 {
@@ -481,9 +664,10 @@ impl OperatorWindow {
                     .child(
                         crate::library_screen::page(
                             "Layouts",
-                            "What an output shows. Design one like a slide: each box can show the \
-                         current or next words, a picture of a slide, another output, a timer, \
-                         the clock, or your own words. Then choose it for an output.",
+                            "What an output shows. \u{201c}Slides\u{201d} shows every slide just as it was \
+                         designed, its template included, and is what an audience usually sees. \
+                         The others show the words, notes, timers or clock in their own way, for \
+                         a stage or a stream. Design one like a slide and choose it for an output.",
                         )
                         .child(crate::ui::search_box(&self.show_search))
                         .child(
@@ -501,6 +685,7 @@ impl OperatorWindow {
                             ),
                         ),
                     )
+                    .children(filter.map(|f| div().flex().child(f)))
                     .child(grid),
             )
             .children(picked.map(|l| self.layout_side(l, cx)))
@@ -565,13 +750,12 @@ impl OperatorWindow {
                     )
                     .children(own.then(|| {
                         self.delete_button("layout-delete", "Delete it", cx, move |this, cx| {
-                            let _ = crate::layouts::remove(&delete, cx);
-                            this.ui.picked_name = None;
-                            cx.notify();
+                            this.delete_layout(&delete, cx)
                         })
                     })),
             )
             .child(self.layout_picture(&layout, 290.0, cx))
+            .child(self.design_tags_line(layout_key(&layout.id), cx))
             .child(labeled(
                 "Used on",
                 detail(if used.is_empty() {
@@ -592,6 +776,7 @@ impl OperatorWindow {
             Field::TemplateName(from) if from != to => {
                 self.document
                     .update(cx, |d, cx| d.rename_template(from, to, cx));
+                self.move_design_tags(&template_key(from), Some(&template_key(to)), cx);
                 self.settings.update(cx, |s, cx| {
                     s.update(
                         |s| {
@@ -630,6 +815,7 @@ impl OperatorWindow {
                         cx,
                     )
                 });
+                self.move_design_tags(&layout_key(&old_id), Some(&layout_key(&new_id)), cx);
                 self.sequences
                     .update(cx, |s, cx| s.layout_renamed(&old_id, &new_id, cx));
                 self.outputs.update(cx, |o, cx| {

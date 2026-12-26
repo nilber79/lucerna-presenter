@@ -8,15 +8,18 @@ use windows::{
         Foundation::{HWND, RECT},
         Graphics::{
             Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute},
-            Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW},
+            Gdi::{
+                DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, HMONITOR, MONITORINFO,
+                MONITORINFOEXW,
+            },
         },
         System::Threading::CreateMutexW,
         UI::WindowsAndMessaging::{
-            GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SetWindowPos,
+            EDD_GET_DEVICE_INTERFACE_NAME, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
         },
     },
-    core::{BOOL, w},
+    core::{BOOL, PCWSTR, w},
 };
 
 /// Tells the installer that Lucerna is open, for as long as this process
@@ -82,9 +85,19 @@ pub fn keep_on_top(window: &gpui::Window) {
     }
 }
 
-/// What Windows calls a display: its number and its size in real pixels.
-/// GPUI gives neither.
-pub fn display(id: gpui::DisplayId) -> Option<(u32, (u32, u32))> {
+/// What GPUI doesn't tell about a display.
+pub struct Monitor {
+    /// The number Windows shows for it.
+    pub number: u32,
+    /// Its size in real pixels.
+    pub pixels: (u32, u32),
+    /// A name that stays with this screen on this connector, also after a
+    /// restart. Windows hands its numbers out again when it starts.
+    pub path: Option<String>,
+}
+
+/// Asks Windows about a display.
+pub fn display(id: gpui::DisplayId) -> Option<Monitor> {
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     // SAFETY: GPUI's display id on Windows is the monitor's handle; a stale
@@ -101,21 +114,45 @@ pub fn display(id: gpui::DisplayId) -> Option<(u32, (u32, u32))> {
         return None;
     }
     // Such as \\.\DISPLAY2.
-    let end = info
-        .szDevice
-        .iter()
-        .position(|c| *c == 0)
-        .unwrap_or(info.szDevice.len());
-    let device = String::from_utf16_lossy(&info.szDevice[..end]);
+    let device = until_zero(&info.szDevice);
     let number = device.rsplit("DISPLAY").next()?.parse().ok()?;
     let place = info.monitorInfo.rcMonitor;
-    Some((
+    Some(Monitor {
         number,
-        (
+        pixels: (
             place.right.abs_diff(place.left),
             place.bottom.abs_diff(place.top),
         ),
-    ))
+        path: monitor_path(&info.szDevice),
+    })
+}
+
+/// The device path of the screen on an adapter's output (such as
+/// `\\.\DISPLAY2`): its model, and where it is plugged in.
+fn monitor_path(output: &[u16; 32]) -> Option<String> {
+    let mut found = DISPLAY_DEVICEW {
+        cb: size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `output` is the zero-ended name GetMonitorInfoW filled in, and
+    // `found` has its size set, as the call asks.
+    #[allow(unsafe_code)]
+    let known = unsafe {
+        EnumDisplayDevicesW(
+            PCWSTR(output.as_ptr()),
+            0,
+            &raw mut found,
+            EDD_GET_DEVICE_INTERFACE_NAME,
+        )
+    };
+    let path = until_zero(&found.DeviceID);
+    (known.as_bool() && !path.is_empty()).then_some(path)
+}
+
+/// The text Windows wrote into a buffer, up to its closing zero.
+fn until_zero(text: &[u16]) -> String {
+    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+    String::from_utf16_lossy(&text[..end])
 }
 
 /// A window's handle, to use once GPUI is done with the window.

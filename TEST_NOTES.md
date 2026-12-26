@@ -34,3 +34,10 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Designer: rotated words stay rotated while you type.
 - Setup, Shortcuts: MIDI keys, pads and buttons run the show and your actions, and a MIDI message can show a slide by its number.
 - Messages at the bottom of Present go away by themselves. A click takes them away at once.
+- Fixed: on Windows, displays could swap names after a restart, and an output then opened on the wrong one. Check the names once in Outputs after updating.
+- Fixed: an item whose slide nobody sees can be removed from the run of show.
+- Designer: a text box shows its background also while it is empty, and what hangs over the slide's edge or lies beside it stays visible.
+- Every number with a minus and a plus can be typed too, and opacity goes by 1%.
+- Right-click a row of the run of show, a template or a layout for a menu. Templates and layouts can have tags, to list them by.
+- Prepare, Library: slide templates as pictures, to click or drag onto a slide.
+- Setup, Shortcuts: enter a MIDI message by hand instead of pressing it.

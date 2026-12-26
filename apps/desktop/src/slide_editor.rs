@@ -276,6 +276,25 @@ fn reach(e: &Element) -> Rect {
     e.bounds.turned(e.turn, slide::ASPECT)
 }
 
+/// Whether any of an element lies outside the slide.
+fn sticks_out(e: &Element) -> bool {
+    let b = reach(e);
+    b.x < 0.0 || b.y < 0.0 || b.x + b.width > 1.0 || b.y + b.height > 1.0
+}
+
+/// How far the slide's elements reach past its edges (left, top, right and
+/// bottom), as parts of its size, at most one slide each way.
+pub(crate) fn spill(s: &Slide) -> [f32; 4] {
+    let mut out = [0.0_f32; 4];
+    for b in s.elements.iter().filter(|e| !e.hidden).map(reach) {
+        let past = [-b.x, -b.y, b.x + b.width - 1.0, b.y + b.height - 1.0];
+        for (out, past) in out.iter_mut().zip(past) {
+            *out = out.max(past.min(1.0));
+        }
+    }
+    out
+}
+
 /// The slide editor's state while it is open.
 pub(crate) struct Design {
     /// The slide being designed.
@@ -749,6 +768,8 @@ impl OperatorWindow {
     }
 
     pub(crate) fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        // A number or color still being typed is for what was selected.
+        self.field_event(crate::text_edit::EditorEvent::Left, cx);
         self.commit_typing(cx);
         let group_mates = index.map(|i| self.group_mates(i, cx)).unwrap_or_default();
         if let Some(design) = self.design.as_mut() {
@@ -1683,6 +1704,20 @@ impl OperatorWindow {
                 }
             }
         };
+        // What hangs over the slide's edge or is parked beside it, faint,
+        // since no output shows it. The slide itself covers the rest.
+        let beside = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .opacity(0.45)
+            .children(
+                s.elements
+                    .iter()
+                    .filter(|e| !e.hidden && sticks_out(e))
+                    .map(|e| slide::draw(e, width, height)),
+            );
         div()
             .id("design-canvas")
             .relative()
@@ -1696,6 +1731,15 @@ impl OperatorWindow {
                     this.drop_media(&drag.path, false, cx)
                 }),
             )
+            .drag_over::<crate::run_list::TemplateDrag>(|s, _, _, _| {
+                s.border_color(theme::preview_blue())
+            })
+            .on_drop(
+                cx.listener(|this, drag: &crate::run_list::TemplateDrag, _, cx| {
+                    this.use_template(&drag.0, false, cx)
+                }),
+            )
+            .child(beside)
             .child(picture)
             .child(overlay)
     }

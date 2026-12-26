@@ -241,7 +241,7 @@ pub(crate) fn labeled(label: &'static str, setting: impl IntoElement) -> Div {
 }
 
 /// Whether `tag` is one of `tags`, in capitals or not.
-fn has_tag(tags: &[String], tag: &str) -> bool {
+pub(crate) fn has_tag(tags: &[String], tag: &str) -> bool {
     tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase())
 }
 
@@ -810,6 +810,7 @@ impl OperatorWindow {
             path.to_path_buf(),
             path.to_path_buf(),
         );
+        let title = name.to_string();
         let name = name.to_string();
         let mut rows = vec![
             context_row("play", "Open", move |this, _, cx| {
@@ -833,7 +834,7 @@ impl OperatorWindow {
                 this.ui.picked_show = None;
             }));
         }
-        self.open_context(at, rows, cx);
+        self.open_context(at, title, rows, cx);
     }
 
     /// The right-click menu of a presentation in the library.
@@ -851,6 +852,7 @@ impl OperatorWindow {
             path.to_path_buf(),
             path.to_path_buf(),
         );
+        let title = name.to_string();
         let name = name.to_string();
         let rows = vec![
             context_row("pencil", "Edit", move |this, _, cx| {
@@ -868,7 +870,7 @@ impl OperatorWindow {
                 this.ui.picked_show = None;
             }),
         ];
-        self.open_context(at, rows, cx);
+        self.open_context(at, title, rows, cx);
     }
 
     fn add_from_library(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
@@ -907,7 +909,7 @@ impl OperatorWindow {
 
     /// The choice of a tag to list by, when anything has one. `tags` may
     /// name one more than once.
-    fn tag_filter(&self, mut tags: Vec<String>, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn tag_filter(&self, mut tags: Vec<String>, cx: &mut Context<Self>) -> Option<Div> {
         tags.sort_by_key(|t| (t.to_lowercase(), t.clone()));
         // One entry for "Hymn" and "hymn".
         tags.dedup_by_key(|t| t.to_lowercase());
