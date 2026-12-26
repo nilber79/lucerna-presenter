@@ -4,7 +4,13 @@ Presentation software for live events: song lyrics, slides, videos, web pages, t
 
 It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](https://github.com/zed-industries/gpui). It is free and always will be.
 
-**Early days.** Lucerna is in active development, and its first releases are for trying out, not for relying on. Most testing so far has been on Windows. Web pages on outputs don't work on macOS yet.
+**Early days.** Lucerna is in active development, and its first releases are for trying out, not for relying on. Most testing so far has been on Windows.
+
+| System | Download | Where it stands |
+| --- | --- | --- |
+| Windows 10 and 11 | Installer (`-setup.exe`) | Used and tested the most. |
+| Linux | Package (`.deb`) for Ubuntu 24.04, Debian 13 and newer | Being prepared; no download yet. |
+| macOS 12 and newer, Apple processors | Disk image (`.dmg`) | Being prepared; no download yet. No web pages on outputs and no SongSelect Lyric Videos yet. |
 
 ## What it does
 
