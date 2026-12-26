@@ -1,8 +1,7 @@
 //! The Outputs screen: the displays this computer has, the outputs and how
-//! each is set, saved looks, and access from phones and browsers.
+//! each is set, and access from phones and browsers.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
-use lucerna_storage::settings::LookSetting;
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
@@ -223,14 +222,6 @@ impl OperatorWindow {
                     .children(measuring.then(|| self.display_log(cx))),
             )
             .children(picked.map(|output| self.output_side(output, cx)))
-    }
-
-    /// The saved looks.
-    pub(crate) fn saved_looks_section(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .size_full()
-            .flex()
-            .child(section_page("looks-main").child(self.looks_part(cx)))
     }
 
     /// Phones and browsers that connect.
@@ -530,158 +521,6 @@ impl OperatorWindow {
                 ),
             ))
             .child(detail(about))
-    }
-
-    /// Looks: every output's layout, and whether it is on, under one name.
-    fn looks_part(&self, cx: &mut Context<Self>) -> Div {
-        let looks = self.settings.read(cx).get().looks.clone();
-        let outputs = self.outputs.read(cx).list();
-        let mut col = div().flex().flex_col().gap_3().child(
-            title(
-                "Looks",
-                "A look keeps how every output is set: on or off, its display, what it shows, its \
-                 size and its fade. Set the outputs, then save them as a look. Use puts them \
-                 all back that way; an action can do it too.",
-            )
-            .child(
-                push_button("add-look", Some("plus"), "Save how it is now", false).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        let outputs = this.outputs.read(cx).current_look();
-                        this.settings.update(cx, |s, cx| {
-                            s.update(
-                                |s| {
-                                    let id = s.looks.iter().map(|l| l.id).max().unwrap_or(0) + 1;
-                                    s.looks.push(LookSetting {
-                                        id,
-                                        name: format!("Look {id}"),
-                                        outputs,
-                                    });
-                                },
-                                cx,
-                            )
-                        });
-                    }),
-                ),
-            ),
-        );
-        let displays = self.outputs.read(cx).displays().to_vec();
-        for look in looks {
-            let id = look.id;
-            // Each output on a line of its own, with everything the look
-            // sets.
-            let mut sets = div().flex_1().min_w_0().flex().flex_col().gap_1();
-            for o in &look.outputs {
-                let Some(name) = outputs.iter().find(|x| x.id == o.id).map(|x| &x.name) else {
-                    continue;
-                };
-                let mut words = vec![if o.on { "on" } else { "off" }.to_string()];
-                if let Some(key) = &o.display {
-                    words.push(
-                        displays
-                            .iter()
-                            .find(|d| &d.key == key)
-                            .map_or("a display that isn\u{2019}t connected".into(), |d| {
-                                d.name.clone()
-                            }),
-                    );
-                }
-                words.push(crate::layouts::find(&o.layout, cx).name);
-                if let Some(fade) = o.fade_ms {
-                    words.push(resolution_label(o.resolution.map(|[w, h]| (w, h))));
-                    words.push(fade_label(fade));
-                }
-                sets = sets.child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .text_size(px(12.0))
-                        .child(
-                            div()
-                                .w(px(110.0))
-                                .flex_none()
-                                .truncate()
-                                .child(name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme::mist())
-                                .child(words.join(" \u{00b7} ")),
-                        ),
-                );
-            }
-            let on = self.outputs.read(cx).is_look(&look);
-            let use_it = look.clone();
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .px_4()
-                    .py_2()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(if on {
-                        theme::warm_gold()
-                    } else {
-                        theme::line()
-                    })
-                    .bg(theme::deep_navy())
-                    .child(
-                        div()
-                            .w(px(190.0))
-                            .flex_none()
-                            .flex()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(self.field(Field::LookName(id), &look.name, "Name", cx)),
-                    )
-                    .child(sets)
-                    .child(
-                        push_button(format!("look-keep-{id}"), None, "Update", false)
-                            .tooltip(|_, cx| {
-                                tooltip_view("Make it how the outputs are now".into(), cx)
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let outputs = this.outputs.read(cx).current_look();
-                                this.settings.update(cx, |s, cx| {
-                                    s.update(
-                                        |s| {
-                                            if let Some(l) = s.looks.iter_mut().find(|l| l.id == id)
-                                            {
-                                                l.outputs = outputs;
-                                            }
-                                        },
-                                        cx,
-                                    )
-                                });
-                            })),
-                    )
-                    .child(
-                        push_button(
-                            format!("look-use-{id}"),
-                            None,
-                            if on { "In use" } else { "Use" },
-                            !on,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.outputs.update(cx, |o, cx| o.use_look(&use_it, cx));
-                        })),
-                    )
-                    .child(self.delete_button(
-                        format!("look-delete-{id}"),
-                        "Delete this look",
-                        cx,
-                        move |this, cx| {
-                            this.settings.update(cx, |s, cx| {
-                                s.update(|s| s.looks.retain(|l| l.id != id), cx)
-                            })
-                        },
-                    )),
-            );
-        }
-        col
     }
 
     /// Browser access: on or off, the addresses to open, and the PIN.

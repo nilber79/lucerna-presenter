@@ -290,7 +290,10 @@ impl OperatorWindow {
             }),
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
-            cx.observe(&equipment, |_, _, cx| cx.notify()),
+            cx.observe(&equipment, |this, _, cx| {
+                this.take_companion_values(cx);
+                cx.notify()
+            }),
             cx.observe(&usage, |_, _, cx| cx.notify()),
             cx.observe(&updates, |_, _, cx| cx.notify()),
         ];

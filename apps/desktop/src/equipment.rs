@@ -96,6 +96,10 @@ pub struct Equipment {
     /// The threads, by what they send to.
     lines: HashMap<String, mpsc::Sender<Job>>,
     midi: Vec<String>,
+    /// What came of asking Companion for a variable, by command and name.
+    asked: HashMap<(u32, String), Result<(), String>>,
+    /// Values from Companion that nobody took yet.
+    values: Vec<(u32, String, String)>,
     _look: Task<()>,
 }
 
@@ -123,6 +127,8 @@ impl Equipment {
             sent: HashMap::new(),
             lines: HashMap::new(),
             midi: Vec::new(),
+            asked: HashMap::new(),
+            values: Vec::new(),
             _look: look,
         }
     }
@@ -162,6 +168,43 @@ impl Equipment {
         self.on_line("midi", lucerna_control::midi_outputs, cx, |this, found| {
             this.midi = found;
         });
+    }
+
+    /// Asks the Companion that a command goes to for a custom variable.
+    pub fn read_variable(&mut self, id: u32, name: &str, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx).get();
+        let Some(command) = settings.commands.iter().find(|c| c.id == id) else {
+            return;
+        };
+        let to = command.address.clone();
+        let name = name.to_string();
+        self.asked.remove(&(id, name.clone()));
+        let asked = name.clone();
+        self.on_line(
+            &host(&to).to_string(),
+            move || lucerna_control::companion_variable(&to, &asked),
+            cx,
+            move |this, value| {
+                let result = value.map(|value| this.values.push((id, name.clone(), value)));
+                this.asked.insert((id, name), result);
+            },
+        );
+        cx.notify();
+    }
+
+    /// What came of asking for a variable, once known.
+    pub fn variable(&self, id: u32, name: &str) -> Option<&Result<(), String>> {
+        self.asked.get(&(id, name.to_string()))
+    }
+
+    /// Whether values came that nobody took yet.
+    pub fn has_values(&self) -> bool {
+        !self.values.is_empty()
+    }
+
+    /// The values that came: the command, the variable and its value.
+    pub fn take_values(&mut self) -> Vec<(u32, String, String)> {
+        std::mem::take(&mut self.values)
     }
 
     /// Does `work` after everything else on that line, then `done` here.
@@ -483,6 +526,12 @@ fn message(command: &CommandSetting, variables: &BTreeMap<String, String>) -> Me
         },
         "companion" => Message::Companion {
             to: command.address.clone(),
+            variables: command
+                .variables
+                .iter()
+                .filter(|v| !v.name.is_empty())
+                .map(|v| (v.name.clone(), fill(&v.value, variables)))
+                .collect(),
             button: fill(&command.text, variables),
             press: match command.how.as_str() {
                 "down" => Press::Down,

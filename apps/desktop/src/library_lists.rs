@@ -1052,6 +1052,16 @@ impl OperatorWindow {
                 },
                 cx,
             ),
+            Field::CompanionName(id, at) => self.companion_named(id, at, &text, cx),
+            Field::CompanionValue(id, at) => self.change_command(
+                id,
+                |c| {
+                    if let Some(variable) = c.variables.get_mut(at) {
+                        variable.value = text;
+                    }
+                },
+                cx,
+            ),
             Field::TvName(id) => {
                 if !text.is_empty() {
                     self.change_tv_group(id, |g| g.name = text.clone(), cx);

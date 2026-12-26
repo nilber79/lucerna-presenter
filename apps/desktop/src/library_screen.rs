@@ -70,12 +70,7 @@ const LIBRARY: Groups = &[
 ];
 
 /// The kinds of templates, on tabs of one page.
-const LOOKS: &[Section] = &[
-    Section::Templates,
-    Section::Verses,
-    Section::Overlays,
-    Section::Layouts,
-];
+const LOOKS: &[Section] = &[Section::Templates, Section::Verses, Section::Overlays];
 
 const SETUP: Groups = &[
     (
@@ -92,7 +87,10 @@ const SETUP: Groups = &[
 ];
 
 const OUTPUTS: Groups = &[
-    ("Displays", &[Section::Outputs, Section::SavedLooks]),
+    (
+        "Displays",
+        &[Section::Outputs, Section::SavedLooks, Section::Layouts],
+    ),
     ("Equipment", &[Section::Tvs, Section::Browsers]),
 ];
 
@@ -119,7 +117,7 @@ impl Section {
             Section::Playlists => "Playlists",
             Section::Templates => "Templates",
             Section::Verses => "Bible verses",
-            Section::Layouts => "Stage layouts",
+            Section::Layouts => "Layouts",
             Section::Timers => "Timers",
             Section::Messages => "Messages",
             Section::Overlays => "Overlays",
@@ -473,7 +471,7 @@ impl OperatorWindow {
             }
             Section::Playlists => settings.playlists.len(),
             Section::Templates | Section::Verses => {
-                document.templates().len() + settings.overlays.len() + crate::layouts::all(cx).len()
+                document.templates().len() + settings.overlays.len()
             }
             Section::Layouts => crate::layouts::all(cx).len(),
             Section::Timers => self.timers.read(cx).list().len(),

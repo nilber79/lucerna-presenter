@@ -377,16 +377,17 @@ impl OperatorWindow {
                 .child(labeled(
                     "Button",
                     told(
-                        typed(self, CommandPart::Text, &command.text, "1/0/0", cx),
+                        typed(self, CommandPart::Text, &command.text, "Such as 1/0/0", cx),
                         "companion-button",
-                        "Its page, row and column. Rows and columns count from 0, so 1/0/0 is \
+                        "Its page, row and column, or empty to only set variables. Rows and columns count from 0, so 1/0/0 is \
                          the top left button of page 1, and 1/0/1 is the one to its right.",
                     ),
                 ))
                 .child(labeled(
                     "Does",
                     self.command_choice("command-how", id, &PRESSES, &command.how, how, cx),
-                )),
+                ))
+                .child(self.companion_variables(command, cx)),
             "obs" => {
                 let named = match command.how.as_str() {
                     "mute" | "unmute" => Some(("Source", "Mic/Aux")),

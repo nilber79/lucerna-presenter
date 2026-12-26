@@ -98,6 +98,10 @@ pub(crate) enum Field {
     /// A command's name, and its texts.
     CommandName(u32),
     CommandText(u32, CommandPart),
+    /// A variable of Companion that a command sets, by its place there.
+    CompanionName(u32, usize),
+    /// The value it gets.
+    CompanionValue(u32, usize),
     /// A TV's name, and its address and codes.
     TvName(u32),
     TvText(u32, TvPart),

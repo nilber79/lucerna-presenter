@@ -396,8 +396,21 @@ pub struct CommandSetting {
     pub number: u8,
     /// MIDI: the velocity or value.
     pub value: u8,
+    /// Companion: the custom variables it sets, before the button.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<CompanionVariable>,
     /// Left out of Present.
     pub hidden: bool,
+}
+
+/// A custom variable of Companion that a command sets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CompanionVariable {
+    /// Its name in Companion.
+    pub name: String,
+    /// The value it gets. `{name}` is a variable of Lucerna.
+    pub value: String,
 }
 
 impl Default for CommandSetting {
@@ -413,6 +426,7 @@ impl Default for CommandSetting {
             channel: 1,
             number: 60,
             value: 127,
+            variables: Vec::new(),
             hidden: false,
         }
     }

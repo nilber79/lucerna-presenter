@@ -17,7 +17,7 @@ use std::{
 
 use rosc::{OscMessage, OscPacket, OscType};
 
-pub use companion::Press;
+pub use companion::{Press, companion_variable};
 pub use midi::{MidiKind, outputs as midi_outputs};
 pub use obs::ObsRequest;
 
@@ -50,11 +50,14 @@ pub enum Message {
         /// What is sent along. JSON is marked as that.
         body: String,
     },
-    /// A button in Bitfocus Companion.
+    /// Custom variables and a button in Bitfocus Companion.
     Companion {
         /// The computer, with a port if it isn't Companion's usual one.
         to: String,
-        /// Its page, row and column, such as `1/0/3`.
+        /// The variables it sets first, by name, with their values.
+        variables: Vec<(String, String)>,
+        /// The button's page, row and column, such as `1/0/3`. Empty to
+        /// only set variables.
         button: String,
         /// What happens to it.
         press: Press,
@@ -110,7 +113,12 @@ pub fn send(message: &Message) -> Result<(), String> {
             header,
             body,
         } => web(*method, address, header, body).map(|_| ()),
-        Message::Companion { to, button, press } => companion::send(to, button, *press),
+        Message::Companion {
+            to,
+            variables,
+            button,
+            press,
+        } => companion::send(to, variables, button, *press),
         Message::Obs {
             to,
             password,
