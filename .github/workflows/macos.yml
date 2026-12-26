@@ -44,7 +44,8 @@ jobs:
   # For Macs with Apple's own processors (M1 and newer).
   app:
     name: App
-    runs-on: macos-15
+    # Another kind of Mac than the tests: often only one kind is free.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Version
