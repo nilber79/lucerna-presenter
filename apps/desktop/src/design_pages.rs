@@ -157,7 +157,7 @@ impl OperatorWindow {
             rows.push(context_row(
                 if on { "check" } else { "monitor" },
                 format!("Show it on {}", output.name),
-                move |this, _, cx| this.outputs.update(cx, |o, cx| o.set_layout(to, &id, cx)),
+                move |this, _, cx| this.change_outputs(cx, |o, cx| o.set_layout(to, &id, cx)),
             ));
         }
         // The ones that come with Lucerna stay.
@@ -705,8 +705,7 @@ impl OperatorWindow {
             .map(|o| {
                 let (output, id) = (o.id, id.clone());
                 choice(o.name.clone(), move |this: &mut Self, _, cx| {
-                    this.outputs
-                        .update(cx, |o, cx| o.set_layout(output, &id, cx))
+                    this.change_outputs(cx, |o, cx| o.set_layout(output, &id, cx))
                 })
             })
             .collect();

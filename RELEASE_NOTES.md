@@ -10,6 +10,18 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **Still actively developed.** New versions come out often, and some basic features may still move or change. Go through a rehearsal with a new version before you use it in a service. Your songs and runs of show open in newer versions.
 
+**New in 0.2.7**
+
+- Actions and playlists in the run of show run when you get to them with Next. Right-click one to have it go on by itself, or to run it only by hand.
+- On Windows and macOS, the mouse stays off displays with an output that is on. A switch in Outputs turns that off.
+- Lock the outputs with the lock at the top, so a stray click can't turn one off.
+- A Sounds tab in Present, with buttons that play short sounds.
+- QR codes on slides, under Picture in the designer.
+- Find and replace words in the whole library, and see which songs are saved twice.
+- Save a run of show, song or presentation as a PDF, to print or send.
+- Choosing another template replaces the first one instead of adding to it.
+- Lists show a scroll bar when there is more in them, and the title over the run of show stays in place.
+
 **New since 0.1.0**
 
 *Running the show*

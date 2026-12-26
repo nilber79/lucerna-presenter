@@ -53,6 +53,8 @@ pub struct Settings {
     pub outputs: Vec<OutputSetting>,
     /// Whether the mouse can't go to displays with an output that is on.
     pub keep_mouse_off: bool,
+    /// Whether the operator can't change the outputs by accident.
+    pub outputs_locked: bool,
     /// Whether media loops play their folder shuffled.
     pub loop_shuffle: bool,
     /// How long each image stays up in a media loop, in seconds.
@@ -702,6 +704,7 @@ impl Default for Settings {
             loop_image_seconds: 8,
             check_updates: true,
             keep_mouse_off: true,
+            outputs_locked: false,
             remote_enabled: false,
             remote_port: 7380,
             remote_pin: String::new(),

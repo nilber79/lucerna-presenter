@@ -429,8 +429,7 @@ impl OperatorWindow {
                     if now { "check" } else { "layout-dashboard" },
                     layout.name,
                     move |this, _, cx| {
-                        this.outputs
-                            .update(cx, |o, cx| o.set_layout(id, &layout.id, cx))
+                        this.change_outputs(cx, |o, cx| o.set_layout(id, &layout.id, cx))
                     },
                 )
             })

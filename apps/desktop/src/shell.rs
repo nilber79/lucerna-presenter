@@ -163,7 +163,7 @@ impl OperatorWindow {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 if has_display {
-                    this.outputs.update(cx, |o, cx| o.toggle(id, cx));
+                    this.change_outputs(cx, |o, cx| o.toggle(id, cx));
                     cx.notify();
                 } else {
                     settings(this, cx);
@@ -270,7 +270,7 @@ impl OperatorWindow {
                 true,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.outputs.update(cx, |o, cx| {
+                this.change_outputs(cx, |o, cx| {
                     for id in if all_on { &ids } else { &off } {
                         o.toggle(*id, cx);
                     }
@@ -278,6 +278,78 @@ impl OperatorWindow {
                 cx.notify();
             })),
         )
+    }
+
+    /// Whether the outputs are locked against changes by hand.
+    pub(crate) fn outputs_locked(&self, cx: &gpui::App) -> bool {
+        self.settings.read(cx).get().outputs_locked
+    }
+
+    pub(crate) fn toggle_outputs_lock(&mut self, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| {
+            s.update(|s| s.outputs_locked = !s.outputs_locked, cx)
+        });
+    }
+
+    /// Changes the outputs for a click of the operator, unless they are
+    /// locked.
+    pub(crate) fn change_outputs(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut crate::outputs::Outputs, &mut Context<crate::outputs::Outputs>),
+    ) {
+        if self.outputs_locked(cx) {
+            let said = "The outputs are locked. The lock at the top right unlocks them.";
+            self.document.update(cx, |d, cx| d.tell(said.into(), cx));
+        } else {
+            self.outputs.update(cx, change);
+        }
+    }
+
+    /// The button that locks the outputs.
+    fn lock_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let locked = self.outputs_locked(cx);
+        crate::ui::icon_button(
+            "outputs-lock",
+            if locked { "lock" } else { "lock-open" },
+            if locked {
+                "The outputs are locked: a click can\u{2019}t turn them on or off or change \
+                 their settings. Actions still can. Click to unlock."
+            } else {
+                "Lock the outputs, so that a stray click can\u{2019}t turn them off or change \
+                 them. Slides still go on."
+            },
+            locked,
+            true,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_outputs_lock(cx)))
+    }
+
+    /// Says on the pages for the outputs that they are locked.
+    pub(crate) fn locked_note(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.outputs_locked(cx).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme::warm_gold())
+                .child(icon("lock", 16.0, theme::warm_gold()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.0))
+                        .child("The outputs are locked, so nothing here changes them."),
+                )
+                .child(
+                    push_button("outputs-unlock", Some("lock-open"), "Unlock", false)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_outputs_lock(cx))),
+                )
+        })
     }
 
     /// The outputs, when the top bar has no room for them.
@@ -484,6 +556,7 @@ impl OperatorWindow {
             }))
             .children(self.equipment_button(cx))
             .children(self.all_outputs_button(cx))
+            .child(self.lock_button(cx))
             .child(pills)
             .children(room.then(|| {
                 div()

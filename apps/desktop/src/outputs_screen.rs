@@ -256,6 +256,7 @@ impl OperatorWindow {
         let measuring = self.media.read(cx).overlay();
         div().size_full().flex().child(
             section_page("outputs-main")
+                .children(self.locked_note(cx))
                 .child(self.displays_part(&outputs, cx))
                 .child(
                     div()
@@ -270,7 +271,7 @@ impl OperatorWindow {
                                 .child(
                                     push_button("add-output", Some("plus"), "Add output", false)
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.outputs.update(cx, |o, cx| {
+                                            this.change_outputs(cx, |o, cx| {
                                                 o.add(cx);
                                             });
                                             cx.notify();
@@ -462,7 +463,7 @@ impl OperatorWindow {
                     format!("{} ({})", d.name, d.number),
                     move |this: &mut Self, _, cx| {
                         let key = key.clone();
-                        this.outputs.update(cx, |o, cx| o.set_target(id, key, cx));
+                        this.change_outputs(cx, |o, cx| o.set_target(id, key, cx));
                     },
                 )
             })
@@ -476,7 +477,7 @@ impl OperatorWindow {
             .into_iter()
             .map(|l| {
                 choice(l.name, move |this: &mut Self, _, cx| {
-                    this.outputs.update(cx, |o, cx| o.set_layout(id, &l.id, cx));
+                    this.change_outputs(cx, |o, cx| o.set_layout(id, &l.id, cx));
                 })
             })
             .collect();
@@ -487,7 +488,7 @@ impl OperatorWindow {
             .into_iter()
             .map(|r| {
                 choice(resolution_label(r), move |this: &mut Self, _, cx| {
-                    this.outputs.update(cx, |o, cx| o.set_resolution(id, r, cx));
+                    this.change_outputs(cx, |o, cx| o.set_resolution(id, r, cx));
                 })
             })
             .collect();
@@ -495,7 +496,7 @@ impl OperatorWindow {
             .into_iter()
             .map(|ms| {
                 choice(fade_label(ms), move |this: &mut Self, _, cx| {
-                    this.outputs.update(cx, |o, cx| o.set_fade(id, ms, cx));
+                    this.change_outputs(cx, |o, cx| o.set_fade(id, ms, cx));
                 })
             })
             .collect();
@@ -558,7 +559,7 @@ impl OperatorWindow {
                         format!("output-remove-{id}"),
                         "Remove this output",
                         cx,
-                        move |this, cx| this.outputs.update(cx, |o, cx| o.remove(id, cx)),
+                        move |this, cx| this.change_outputs(cx, |o, cx| o.remove(id, cx)),
                     )),
             )
             .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))

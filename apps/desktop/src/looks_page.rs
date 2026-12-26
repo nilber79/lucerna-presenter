@@ -72,6 +72,7 @@ impl OperatorWindow {
         );
         div().size_full().flex().child(
             section_page("looks-main")
+                .children(self.locked_note(cx))
                 .child(div().flex().flex_col().gap_3().child(head).child(rows)),
         )
     }
@@ -165,7 +166,7 @@ impl OperatorWindow {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.outputs.update(cx, |o, cx| o.use_look(&use_it, cx));
+                    this.change_outputs(cx, |o, cx| o.use_look(&use_it, cx));
                 })),
             );
         let mut card = div()
