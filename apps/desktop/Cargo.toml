@@ -28,6 +28,9 @@ lucerna-control = { path = "../../crates/control" }
 lucerna-storage = { path = "../../crates/storage" }
 # QR codes for the browser access links (MIT).
 qrcodegen = "1.8"
+# Letters and their widths for PDF files (MIT/Apache-2.0).
+ttf-parser = "0.25"
+flate2 = "1"
 # Standard folders (Documents, app data) on each system.
 dirs = "6"
 # Pinned exactly: GPUI is pre-1.0 and can break between releases (ADR-0002).

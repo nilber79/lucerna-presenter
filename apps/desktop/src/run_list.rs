@@ -422,6 +422,14 @@ impl OperatorWindow {
                 move |this, window, cx| this.edit_field(Field::RowName(index), &rename, window, cx),
             ));
         }
+        if item.kind == ItemKind::Slides {
+            let item = item.clone();
+            rows.push(context_row(
+                "download",
+                "Save as PDF",
+                move |this, _, cx| this.print_item(&item, cx),
+            ));
+        }
         rows.push(context_row("copy", "Duplicate", move |this, _, cx| {
             let copy = this
                 .document

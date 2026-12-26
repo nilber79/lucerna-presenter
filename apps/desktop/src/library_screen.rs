@@ -750,6 +750,29 @@ impl OperatorWindow {
                             }),
                         )
                     })
+                    .child(
+                        icon_button(
+                            "side-pdf",
+                            "download",
+                            "Save as PDF, to print or send",
+                            false,
+                            true,
+                        )
+                        .on_click(cx.listener({
+                            let path = path.clone();
+                            move |this, e: &gpui::ClickEvent, _, cx| {
+                                let rows = [("The order", false), ("With all words", true)].map(
+                                    |(label, words)| {
+                                        let path = path.clone();
+                                        context_row("file-text", label, move |this, _, cx| {
+                                            this.print_show(&path, words, cx)
+                                        })
+                                    },
+                                );
+                                this.open_context(e.position(), "Save as PDF", rows.into(), cx);
+                            }
+                        })),
+                    )
                     .child({
                         let path = path.clone();
                         icon_button(
@@ -828,6 +851,15 @@ impl OperatorWindow {
                 }
             }),
         ];
+        for (label, words) in [
+            ("Save as PDF: the order", false),
+            ("Save as PDF: with all words", true),
+        ] {
+            let path = path.to_path_buf();
+            rows.push(context_row("download", label, move |this, _, cx| {
+                this.print_show(&path, words, cx)
+            }));
+        }
         // The open one can't be deleted.
         if !is_open {
             rows.push(context_row("trash-2", "Delete", move |this, _, cx| {
@@ -847,6 +879,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) {
         self.ui.picked_show = Some(path.to_path_buf());
+        let print = path.to_path_buf();
         let (edit, rename, add, delete) = (
             path.to_path_buf(),
             path.to_path_buf(),
@@ -864,6 +897,9 @@ impl OperatorWindow {
             }),
             context_row("plus", "Add to run of show", move |this, _, cx| {
                 this.add_from_library(&add, cx)
+            }),
+            context_row("download", "Save as PDF", move |this, _, cx| {
+                this.print_entry(&print, cx)
             }),
             context_row("trash-2", "Delete", move |this, _, cx| {
                 this.document

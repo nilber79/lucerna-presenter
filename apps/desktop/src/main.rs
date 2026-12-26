@@ -44,6 +44,8 @@ mod outputs;
 mod outputs_screen;
 mod overlay_pages;
 mod overlays;
+mod paper;
+mod pdf;
 mod picture_watch;
 mod pictures;
 #[cfg(windows)]
