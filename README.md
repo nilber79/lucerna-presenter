@@ -9,8 +9,8 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 | System | Download | Where it stands |
 | --- | --- | --- |
 | Windows 10 and 11 | Installer (`-setup.exe`) | Used and tested the most. |
-| Linux | Package (`.deb`) for Ubuntu 24.04, Debian 13 and newer | Being prepared; no download yet. |
-| macOS 12 and newer, Apple processors | Disk image (`.dmg`) | Being prepared; no download yet. No web pages on outputs and no SongSelect Lyric Videos yet. |
+| Linux | Package (`.deb`) for Ubuntu 24.04, Debian 13 and newer | Test versions, from 0.2.0-test.4 on. |
+| macOS 12 and newer, Apple processors | Disk image (`.dmg`) | Test versions, from 0.2.0-test.4 on. No web pages on outputs and no SongSelect Lyric Videos yet. |
 
 ## What it does
 
