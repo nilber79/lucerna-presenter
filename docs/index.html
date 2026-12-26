@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lucerna Presenter</title>
+<meta name="description" content="Free, open-source presentation software for churches and live events: lyrics, slides, scripture, video and stage screens on as many displays as you have.">
+<meta property="og:title" content="Lucerna Presenter">
+<meta property="og:description" content="Free presentation software for churches and live events. No subscription, no paid version.">
+<meta property="og:type" content="website">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="night">
+  <header class="wrap">
+    <a class="logo" href="#top"><img src="img/logo.svg" alt="Lucerna Presenter" width="178" height="60"></a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#video">Video</a>
+      <a href="#questions">Questions</a>
+      <a href="https://github.com/nilber79/lucerna-presenter">Source code</a>
+      <a class="button small" href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="top" class="hero wrap">
+    <div class="pitch">
+      <h1>Free presentation software for your church</h1>
+      <p>Lyrics, slides, scripture and video on every screen in the room, run from one computer. There is no subscription and no paid version.</p>
+      <p class="actions">
+        <a class="button" data-download href="https://github.com/nilber79/lucerna-presenter/releases">Download Lucerna</a>
+        <a class="plain" href="#features">See what it does</a>
+      </p>
+      <p class="fine" data-release>Early version, for Windows. See the releases on GitHub.</p>
+    </div>
+
+    <div class="room" aria-label="A room with a large screen, showing what the operator clicked">
+      <div class="big" id="big"><p></p></div>
+      <svg class="crowd" viewBox="0 0 800 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+    </div>
+
+    <div class="desk">
+      <div class="laptop">
+        <h2>Click a slide</h2>
+        <div class="slides" id="slides"></div>
+      </div>
+      <div class="side">
+        <h2>Stage screen</h2>
+        <div class="stage"><header><span id="item"></span><time id="clock"></time></header><p id="now"></p><p id="next"></p></div>
+      </div>
+      <div class="phone">
+        <h2>Phone</h2>
+        <div><p id="phoneNow"></p><button id="prev" type="button" aria-label="Previous slide">Back</button><button id="fwd" type="button">Next</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<section id="features" class="wrap">
+  <h2>The whole service in one window</h2>
+  <p class="lead">Your run of show is on the left, its slides are in the middle, and what each screen is showing is on the right. Click a slide and it's up.</p>
+  <figure class="shot"><img src="img/present.webp" width="2558" height="1575" alt="Lucerna's Present screen: the run of show, a grid of song slides, and live views of the outputs"></figure>
+  <ul class="three">
+    <li><h3>A layout for every screen</h3><p>Send slides to the room, current and next words to the band, and a clock or timer to the back wall. You can design your own layouts too.</p></li>
+    <li><h3>Change your mind mid-song</h3><p>Repeat the chorus or skip a verse from the arrangement strip while the song is live.</p></li>
+    <li><h3>Clear one thing at a time</h3><p>Take down the words and keep the background, or clear everything with one click.</p></li>
+  </ul>
+</section>
+
+<section class="tint">
+  <div class="wrap pair">
+    <div>
+      <h2>Design slides without leaving</h2>
+      <p>Text, pictures, shapes and backgrounds, with layers, snapping, alignment and templates. Paste in lyrics and choose how many lines go on each slide.</p>
+      <p>Songs keep their parts, so an arrangement is a list you drag into order.</p>
+    </div>
+    <figure class="shot"><img loading="lazy" src="img/designer.webp" width="1800" height="1108" alt="The slide editor with a title slide open"></figure>
+  </div>
+</section>
+
+<section class="wrap pair flip">
+  <div>
+    <h2>Look up a verse as it's read</h2>
+    <p>Type a reference, or words you remember, and put the passage up verse by verse. It doesn't change your run of show.</p>
+    <p>Public domain translations download from inside Lucerna, or add a Bible file of your own.</p>
+  </div>
+  <figure class="shot"><img loading="lazy" src="img/scripture.webp" width="1600" height="1048" alt="Finding a passage of scripture in Lucerna"></figure>
+</section>
+
+<section class="tint">
+  <div class="wrap pair">
+    <div>
+      <h2>A real mixer for video and music</h2>
+      <p>Videos, music and web pages each get a fader and a meter. Send them to the room, and make separate mixes for other sound devices.</p>
+    </div>
+    <figure class="shot"><img loading="lazy" src="img/sound.webp" width="1500" height="1133" alt="Lucerna's sound screen with faders and meters"></figure>
+  </div>
+</section>
+
+<section class="wrap pair flip">
+  <div>
+    <h2>Run it from your phone</h2>
+    <p>Open a web address on any phone on the same network, enter the PIN, and change slides from the platform. There's no app to install.</p>
+    <p>Any browser can be a stage screen as well, so an old tablet works on a music stand.</p>
+  </div>
+  <div class="phones"><img loading="lazy" src="img/remote.webp" width="780" height="1500" alt="The phone remote showing song slides"><img loading="lazy" src="img/stage.webp" width="1600" height="1000" alt="The stage screen in a browser, with current and next words"></div>
+</section>
+
+<section class="night" id="video">
+  <div class="wrap">
+    <h2>See it run a service</h2>
+    <!-- To show the video from YouTube instead, put its id between the quotes. -->
+    <div class="film" data-youtube="">
+      <video controls playsinline preload="none" width="1920" height="1080" poster="video/poster.jpg" aria-label="Lucerna Presenter demo, 56 seconds">
+        <source src="video/demo.mp4" type="video/mp4">
+        <track kind="captions" srclang="en" label="English" src="video/demo.en.vtt">
+      </video>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Also in the box</h2>
+  <dl class="list">
+    <div><dt>Media</dt><dd>Video, pictures, music, cameras, screen capture, web pages, and playlists that loop before the service.</dd></div>
+    <div><dt>SongSelect lyric videos</dt><dd>Sign in with your church's own SongSelect account and play them in your run of show.</dd></div>
+    <div><dt>Timers and calendar</dt><dd>Count down to a time of day, and have things start by themselves on the right days.</dd></div>
+    <div><dt>Actions</dt><dd>One button that does several things in order, each waiting for the last.</dd></div>
+    <div><dt>Overlays and messages</dt><dd>A lower third for the room, or a note that only the stage can see.</dd></div>
+    <div><dt>Other gear</dt><dd>Control it over HTTP, WebSocket or OSC, with notes for Stream Deck and Companion.</dd></div>
+  </dl>
+</section>
+
+<section class="night deep">
+  <div class="wrap pair">
+    <div>
+      <h2>Bring your songs with you</h2>
+      <p>Point Lucerna at the files from your current software. Anything it can't read is listed with the reason, so nothing goes missing quietly.</p>
+    </div>
+    <ul class="formats"><li>ProPresenter</li><li>EasyWorship</li><li>OpenLP</li><li>OpenSong</li><li>FreeShow</li><li>MediaShout</li><li>VideoPsalm</li><li>Quelea</li><li>SongBeamer</li><li>ChordPro</li><li>PowerPoint</li><li>PDF</li><li>Plain text</li></ul>
+  </div>
+</section>
+
+<section class="wrap story">
+  <h2>Made by a church volunteer, free for good</h2>
+  <p>Lucerna started at the back of a sanctuary, with someone who runs the screens on Sunday and wanted better tools without a yearly bill. The code is open under the GNU GPL, so it can't be closed up and sold back to you.</p>
+  <p><em>Lucerna</em> is Latin for lamp.</p>
+</section>
+
+<section class="night" id="download">
+  <div class="wrap pair">
+    <div>
+      <h2>Try it at a rehearsal first</h2>
+      <p>This is an early version. Run through a service with it before you trust it with a Sunday, and tell us what breaks.</p>
+      <p class="actions"><a class="button" data-download href="https://github.com/nilber79/lucerna-presenter/releases">Download Lucerna</a></p>
+      <p class="fine" data-release>Early version, for Windows. See the releases on GitHub.</p>
+    </div>
+    <div>
+      <h3>On Windows</h3>
+      <ol data-steps="setup" hidden>
+        <li>Download the installer and open it.</li>
+        <li>Lucerna isn't signed yet, so Windows may warn about an unknown publisher. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+        <li>Follow the steps, then start Lucerna.</li>
+      </ol>
+      <ol data-steps="zip">
+        <li>Download the zip and unpack all of it.</li>
+        <li>Open the folder and start <b>lucerna.exe</b>.</li>
+        <li>Lucerna isn't signed yet, so Windows may warn about an unknown publisher. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+      </ol>
+      <h3>On macOS and Linux</h3>
+      <p>Lucerna is made for these too, but there's no download yet. You can <a href="https://github.com/nilber79/lucerna-presenter#build-it">build it from source</a>. It hasn't been tested on a Mac yet, and showing web pages doesn't work there.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="questions">
+  <h2>Questions</h2>
+  <div class="faq">
+    <details open><summary>Is it really free?</summary><p>Yes. Every feature is in the free version, because it's the only version. There are no accounts and no ads.</p></details>
+    <details><summary>Is it only for churches?</summary><p>No. It's made for churches first, but it suits any event that puts words and pictures on a screen, such as conferences, concerts and school programs.</p></details>
+    <details><summary>Does it come with songs?</summary><p>No. You bring your own, by importing, pasting or typing them. Your church still needs its usual license to show copyrighted lyrics.</p></details>
+    <details><summary>What doesn't it do yet?</summary><p>4K video isn't smooth yet, though 1080p is. Text boxes can't be rotated. The file format may still change, but newer versions will open files saved by older ones.</p></details>
+    <details><summary>Where do I get help or report a problem?</summary><p>Open an issue on <a href="https://github.com/nilber79/lucerna-presenter/issues">GitHub</a>. If Lucerna closed by itself, attach the newest file from its "Crash reports" folder.</p></details>
+    <details><summary>Can I help build it?</summary><p>Please do. It's written in Rust, and the <a href="https://github.com/nilber79/lucerna-presenter">source code</a> has notes on building it. Testing at your church and writing down what confused you helps just as much.</p></details>
+  </div>
+</section>
+
+<footer class="night">
+  <div class="wrap">
+    <a class="logo" href="#top"><img src="img/logo.svg" alt="Lucerna Presenter" width="154" height="52"></a>
+    <p>© 2026 The Lucerna Presenter contributors. <a href="https://github.com/nilber79/lucerna-presenter/blob/main/LICENSE">GPL 3.0 or later</a>. Lucerna Presenter isn't affiliated with the other programs and services named here. Their names belong to their owners.</p>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
