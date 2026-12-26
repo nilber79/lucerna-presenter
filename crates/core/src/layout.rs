@@ -304,10 +304,6 @@ impl BoxContent {
             .presentation
             .as_deref()
             .filter(|_| !snapshot.slide_cleared);
-        let slide_at = |cursor: Option<crate::engine::Cursor>| {
-            let (presentation, cursor) = (presentation?, cursor?);
-            presentation.slide(cursor.item, cursor.slide)
-        };
         match self {
             BoxContent::CurrentText { text_box } => Some(fill(
                 &snapshot
@@ -317,12 +313,11 @@ impl BoxContent {
                 &snapshot.variables,
             )),
             BoxContent::NextText { text_box } => Some(fill(
-                &(match &snapshot.aside {
-                    Some(aside) => aside.next(),
-                    None => slide_at(snapshot.next_cursor()),
-                })
-                .map(|s| slide_text(s, *text_box))
-                .unwrap_or_default(),
+                &snapshot
+                    .next_slide()
+                    .filter(|_| snapshot.aside.is_some() || !snapshot.slide_cleared)
+                    .map(|s| slide_text(s, *text_box))
+                    .unwrap_or_default(),
                 &snapshot.variables,
             )),
             BoxContent::Notes => Some(fill(

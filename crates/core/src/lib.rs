@@ -26,8 +26,8 @@ pub use design::{
     Shape, ShapeKind, TextBox, TextStyle, VAlign,
 };
 pub use engine::{
-    Aside, Command, Cursor, Engine, EngineError, Event, Held, LiveSnapshot, Overlay, OverlayKind,
-    OverlayPlace,
+    Aside, Command, Cursor, Engine, EngineError, Event, Held, Kept, LiveSnapshot, Overlay,
+    OverlayKind, OverlayPlace,
 };
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{

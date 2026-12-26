@@ -603,21 +603,15 @@ impl OperatorWindow {
             }
             Field::LayoutName(from) if from != to => {
                 let to = crate::layouts::free_name(to, cx);
-                let old = crate::layouts::custom(cx)
-                    .iter()
-                    .find(|t| &t.name == from)
-                    .cloned();
-                let Some(mut layout) = old else { return };
                 let old_id = format!("{}{from}", lucerna_core::CUSTOM);
-                layout.name = to.clone();
-                if crate::layouts::save(&layout, cx).is_ok() {
-                    let _ = crate::layouts::remove(from, cx);
+                if crate::layouts::rename(from, &to, cx).is_err() {
+                    return;
                 }
                 let new_id = format!("{}{to}", lucerna_core::CUSTOM);
                 self.outputs.update(cx, |o, cx| {
                     for output in o.list() {
                         if output.layout == old_id {
-                            o.set_layout(output.id, &new_id, cx);
+                            o.follow_name(output.id, &new_id, cx);
                         }
                     }
                 });

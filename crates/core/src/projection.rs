@@ -164,14 +164,14 @@ impl StageView {
         if snapshot.slide_cleared {
             return StageView::default();
         }
-        let at = |c: Cursor| {
-            presentation
-                .slide(c.item, c.slide)
-                .map(|slide| StageSlide::new(presentation, c, slide, &snapshot.variables))
+        let at = |c: Cursor, slide: Option<&Slide>| {
+            slide.map(|slide| StageSlide::new(presentation, c, slide, &snapshot.variables))
         };
         StageView {
-            current: at(cursor),
-            next: snapshot.next_cursor().and_then(at),
+            current: at(cursor, snapshot.current_slide()),
+            next: snapshot
+                .next_cursor()
+                .and_then(|c| at(c, snapshot.next_slide())),
             audience_sees_slide: !snapshot.slide_cleared && !snapshot.blanked,
         }
     }

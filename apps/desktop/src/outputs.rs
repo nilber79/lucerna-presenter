@@ -126,6 +126,7 @@ pub struct Outputs {
     outputs: Vec<Output>,
     log: VecDeque<String>,
     _displays_observer: Subscription,
+    _layouts_observer: Subscription,
 }
 
 const LOG_LINES: usize = 12;
@@ -146,6 +147,10 @@ impl Outputs {
         let observer = cx.observe_displays(move |event, cx| {
             weak.update(cx, |this, cx| this.display_event(event, cx))
                 .ok();
+        });
+        let layouts = cx.observe_global::<crate::layouts::Custom>(|this: &mut Self, cx| {
+            this.release_layouts(cx);
+            cx.notify();
         });
         let displays = read_displays(&settings.read(cx).get().displays, cx);
         let saved = settings.read(cx).get().outputs.clone();
@@ -204,6 +209,7 @@ impl Outputs {
             displays,
             log: VecDeque::new(),
             _displays_observer: observer,
+            _layouts_observer: layouts,
         };
         let summary = this
             .displays
@@ -334,6 +340,52 @@ impl Outputs {
 
     /// Changes an output's layout; an open output redraws with it at once.
     pub fn set_layout(&mut self, id: OutputId, layout: &str, cx: &mut Context<Self>) {
+        crate::layouts::show_latest(|l| l == layout, cx);
+        self.follow_name(id, layout, cx);
+    }
+
+    /// The layouts that outputs showing something use, by id, with those of
+    /// the outputs they copy.
+    fn layouts_on(&self, cx: &App) -> Vec<String> {
+        let mut ids: Vec<OutputId> = self
+            .outputs
+            .iter()
+            .filter(|o| o.status != Status::Off)
+            .map(|o| o.id)
+            .collect();
+        let mut layouts = Vec::new();
+        let mut at = 0;
+        while let Some(output) = ids.get(at).and_then(|id| self.find(*id)) {
+            at += 1;
+            for b in crate::layouts::find(&output.layout, cx).boxes {
+                if let lucerna_core::BoxContent::OutputCopy(id) = b.content
+                    && !ids.contains(&id)
+                    && self.find(id).is_some()
+                {
+                    ids.push(id);
+                }
+            }
+            layouts.push(output.layout.clone());
+        }
+        layouts
+    }
+
+    /// Layouts that no output shows need no old version.
+    fn release_layouts(&self, cx: &mut App) {
+        let on = self.layouts_on(cx);
+        crate::layouts::show_latest(|l| !on.iter().any(|o| o == l), cx);
+    }
+
+    /// Whether an output shows a layout that was changed since.
+    pub fn layouts_waiting(&self, cx: &App) -> bool {
+        let on = self.layouts_on(cx);
+        crate::layouts::waiting(cx)
+            .iter()
+            .any(|name| on.contains(&format!("{}{name}", lucerna_core::CUSTOM)))
+    }
+
+    /// Sets the id of an output's layout, for one that got another name.
+    pub fn follow_name(&mut self, id: OutputId, layout: &str, cx: &mut Context<Self>) {
         if let Some(output) = self.find_mut(id) {
             output.layout = layout.to_string();
         }
@@ -590,6 +642,7 @@ impl Outputs {
             remove_window(handle, cx);
         }
         self.note(format!("{name}: off"));
+        self.release_layouts(cx);
         cx.notify();
     }
 

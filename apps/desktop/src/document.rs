@@ -215,7 +215,7 @@ impl Document {
                     Bench::Layout(name) => crate::layouts::save(&design(name), cx),
                     Bench::Overlay(name) => {
                         let saved = crate::overlays::save(&design(name), cx);
-                        self.show_overlay_again(&name.clone(), cx);
+                        self.overlay_changed(&name.clone(), cx);
                         saved
                     }
                 };
@@ -264,8 +264,9 @@ impl Document {
         cx.notify();
     }
 
-    /// An overlay that is on the screens takes over its changed design.
-    fn show_overlay_again(&self, name: &str, cx: &mut Context<Self>) {
+    /// Notes that the design of an overlay changed, which may be on the
+    /// screens.
+    fn overlay_changed(&self, name: &str, cx: &mut Context<Self>) {
         let id = self
             .settings
             .read(cx)

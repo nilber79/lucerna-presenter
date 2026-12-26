@@ -5,7 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use gpui::{App, Entity};
+use gpui::{App, Entity, Global};
 use lucerna_core::{
     Color, Command, Element, ElementKind, Overlay, OverlayKind, OverlayPlace, Rect, Shape,
     ShapeKind, Slide, Template,
@@ -16,6 +16,12 @@ use lucerna_storage::{
 };
 
 use crate::{live::Live, settings::AppSettings};
+
+/// Which of those on the screens were changed since they were shown.
+#[derive(Default)]
+struct Changed(Vec<(OverlayKind, u32)>);
+
+impl Global for Changed {}
 
 /// What a message shows.
 fn message(message: &MessageSetting, designs: &[Template]) -> Overlay {
@@ -90,7 +96,8 @@ pub fn hide(live: &Entity<Live>, kind: OverlayKind, id: u32, cx: &mut App) {
     live.update(cx, |l, cx| l.apply(Command::HideOverlay(kind, id), cx));
 }
 
-/// After a change to one that is on the screens: it changes there too.
+/// After a change to one that is on the screens: it stays there as it is
+/// until the operator updates the screens.
 pub fn refresh(
     live: &Entity<Live>,
     settings: &Entity<AppSettings>,
@@ -98,8 +105,36 @@ pub fn refresh(
     id: u32,
     cx: &mut App,
 ) {
-    if is_shown(live, kind, id, cx) {
-        show(live, settings, kind, id, cx);
+    let now = find(settings, kind, id, cx).map(|(overlay, _)| overlay);
+    let same = live
+        .read(cx)
+        .snapshot()
+        .overlays
+        .iter()
+        .find(|o| (o.kind, o.id) == (kind, id))
+        .is_none_or(|on| {
+            now.as_ref()
+                .is_some_and(|now| (&on.slide, &on.place) == (&now.slide, &now.place))
+        });
+    let changed = &mut cx.default_global::<Changed>().0;
+    changed.retain(|c| *c != (kind, id));
+    if !same {
+        changed.push((kind, id));
+    }
+}
+
+/// Whether one on the screens was changed since it was shown.
+pub fn any_changed(live: &Entity<Live>, cx: &App) -> bool {
+    cx.try_global::<Changed>()
+        .is_some_and(|c| c.0.iter().any(|(kind, id)| is_shown(live, *kind, *id, cx)))
+}
+
+/// Shows those on the screens as they are now.
+pub fn show_changes(live: &Entity<Live>, settings: &Entity<AppSettings>, cx: &mut App) {
+    for (kind, id) in std::mem::take(&mut cx.default_global::<Changed>().0) {
+        if is_shown(live, kind, id, cx) {
+            show(live, settings, kind, id, cx);
+        }
     }
 }
 
@@ -164,6 +199,9 @@ pub fn show(
         });
     };
     live.update(cx, |l, cx| l.apply(Command::ShowOverlay(shown), cx));
+    cx.default_global::<Changed>()
+        .0
+        .retain(|c| *c != (kind, id));
     if stays > 0 {
         let mine = live.read(cx).snapshot().overlays.last().cloned();
         let live = live.clone();

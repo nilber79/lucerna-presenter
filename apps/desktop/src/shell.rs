@@ -89,6 +89,43 @@ impl OperatorWindow {
             || self.timers.read(cx).any_on_screen())
     }
 
+    /// Whether the screens still show something as it was before it was
+    /// edited.
+    fn screens_wait(&self, cx: &Context<Self>) -> bool {
+        self.live.read(cx).snapshot().has_edits()
+            || self.outputs.read(cx).layouts_waiting(cx)
+            || crate::messages::any_changed(&self.live, cx)
+    }
+
+    /// Shows every edit on the screens.
+    fn update_screens(&mut self, cx: &mut Context<Self>) {
+        self.finish_typing(cx);
+        self.document.update(cx, |d, cx| d.flush(cx));
+        self.bench.update(cx, |d, cx| d.flush(cx));
+        self.live
+            .update(cx, |l, cx| l.apply(lucerna_core::Command::ShowEdits, cx));
+        crate::layouts::show_latest(|_| true, cx);
+        crate::messages::show_changes(&self.live, &self.settings, cx);
+        cx.notify();
+    }
+
+    /// The button that puts edits on the screens, while there are any.
+    fn update_screens_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.screens_wait(cx).then(|| {
+            push_button("update-screens", Some("refresh-cw"), "Update screens", true)
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        "The screens still show what was there before your edits. \
+                         Click to show the edits now. Going to another slide and \
+                         back shows them too."
+                            .into(),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.update_screens(cx)))
+        })
+    }
+
     /// What a click on an output's switch does, in words.
     fn output_tip(&self, output: &OutputInfo, cx: &Context<Self>) -> String {
         let name = &output.name;
@@ -256,6 +293,10 @@ impl OperatorWindow {
     }
 
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+        let button = self.update_screens_button(cx);
+        let wide = self.wide_bar();
+        // The button takes their place, so that the tabs stay put.
+        let room = button.is_none() || f32::from(self.viewport.width) >= 1360.0;
         let document = self.document.read(cx);
         let closed = document.is_closed();
         let name = if closed {
@@ -275,11 +316,7 @@ impl OperatorWindow {
         let name_button = div()
             .id("show-switcher")
             .h(px(38.0))
-            .w(px(if self.wide_bar() {
-                SWITCHER.1
-            } else {
-                SWITCHER.0
-            }))
+            .w(px(if wide { SWITCHER.1 } else { SWITCHER.0 }))
             .flex_none()
             .flex()
             .items_center()
@@ -354,12 +391,8 @@ impl OperatorWindow {
         let outputs = self.bar_outputs(cx);
         // Room for the logo, the tabs, the search, the clock and the gaps.
         let width = f32::from(self.viewport.width);
-        let rest = 660.0
-            + if self.wide_bar() {
-                SWITCHER.1 + 60.0
-            } else {
-                SWITCHER.0
-            };
+        let rest = 660.0 + if wide { SWITCHER.1 + 60.0 } else { SWITCHER.0 };
+        let rest = rest + if button.is_some() { 150.0 } else { 0.0 };
         let rest = rest + if self.has_equipment(cx) { 46.0 } else { 0.0 };
         let wanted: f32 = outputs
             .iter()
@@ -417,6 +450,7 @@ impl OperatorWindow {
             .child(name_button)
             .child(tabs)
             .child(div().flex_1())
+            .children(button)
             .children(update.map(|version| {
                 crate::ui::icon_button(
                     "update-out",
@@ -437,7 +471,7 @@ impl OperatorWindow {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
             )
-            .children((self.wide_bar() || document_saving).then(|| {
+            .children((room && (wide || document_saving)).then(|| {
                 div()
                     .flex_none()
                     .text_size(px(12.0))
@@ -447,12 +481,12 @@ impl OperatorWindow {
             .children(self.equipment_button(cx))
             .children(self.all_outputs_button(cx))
             .child(pills)
-            .child(
+            .children(room.then(|| {
                 div()
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(clock),
-            )
+                    .child(clock)
+            }))
     }
 
     /// Opens the run-of-show switcher with the keyboard in its search box.

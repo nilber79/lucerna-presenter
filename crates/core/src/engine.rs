@@ -38,14 +38,18 @@ pub enum Command {
     /// the outputs (held) until a slide of the new one is shown.
     Load(Presentation),
     /// Replace the prepared presentation with an edited copy. Allowed while
-    /// live, so an edit can reach the screen at once, as long as the live
-    /// slide still exists in the edited copy.
+    /// live, as long as the live slide still exists in the edited copy. The
+    /// screens keep what they show ([`LiveSnapshot::kept`]) until the slide
+    /// is shown again or [`Command::ShowEdits`]; only a sound level follows
+    /// at once.
     Update(Presentation),
     /// Replace the prepared presentation with an edited copy and, while
     /// live, move the live position to the cursor in the same step. Used
     /// when an edit moves the live slide, for example a change to the live
     /// song's arrangement. Refused if the cursor isn't a slide of the copy.
     UpdateAt(Presentation, Cursor),
+    /// Show the live slide as it is after its edits.
+    ShowEdits,
     /// Put an overlay (a logo, a lower third, a message) over the slides,
     /// replacing the one with its id.
     ShowOverlay(Overlay),
@@ -116,6 +120,8 @@ pub enum Event {
     AsideShown,
     /// The slide was taken off the audience output.
     SlideCleared,
+    /// The live slide shows its edits.
+    EditsShown,
     /// A slide is on the audience output again after being cleared.
     SlideRestored,
     /// The audience output was blanked or unblanked.
@@ -236,6 +242,15 @@ impl Aside {
     }
 }
 
+/// Slides as the screens still show them, although they were edited since.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Kept {
+    /// The live slide before its edits.
+    pub current: Option<Slide>,
+    /// The slide after it before its edits, for people on stage.
+    pub next: Option<Slide>,
+}
+
 /// An immutable copy of live state, cheap to clone and safe to hand to any
 /// window or output.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -243,8 +258,7 @@ pub struct LiveSnapshot {
     /// Increases by one with every change. Outputs can skip redrawing when
     /// the version they last drew is current.
     pub version: u64,
-    /// The prepared presentation, if any. The live copy is separate from any
-    /// copy being edited, so edits don't reach the screen until reloaded.
+    /// The prepared presentation, if any, with its latest edits.
     pub presentation: Option<Arc<Presentation>>,
     /// The live position, or `None` when nothing is live.
     pub cursor: Option<Cursor>,
@@ -266,6 +280,8 @@ pub struct LiveSnapshot {
     pub variables: std::collections::BTreeMap<String, String>,
     /// A slide of an earlier presentation still on the outputs.
     pub held: Option<Arc<Held>>,
+    /// What the screens keep showing while the live slide is edited.
+    pub kept: Option<Arc<Kept>>,
     /// What is shown aside from the run of show, if anything.
     pub aside: Option<Aside>,
     /// What shows over the slides, the newest last.
@@ -286,7 +302,27 @@ impl LiveSnapshot {
         let Some(cursor) = self.cursor else {
             return self.held.as_ref().map(|h| &h.slide);
         };
+        if let Some(kept) = self.kept.as_ref().and_then(|k| k.current.as_ref()) {
+            return Some(kept);
+        }
         self.presentation.as_ref()?.slide(cursor.item, cursor.slide)
+    }
+
+    /// The slide `Next` would show, as the people on stage see it.
+    pub fn next_slide(&self) -> Option<&Slide> {
+        if let Some(aside) = &self.aside {
+            return aside.next();
+        }
+        if let Some(kept) = self.kept.as_ref().and_then(|k| k.next.as_ref()) {
+            return Some(kept);
+        }
+        let next = self.next_cursor()?;
+        self.presentation.as_ref()?.slide(next.item, next.slide)
+    }
+
+    /// Whether the slide on the screens was edited since it was shown.
+    pub fn has_edits(&self) -> bool {
+        self.kept.is_some() && self.aside.is_none()
     }
 
     /// Where the slide in front of the audience is in the run of show;
@@ -371,16 +407,31 @@ impl Engine {
         let mut next = (*self.state).clone();
         let edit = matches!(command, Command::Update(_) | Command::UpdateAt(..));
         let mut events = step(&mut next, command)?;
-        if edit && next.all_cleared {
-            // Nothing shows, so there is nothing to follow.
-        } else if edit && next.cursor == self.state.cursor {
-            // Editing the slide on screen never starts its new media: that
-            // waits until the slide is shown again.
-            if follow_edited_background(&mut next) {
+        if edit {
+            // The screens keep what they show, so no media starts either.
+            next.kept = keep(&self.state, &next);
+            if follow_trim(&mut next) {
                 events.push(Event::BackgroundChanged);
             }
-        } else if !next.all_cleared && follow_background(&mut next) {
-            events.push(Event::BackgroundChanged);
+        } else {
+            let shown_again = events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Loaded
+                        | Event::WentLive(_)
+                        | Event::Moved { .. }
+                        | Event::AsideShown
+                        | Event::SlideRestored
+                        | Event::EditsShown
+                        | Event::Ended
+                )
+            });
+            if shown_again {
+                next.kept = None;
+            }
+            if !next.all_cleared && next.kept.is_none() && follow_background(&mut next) {
+                events.push(Event::BackgroundChanged);
+            }
         }
         if !events.is_empty() {
             next.version = self.state.version + 1;
@@ -437,6 +488,11 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
             }
             Ok(events)
         }
+        Command::ShowEdits => Ok(if state.kept.take().is_some() {
+            vec![Event::EditsShown]
+        } else {
+            vec![]
+        }),
         Command::Unload => {
             if state.is_live() {
                 return Err(EngineError::Live);
@@ -647,25 +703,60 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
     }
 }
 
-/// After an edit of the live slide: a changed setting of the media already
-/// playing (its trim) reaches the layer; other media is only noted, so it
-/// doesn't start by itself. Returns whether the layer changed.
-fn follow_edited_background(state: &mut LiveSnapshot) -> bool {
-    let Some(slide) = state.current_slide() else {
+/// What the screens keep showing after an edit that made `after` of
+/// `before`: the slides that look different now.
+fn keep(before: &LiveSnapshot, after: &LiveSnapshot) -> Option<Arc<Kept>> {
+    let cursor = after.cursor?;
+    let presentation = after.presentation.as_ref()?;
+    let place = |state: &LiveSnapshot, c: Cursor| {
+        let item = state.presentation.as_ref()?.items.get(c.item)?;
+        Some((item.id, item.slides.get(c.slide)?.id))
+    };
+    let shown = LiveSnapshot {
+        aside: None,
+        ..before.clone()
+    };
+    let current = shown
+        .current_slide()
+        .zip(presentation.slide(cursor.item, cursor.slide))
+        .and_then(|(old, new)| kept(old, new));
+    // When another slide comes next now, the stage has to know.
+    let next = before
+        .next_cursor()
+        .zip(after.next_cursor())
+        .filter(|(old, new)| place(before, *old) == place(after, *new))
+        .and_then(|(_, c)| shown.next_slide().zip(presentation.slide(c.item, c.slide)))
+        .and_then(|(old, new)| kept(old, new));
+    (current.is_some() || next.is_some()).then(|| Arc::new(Kept { current, next }))
+}
+
+/// `old` if it looks different from `new`, at the new sound level.
+fn kept(old: &Slide, new: &Slide) -> Option<Slide> {
+    let mut old = old.clone();
+    old.id = new.id;
+    if let (Some(old), Some(new)) = (&mut old.background, &new.background)
+        && old.path == new.path
+    {
+        old.trim_db = new.trim_db;
+    }
+    (old != *new).then_some(old)
+}
+
+/// After an edit of the live slide: a changed sound level of the media
+/// playing is heard at once. Returns whether it changed.
+fn follow_trim(state: &mut LiveSnapshot) -> bool {
+    let Some(new) = state.current_slide().and_then(|s| s.background.clone()) else {
         return false;
     };
-    let wanted = slide.background.clone();
-    if wanted == state.requested_background {
-        return false;
-    }
-    state.requested_background = wanted.clone();
-    match (&wanted, &state.background) {
-        (Some(new), Some(playing)) if new.same_source(playing) && new != playing => {
-            state.background = wanted;
+    let follow = |media: &mut Option<MediaRef>| match media {
+        Some(media) if media.path == new.path && media.trim_db != new.trim_db => {
+            media.trim_db = new.trim_db;
             true
         }
         _ => false,
-    }
+    };
+    follow(&mut state.requested_background);
+    follow(&mut state.background)
 }
 
 /// Puts the live slide's background on the layer when it asks for a
@@ -724,6 +815,9 @@ fn move_to(state: &mut LiveSnapshot, to: Cursor) -> Result<Vec<Event>, EngineErr
         state.requested_background = None;
     }
     state.all_cleared = false;
+    if state.kept.is_some() && events.is_empty() {
+        events.push(Event::EditsShown);
+    }
     if state.slide_cleared {
         state.slide_cleared = false;
         events.push(Event::SlideRestored);
@@ -859,6 +953,49 @@ mod tests {
         let snapshot = engine.snapshot();
         assert_eq!(snapshot.presentation.as_ref().unwrap().name, "Edited");
         assert_eq!(snapshot.cursor, Some(Cursor::new(0, 1)));
+    }
+
+    #[test]
+    fn edits_reach_the_screens_only_when_asked() {
+        let words = |engine: &Engine| {
+            let now = engine.snapshot();
+            let text = |s: Option<&Slide>| s.map(|s| crate::layout::slide_text(s, None));
+            (
+                text(now.current_slide()).unwrap_or_default(),
+                text(now.next_slide()).unwrap_or_default(),
+            )
+        };
+        let edited = |a: &str, b: &str| {
+            let mut p = sample();
+            p.items[0].slides[0] = Slide::text(1, a);
+            p.items[0].slides[1] = Slide::text(2, b);
+            Command::Update(p)
+        };
+        let shows = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let mut engine = live_engine();
+        engine.apply(edited("x1", "a2")).unwrap();
+        engine.apply(edited("y1", "y2")).unwrap();
+        assert_eq!(words(&engine), shows("a1", "a2"));
+        assert!(engine.snapshot().has_edits());
+
+        // Taking the edits back leaves nothing to show.
+        engine.apply(edited("a1", "a2")).unwrap();
+        assert!(!engine.snapshot().has_edits());
+
+        engine.apply(edited("y1", "y2")).unwrap();
+        engine.apply(Command::Blank(true)).unwrap();
+        assert_eq!(words(&engine), shows("a1", "a2"));
+        engine.apply(Command::ShowEdits).unwrap();
+        assert_eq!(words(&engine), shows("y1", "y2"));
+        assert_eq!(engine.apply(Command::ShowEdits), Ok(vec![]));
+
+        // Showing the slide again, or the next one, shows them too.
+        engine.apply(edited("z1", "z2")).unwrap();
+        engine.apply(Command::GoTo(Cursor::new(0, 0))).unwrap();
+        assert_eq!(words(&engine), shows("z1", "z2"));
+        engine.apply(edited("a1", "a2")).unwrap();
+        engine.apply(Command::Next).unwrap();
+        assert_eq!(words(&engine), shows("a2", "b1"));
     }
 
     #[test]

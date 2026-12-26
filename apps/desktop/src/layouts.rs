@@ -11,7 +11,12 @@ use crate::folders;
 
 /// The operator's layouts, as last read.
 #[derive(Default)]
-struct Custom(Vec<Template>);
+pub(crate) struct Custom {
+    all: Vec<Template>,
+    /// Layouts as the outputs still show them, although they were changed
+    /// since.
+    kept: Vec<Template>,
+}
 
 impl Global for Custom {}
 
@@ -21,12 +26,53 @@ fn folder() -> PathBuf {
 
 /// Reads the operator's layouts from their folder.
 pub fn load(cx: &mut App) {
-    cx.set_global(Custom(templates::list(&folder())));
+    let all = templates::list(&folder());
+    cx.default_global::<Custom>().all = all;
 }
 
 /// The operator's own layouts.
 pub fn custom(cx: &App) -> &[Template] {
-    cx.try_global::<Custom>().map_or(&[], |c| &c.0)
+    cx.try_global::<Custom>().map_or(&[], |c| &c.all)
+}
+
+fn kept(cx: &App) -> &[Template] {
+    cx.try_global::<Custom>().map_or(&[], |c| &c.kept)
+}
+
+/// The names of the layouts that outputs show as they were before their
+/// last changes.
+pub fn waiting(cx: &App) -> Vec<String> {
+    kept(cx).iter().map(|t| t.name.clone()).collect()
+}
+
+/// Lets the outputs show the latest version of the layouts that `which`
+/// picks by id.
+pub fn show_latest(which: impl Fn(&str) -> bool, cx: &mut App) {
+    if kept(cx)
+        .iter()
+        .any(|t| which(&format!("{CUSTOM}{}", t.name)))
+    {
+        cx.default_global::<Custom>()
+            .kept
+            .retain(|t| !which(&format!("{CUSTOM}{}", t.name)));
+    }
+}
+
+/// Renames a layout; what the outputs show of it stays.
+pub fn rename(from: &str, to: &str, cx: &mut App) -> Result<(), StorageError> {
+    let Some(mut layout) = custom(cx).iter().find(|t| t.name == from).cloned() else {
+        return Ok(());
+    };
+    layout.name = to.to_string();
+    templates::save(&folder(), &layout)?;
+    templates::remove(&folder(), from)?;
+    for kept in &mut cx.default_global::<Custom>().kept {
+        if kept.name == from {
+            kept.name = to.to_string();
+        }
+    }
+    load(cx);
+    Ok(())
 }
 
 /// Every layout: Lucerna's, then the operator's.
@@ -37,17 +83,35 @@ pub fn all(cx: &App) -> Vec<Layout> {
         .collect()
 }
 
-/// The layout with this id; the slides layout if it is gone.
+/// Every layout as the outputs show it.
+pub fn all_shown(cx: &App) -> Vec<Layout> {
+    all(cx).into_iter().map(|l| find(&l.id, cx)).collect()
+}
+
+/// The layout with this id, as the outputs show it; the slides layout if it
+/// is gone.
 pub fn find(id: &str, cx: &App) -> Layout {
     id.strip_prefix(CUSTOM)
-        .and_then(|name| custom(cx).iter().find(|t| t.name == name))
+        .and_then(|name| {
+            let mut found = kept(cx).iter().chain(custom(cx));
+            found.find(|t| t.name == name)
+        })
         .map(|t| Layout::custom(&t.name, &t.slide))
         .unwrap_or_else(|| lucerna_core::layout(id))
 }
 
-/// Keeps a layout under its name.
+/// Saves a layout under its name. Outputs show it as it was until
+/// [`show_latest`].
 pub fn save(layout: &Template, cx: &mut App) -> Result<(), StorageError> {
     templates::save(&folder(), layout)?;
+    let old = custom(cx).iter().find(|t| t.name == layout.name).cloned();
+    let kept = &mut cx.default_global::<Custom>().kept;
+    if let Some(old) = old
+        && !kept.iter().any(|t| t.name == old.name)
+    {
+        kept.push(old);
+    }
+    kept.retain(|t| t != layout);
     load(cx);
     Ok(())
 }
@@ -55,6 +119,9 @@ pub fn save(layout: &Template, cx: &mut App) -> Result<(), StorageError> {
 /// Deletes a layout. Outputs that used it show the slides.
 pub fn remove(name: &str, cx: &mut App) -> Result<(), StorageError> {
     templates::remove(&folder(), name)?;
+    cx.default_global::<Custom>()
+        .kept
+        .retain(|t| t.name != name);
     load(cx);
     Ok(())
 }

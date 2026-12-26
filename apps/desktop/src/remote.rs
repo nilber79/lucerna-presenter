@@ -161,7 +161,7 @@ impl Remote {
                 .and_then(|s| s.playlist)
                 .map(|p| format!("{}, {} of {}", p.name, p.position, p.count)),
             lists: self.lists(cx),
-            stage_layouts: crate::layouts::all(cx),
+            stage_layouts: crate::layouts::all_shown(cx),
             stage_timers: self
                 .timers
                 .read(cx)
