@@ -100,6 +100,9 @@ pub enum Command {
     /// Clear every layer: the background and the slide go off the outputs
     /// and black ends. The position is kept, so the next slide shows again.
     ClearAll,
+    /// Clear everything but the live slide and its own background: what was
+    /// there before it.
+    ClearAround,
 }
 
 /// A change that [`Engine::apply`] made.
@@ -690,6 +693,20 @@ fn step(state: &mut LiveSnapshot, command: Command) -> Result<Vec<Event>, Engine
         } else {
             Vec::new()
         }),
+        Command::ClearAround => {
+            let mut events = Vec::new();
+            let own = state
+                .current_slide()
+                .is_some_and(|s| s.background.is_some());
+            if !own && state.background.take().is_some() {
+                events.push(Event::BackgroundChanged);
+            }
+            if !state.overlays.is_empty() {
+                state.overlays.clear();
+                events.push(Event::OverlaysChanged);
+            }
+            Ok(events)
+        }
         Command::ClearAll => {
             let mut events = Vec::new();
             if state.background.take().is_some() {
@@ -1493,6 +1510,24 @@ mod layer_tests {
         edited.items[0].slides[0].background = Some(MediaRef::looping("a.mp4").with_trim(-6));
         engine.apply(Command::Update(edited)).unwrap();
         assert_eq!(engine.snapshot().background.as_ref().unwrap().trim_db, -6);
+    }
+
+    #[test]
+    fn clearing_around_a_slide_leaves_what_is_its_own() {
+        let mut engine = engine();
+        engine.apply(Command::GoLive(None)).unwrap();
+        engine.apply(Command::ClearAround).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+        assert!(engine.snapshot().shows_slide());
+        // A slide without a background: the one from before goes.
+        let mut edited = (*engine.snapshot().presentation.clone().unwrap()).clone();
+        edited.items[0].slides[0].background = None;
+        engine.apply(Command::Update(edited)).unwrap();
+        engine.apply(Command::GoTo(Cursor::new(0, 0))).unwrap();
+        assert_eq!(background(&engine).as_deref(), Some("a.mp4"));
+        engine.apply(Command::ClearAround).unwrap();
+        assert_eq!(background(&engine), None);
+        assert!(engine.snapshot().shows_slide());
     }
 
     #[test]

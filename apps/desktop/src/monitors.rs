@@ -586,10 +586,7 @@ impl OperatorWindow {
 
     fn side_tabs(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.ui.side_tab;
-        // The words matter more than the icons when there is little room,
-        // and with even less the words are in tooltips.
-        let room = self.dock_width(crate::docks::Dock::PresentRight, cx);
-        let (icons, words) = (!(400.0..560.0).contains(&room), room >= 400.0);
+        // Only the open one says its name, so the bar can be narrow.
         let mut tabs = tab_row();
         for (which, picture, name) in [
             (SideTab::Timers, "timer", "Timers"),
@@ -601,12 +598,16 @@ impl OperatorWindow {
             tabs = tabs.child(
                 tab(
                     format!("side-{name}"),
-                    icons.then_some(picture),
-                    if words { name } else { "" },
+                    Some(picture),
+                    if chosen == which { name } else { "" },
                     chosen == which,
                 )
-                .when(!words, |d| {
-                    d.tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                .map(|d| {
+                    if chosen == which {
+                        d.flex_grow(2.5)
+                    } else {
+                        d.tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                    }
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.ui.side_tab = which;
@@ -885,8 +886,11 @@ fn clear_button(
     let enabled = on || id == "black";
     div()
         .id(id)
-        .size(px(38.0))
-        .flex_none()
+        // They give way in a narrow dock.
+        .h(px(38.0))
+        .flex_1()
+        .min_w(px(22.0))
+        .max_w(px(38.0))
         .flex()
         .items_center()
         .justify_center()

@@ -1,6 +1,7 @@
 //! The interface's icons: Lucide (ISC license, see
 //! `assets/icons/LICENSE.txt`), built into the app and drawn in the text
-//! color.
+//! color. A few of the toolbar's (fill, corners, guides and so on) are
+//! Lucerna's own, drawn in the same style.
 
 use std::borrow::Cow;
 
@@ -31,6 +32,8 @@ icons! {
     "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"
     "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
     "trash-2" "triangle-alert" "tv" "type" "underline" "undo-2" "ungroup" "upload" "variable"
+    "corners" "fill" "format-clear" "guides" "indent-less" "indent-more" "letter-outline"
+    "letter-shadow" "line-spacing" "text-larger" "text-smaller"
     "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap" "zoom-in" "zoom-out"
 }
 

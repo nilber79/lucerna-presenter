@@ -9,6 +9,7 @@ use std::fmt;
 
 use crate::design::{Fill, Picture, PictureFit, Shape, TextBox};
 use crate::layout::{BoxContent, Condition};
+use crate::sequence::Step;
 use crate::song::Song;
 use crate::template::{Slot, main_text};
 
@@ -393,8 +394,8 @@ impl MediaRef {
 /// What happens by itself when a slide goes on screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cue {
-    /// An action (by id) to run.
-    pub action: Option<u32>,
+    /// What is done, in order, such as another layout for an output.
+    pub steps: Vec<Step>,
     /// Go to the next slide after this many milliseconds.
     pub next_after_ms: Option<u32>,
     /// A sound file to play.

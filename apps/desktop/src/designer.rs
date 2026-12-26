@@ -4,17 +4,17 @@
 //! templates and stage layouts all use it.
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, Render, SharedString, Stateful,
-    Window, div, prelude::*, px, size,
+    Context, Div, ElementId, Render, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 use lucerna_core::{
     AtEnd, BoxContent, Color, Condition, Cursor, Element, ElementKind, Entrance, EntranceKind,
-    Fill, HAlign, ListKind, MediaRef, Picture, PictureFit, REFERENCE, Rect, RunFormat, Scroll,
-    Shape, ShapeKind, Slide, Slot, Test, TextBox, TextPick, TextStyle, VAlign, WORDS,
+    Fill, MediaRef, Picture, PictureFit, REFERENCE, Rect, Scroll, ShapeKind, Slide, Slot, Test,
+    TextBox, TextPick, TextStyle, WORDS,
 };
 
 use crate::{
     document::Bench,
+    guides::{FULL, RULER},
     icons::icon,
     media_library::MediaDrag,
     operator::OperatorWindow,
@@ -22,8 +22,9 @@ use crate::{
     run_list::TemplateDrag,
     scrollbar::Scrolls,
     slide,
-    slide_editor::{Align, HexTarget, align, space_evenly, zoom_crop},
+    slide_editor::{HexTarget, zoom_crop},
     theme,
+    toolbar::RIBBON,
     ui::{Choice, Field, choice, detail, heading, icon_button, switch},
 };
 
@@ -31,50 +32,6 @@ use crate::{
 pub(crate) const PANEL: f32 = 290.0;
 /// Height of a slide in the strip.
 const STRIP: f32 = 60.0;
-
-/// Colors offered everywhere, from grays to brights, eight in a row.
-const COLORS: [(u8, u8, u8); 40] = [
-    (0xff, 0xff, 0xff),
-    (0xe0, 0xe4, 0xea),
-    (0xb4, 0xbc, 0xc8),
-    (0x8a, 0x94, 0xa3),
-    (0x5e, 0x68, 0x78),
-    (0x38, 0x40, 0x4c),
-    (0x1a, 0x1f, 0x27),
-    (0x00, 0x00, 0x00),
-    (0xff, 0x5a, 0x5a),
-    (0xff, 0x9f, 0x43),
-    (0xff, 0xd6, 0x4a),
-    (0x6d, 0xd4, 0x7e),
-    (0x4e, 0xcd, 0xc4),
-    (0x5a, 0xa9, 0xff),
-    (0x9b, 0x8c, 0xff),
-    (0xf2, 0x7e, 0xc4),
-    (0xd6, 0x30, 0x31),
-    (0xf5, 0xa6, 0x23),
-    (0xe1, 0xb1, 0x2c),
-    (0x2e, 0x8b, 0x57),
-    (0x15, 0x8f, 0x8a),
-    (0x1f, 0x5f, 0xa8),
-    (0x5b, 0x4b, 0xc4),
-    (0xb8, 0x3b, 0x8a),
-    (0x8b, 0x1e, 0x2d),
-    (0x9c, 0x52, 0x10),
-    (0x7a, 0x62, 0x12),
-    (0x1b, 0x5e, 0x3a),
-    (0x0d, 0x56, 0x5a),
-    (0x12, 0x3c, 0x70),
-    (0x35, 0x2a, 0x80),
-    (0x6d, 0x1f, 0x55),
-    (0x4a, 0x0f, 0x18),
-    (0x54, 0x2b, 0x07),
-    (0x40, 0x33, 0x08),
-    (0x0e, 0x33, 0x1f),
-    (0x07, 0x2f, 0x33),
-    (0x07, 0x16, 0x29),
-    (0x1b, 0x15, 0x46),
-    (0x3a, 0x0f, 0x2d),
-];
 
 /// Two-color blends to start from.
 type Rgb = (u8, u8, u8);
@@ -87,11 +44,6 @@ const BLENDS: [(Rgb, Rgb); 8] = [
     ((0x4e, 0xcd, 0xc4), (0x12, 0x3c, 0x70)),
     ((0xf2, 0x7e, 0xc4), (0x35, 0x2a, 0x80)),
     ((0xff, 0xff, 0xff), (0xb4, 0xbc, 0xc8)),
-];
-
-/// Text sizes offered, for a slide 1080 tall.
-const SIZES: [u32; 16] = [
-    24, 32, 40, 48, 56, 64, 72, 80, 96, 110, 128, 150, 180, 220, 260, 320,
 ];
 
 /// A slide of the strip being dragged to a new place.
@@ -123,15 +75,15 @@ impl Render for Ghost {
     }
 }
 
-fn rgb((r, g, b): (u8, u8, u8)) -> Color {
+pub(crate) fn rgb((r, g, b): (u8, u8, u8)) -> Color {
     Color::rgb(r, g, b)
 }
 
-fn pct(value: f32) -> String {
+pub(crate) fn pct(value: f32) -> String {
     format!("{:.0}%", value * 100.0)
 }
 
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("\u{2318}{name}")
     } else {
@@ -212,20 +164,6 @@ pub(crate) fn placeholder_name(name: &str) -> &str {
     }
 }
 
-/// How big a button of the toolbar is: small enough that all of them fit in
-/// one row on a laptop.
-const TOOL: f32 = 30.0;
-
-fn tool(
-    id: impl Into<SharedString>,
-    name: &'static str,
-    tip: impl Into<SharedString>,
-    on: bool,
-    enabled: bool,
-) -> Stateful<Div> {
-    icon_button(id, name, tip, on, enabled).size(px(TOOL))
-}
-
 const ENTRANCES: [EntranceKind; 6] = [
     EntranceKind::Fade,
     EntranceKind::Rise,
@@ -247,7 +185,7 @@ fn entrance_name(kind: EntranceKind) -> &'static str {
 }
 
 /// A line of the panel: what it is, then its control.
-fn line(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
+pub(crate) fn line(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     div()
         .flex()
         .items_center()
@@ -289,58 +227,6 @@ fn part() -> Div {
         .border_color(theme::line())
 }
 
-/// A [`tool`] that opens a menu, which its arrow says.
-fn menu_tool(
-    id: &'static str,
-    name: &'static str,
-    tip: &'static str,
-    (on, open): (bool, bool),
-    enabled: bool,
-) -> Stateful<Div> {
-    // The menu says it all once it is open.
-    tool(id, name, if open { "" } else { tip }, on, enabled)
-        .w(px(TOOL + 12.0))
-        .gap(px(2.0))
-        .child(icon(
-            "chevron-down",
-            11.0,
-            if enabled {
-                theme::mist()
-            } else {
-                theme::slate()
-            },
-        ))
-}
-
-/// A line between groups of tools.
-fn divider() -> Div {
-    div()
-        .w(px(1.0))
-        .h(px(26.0))
-        .mx_1()
-        .flex_none()
-        .bg(theme::line_strong())
-}
-
-/// A tool that adds something: an icon over its name.
-fn add_tool(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_col()
-        .flex_none()
-        .items_center()
-        .gap(px(2.0))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(px(11.0))
-        .hover(|s| s.bg(theme::line()))
-        .child(icon(icon_name, 18.0, theme::soft_white()))
-        .child(label)
-}
-
 impl OperatorWindow {
     /// Whether a layout or overlay is being designed, whose boxes can show
     /// timers, the clock and so on.
@@ -377,9 +263,14 @@ impl OperatorWindow {
         } else {
             self.dock_width(crate::docks::Dock::PrepareLeft, cx)
         };
-        let room_w = f32::from(self.viewport.width) - left - PANEL - 64.0;
         // The top bar, header, toolbar, strip and status line.
-        let taken = 52.0 + 52.0 + 54.0 + 30.0 + if one { 0.0 } else { STRIP + 48.0 };
+        let rulers = if self.settings.read(cx).get().hide_rulers {
+            0.0
+        } else {
+            RULER
+        };
+        let taken = 52.0 + 52.0 + RIBBON + 30.0 + rulers + if one { 0.0 } else { STRIP + 48.0 };
+        let room_w = f32::from(self.viewport.width) - left - PANEL - rulers - 64.0;
         let room_h = f32::from(self.viewport.height) - taken - 40.0;
         let fitting = slide::fit(size(px(room_w.max(240.0)), px(room_h.max(135.0))));
         let zoom = self.ui.design_zoom.unwrap_or(1.0);
@@ -403,49 +294,51 @@ impl OperatorWindow {
                             .flex()
                             .flex_col()
                             .child(
-                                div()
-                                    .id("design-room")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .bg(theme::midnight_navy())
-                                    .overflow_scroll()
-                                    .track_scroll(&self.ui.design_scroll)
-                                    .child(
-                                        div()
-                                            .relative()
-                                            .flex_none()
-                                            .w(around.width)
-                                            .h(around.height)
-                                            .on_scroll(cx.listener(
-                                                |this, e: &gpui::ScrollEvent, _, cx| {
-                                                    if let Some(by) =
-                                                        crate::slide_views::wheel_zoom(e, cx)
-                                                    {
-                                                        cx.stop_propagation();
-                                                        this.zoom_design(Some(by), cx);
-                                                    }
-                                                },
-                                            ))
-                                            .child(
-                                                div()
-                                                    .absolute()
-                                                    .left(at.x)
-                                                    .top(at.y)
-                                                    .child(self.design_canvas(&slide, canvas, cx)),
-                                            )
-                                            // What the screens show ends here,
-                                            // whatever the colors are.
-                                            .child(
-                                                div()
-                                                    .absolute()
-                                                    .left(at.x - px(1.0))
-                                                    .top(at.y - px(1.0))
-                                                    .w(canvas.width + px(2.0))
-                                                    .h(canvas.height + px(2.0))
-                                                    .border_1()
-                                                    .border_color(theme::mist()),
-                                            ),
-                                    ),
+                                self.with_rulers(
+                                    div()
+                                        .id("design-room")
+                                        .flex_1()
+                                        .min_w_0()
+                                        .min_h_0()
+                                        .bg(theme::midnight_navy())
+                                        .overflow_scroll()
+                                        .track_scroll(&self.ui.design_scroll)
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .flex_none()
+                                                .w(around.width)
+                                                .h(around.height)
+                                                .on_scroll(cx.listener(
+                                                    |this, e: &gpui::ScrollEvent, _, cx| {
+                                                        if let Some(by) =
+                                                            crate::slide_views::wheel_zoom(e, cx)
+                                                        {
+                                                            cx.stop_propagation();
+                                                            this.zoom_design(Some(by), cx);
+                                                        }
+                                                    },
+                                                ))
+                                                .child(
+                                                    div().absolute().left(at.x).top(at.y).child(
+                                                        self.design_canvas(&slide, canvas, cx),
+                                                    ),
+                                                )
+                                                // What the screens show ends here,
+                                                // whatever the colors are.
+                                                .child(
+                                                    div()
+                                                        .absolute()
+                                                        .left(at.x - px(1.0))
+                                                        .top(at.y - px(1.0))
+                                                        .w(canvas.width + px(2.0))
+                                                        .h(canvas.height + px(2.0))
+                                                        .border_1()
+                                                        .border_color(theme::mist()),
+                                                ),
+                                        ),
+                                    cx,
+                                ),
                             )
                             .children((!one).then(|| self.filmstrip(design.cursor, cx))),
                     )
@@ -502,7 +395,7 @@ impl OperatorWindow {
     }
 
     /// Makes the slide small enough to see everything that is beside it too.
-    fn zoom_to_all(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn zoom_to_all(&mut self, cx: &mut Context<Self>) {
         let Some(slide) = self.design_slide(cx) else {
             return;
         };
@@ -537,745 +430,9 @@ impl OperatorWindow {
     }
 
     /// Makes the slide being designed `to` times as large as fits.
-    fn zoom_design_to(&mut self, to: f32, cx: &mut Context<Self>) {
+    pub(crate) fn zoom_design_to(&mut self, to: f32, cx: &mut Context<Self>) {
         let was = self.ui.design_zoom.unwrap_or(1.0);
         self.set_design_zoom(was, to, cx);
-    }
-
-    // The toolbar.
-
-    fn ribbon(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
-        let design = self.design.as_ref().expect("open");
-        let selected = design.selected.and_then(|i| s.elements.get(i));
-        let text = selected.and_then(Element::text_box).cloned();
-        let has_text = text.is_some();
-        let look = text
-            .as_ref()
-            .map(|t| self.chosen_look(t, cx))
-            .unwrap_or_default();
-        let style = text.map(|t| t.style).unwrap_or_default();
-        let picked = self.picked(cx);
-        let some = !picked.is_empty();
-        let groups: Vec<_> = picked.iter().map(|i| s.elements[*i].group).collect();
-        let grouped =
-            groups.first().is_some_and(Option::is_some) && groups.iter().all(|g| *g == groups[0]);
-        let flag = |id: &'static str,
-                    icon_name: &'static str,
-                    tip: String,
-                    on: bool,
-                    run: fn(&mut Self, &mut Context<Self>),
-                    cx: &mut Context<Self>| {
-            tool(id, icon_name, tip, on && has_text, has_text).when(has_text, |d| {
-                d.on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
-            })
-        };
-        let bold = flag(
-            "text-bold",
-            "bold",
-            format!("Bold ({})", key("B")),
-            look.bold,
-            Self::toggle_bold,
-            cx,
-        );
-        let italic = flag(
-            "text-italic",
-            "italic",
-            format!("Italic ({})", key("I")),
-            look.italic,
-            Self::toggle_italic,
-            cx,
-        );
-        let underline = flag(
-            "text-underline",
-            "underline",
-            format!("Underline ({})", key("U")),
-            look.underline,
-            Self::toggle_underline,
-            cx,
-        );
-        let open = |id: &str| self.ui.menu.as_deref() == Some(id);
-        let mut across = div().flex();
-        for (at, name, tip) in [
-            (HAlign::Left, "align-left", "Align left"),
-            (HAlign::Center, "align-center", "Center"),
-            (HAlign::Right, "align-right", "Align right"),
-        ] {
-            across = across.child(
-                tool(format!("text-{name}"), name, tip, style.align == at, true).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit_text(cx, |t| t.style.align = at)),
-                ),
-            );
-        }
-        let mut up_down = div().flex();
-        for (at, name, tip) in [
-            (VAlign::Top, "align-start-horizontal", "Top of its box"),
-            (
-                VAlign::Middle,
-                "align-center-horizontal",
-                "Middle of its box",
-            ),
-            (VAlign::Bottom, "align-end-horizontal", "Bottom of its box"),
-        ] {
-            up_down = up_down.child(
-                tool(format!("text-{name}"), name, tip, style.valign == at, true).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit_text(cx, |t| t.style.valign = at)),
-                ),
-            );
-        }
-        let text_align = div()
-            .p_1()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(across)
-            .child(up_down)
-            .into_any_element();
-        let lists = [
-            (ListKind::None, "No list"),
-            (ListKind::Bullets, "Bullets"),
-            (ListKind::Numbers, "Numbers"),
-        ]
-        .into_iter()
-        .map(|(kind, name)| {
-            choice(name, move |this: &mut Self, _, cx| {
-                this.edit_text(cx, |t| t.style.list = kind)
-            })
-        })
-        .collect();
-        let arrange = self.arrange_menu(picked.len(), grouped, cx);
-        let turns = [
-            ("Right 90\u{00b0}", Some(90.0)),
-            ("Left 90\u{00b0}", Some(-90.0)),
-            ("Right 15\u{00b0}", Some(15.0)),
-            ("Left 15\u{00b0}", Some(-15.0)),
-            ("Upright", None),
-        ]
-        .into_iter()
-        .map(|(name, by)| choice(name, move |this: &mut Self, _, cx| this.turn_picked(by, cx)))
-        .collect();
-        let live_picture = picked.iter().any(|i| {
-            let source = s.elements[*i].source.as_ref();
-            source.is_some_and(BoxContent::is_picture)
-        });
-        let zoom = self.ui.design_zoom;
-        let zooms = std::iter::once(choice("Fit", |this: &mut Self, _, cx| {
-            this.zoom_design(None, cx)
-        }))
-        .chain(std::iter::once(choice(
-            "Fit with everything beside the slide",
-            |this: &mut Self, _, cx| this.zoom_to_all(cx),
-        )))
-        .chain([0.5_f32, 0.75, 1.5, 2.0, 3.0, 4.0].map(|to| {
-            choice(
-                format!("{:.0}%", to * 100.0),
-                move |this: &mut Self, _, cx| this.zoom_design_to(to, cx),
-            )
-        }))
-        .collect();
-        let shapes = [
-            (ShapeKind::Rectangle, "Rectangle"),
-            (ShapeKind::RoundedRectangle, "Rounded rectangle"),
-            (ShapeKind::Ellipse, "Ellipse"),
-            (ShapeKind::Line, "Line"),
-        ]
-        .into_iter()
-        .map(|(kind, name)| choice(name, move |this: &mut Self, _, cx| this.add_shape(kind, cx)))
-        .collect();
-        div()
-            .flex()
-            .flex_none()
-            .min_h(px(54.0))
-            .flex_wrap()
-            .items_center()
-            .gap(px(2.0))
-            .px_3()
-            .py_1()
-            .bg(theme::deep_navy())
-            .border_b_1()
-            .border_color(theme::line())
-            // Tools don't take the keyboard from words being typed.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(
-                tool(
-                    "undo",
-                    "undo-2",
-                    format!("Undo ({})", key("Z")),
-                    false,
-                    !design.undo.is_empty(),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
-            )
-            .child(
-                tool(
-                    "redo",
-                    "redo-2",
-                    format!("Redo ({})", key("Y")),
-                    false,
-                    !design.redo.is_empty(),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
-            )
-            .child(divider())
-            .child(add_tool("add-text", "type", "Text").on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.commit_typing(cx);
-                    this.add_element(
-                        ElementKind::Text(TextBox::plain("New words")),
-                        Rect {
-                            x: 0.2,
-                            y: 0.4,
-                            width: 0.6,
-                            height: 0.2,
-                        },
-                        cx,
-                    );
-                    if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
-                        this.edit_words(at, None, window, cx);
-                    }
-                },
-            )))
-            .child(self.menu_under(
-                "pictures",
-                add_tool("add-picture", "image", "Picture"),
-                vec![
-                    choice("Picture file\u{2026}", |this: &mut Self, _, cx| {
-                        this.add_picture(cx)
-                    }),
-                    choice("QR code", |this: &mut Self, window, cx| {
-                        this.add_qr_code(window, cx)
-                    }),
-                ],
-                cx,
-            ))
-            .child(self.menu_under(
-                "shapes",
-                add_tool("add-shape", "square", "Shape"),
-                shapes,
-                cx,
-            ))
-            .child(divider())
-            .child(self.font_menu(&look, has_text, cx))
-            .child(self.size_menu(&look, has_text, cx))
-            .child(bold)
-            .child(italic)
-            .child(underline)
-            .child(self.color_button(
-                "words-color",
-                HexTarget::Words,
-                has_text.then_some(look.color),
-                Some("Text color"),
-                cx,
-            ))
-            .child(divider())
-            .child(self.drop_under(
-                "text-align",
-                menu_tool(
-                    "text-align-button",
-                    match style.align {
-                        HAlign::Left => "align-left",
-                        HAlign::Center => "align-center",
-                        HAlign::Right => "align-right",
-                    },
-                    "Align text in its box",
-                    (false, open("text-align")),
-                    has_text,
-                ),
-                has_text,
-                text_align,
-                cx,
-            ))
-            .child(self.menu_under(
-                "text-list",
-                menu_tool(
-                    "text-list-button",
-                    "list",
-                    "Bullets or numbers. Tab makes a sub-bullet, Ctrl+Enter a new line without one",
-                    (has_text && style.list != ListKind::None, open("text-list")),
-                    has_text,
-                ),
-                lists,
-                cx,
-            ))
-            .child(divider())
-            .child(self.drop_under(
-                "arrange",
-                menu_tool(
-                    "arrange-button",
-                    "layers",
-                    "Arrange: align, distribute, order and group",
-                    (false, open("arrange")),
-                    some,
-                ),
-                some,
-                arrange,
-                cx,
-            ))
-            .child(self.menu_under(
-                "rotate",
-                menu_tool(
-                    "rotate-button",
-                    "rotate-cw",
-                    if live_picture {
-                        "A box with the live screen in it can't be rotated"
-                    } else {
-                        "Rotate"
-                    },
-                    (false, open("rotate")),
-                    some && !live_picture,
-                ),
-                if some && !live_picture {
-                    turns
-                } else {
-                    Vec::new()
-                },
-                cx,
-            ))
-            .child(div().flex_1())
-            .child(divider())
-            .child(
-                tool(
-                    "zoom-out",
-                    "zoom-out",
-                    "Zoom out (Ctrl and the wheel)",
-                    false,
-                    true,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.zoom_design(Some(1.0 / crate::slide_views::ZOOM_STEP), cx)
-                })),
-            )
-            .child(self.dropdown(
-                "design-zoom",
-                zoom.map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
-                90.0,
-                zooms,
-                cx,
-            ))
-            .child(
-                tool(
-                    "zoom-in",
-                    "zoom-in",
-                    "Zoom in (Ctrl and the wheel)",
-                    false,
-                    true,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.zoom_design(Some(crate::slide_views::ZOOM_STEP), cx)
-                })),
-            )
-    }
-
-    /// Everything that places the `count` selected things: to the slide or
-    /// each other, in front of or behind, and as a group.
-    fn arrange_menu(&self, count: usize, grouped: bool, cx: &mut Context<Self>) -> AnyElement {
-        let mut edges = div().flex();
-        for (how, name, tip) in [
-            (Align::Left, "align-start-vertical", "Left edges"),
-            (Align::Center, "align-center-vertical", "Centers"),
-            (Align::Right, "align-end-vertical", "Right edges"),
-            (Align::Top, "align-start-horizontal", "Top edges"),
-            (Align::Middle, "align-center-horizontal", "Middles"),
-            (Align::Bottom, "align-end-horizontal", "Bottom edges"),
-        ] {
-            edges = edges.child(
-                tool(format!("arrange-{name}"), name, tip, false, true).on_click(
-                    cx.listener(move |this, _, _, cx| this.arrange(cx, |rects| align(rects, how))),
-                ),
-            );
-        }
-        let mut spread = div().flex();
-        for (across, name, tip) in [
-            (true, "align-horizontal-space-around", "Horizontally"),
-            (false, "align-vertical-space-around", "Vertically"),
-        ] {
-            let can = count >= 3;
-            let tip = if can {
-                tip
-            } else {
-                "Select three or more things first (Shift+click)"
-            };
-            spread = spread.child(tool(format!("arrange-{name}"), name, tip, false, can).when(
-                can,
-                |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.arrange(cx, |rects| space_evenly(rects, across))
-                    }))
-                },
-            ));
-        }
-        let order = div()
-            .flex()
-            .child(
-                tool("to-front", "bring-to-front", "Bring to front", false, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, true, cx))),
-            )
-            .child(
-                tool("to-back", "send-to-back", "Send to back", false, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx))),
-            );
-        let group = if grouped {
-            tool("ungroup", "ungroup", "Ungroup", true, true)
-                .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
-        } else {
-            let can = count >= 2;
-            tool(
-                "group",
-                "group",
-                if can {
-                    "Group"
-                } else {
-                    "Select two or more things first (Shift+click)"
-                },
-                false,
-                can,
-            )
-            .when(can, |d| {
-                d.on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
-            })
-        };
-        let part =
-            |name: &'static str, tools: Div| div().child(detail(name)).child(tools.mt(px(2.0)));
-        div()
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(part(
-                if count > 1 {
-                    "Align to each other"
-                } else {
-                    "Align to the slide"
-                },
-                edges,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .gap_4()
-                    .child(part("Distribute", spread))
-                    .child(part("Order", order))
-                    .child(part("Group", div().flex().child(group))),
-            )
-            .into_any_element()
-    }
-
-    /// A button that opens a list under it.
-    fn menu_under(
-        &self,
-        id: &'static str,
-        button: Stateful<Div>,
-        choices: Vec<Choice>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut list = div()
-            .id(ElementId::Name(format!("list-{id}").into()))
-            .min_w(px(150.0))
-            .max_h(px(360.0))
-            .scrolls_over(format!("list-{id}"));
-        let usable = !choices.is_empty();
-        for (n, (label, pick)) in choices.into_iter().enumerate() {
-            list = list.child(
-                div()
-                    .id(n)
-                    .px_2()
-                    .py(px(6.0))
-                    .rounded_sm()
-                    .text_size(px(13.0))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::line()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ui.menu = None;
-                        pick(this, window, cx);
-                        cx.notify();
-                    }))
-                    .child(label),
-            );
-        }
-        self.drop_under(id, button, usable, list.into_any_element(), cx)
-    }
-
-    /// A button that opens `content` under it.
-    fn drop_under(
-        &self,
-        id: &'static str,
-        button: Stateful<Div>,
-        usable: bool,
-        content: AnyElement,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let open = usable && self.ui.menu.as_deref() == Some(id);
-        let button = button.when(usable, |d| {
-            d.on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_menu(id, cx);
-            }))
-        });
-        let mut holder = div().relative().flex().flex_col().flex_none().child(button);
-        if open {
-            holder = holder.child(crate::ui::under(
-                div()
-                    .mt_1()
-                    .p_1()
-                    .rounded_md()
-                    .bg(theme::raised())
-                    .border_1()
-                    .border_color(theme::line_strong())
-                    .shadow_lg()
-                    .occlude()
-                    .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                        // The color's code is typed in a box
-                        // inside; a click there isn't outside.
-                        this.close_menu(cx)
-                    }))
-                    .child(content),
-            ));
-        }
-        holder
-    }
-
-    fn font_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
-        const APP_FONT: &str = "Inter";
-        let shown = look.font.clone().unwrap_or_else(|| APP_FONT.into());
-        if !usable {
-            return div().w(px(104.0)).opacity(0.4).child(self.dropdown(
-                "no-font",
-                "Font",
-                104.0,
-                Vec::new(),
-                cx,
-            ));
-        }
-        let choices = std::iter::once(APP_FONT.to_string())
-            .chain(self.font_names.iter().filter(|n| *n != APP_FONT).cloned())
-            .map(|name| {
-                let font = (name != APP_FONT).then(|| name.clone());
-                choice(name, move |this: &mut Self, _, cx| {
-                    let (whole, part) = (font.clone(), font.clone());
-                    this.format_words(
-                        cx,
-                        move |s| s.font = whole.clone(),
-                        move |f, _| f.font = part.clone(),
-                    );
-                })
-            })
-            .collect();
-        div()
-            .mr_1()
-            .child(self.dropdown("font", shown, 104.0, choices, cx))
-    }
-
-    fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
-        if !usable {
-            return div()
-                .opacity(0.4)
-                .child(self.dropdown("no-size", "", 76.0, Vec::new(), cx));
-        }
-        let choices = SIZES
-            .into_iter()
-            .map(|size| {
-                choice(size.to_string(), move |this: &mut Self, _, cx| {
-                    this.set_text_size(size as f32, cx)
-                })
-            })
-            .collect();
-        div().mr_1().child(self.dropdown(
-            "text-size",
-            format!("{:.0}", look.size * 1080.0),
-            76.0,
-            choices,
-            cx,
-        ))
-    }
-
-    pub(crate) fn set_text_size(&mut self, size: f32, cx: &mut Context<Self>) {
-        let size = (size / 1080.0).clamp(0.008, 1.0);
-        self.format_words(cx, |s| s.size = size, |f, _| f.size = Some(size));
-    }
-
-    fn look_now(&self, cx: &gpui::App) -> Option<TextStyle> {
-        let at = self.design.as_ref()?.selected?;
-        let slide = self.typed_slide(cx)?;
-        Some(self.chosen_look(slide.elements.get(at)?.text_box()?, cx))
-    }
-
-    pub(crate) fn toggle_bold(&mut self, cx: &mut Context<Self>) {
-        let on = !self.look_now(cx).unwrap_or_default().bold;
-        self.format_words(cx, |s| s.bold = on, |f, _| f.bold = Some(on));
-    }
-
-    pub(crate) fn toggle_italic(&mut self, cx: &mut Context<Self>) {
-        let on = !self.look_now(cx).unwrap_or_default().italic;
-        self.format_words(cx, |s| s.italic = on, |f, _| f.italic = Some(on));
-    }
-
-    pub(crate) fn toggle_underline(&mut self, cx: &mut Context<Self>) {
-        let on = !self.look_now(cx).unwrap_or_default().underline;
-        self.format_words(cx, |s| s.underline = on, |f, _| f.underline = Some(on));
-    }
-
-    fn add_shape(&mut self, kind: ShapeKind, cx: &mut Context<Self>) {
-        self.commit_typing(cx);
-        let (bounds, color) = if kind == ShapeKind::Line {
-            (
-                Rect {
-                    x: 0.3,
-                    y: 0.49,
-                    width: 0.4,
-                    height: 0.02,
-                },
-                Color::WHITE,
-            )
-        } else {
-            (
-                Rect {
-                    x: 0.3,
-                    y: 0.3,
-                    width: 0.4,
-                    height: 0.4,
-                },
-                Color::rgb(0x1f, 0x5f, 0xa8),
-            )
-        };
-        self.add_element(ElementKind::Shape(Shape::filled(kind, color)), bounds, cx);
-    }
-
-    /// A button showing a color, with the colors to choose from under it.
-    fn color_button(
-        &self,
-        id: &'static str,
-        target: HexTarget,
-        current: Option<Color>,
-        tip: Option<&'static str>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let usable = tip.is_none() || current.is_some();
-        let shown = current.unwrap_or(Color {
-            a: 0,
-            ..Color::BLACK
-        });
-        let button = if let Some(tip) = tip {
-            div()
-                .id(id)
-                .size(px(TOOL))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(1.0))
-                .rounded_md()
-                .when(self.ui.menu.as_deref() != Some(id), |d| {
-                    d.tooltip(move |_, cx| tooltip_view(tip.into(), cx))
-                })
-                .when(usable, |d| {
-                    d.cursor_pointer().hover(|s| s.bg(theme::line()))
-                })
-                .child(
-                    div()
-                        .text_size(px(14.0))
-                        .line_height(px(15.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .when(!usable, |d| d.text_color(theme::slate()))
-                        .child("A"),
-                )
-                .child(
-                    div()
-                        .w(px(18.0))
-                        .h(px(4.0))
-                        .rounded_sm()
-                        .bg(slide::hsla(shown)),
-                )
-        } else {
-            div()
-                .id(id)
-                .h(px(30.0))
-                .w(px(120.0))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme::line_strong())
-                .bg(theme::raised())
-                .cursor_pointer()
-                .hover(|s| s.border_color(theme::mist()))
-                .text_size(px(12.0))
-                .child(
-                    div()
-                        .size(px(16.0))
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(theme::mist())
-                        .bg(slide::hsla(shown)),
-                )
-                .child(match current {
-                    Some(c) => c.to_hex(),
-                    None => "None".into(),
-                })
-        };
-        let mut grid = div().w(px(232.0)).p_1().flex().flex_wrap().gap(px(4.0));
-        for (n, color) in COLORS.into_iter().map(rgb).enumerate() {
-            let on = current == Some(color);
-            grid = grid.child(
-                div()
-                    .id(n)
-                    .size(px(24.0))
-                    .rounded_sm()
-                    .border_2()
-                    .border_color(if on {
-                        theme::preview_blue()
-                    } else {
-                        theme::line_strong()
-                    })
-                    .bg(slide::hsla(color))
-                    .cursor_pointer()
-                    .hover(|s| s.border_color(theme::soft_white()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.ui.menu = None;
-                        this.apply_color(target, Some(color), cx);
-                    })),
-            );
-        }
-        let none = matches!(
-            target,
-            HexTarget::Slide
-                | HexTarget::ShapeInside
-                | HexTarget::ShapeEdge
-                | HexTarget::BoxFill
-                | HexTarget::BoxBorder
-                | HexTarget::Outline
-        );
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(grid)
-            .child(
-                div()
-                    .px_1()
-                    .pb_1()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(12.0))
-                    .child(div().text_color(theme::mist()).child("Code"))
-                    .child(self.boxed_field(
-                        Field::ColorCode(target),
-                        &current.map(Color::to_hex).unwrap_or_default(),
-                        "#ffffff",
-                        cx,
-                    ))
-                    .child(div().flex_1())
-                    .children(none.then(|| {
-                        crate::ui::pill(format!("{id}-none"), "No color", current.is_none())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ui.menu = None;
-                                this.apply_color(target, None, cx);
-                            }))
-                    })),
-            )
-            .into_any_element();
-        self.drop_under(id, button, usable, content, cx)
     }
 
     // The strip of slides.
@@ -1478,7 +635,7 @@ impl OperatorWindow {
             }))
     }
 
-    /// What the operator can do now, and the snapping switch.
+    /// What the operator can do now.
     fn status_line(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
         let design = self.design.as_ref().expect("open");
         let one = design.selected.and_then(|i| s.elements.get(i));
@@ -1498,12 +655,11 @@ impl OperatorWindow {
                 }
                 Some(_) => {
                     "Drag to move it, a corner to resize it, or the round knob to rotate it. Arrow keys \
-                     move it a little."
+                     move it one pixel, with Shift ten."
                 }
                 None => "Click something on the slide to change it. Click in a text box to type.",
             }
         };
-        let snapping = !self.no_snapping;
         div()
             .h(px(30.0))
             .flex_none()
@@ -1515,42 +671,6 @@ impl OperatorWindow {
             .border_t_1()
             .border_color(theme::line())
             .child(detail(hint).flex_1().min_w_0().truncate())
-            .child(
-                div()
-                    .id("snapping")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .tooltip(|_, cx| {
-                        tooltip_view(
-                            "Things stick to the slide's middle and edges and to each other while \
-                             you drag. Hold Alt to do the opposite for one drag."
-                                .into(),
-                            cx,
-                        )
-                    })
-                    .text_size(px(12.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.no_snapping = !this.no_snapping;
-                        cx.notify();
-                    }))
-                    .child(icon(
-                        "magnet",
-                        14.0,
-                        if snapping {
-                            theme::warm_gold()
-                        } else {
-                            theme::slate()
-                        },
-                    ))
-                    .child(if snapping {
-                        "Snapping on"
-                    } else {
-                        "Snapping off"
-                    }),
-            )
     }
 
     // The panel.
@@ -1901,49 +1021,80 @@ impl OperatorWindow {
         panel = self.condition_settings(panel, e, cx);
         panel = match &e.kind {
             ElementKind::Text(text) if !e.source.as_ref().is_some_and(BoxContent::is_picture) => {
-                self.text_settings(panel, text, e.slot.is_none() && e.source.is_none(), cx)
+                let own = e.slot.is_none() && e.source.is_none();
+                self.text_settings(panel, text, own, e.bounds.width, cx)
             }
             ElementKind::Text(_) => panel,
             ElementKind::Picture(p) => self.picture_settings(panel, p, cx),
-            ElementKind::Shape(shape) => self.shape_settings(panel, shape, cx),
+            // Its colors, lines and corners are in the toolbar.
+            ElementKind::Shape(_) => panel,
         };
         if !layout {
             panel = panel.child(self.entrance_settings(e, cx));
         }
         let b = e.bounds;
         let turns = !e.source.as_ref().is_some_and(BoxContent::is_picture);
+        let percent = self.settings.read(cx).get().places_in_percent;
         let place = |label: &'static str,
                      id: &'static str,
-                     value: f32,
+                     (value, full): (f32, f32),
                      which: fn(&mut Rect, f32),
                      cx: &mut Context<Self>| {
+            let (whole, shown) = if percent {
+                (100.0, percent_of(value))
+            } else {
+                (full, format!("{:.0} px", value * full))
+            };
             line(
                 label,
-                self.stepper(
-                    id,
-                    (value * 100.0, 1.0),
-                    percent_of(value),
-                    cx,
-                    move |this, to, cx| {
-                        this.edit_selected(cx, |e| which(&mut e.bounds, to / 100.0))
-                    },
-                ),
+                self.stepper(id, (value * whole, 1.0), shown, cx, move |this, to, cx| {
+                    this.edit_selected(cx, |e| which(&mut e.bounds, to / whole))
+                }),
             )
         };
+        let (wide, high) = FULL;
+        let measures = [("Pixels", false), ("Percent", true)]
+            .into_iter()
+            .map(|(name, percent)| {
+                choice(name, move |this: &mut Self, _, cx| {
+                    this.settings
+                        .update(cx, |s, cx| s.update(|s| s.places_in_percent = percent, cx));
+                    cx.notify();
+                })
+            })
+            .collect();
         panel
-            .child(place("Left", "place-left", b.x, |b, to| b.x = to, cx))
-            .child(place("Top", "place-top", b.y, |b, to| b.y = to, cx))
+            .child(info_line(
+                "Position and size",
+                "Counted on a slide 1920 pixels wide and 1080 high, whatever the size of the \
+                 screen. The arrow keys move things one pixel, with Shift ten.",
+                self.dropdown(
+                    "places-in",
+                    if percent { "Percent" } else { "Pixels" },
+                    96.0,
+                    measures,
+                    cx,
+                ),
+            ))
+            .child(place(
+                "Left",
+                "place-left",
+                (b.x, wide),
+                |b, to| b.x = to,
+                cx,
+            ))
+            .child(place("Top", "place-top", (b.y, high), |b, to| b.y = to, cx))
             .child(place(
                 "Width",
                 "place-width",
-                b.width,
+                (b.width, wide),
                 |b, to| b.width = to.max(0.01),
                 cx,
             ))
             .child(place(
                 "Height",
                 "place-height",
-                b.height,
+                (b.height, high),
                 |b, to| b.height = to.max(0.01),
                 cx,
             ))
@@ -2283,7 +1434,7 @@ impl OperatorWindow {
     }
 
     /// Where the tabs in a text box go.
-    fn tab_settings(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
+    fn tab_settings(&self, style: &TextStyle, room: f32, cx: &mut Context<Self>) -> Div {
         const MOST: usize = 8;
         let by_hand = !style.tabs.is_empty();
         let choices = vec![
@@ -2333,13 +1484,13 @@ impl OperatorWindow {
                     .gap_1()
                     .child(self.stepper(
                         format!("tab-stop-{n}"),
-                        (stop * 100.0, 1.0),
-                        percent_of(stop),
+                        (stop * room, 5.0),
+                        format!("{:.0} px", stop * room),
                         cx,
                         move |this, to, cx| {
                             this.edit_text(cx, |t| {
                                 if let Some(stop) = t.style.tabs.get_mut(n) {
-                                    *stop = unit(to);
+                                    *stop = (to / room).clamp(0.0, 1.0);
                                 }
                             })
                         },
@@ -2382,10 +1533,12 @@ impl OperatorWindow {
         panel: Div,
         text: &TextBox,
         own_words: bool,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         let st = &text.style;
-        let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
+        // How wide the words' room in the box is, in pixels.
+        let room = (width * FULL.0 - st.padding * 2.0 * FULL.1).max(1.0);
         let names = self.variable_names(cx);
         let insert = names
             .into_iter()
@@ -2406,101 +1559,6 @@ impl OperatorWindow {
         });
         panel
             .children(insert_line)
-            .child(line(
-                "Background",
-                self.color_button("box-fill", HexTarget::BoxFill, st.fill, None, cx),
-            ))
-            .children(st.fill.map(|fill| {
-                line(
-                    "Background opacity",
-                    self.stepper(
-                        "box-opacity",
-                        (f32::from(fill.a) / 2.55, 1.0),
-                        pct(f32::from(fill.a) / 255.0),
-                        cx,
-                        |this, to, cx| {
-                            this.edit_text(cx, |t| {
-                                if let Some(c) = &mut t.style.fill {
-                                    c.a = (unit(to) * 255.0).round() as u8;
-                                }
-                            })
-                        },
-                    ),
-                )
-            }))
-            .child(line(
-                "Border",
-                self.color_button("box-border", HexTarget::BoxBorder, st.border, None, cx),
-            ))
-            .children(st.border.map(|_| {
-                line(
-                    "Border width",
-                    self.stepper(
-                        "box-border-width",
-                        (st.border_width * 100.0, 0.1),
-                        format!("{:.1}", st.border_width * 100.0),
-                        cx,
-                        |this, to, cx| {
-                            this.edit_text(cx, |t| {
-                                t.style.border_width = (to / 100.0).clamp(0.001, 0.2)
-                            })
-                        },
-                    ),
-                )
-            }))
-            .children(st.panel().map(|_| {
-                line(
-                    "Round corners",
-                    self.stepper(
-                        "box-corners",
-                        (st.corner_radius * 100.0, 1.0),
-                        format!("{:.0}", st.corner_radius * 100.0),
-                        cx,
-                        |this, to, cx| {
-                            this.edit_text(cx, |t| {
-                                t.style.corner_radius = (to / 100.0).clamp(0.0, 0.5)
-                            })
-                        },
-                    ),
-                )
-            }))
-            .child(line(
-                "Padding",
-                self.stepper(
-                    "box-padding",
-                    (st.padding * 100.0, 1.0),
-                    format!("{:.0}", st.padding * 100.0),
-                    cx,
-                    |this, to, cx| {
-                        this.edit_text(cx, |t| t.style.padding = (to / 100.0).clamp(0.0, 0.3))
-                    },
-                ),
-            ))
-            .child(line(
-                "Text outline",
-                self.color_button("text-outline", HexTarget::Outline, st.outline, None, cx),
-            ))
-            .children(st.outline.map(|_| {
-                line(
-                    "Outline width",
-                    self.stepper(
-                        "outline-width",
-                        (st.outline_width * 100.0, 1.0),
-                        format!("{:.0}", st.outline_width * 100.0),
-                        cx,
-                        |this, to, cx| {
-                            this.edit_text(cx, |t| {
-                                t.style.outline_width = (to / 100.0).clamp(0.01, 0.2)
-                            })
-                        },
-                    ),
-                )
-            }))
-            .child(
-                switch("text-shadow", "Shadow", st.shadow).on_click(cx.listener(
-                    |this, _, _, cx| this.edit_text(cx, |t| t.style.shadow = !t.style.shadow),
-                )),
-            )
             .child(
                 switch("text-shrink", "Shrink text to fit", st.shrink_to_fit).on_click(
                     cx.listener(|this, _, _, cx| {
@@ -2554,43 +1612,12 @@ impl OperatorWindow {
                     ),
                 )
             }))
-            .child(self.tab_settings(st, cx))
-            .child(line(
-                "Line spacing",
-                self.stepper(
-                    "line-spacing",
-                    (st.line_spacing, 0.05),
-                    format!("{:.2}", st.line_spacing),
-                    cx,
-                    |this, to, cx| {
-                        this.edit_text(cx, |t| t.style.line_spacing = to.clamp(0.6, 3.0))
-                    },
-                ),
-            ))
-            .children(formatted.then(|| {
-                crate::ui::push_button("text-plain", None, "Clear formatting", false)
-                    .tooltip(|_, cx| {
-                        tooltip_view(
-                            "Some words here have a font, size or color of their own. This \
-                             gives them the look of the rest of the box. Undo brings it back."
-                                .into(),
-                            cx,
-                        )
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.edit_text(cx, |t| {
-                            for run in &mut t.runs {
-                                run.format = RunFormat::default();
-                            }
-                            t.tidy();
-                        })
-                    }))
-            }))
+            .child(self.tab_settings(st, room, cx))
     }
 
     fn picture_settings(&self, panel: Div, p: &Picture, cx: &mut Context<Self>) -> Div {
         if let Some(text) = lucerna_core::qr_text(&p.path) {
-            return self.qr_settings(panel, p, text, cx);
+            return self.qr_settings(panel, text, cx);
         }
         let zoom = 1.0 / p.crop.width.max(0.01);
         let path = p.path.clone();
@@ -2603,28 +1630,6 @@ impl OperatorWindow {
                     128.0,
                     fit_choices(|this, fit, cx| this.edit_picture(cx, |p| p.fit = fit)),
                     cx,
-                ),
-            ))
-            .child(line(
-                "Opacity",
-                self.stepper(
-                    "picture-opacity",
-                    (p.opacity * 100.0, 1.0),
-                    pct(p.opacity),
-                    cx,
-                    |this, to, cx| this.edit_picture(cx, |p| p.opacity = unit(to)),
-                ),
-            ))
-            .child(line(
-                "Round corners",
-                self.stepper(
-                    "picture-corners",
-                    (p.corner_radius * 100.0, 1.0),
-                    format!("{:.0}", p.corner_radius * 100.0),
-                    cx,
-                    |this, to, cx| {
-                        this.edit_picture(cx, |p| p.corner_radius = (to / 100.0).clamp(0.0, 0.5))
-                    },
                 ),
             ))
             .child(line(
@@ -2652,106 +1657,32 @@ impl OperatorWindow {
             )
     }
 
-    fn qr_settings(&self, panel: Div, p: &Picture, text: &str, cx: &mut Context<Self>) -> Div {
-        panel
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(detail("Opens"))
-                            .child(crate::present::info(
-                                "qr-about",
-                                "A web address, or any text. Phones that scan the code open it. \
+    fn qr_settings(&self, panel: Div, text: &str, cx: &mut Context<Self>) -> Div {
+        panel.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(detail("Opens"))
+                        .child(crate::present::info(
+                            "qr-about",
+                            "A web address, or any text. Phones that scan the code open it. \
                                  Try it with your phone before the event: a code needs about a \
                                  fifth of the screen to scan from far back.",
-                            )),
-                    )
-                    .child(div().flex().child(self.field(
-                        Field::QrText,
-                        text,
-                        "https://example.com",
-                        cx,
-                    ))),
-            )
-            .child(line(
-                "Opacity",
-                self.stepper(
-                    "picture-opacity",
-                    (p.opacity * 100.0, 1.0),
-                    pct(p.opacity),
-                    cx,
-                    |this, to, cx| this.edit_picture(cx, |p| p.opacity = unit(to)),
-                ),
-            ))
-            .child(line(
-                "Round corners",
-                self.stepper(
-                    "picture-corners",
-                    (p.corner_radius * 100.0, 1.0),
-                    format!("{:.0}", p.corner_radius * 100.0),
-                    cx,
-                    |this, to, cx| {
-                        this.edit_picture(cx, |p| p.corner_radius = (to / 100.0).clamp(0.0, 0.5))
-                    },
-                ),
-            ))
-    }
-
-    fn shape_settings(&self, panel: Div, s: &Shape, cx: &mut Context<Self>) -> Div {
-        let is_line = s.kind == ShapeKind::Line;
-        panel
-            .children((!is_line).then(|| {
-                line(
-                    "Inside",
-                    self.color_button("shape-inside", HexTarget::ShapeInside, s.fill, None, cx),
+                        )),
                 )
-            }))
-            .child(line(
-                if is_line { "Color" } else { "Edge" },
-                self.color_button("shape-edge", HexTarget::ShapeEdge, s.border, None, cx),
-            ))
-            .child(line(
-                if is_line { "Thickness" } else { "Edge width" },
-                self.stepper(
-                    "shape-width",
-                    (s.border_width * 100.0, 0.1),
-                    format!("{:.1}", s.border_width * 100.0),
+                .child(div().flex().child(self.field(
+                    Field::QrText,
+                    text,
+                    "https://example.com",
                     cx,
-                    |this, to, cx| {
-                        this.edit_shape(cx, |s| s.border_width = (to / 100.0).clamp(0.001, 0.2))
-                    },
-                ),
-            ))
-            .children((s.kind == ShapeKind::RoundedRectangle).then(|| {
-                line(
-                    "Round corners",
-                    self.stepper(
-                        "shape-corners",
-                        (s.corner_radius * 100.0, 1.0),
-                        format!("{:.0}", s.corner_radius * 100.0),
-                        cx,
-                        |this, to, cx| {
-                            this.edit_shape(cx, |s| s.corner_radius = (to / 100.0).clamp(0.0, 0.5))
-                        },
-                    ),
-                )
-            }))
-            .child(line(
-                "Opacity",
-                self.stepper(
-                    "shape-opacity",
-                    (s.opacity * 100.0, 1.0),
-                    pct(s.opacity),
-                    cx,
-                    |this, to, cx| this.edit_shape(cx, |s| s.opacity = unit(to)),
-                ),
-            ))
+                ))),
+        )
     }
 
     /// What is behind everything: a color or blend, and a video or picture.
@@ -2807,7 +1738,7 @@ impl OperatorWindow {
         panel = panel
             .child(line(
                 "Color",
-                self.color_button("slide-color", HexTarget::Slide, color, None, cx),
+                self.color_button("slide-color", HexTarget::Slide, color, cx),
             ))
             .child(line("Blend", div()))
             .child(blends);
@@ -2815,11 +1746,11 @@ impl OperatorWindow {
             panel = panel
                 .child(line(
                     "From",
-                    self.color_button("blend-from", HexTarget::BlendFrom, Some(from), None, cx),
+                    self.color_button("blend-from", HexTarget::BlendFrom, Some(from), cx),
                 ))
                 .child(line(
                     "To",
-                    self.color_button("blend-to", HexTarget::BlendTo, Some(to), None, cx),
+                    self.color_button("blend-to", HexTarget::BlendTo, Some(to), cx),
                 ))
                 .child(line(
                     "Direction",
@@ -3112,30 +2043,10 @@ impl OperatorWindow {
 
     /// What happens by itself when the slide goes on screen.
     fn slide_start(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
-        let list = self.sequences.read(cx).list();
-        let action = match s.cue.action {
-            None => "None".to_string(),
-            Some(id) => list
-                .iter()
-                .find(|a| a.id == id)
-                .map_or("A deleted action".into(), |a| a.name.clone()),
-        };
-        let mut actions = vec![choice("None", |this: &mut Self, _, cx| {
-            this.design_edit(cx, |s, _| s.cue.action = None)
-        })];
-        actions.extend(list.iter().map(|a| {
-            let id = a.id;
-            choice(a.name.clone(), move |this: &mut Self, _, cx| {
-                this.design_edit(cx, |s, _| s.cue.action = Some(id))
-            })
-        }));
         let sound = s.cue.audio.clone();
         part()
             .child(heading("When this slide starts"))
-            .child(line(
-                "Run action",
-                self.dropdown("slide-action", action, 148.0, actions, cx),
-            ))
+            .child(self.slide_steps(crate::actions_screen::Home::Designed, &s.cue.steps, cx))
             .child(line(
                 "Next slide after",
                 div()
@@ -3350,7 +2261,7 @@ fn percent_of(value: f32) -> String {
 }
 
 /// A percentage as a part of 1.
-fn unit(percent: f32) -> f32 {
+pub(crate) fn unit(percent: f32) -> f32 {
     (percent / 100.0).clamp(0.0, 1.0)
 }
 

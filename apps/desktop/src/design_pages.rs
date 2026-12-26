@@ -857,6 +857,8 @@ impl OperatorWindow {
                             for output in used.filter(|o| o.layout == old_id) {
                                 output.layout = new_id.clone();
                             }
+                            s.renamed_layouts.retain(|(from, _)| *from != old_id);
+                            s.renamed_layouts.push((old_id.clone(), new_id.clone()));
                             let steps = s.events.iter_mut().flat_map(|e| &mut e.steps);
                             for step in steps {
                                 if step.kind == "set_layout" && step.text == old_id {

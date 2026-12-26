@@ -76,6 +76,9 @@ pub struct Settings {
     pub sequences: Vec<SequenceSetting>,
     /// What Lucerna does by itself on a day and at a time.
     pub events: Vec<EventSetting>,
+    /// Layouts that got another name: the old id and the new one. Slides in
+    /// files that aren't open may still say the old one.
+    pub renamed_layouts: Vec<(String, String)>,
     /// How Bible passages are shown.
     pub scripture: ScriptureSetting,
     /// The displays the operator named.
@@ -104,9 +107,17 @@ pub struct Settings {
     /// Designs shown over the slides or the stage; each is a file in the
     /// library with the same name.
     pub overlays: Vec<OverlaySetting>,
+    /// The designer's guides: whether each goes down the slide rather than
+    /// across it, and where, as a share of the slide.
+    pub guides: Vec<(bool, f32)>,
+    /// The designer shows no rulers and guides.
+    pub hide_rulers: bool,
+    /// Places and sizes in the designer are in percent, not pixels.
+    pub places_in_percent: bool,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
+    #[serde(rename = "present_side_width")]
     pub present_right_width: f32,
     /// The width of Prepare's left dock, in pixels. Its name in the file is
     /// new because the screen is: an old width would crowd the slide.
@@ -276,7 +287,7 @@ pub struct LookOutput {
 /// One step of a sequence. `kind` names it ("show_slide", "next",
 /// "wait" and so on; the app's `sequences.rs` lists them all). `a`, `b` and `text` hold what it needs (item and slide, seconds, timer
 /// id, on or off as 1 or 0, a folder).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepSetting {
     /// What the step does.
     pub kind: String,
@@ -712,6 +723,10 @@ impl Default for Settings {
             timers: Vec::new(),
             sequences: Vec::new(),
             events: Vec::new(),
+            renamed_layouts: Vec::new(),
+            guides: Vec::new(),
+            hide_rulers: false,
+            places_in_percent: false,
             scripture: ScriptureSetting::default(),
             variables: Vec::new(),
             song_fields: Vec::new(),
@@ -726,7 +741,7 @@ impl Default for Settings {
             displays: Vec::new(),
             looks: Vec::new(),
             present_left_width: 260.0,
-            present_right_width: 400.0,
+            present_right_width: 320.0,
             prepare_left_width: 320.0,
             present_view: "grid".into(),
             present_zoom: 1.0,

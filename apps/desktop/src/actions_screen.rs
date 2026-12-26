@@ -2,7 +2,7 @@
 //! or by themselves at a time or when something ends.
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
-use lucerna_core::{ALL_TVS, Sequence, Step, Trigger, may_run_alone};
+use lucerna_core::{ALL_TVS, Cursor, Sequence, Step, Trigger, may_run_alone};
 
 use crate::{
     arrange::Arranged,
@@ -12,6 +12,7 @@ use crate::{
     operator::OperatorWindow,
     run_list::Ghost,
     scrollbar::Scrolls,
+    sequences::{to_step, to_step_setting},
     theme,
     ui::{Choice, Field, choice, detail, heading, icon_button, push_button, switch},
 };
@@ -200,6 +201,37 @@ pub(crate) enum Home {
     Action(u32),
     /// A calendar event, by id.
     Event(u32),
+    /// A slide of the open run of show.
+    Slide(Cursor),
+    /// The slide in the designer.
+    Designed,
+}
+
+/// "Clear everything", for a slide: it stays up itself.
+const ELSE: &str = "Clear everything else";
+
+/// The list of steps to add to a slide, as the menu that is open.
+pub(crate) const ADD_STEP: &str = "slide-step-add";
+
+/// Whether there is anything to choose for a step.
+fn has_controls(step: &Step) -> bool {
+    !matches!(
+        step,
+        Step::Next
+            | Step::Previous
+            | Step::ClearSlide
+            | Step::ClearBackground
+            | Step::ClearAll
+            | Step::StartLoop(_)
+            | Step::StopLoop
+            | Step::PauseBackground
+            | Step::PauseMusic
+            | Step::NextSong
+            | Step::StopMusic
+            | Step::HideMessages
+            | Step::HideOverlays
+            | Step::WaitForGo
+    )
 }
 
 /// What a calendar event can do: anything that starts something.
@@ -310,6 +342,12 @@ impl OperatorWindow {
         )
     }
 
+    /// The name of a step's layout, also when it was renamed since.
+    fn layout_name(&self, id: &str, cx: &Context<Self>) -> String {
+        let renamed = &self.settings.read(cx).get().renamed_layouts;
+        crate::layouts::find(&crate::layouts::current_id(id, renamed, cx), cx).name
+    }
+
     /// What a step does, in words.
     pub(crate) fn step_label(&self, step: &Step, cx: &Context<Self>) -> String {
         let name = self.name_of(step, cx).unwrap_or_default();
@@ -359,10 +397,9 @@ impl OperatorWindow {
             Step::HideOverlays => "Take overlays off".into(),
             Step::OutputOn(_, true) => format!("Turn {name} on"),
             Step::OutputOn(_, false) => format!("Turn {name} off"),
-            Step::SetLayout(_, layout) => format!(
-                "Give {name} the layout {}",
-                crate::layouts::find(layout, cx).name
-            ),
+            Step::SetLayout(_, layout) => {
+                format!("Give {name} the layout {}", self.layout_name(layout, cx))
+            }
             Step::UseLook(_) => format!("Change to the look {name}"),
             Step::SendCommand(_) => format!("Send {name}"),
             Step::TvOn(_, true) => format!("Turn {name} on"),
@@ -377,33 +414,210 @@ impl OperatorWindow {
     }
 
     fn set_step(&mut self, home: Home, index: usize, step: Step, cx: &mut Context<Self>) {
-        let id = match home {
-            Home::Action(id) => id,
-            Home::Event(id) => {
-                self.change_event(
-                    id,
-                    |e| {
-                        if let Some(at) = e.steps.get_mut(index) {
-                            *at = crate::sequences::to_step_setting(&step);
-                        }
-                    },
-                    cx,
-                );
-                return;
-            }
-        };
-        self.sequences.update(cx, |s, cx| {
-            s.edit(
+        self.change_step(home, index, |at| *at = step, cx);
+    }
+
+    fn change_step(
+        &mut self,
+        home: Home,
+        index: usize,
+        change: impl FnOnce(&mut Step),
+        cx: &mut Context<Self>,
+    ) {
+        self.change_steps(
+            home,
+            |steps| {
+                if let Some(step) = steps.get_mut(index) {
+                    change(step);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Changes the steps of an action, an event or a slide.
+    fn change_steps(
+        &mut self,
+        home: Home,
+        change: impl FnOnce(&mut Vec<Step>),
+        cx: &mut Context<Self>,
+    ) {
+        match home {
+            Home::Action(id) => self
+                .sequences
+                .update(cx, |s, cx| s.edit(id, |q| change(&mut q.steps), cx)),
+            Home::Event(id) => self.change_event(
                 id,
-                |q| {
-                    if let Some(at) = q.steps.get_mut(index) {
-                        *at = step;
-                    }
+                |e| {
+                    let mut steps = e.steps.iter().filter_map(to_step).collect();
+                    change(&mut steps);
+                    e.steps = steps.iter().map(to_step_setting).collect();
                 },
                 cx,
-            )
-        });
+            ),
+            Home::Slide(cursor) => {
+                self.change_show_slide(cursor, cx, |s| change(&mut s.cue.steps));
+            }
+            Home::Designed => self.design_edit(cx, |s, _| change(&mut s.cue.steps)),
+        }
         cx.notify();
+    }
+
+    /// What a slide does when it comes on: its steps, each with what it
+    /// acts on, and a list to add more from.
+    pub(crate) fn slide_steps(&self, home: Home, steps: &[Step], cx: &mut Context<Self>) -> Div {
+        let mut all = div().flex().flex_col().gap_1().min_w_0();
+        for (index, step) in steps.iter().enumerate() {
+            let label = match step {
+                Step::ClearAll => ELSE.into(),
+                step => self.step_label(step, cx),
+            };
+            let controls = self.step_controls(home, index, step, cx);
+            let plain = !has_controls(step);
+            all = all.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme::line_strong())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icon(step_icon(step), 15.0, theme::warm_gold()))
+                            .child(div().flex_1().min_w_0().child(label))
+                            .child(
+                                icon_button(
+                                    format!("slide-step-remove-{index}"),
+                                    "x",
+                                    "Remove this",
+                                    false,
+                                    true,
+                                )
+                                .size(px(24.0))
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.change_steps(
+                                            home,
+                                            |steps| {
+                                                if index < steps.len() {
+                                                    steps.remove(index);
+                                                }
+                                            },
+                                            cx,
+                                        )
+                                    },
+                                )),
+                            ),
+                    )
+                    .children((!plain).then_some(controls)),
+            );
+        }
+        let open = self.ui.menu.as_deref() == Some(ADD_STEP);
+        all = all.child(
+            div()
+                .id("slide-step-add")
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(30.0))
+                .px_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::line()))
+                .when(!open, |d| {
+                    d.tooltip(|_, cx| {
+                        crate::present::tooltip_view(
+                            "Done from the top each time the slide comes on".into(),
+                            cx,
+                        )
+                    })
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.ui.menu = (!open).then(|| ADD_STEP.to_string());
+                    cx.notify();
+                }))
+                .child(icon("plus", 15.0, theme::mist()))
+                .child(div().flex_1().child(if steps.is_empty() {
+                    "Add a step"
+                } else {
+                    "Add another step"
+                }))
+                .child(icon("chevron-down", 14.0, theme::mist())),
+        );
+        if !open {
+            return all;
+        }
+        let mut list = div()
+            .id("slide-step-list")
+            .max_h(px(230.0))
+            .scrolls_over("slide-step-list")
+            .p_1()
+            .rounded_sm()
+            .bg(theme::deep_navy());
+        for (group, offers) in self.slide_offers(cx) {
+            list = list.child(heading(group).px_2().pt_2().pb_1());
+            for (n, (name, step)) in offers.into_iter().enumerate() {
+                list = list.child(
+                    crate::ui::menu_row(format!("slide-offer-{group}-{n}"), step_icon(&step), name)
+                        .py(px(4.0))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.ui.menu = None;
+                            let step = this.with_first_choice(step.clone(), cx);
+                            this.change_steps(home, |steps| steps.push(step), cx);
+                        })),
+                );
+            }
+        }
+        all.child(list)
+    }
+
+    /// The steps a slide can do by itself, in groups: what gets the screens
+    /// ready for it first.
+    fn slide_offers(&self, cx: &Context<Self>) -> Vec<(&'static str, Vec<(String, Step)>)> {
+        let mut groups: Vec<(&'static str, Vec<(String, Step)>)> = Vec::new();
+        let actions: Vec<_> = self
+            .sequences
+            .read(cx)
+            .list()
+            .iter()
+            .map(|a| (a.name.clone(), Step::RunAction(a.id)))
+            .collect();
+        for (group, offers) in catalog() {
+            let offers = offers
+                .into_iter()
+                // Its own slide stays up, and nobody is asked to go on.
+                .filter(|o| {
+                    !matches!(
+                        o.step,
+                        Step::ClearSlide | Step::ClearAll | Step::WaitForGo | Step::RunAction(_)
+                    )
+                })
+                .map(|o| (o.name.to_string(), o.step))
+                .collect();
+            groups.push((group, offers));
+        }
+        // The screens come first, with clearing what was there before.
+        if let Some(at) = groups.iter().position(|(name, _)| *name == "Screens") {
+            let mut screens = groups.remove(at);
+            let layout = |(_, step): &(String, Step)| matches!(step, Step::SetLayout(..));
+            if let Some(at) = screens.1.iter().position(layout) {
+                let offer = screens.1.remove(at);
+                screens.1.insert(0, offer);
+            }
+            screens.1.insert(0, (ELSE.into(), Step::ClearAll));
+            groups.insert(0, screens);
+        }
+        if !actions.is_empty() {
+            groups.insert(1.min(groups.len()), ("Your actions", actions));
+        }
+        groups
     }
 
     /// What a step can act on: the choices for its drop-down list.
@@ -608,7 +822,7 @@ impl OperatorWindow {
                 _ => self.name_of(step, cx).unwrap_or_else(|| "(choose)".into()),
             };
             controls =
-                controls.child(self.dropdown(format!("step-{index}"), shown, 140.0, choices, cx));
+                controls.child(self.dropdown(format!("step-{index}"), shown, 126.0, choices, cx));
         }
         let toggled = match step {
             Step::Black(on) => Some((*on, Step::Black(!on))),
@@ -656,11 +870,11 @@ impl OperatorWindow {
                         })
                     })
                     .collect();
-                let shown = crate::layouts::find(layout, cx).name;
+                let shown = self.layout_name(layout, cx);
                 controls.child(self.dropdown(
                     format!("step-layout-{index}"),
                     shown,
-                    170.0,
+                    150.0,
                     choices,
                     cx,
                 ))
@@ -710,16 +924,10 @@ impl OperatorWindow {
                 ))
             }
             Step::ShowPassage(reference) => {
-                let Home::Action(id) = home else {
-                    return controls;
-                };
-                controls.child(self.field(Field::StepText(id, index), reference, "John 3:16", cx))
+                controls.child(self.field(Field::StepText(home, index), reference, "John 3:16", cx))
             }
             Step::SetVariable(_, value) => {
-                let Home::Action(id) = home else {
-                    return controls;
-                };
-                controls.child(self.field(Field::StepText(id, index), value, "Value", cx))
+                controls.child(self.field(Field::StepText(home, index), value, "Value", cx))
             }
             Step::PlayBackground(_) | Step::PlaySound(_) => {
                 let sound = matches!(step, Step::PlaySound(_));
@@ -945,7 +1153,18 @@ impl OperatorWindow {
             Step::TvInput(0, hdmi) => Step::TvInput(settings.tvs.first().map_or(0, |t| t.id), hdmi),
             Step::UseLook(0) => Step::UseLook(settings.looks.first().map_or(0, |l| l.id)),
             Step::OutputOn(0, on) => Step::OutputOn(output(), on),
-            Step::SetLayout(0, layout) => Step::SetLayout(output(), layout),
+            // Most likely the stage: an output that has a layout already.
+            Step::SetLayout(0, layout) => {
+                let outputs = self.outputs.read(cx).list();
+                let stage = outputs
+                    .iter()
+                    .find(|o| o.layout != lucerna_core::DEFAULT_LAYOUT)
+                    .or(outputs.first());
+                match stage {
+                    Some(o) => Step::SetLayout(o.id, o.layout.clone()),
+                    None => Step::SetLayout(0, layout),
+                }
+            }
             other => other,
         }
     }
@@ -1328,20 +1547,17 @@ impl OperatorWindow {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        if let Field::StepText(id, index) = field {
-            self.sequences.update(cx, |s, cx| {
-                s.edit(
-                    id,
-                    |q| {
-                        if let Some(Step::SetVariable(_, value) | Step::ShowPassage(value)) =
-                            q.steps.get_mut(index)
-                        {
-                            *value = text;
-                        }
-                    },
-                    cx,
-                )
-            });
+        if let Field::StepText(home, index) = field {
+            self.change_step(
+                home,
+                index,
+                |step| {
+                    if let Step::SetVariable(_, value) | Step::ShowPassage(value) = step {
+                        *value = text;
+                    }
+                },
+                cx,
+            );
         }
     }
 }

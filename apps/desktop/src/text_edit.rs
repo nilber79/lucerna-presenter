@@ -513,7 +513,7 @@ impl TextEditor {
     }
 
     /// Puts the selected lines one level deeper, or one less deep.
-    fn change_level(&mut self, deeper: bool, cx: &mut Context<Self>) {
+    pub(crate) fn change_level(&mut self, deeper: bool, cx: &mut Context<Self>) {
         let Range { mut start, mut end } = self.selected_range.clone();
         let mut line = self.level_at(end).0;
         let first = self.level_at(start).0;

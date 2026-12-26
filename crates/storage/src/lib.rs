@@ -18,6 +18,7 @@ mod paths;
 pub mod recovery;
 pub mod settings;
 pub mod shows;
+pub mod steps;
 pub mod templates;
 pub mod usage;
 mod write;

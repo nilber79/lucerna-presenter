@@ -13,7 +13,10 @@ use lucerna_core::{
     Slide, TextBox, TextStyle,
 };
 
-use crate::{document::Document, operator::OperatorWindow, slide, text_edit::EditorEvent, theme};
+use crate::{
+    document::Document, guides::FULL, operator::OperatorWindow, slide, text_edit::EditorEvent,
+    theme,
+};
 
 /// The key context while a slide is being designed.
 pub const CONTEXT: &str = "SlideDesign";
@@ -121,8 +124,8 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// A nudge: one step is half a percent of the slide; Shift moves five.
-const NUDGE: f32 = 0.005;
+/// A nudge, in pixels of a slide 1920 wide; Shift moves ten times as far.
+const NUDGE: f32 = 1.0;
 
 /// The smallest an element can be made, as a share of the slide.
 const SMALLEST: f32 = 0.01;
@@ -272,7 +275,7 @@ fn turn_to(to: (f32, f32), steps: bool, hold: bool) -> f32 {
 }
 
 /// The box around an element as it is seen, turned.
-fn reach(e: &Element) -> Rect {
+pub(crate) fn reach(e: &Element) -> Rect {
     e.bounds.turned(e.turn, slide::ASPECT)
 }
 
@@ -350,6 +353,16 @@ impl Design {
             editing_words: None,
             chosen: None,
         }
+    }
+
+    /// Where the slide was last drawn.
+    pub(crate) fn canvas_bounds(&self) -> Bounds<Pixels> {
+        *self.canvas.borrow()
+    }
+
+    /// The same, for what is painted after it.
+    pub(crate) fn canvas_cell(&self) -> Rc<RefCell<Bounds<Pixels>>> {
+        self.canvas.clone()
     }
 }
 
@@ -721,8 +734,8 @@ impl OperatorWindow {
     fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         self.edit_picked(cx, |e| {
             if !e.locked {
-                e.bounds.x += dx;
-                e.bounds.y += dy;
+                e.bounds.x += dx / FULL.0;
+                e.bounds.y += dy / FULL.1;
             }
         });
     }
@@ -904,6 +917,7 @@ impl OperatorWindow {
 
     fn drag_to(&mut self, position: Point<Pixels>, keys: gpui::Modifiers, cx: &mut Context<Self>) {
         let free = keys.alt;
+        let guides = self.guides(cx);
         let Some(slide) = self.design_slide(cx) else {
             return;
         };
@@ -924,13 +938,16 @@ impl OperatorWindow {
         let first_move = !drag.moved;
         drag.moved = true;
         let (mut fx, mut fy) = (dx / width, dy / height);
-        // Guides: the slide's edges and middle, and the edges and middles
-        // of everything that isn't moving.
+        // What it snaps to: the operator's guides, the slide's edges and
+        // middle, and the edges and middles of everything that isn't moving.
         let moving: Vec<usize> = std::iter::once(drag.element)
             .chain(drag.others.iter().map(|(i, _)| *i))
             .collect();
         let mut xs = vec![0.0, 0.5, 1.0];
         let mut ys = vec![0.0, 0.5, 1.0];
+        for (upright, at) in guides {
+            if upright { &mut xs } else { &mut ys }.push(at);
+        }
         for (i, e) in slide.elements.iter().enumerate() {
             if !moving.contains(&i) && !e.hidden {
                 xs.extend(edges_x(reach(e)));
@@ -1277,14 +1294,16 @@ impl OperatorWindow {
             .on_action(cx.listener(|this, _: &NudgeUp, _, cx| this.nudge(0.0, -NUDGE, cx)))
             .on_action(cx.listener(|this, _: &NudgeDown, _, cx| this.nudge(0.0, NUDGE, cx)))
             .on_action(
-                cx.listener(|this, _: &NudgeLeftFar, _, cx| this.nudge(-NUDGE * 5.0, 0.0, cx)),
+                cx.listener(|this, _: &NudgeLeftFar, _, cx| this.nudge(-NUDGE * 10.0, 0.0, cx)),
             )
             .on_action(
-                cx.listener(|this, _: &NudgeRightFar, _, cx| this.nudge(NUDGE * 5.0, 0.0, cx)),
+                cx.listener(|this, _: &NudgeRightFar, _, cx| this.nudge(NUDGE * 10.0, 0.0, cx)),
             )
-            .on_action(cx.listener(|this, _: &NudgeUpFar, _, cx| this.nudge(0.0, -NUDGE * 5.0, cx)))
             .on_action(
-                cx.listener(|this, _: &NudgeDownFar, _, cx| this.nudge(0.0, NUDGE * 5.0, cx)),
+                cx.listener(|this, _: &NudgeUpFar, _, cx| this.nudge(0.0, -NUDGE * 10.0, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &NudgeDownFar, _, cx| this.nudge(0.0, NUDGE * 10.0, cx)),
             )
             .on_action(cx.listener(|this, _: &DeleteElement, _, cx| this.delete_selected(cx)))
             .on_action(cx.listener(|this, _: &DuplicateElement, _, cx| this.duplicate_selected(cx)))
@@ -1432,7 +1451,8 @@ impl OperatorWindow {
                     cx.stop_propagation();
                 }),
             )
-            .child(tracker);
+            .child(tracker)
+            .children(self.guide_grips(canvas, cx));
         for (index, element) in s.elements.iter().enumerate() {
             if element.hidden {
                 continue;
@@ -1496,6 +1516,7 @@ impl OperatorWindow {
                 overlay = overlay.child(outline(e, canvas, theme::soft_gold()));
             }
         }
+        overlay = overlay.children(self.guide_lines(canvas, cx));
         for (upright, at) in &design.guides {
             let line = div().absolute().bg(theme::warm_gold());
             overlay = overlay.child(if *upright {
@@ -1865,7 +1886,7 @@ pub(crate) fn zoom_crop(p: &mut Picture, by: f32) {
 }
 
 /// any is within `reach`: (shift, the guide's position).
-fn snap_axis(edges: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
+pub(crate) fn snap_axis(edges: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
     let mut best: Option<(f32, f32)> = None;
     for edge in edges {
         for &t in targets {
@@ -1892,11 +1913,11 @@ fn moving_edges(spot: (f32, f32), bounds: Rect, turn: f32) -> (Option<f32>, Opti
 }
 
 /// Left, center and right of a box (or top, middle and bottom).
-fn edges_x(r: Rect) -> [f32; 3] {
+pub(crate) fn edges_x(r: Rect) -> [f32; 3] {
     [r.x, r.x + r.width / 2.0, r.x + r.width]
 }
 
-fn edges_y(r: Rect) -> [f32; 3] {
+pub(crate) fn edges_y(r: Rect) -> [f32; 3] {
     [r.y, r.y + r.height / 2.0, r.y + r.height]
 }
 

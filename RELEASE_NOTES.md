@@ -12,6 +12,11 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **New in 0.2.8**
 
+- Give a slide things to do when it comes on, without making an action first: right-click it in Present and choose Add a step. It can give an output another layout, clear everything else, start a timer and more, as many as you like.
+- The designer's toolbar has two rows with the usual formatting in groups: text, paragraph, box, arrange and view.
+- Rulers and guides in the designer: drag a guide out of the ruler at the top or left, and things snap to it.
+- Places and sizes in the designer are in pixels of a 1920 by 1080 slide. Percent is still there to choose. The arrow keys move things one pixel, with Shift ten.
+- The right side of Present is narrower: its tabs are icons, and only the open one shows its name.
 - Columns: press Tab between a date, a time and an event, and they line up by themselves. You can also set the tab stops by hand.
 - Lists with sub-bullets: Tab at the start of a line goes a level deeper, Shift+Tab goes back. Ctrl+Enter starts a new line without a bullet.
 - A text box on a slide, layout, template or overlay can show a variable, such as the speaker's name.

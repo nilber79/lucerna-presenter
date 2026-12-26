@@ -123,8 +123,8 @@ pub(crate) enum Field {
     /// A TV's name, and its address and codes.
     TvName(u32),
     TvText(u32, TvPart),
-    /// A step's words, by action and step.
-    StepText(u32, usize),
+    /// A step's words, by what the step belongs to and its place there.
+    StepText(crate::actions_screen::Home, usize),
     /// A calendar event's name, time and first day.
     EventName(u32),
     EventTime(u32),
@@ -196,6 +196,8 @@ pub(crate) struct UiState {
     pub(crate) add_kind: crate::run_list::AddKind,
     /// Where the slide lay in it when it was last drawn.
     pub(crate) design_place: std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>,
+    /// The designer's guide being dragged.
+    pub(crate) guide_drag: Option<crate::guides::GuideDrag>,
     pub(crate) strip_scroll: gpui::ScrollHandle,
     /// The Library screen's section and what is picked in it.
     pub section: Section,
@@ -368,7 +370,8 @@ pub(crate) fn under(list: impl IntoElement) -> Div {
                 .snap_to_window_with_margin(px(8.0))
                 .child(list),
         )
-        .with_priority(2),
+        // Over the right-click menus, which have drop-downs too.
+        .with_priority(4),
     )
 }
 
@@ -1114,7 +1117,7 @@ impl OperatorWindow {
     }
 
     /// Notes that `field` is on screen, for the Tab key.
-    fn on_screen(&self, field: &Field, value: &str) {
+    pub(crate) fn on_screen(&self, field: &Field, value: &str) {
         self.ui
             .fields
             .borrow_mut()

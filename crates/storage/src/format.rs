@@ -4,12 +4,16 @@
 use lucerna_core::{
     AtEnd, Credits, Cue, Fill, Item, ItemId, ItemKind, MediaRef, NamedArrangement, PartExtra,
     PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId, Song,
-    SongDetails, SongPart, Template,
+    SongDetails, SongPart, Step, Template,
 };
 use serde::{Deserialize, Serialize};
 
 pub use crate::elements::{ElementData, FillData, RectData, RunData};
-use crate::migrate::CURRENT_VERSION;
+use crate::{
+    migrate::CURRENT_VERSION,
+    settings::StepSetting,
+    steps::{to_step, to_step_setting},
+};
 
 /// A whole `.lucerna` file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -53,9 +57,12 @@ pub enum RowData {
 /// What happens when a slide goes on screen, as stored (version 3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CueData {
-    /// An action to run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// An action to run, as older versions wrote it. Only read.
+    #[serde(default, skip_serializing)]
     pub action: Option<u32>,
+    /// What is done, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepSetting>,
     /// Seconds until the next slide, as older versions wrote it. Only read.
     #[serde(default, skip_serializing)]
     pub next_after: Option<u32>,
@@ -73,10 +80,23 @@ pub struct CueData {
     pub fade_ms: Option<u32>,
 }
 
+/// The step with the path of its media file as `media_path` gives it.
+fn step_with_path(mut step: StepSetting, media_path: &impl Fn(&str) -> String) -> StepSetting {
+    if matches!(step.kind.as_str(), "play_background" | "play_sound") && !step.text.is_empty() {
+        step.text = media_path(&step.text);
+    }
+    step
+}
+
 impl CueData {
     fn from_core(cue: &Cue, media_path: &impl Fn(&str) -> String) -> Self {
         CueData {
-            action: cue.action,
+            action: None,
+            steps: cue
+                .steps
+                .iter()
+                .map(|step| step_with_path(to_step_setting(step), media_path))
+                .collect(),
             next_after: None,
             next_after_ms: cue.next_after_ms,
             audio: cue.audio.as_deref().map(media_path),
@@ -87,7 +107,16 @@ impl CueData {
 
     fn into_core(self, media_path: &impl Fn(&str) -> String) -> Cue {
         Cue {
-            action: self.action,
+            steps: self
+                .action
+                .map(Step::RunAction)
+                .into_iter()
+                .chain(
+                    self.steps
+                        .into_iter()
+                        .filter_map(|step| to_step(&step_with_path(step, media_path))),
+                )
+                .collect(),
             next_after_ms: self
                 .next_after_ms
                 .or(self.next_after.map(|s| s.saturating_mul(1000))),

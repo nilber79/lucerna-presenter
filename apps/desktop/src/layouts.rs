@@ -112,6 +112,22 @@ pub fn all_shown(cx: &App) -> Vec<Layout> {
     all(cx).into_iter().map(|l| find(&l.id, cx)).collect()
 }
 
+/// The id a layout has now, when `id` is one from before it was renamed.
+pub fn current_id(id: &str, renamed: &[(String, String)], cx: &App) -> String {
+    let mut id = id.to_string();
+    // As many times as there are names, so a circle ends.
+    for _ in renamed {
+        if all(cx).iter().any(|l| l.id == id) {
+            break;
+        }
+        match renamed.iter().find(|(from, _)| *from == id) {
+            Some((_, to)) => id = to.clone(),
+            None => break,
+        }
+    }
+    id
+}
+
 /// The layout with this id, as the outputs show it; the slides layout if it
 /// is gone.
 pub fn find(id: &str, cx: &App) -> Layout {

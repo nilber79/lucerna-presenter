@@ -8,6 +8,7 @@ use gpui::{
 use lucerna_core::{AtEnd, Cursor, MediaRef, Slide};
 
 use crate::{
+    actions_screen::{ADD_STEP, Home},
     icons::icon,
     operator::{OperatorWindow, Screen},
     outputs_screen::{FADES, fade_label},
@@ -20,7 +21,6 @@ use crate::{
 /// A list the menu opens in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Opened {
-    Actions,
     Transitions,
 }
 
@@ -104,6 +104,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) {
         self.ui.field = None;
+        self.ui.menu = None;
         self.ui.slide_menu = Some(SlideMenu {
             at,
             cursor,
@@ -146,7 +147,9 @@ impl OperatorWindow {
         let song = item.song.is_some();
         let list = div()
             .id("slide-menu")
-            .w(px(310.0))
+            .w(px(330.0))
+            .max_h((self.viewport.height - px(16.0)).max(px(300.0)))
+            .scrolls_over("slide-menu")
             .rounded_md()
             .bg(theme::raised())
             .border_1()
@@ -155,6 +158,11 @@ impl OperatorWindow {
             .text_size(px(13.0))
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                // A step's drop-down reaches outside the menu.
+                if this.ui.menu.as_deref().is_some_and(|id| id != ADD_STEP) {
+                    return;
+                }
+                this.ui.menu = None;
                 this.field_event(EditorEvent::Done, cx);
                 this.ui.slide_menu = None;
                 cx.notify();
@@ -249,32 +257,8 @@ impl OperatorWindow {
     /// What happens when the slide comes on.
     fn slide_menu_start(&self, slide: &Slide, menu: SlideMenu, cx: &mut Context<Self>) -> Div {
         let cursor = menu.cursor;
-        let actions = self.sequences.read(cx).list();
-        let action = match slide.cue.action {
-            None => "None".to_string(),
-            Some(id) => actions
-                .iter()
-                .find(|a| a.id == id)
-                .map_or("A deleted action".into(), |a| a.name.clone()),
-        };
         let mut choices: Vec<(SharedString, bool, Change)> = Vec::new();
         match menu.opened {
-            Some(Opened::Actions) => {
-                let now = slide.cue.action;
-                choices.push((
-                    "None".into(),
-                    now.is_none(),
-                    Box::new(|s| s.cue.action = None),
-                ));
-                for a in actions {
-                    let id = a.id;
-                    choices.push((
-                        a.name.clone().into(),
-                        now == Some(id),
-                        Box::new(move |s| s.cue.action = Some(id)),
-                    ));
-                }
-            }
             Some(Opened::Transitions) => {
                 let now = slide.cue.fade_ms;
                 choices.push((
@@ -326,14 +310,9 @@ impl OperatorWindow {
             }
             list
         };
-        let mut group = group().child(heading("When it comes on")).child(
-            opener("slide-menu-action", "zap", "Run action", action).on_click(
-                cx.listener(|this, _, _, cx| this.toggle_slide_list(Opened::Actions, cx)),
-            ),
-        );
-        if menu.opened == Some(Opened::Actions) {
-            group = group.child(list(std::mem::take(&mut choices), cx));
-        }
+        let mut group = group()
+            .child(heading("When it comes on"))
+            .child(self.slide_steps(Home::Slide(cursor), &slide.cue.steps, cx));
         group = group.child(self.file_line(
             "slide-menu-sound",
             "music",

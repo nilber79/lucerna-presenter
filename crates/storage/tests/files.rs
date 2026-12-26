@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart};
+use lucerna_core::{Item, MediaRef, Presentation, Slide, Song, SongPart, Step};
 use lucerna_storage::{StorageError, missing_media, open, recovery, save};
 
 fn sample(dir: &std::path::Path) -> Presentation {
@@ -263,4 +263,28 @@ fn many_presentations_come_in_at_once_and_only_once() {
     assert_eq!(ranks("light first"), [0, 0]);
     assert_eq!(ranks("bright morning"), [2]);
     assert_eq!(ranks("light other"), [3]);
+}
+
+#[test]
+fn what_a_slide_does_when_it_comes_on_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("steps.lucerna");
+    let mut presentation = sample(dir.path());
+    presentation.items[0].slides[0].cue.steps = vec![
+        Step::ClearAll,
+        Step::SetLayout(2, "custom:Announcements".into()),
+        Step::PlaySound(dir.path().join("bell.mp3").to_string_lossy().into_owned()),
+    ];
+    save(&path, &presentation).unwrap();
+    assert_eq!(open(&path).unwrap(), presentation);
+
+    // Up to 0.2.7 a slide ran one action.
+    let old = fs::read_to_string(&path).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&old).unwrap();
+    file["presentation"]["items"][0]["slides"][0]["cue"] = serde_json::json!({ "action": 4 });
+    fs::write(&path, file.to_string()).unwrap();
+    assert_eq!(
+        open(&path).unwrap().items[0].slides[0].cue.steps,
+        [Step::RunAction(4)]
+    );
 }

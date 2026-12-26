@@ -151,8 +151,9 @@ pub(crate) fn slide_marks(slide: &Slide) -> Div {
     if let Some(ms) = cue.next_after_ms {
         marks = marks.child(tag("timer").child(crate::present::seconds_text(ms)));
     }
-    if cue.action.is_some() {
-        marks = marks.child(tag("zap"));
+    if !cue.steps.is_empty() {
+        let count = cue.steps.len();
+        marks = marks.child(tag("zap").when(count > 1, |d| d.child(count.to_string())));
     }
     if let Some(sound) = &cue.audio {
         let name = crate::background_bar::media_name(sound);
