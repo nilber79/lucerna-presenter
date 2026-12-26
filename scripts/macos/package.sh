@@ -65,7 +65,7 @@ cp LICENSE "$licenses/LICENSE.txt"
 cp THIRD_PARTY.md "$licenses/"
 cp apps/desktop/assets/fonts/OFL.txt "$licenses/Inter.txt"
 cp apps/desktop/assets/icons/LICENSE.txt "$licenses/Lucide.txt"
-python3 scripts/collect-licenses.py "$arch-apple-darwin" "$licenses/rust-libraries.txt"
+python3 scripts/collect-licenses.py "$(rustc -vV | sed -n 's/^host: //p')" "$licenses/rust-libraries.txt"
 gst="$(find "$GSTREAMER_ROOT/share" -type d -name licenses -print -quit)"
 if [ -n "$gst" ]; then cp -R "$gst" "$licenses/gstreamer"
 else echo "::warning::GStreamer brought no license files"; fi
