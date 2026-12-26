@@ -57,6 +57,10 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean -p cef-dll-sys
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -130,6 +134,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean --release -p cef-dll-sys
       - name: Build
         run: cargo build --release -p lucerna-desktop
       - uses: actions/download-artifact@v4
@@ -158,6 +166,7 @@ jobs:
               Copy-Item "target/release/$name" package/
             } else { Write-Host "Not in this CEF build: $name" }
           }
+          if (-not (Test-Path package/libcef.dll)) { throw "Chromium is missing from the package" }
           Copy-Item -Recurse target/release/locales package/
           # The licenses of everything in the package.
           New-Item -ItemType Directory -Force package/licenses | Out-Null
