@@ -23,7 +23,7 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 - **Overlays and messages.** Logos, lower thirds and running credits over any screen; notes to the stage alone.
 - **Calendar.** Events that repeat and start a run of show, music or any action by themselves.
 - **Import.** ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, PowerPoint, PDF and more.
-- **Control.** A phone remote, a stage screen in any browser, an API over HTTP, WebSocket and OSC, keyboard shortcuts, timers and automatic actions. Commands to other equipment over HTTP, OSC, MIDI, TCP and UDP, and the power and input of TVs and projectors (LG, Sony Bravia, Roku, PJLink).
+- **Control.** A phone remote, a stage screen in any browser, an API over HTTP, WebSocket and OSC, keyboard shortcuts, timers and automatic actions. Commands to OBS, Companion and other equipment over HTTP, OSC, MIDI, TCP and UDP, and the power and input of TVs and projectors (LG, Sony Bravia, Roku, PJLink).
 
 ## Where things are
 

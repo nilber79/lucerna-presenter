@@ -4,6 +4,7 @@
 //! Everything here waits for the network, so none of it belongs on the
 //! thread that draws. Problems come back as words for the operator.
 
+mod companion;
 mod midi;
 mod obs;
 pub mod screen;
@@ -16,6 +17,7 @@ use std::{
 
 use rosc::{OscMessage, OscPacket, OscType};
 
+pub use companion::Press;
 pub use midi::{MidiKind, outputs as midi_outputs};
 pub use obs::ObsRequest;
 
@@ -47,6 +49,15 @@ pub enum Message {
         header: String,
         /// What is sent along. JSON is marked as that.
         body: String,
+    },
+    /// A button in Bitfocus Companion.
+    Companion {
+        /// The computer, with a port if it isn't Companion's usual one.
+        to: String,
+        /// Its page, row and column, such as `1/0/3`.
+        button: String,
+        /// What happens to it.
+        press: Press,
     },
     /// Something for OBS to do, through its WebSocket server.
     Obs {
@@ -99,6 +110,7 @@ pub fn send(message: &Message) -> Result<(), String> {
             header,
             body,
         } => web(*method, address, header, body).map(|_| ()),
+        Message::Companion { to, button, press } => companion::send(to, button, *press),
         Message::Obs {
             to,
             password,

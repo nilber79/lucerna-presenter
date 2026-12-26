@@ -24,3 +24,5 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Tab goes to the next field and Shift+Tab to the one before. A click anywhere in a field's box types in it.
 - An LG with a wrong keycode says so, and what still works.
 - Setup, Commands: OBS directly, through its own WebSocket server: scenes, recording, streaming, muting, the virtual camera and the replay buffer.
+- Setup, Commands: press Companion's buttons by page, row and column.
+- Lucerna keeps what is on the screens from its very first start on, for when it has to start again.

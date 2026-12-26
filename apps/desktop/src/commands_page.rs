@@ -21,8 +21,9 @@ use crate::{
 
 /// The kinds of commands: how the settings call them, what the operator
 /// sees, and what a new one is called.
-const KINDS: [(&str, &str); 5] = [
+const KINDS: [(&str, &str); 6] = [
     ("web", "Web request (HTTP)"),
+    ("companion", "Companion"),
     ("obs", "OBS"),
     ("osc", "OSC"),
     ("midi", "MIDI"),
@@ -32,6 +33,12 @@ const KINDS: [(&str, &str); 5] = [
 const METHODS: [(&str, &str); 3] = [("get", "GET"), ("post", "POST"), ("put", "PUT")];
 
 const CARRIERS: [(&str, &str); 2] = [("tcp", "TCP"), ("udp", "UDP")];
+
+const PRESSES: [(&str, &str); 3] = [
+    ("press", "Press the button"),
+    ("down", "Hold it down"),
+    ("up", "Let it go"),
+];
 
 const OBS: [(&str, &str); 10] = [
     ("scene", "Go to a scene"),
@@ -349,6 +356,36 @@ impl OperatorWindow {
                          spaces in \"quotes\". A variable in braces, such as {Speaker}, sends \
                          its value.",
                     ),
+                )),
+            "companion" => fields
+                .child(labeled(
+                    "To",
+                    told(
+                        typed(
+                            self,
+                            CommandPart::Address,
+                            &command.address,
+                            "192.168.1.20",
+                            cx,
+                        ),
+                        "companion-to",
+                        "The IP address of the computer with Companion, or localhost for this \
+                         one. If its port isn\u{2019}t 8000, add it here, such as \
+                         192.168.1.20:8888.",
+                    ),
+                ))
+                .child(labeled(
+                    "Button",
+                    told(
+                        typed(self, CommandPart::Text, &command.text, "1/0/0", cx),
+                        "companion-button",
+                        "Its page, row and column. Rows and columns count from 0, so 1/0/0 is \
+                         the top left button of page 1, and 1/0/1 is the one to its right.",
+                    ),
+                ))
+                .child(labeled(
+                    "Does",
+                    self.command_choice("command-how", id, &PRESSES, &command.how, how, cx),
                 )),
             "obs" => {
                 let named = match command.how.as_str() {

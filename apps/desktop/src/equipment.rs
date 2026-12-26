@@ -15,7 +15,7 @@ use std::{
 
 use gpui::{Context, Entity, Task};
 use lucerna_control::{
-    Message, Method, MidiKind, ObsRequest,
+    Message, Method, MidiKind, ObsRequest, Press,
     screen::{Kind, Screen, State},
 };
 use lucerna_core::{ALL_TVS, projection::fill};
@@ -480,6 +480,15 @@ fn message(command: &CommandSetting, variables: &BTreeMap<String, String>) -> Me
             to: command.address.clone(),
             udp: command.how == "udp",
             text: fill(&command.text, &values(|v| v.replace('\\', "\\\\"))),
+        },
+        "companion" => Message::Companion {
+            to: command.address.clone(),
+            button: fill(&command.text, variables),
+            press: match command.how.as_str() {
+                "down" => Press::Down,
+                "up" => Press::Up,
+                _ => Press::Press,
+            },
         },
         "obs" => {
             let name = fill(&command.text, variables).trim().to_string();

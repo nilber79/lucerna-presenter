@@ -374,21 +374,21 @@ pub struct CommandSetting {
     pub id: u32,
     /// The operator's name for it ("House lights down").
     pub name: String,
-    /// "web", "obs", "osc", "text" or "midi".
+    /// "web", "companion", "obs", "osc", "text" or "midi".
     pub kind: String,
     /// Web: "get", "post" or "put". Text: "tcp" or "udp". MIDI: "note",
     /// "note_on", "note_off", "control" or "program". OBS: "scene",
     /// "record_start", "record_stop", "stream_start", "stream_stop",
     /// "camera_start", "camera_stop", "replay", "mute" or "unmute".
+    /// Companion: "press", "down" or "up".
     pub how: String,
     /// The web address, or the computer and port.
     pub address: String,
     /// Web: a header. OBS: the password. OSC: the OSC address. MIDI: the
     /// device.
     pub extra: String,
-    /// Web: what is sent along. OBS: the scene or audio source. OSC: the
-    /// values. Text: the text. `{name}`
-    /// is a variable.
+    /// Web: what is sent along. OBS: the scene or audio source. Companion:
+    /// the button. OSC: the values. Text: the text. `{name}` is a variable.
     pub text: String,
     /// MIDI: the channel, 1 to 16.
     pub channel: u8,
