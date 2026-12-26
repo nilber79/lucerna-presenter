@@ -129,6 +129,7 @@ fn main() -> std::process::ExitCode {
     {
         return code;
     }
+    watchdog::begin();
     crash::keep_reports();
     #[cfg(all(feature = "web", not(target_os = "macos")))]
     lucerna_media::web::set_profile_folder(folders::web_profile());

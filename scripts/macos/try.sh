@@ -19,16 +19,36 @@ app=$!
 sleep 30
 cat lucerna.log
 if ! kill -0 $app 2> /dev/null; then echo "It didn't stay open" >&2; exit 1; fi
-# Its windows, as macOS knows them, and a picture of the screen.
+screencapture -x "$picture" || echo "::warning::No picture of the screen"
+# Its windows, as macOS knows them.
 swift - $app <<'END'
 import CoreGraphics
 import Foundation
 let app = Int(CommandLine.arguments[1])!
-let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[String: Any]]
 let own = all.filter { $0[kCGWindowOwnerPID as String] as? Int == app }
-for window in own { print("Window:", window[kCGWindowBounds as String] ?? "") }
-exit(own.isEmpty ? 1 : 0)
+var shown = false
+for window in own {
+    let bounds = window[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    let on = window[kCGWindowIsOnscreen as String] as? Bool ?? false
+    let width = (bounds["Width"] as? NSNumber)?.intValue ?? 0
+    print("Window: \(bounds), on the screen: \(on)")
+    shown = shown || (on && width > 900)
+}
+if !shown {
+    print("No window of Lucerna is on the screen. There are:")
+    for window in all where window[kCGWindowIsOnscreen as String] as? Bool ?? false {
+        print(window[kCGWindowOwnerName as String] ?? "?", window[kCGWindowBounds as String] ?? "")
+    }
+}
+exit(shown ? 0 : 1)
 END
-screencapture -x "$picture" || echo "::warning::No picture of the screen"
-kill $app
+
+# A crash: the watcher opens it again.
+kill -9 $app
+sleep 15
+again="$(pgrep -f "$place/Lucerna Presenter.app/Contents/MacOS/lucerna" | wc -l | tr -d ' ')"
+echo "After a crash, $again of its processes run"
+pkill -f "$place/Lucerna Presenter.app/Contents/MacOS/lucerna" || true
+if [ "$again" -lt 2 ]; then echo "It didn't start again after a crash" >&2; exit 1; fi
 echo "Started from the disk image without trouble."

@@ -1000,9 +1000,10 @@ mod tests {
         );
     }
 
-    /// The loudest peak a meter shows over half a second.
+    /// The loudest peak a meter shows while the clip, a second long, plays
+    /// once from start to end.
     fn loudest(mixer: &Mixer, meter: Meter) -> f64 {
-        let deadline = Instant::now() + Duration::from_millis(500);
+        let deadline = Instant::now() + Duration::from_millis(1500);
         let mut most = f64::NEG_INFINITY;
         while Instant::now() < deadline {
             if let Some(db) = mixer.peak(meter) {
