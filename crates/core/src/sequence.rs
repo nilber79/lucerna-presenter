@@ -94,6 +94,8 @@ pub enum Step {
     HideOverlays,
     /// Turn an output (by id) on or off.
     OutputOn(u32, bool),
+    /// Give an output (by id) another layout (by its id).
+    SetLayout(u32, String),
     /// Put the outputs in a saved look (by id).
     UseLook(u32),
     /// Send a command (by id) to other equipment.

@@ -323,6 +323,7 @@ impl OperatorWindow {
         self.ui.popover = None;
         self.ui.scripture = None;
         self.ui.picked_id = None;
+        self.ui.picked_tvs.clear();
         self.ui.from_parts = false;
         self.ui.picked_day = None;
         self.ui.picked_name = None;

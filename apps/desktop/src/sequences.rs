@@ -445,6 +445,16 @@ impl Sequences {
                     _ => {}
                 }
             }
+            Step::SetLayout(id, layout) => {
+                if !self.outputs.read(cx).list().iter().any(|o| o.id == id) {
+                    return Some("That output was deleted".into());
+                }
+                if !crate::layouts::all(cx).iter().any(|l| l.id == layout) {
+                    return Some("That layout was deleted".into());
+                }
+                self.outputs
+                    .update(cx, |o, cx| o.set_layout(id, &layout, cx));
+            }
             Step::UseLook(id) => {
                 let look = self
                     .settings
@@ -660,7 +670,19 @@ impl Sequences {
         self.save(cx);
     }
 
-    /// Removes a sequence.
+    /// The steps that name a layout follow its new id.
+    pub fn layout_renamed(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        for step in self.list.iter_mut().flat_map(|s| &mut s.steps) {
+            if let Step::SetLayout(_, layout) = step
+                && layout == from
+            {
+                *layout = to.to_string();
+            }
+        }
+        self.save(cx);
+    }
+
+    /// Puts a sequence elsewhere in the list.
     pub fn move_to(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         crate::arrange::reorder(&mut self.list, from, to);
         self.save(cx);
@@ -752,6 +774,7 @@ pub(crate) fn to_step_setting(s: &Step) -> StepSetting {
         Step::OverlayOn(id, on) => step("overlay_on", u64::from(*id), u64::from(*on), ""),
         Step::HideOverlays => step("hide_overlays", 0, 0, ""),
         Step::OutputOn(id, on) => step("output_on", u64::from(*id), u64::from(*on), ""),
+        Step::SetLayout(id, layout) => step("set_layout", u64::from(*id), 0, layout),
         Step::UseLook(id) => step("use_look", u64::from(*id), 0, ""),
         Step::SendCommand(id) => step("send_command", u64::from(*id), 0, ""),
         Step::TvOn(id, on) => step("tv_on", u64::from(*id), u64::from(*on), ""),
@@ -838,6 +861,7 @@ pub(crate) fn to_step(s: &StepSetting) -> Option<Step> {
         "send_command" => Step::SendCommand(s.a as u32),
         "tv_on" => Step::TvOn(s.a as u32, s.b != 0),
         "tv_input" => Step::TvInput(s.a as u32, s.b as u8),
+        "set_layout" => Step::SetLayout(s.a as u32, s.text.clone()),
         "use_look" => Step::UseLook(s.a as u32),
         "run_action" => Step::RunAction(s.a as u32),
         "next" => Step::Next,
@@ -915,6 +939,7 @@ mod tests {
                 Step::Mute("main".into(), true),
                 Step::PlayPlaylist(3),
                 Step::OutputOn(2, true),
+                Step::SetLayout(2, "custom:Band".into()),
                 Step::SendCommand(5),
                 Step::TvOn(lucerna_core::ALL_TVS, true),
                 Step::TvInput(2, 3),

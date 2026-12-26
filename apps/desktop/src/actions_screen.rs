@@ -143,7 +143,12 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
                     "monitor",
                     Step::OutputOn(0, true),
                 ),
-                offer("Use a look", "layout-dashboard", Step::UseLook(0)),
+                offer("Change the look", "layers", Step::UseLook(0)),
+                offer(
+                    "Change an output\u{2019}s layout",
+                    "layout-dashboard",
+                    Step::SetLayout(0, lucerna_core::DEFAULT_LAYOUT.into()),
+                ),
             ],
         ),
         (
@@ -209,7 +214,11 @@ pub(crate) fn event_steps() -> Vec<(&'static str, Step)> {
         ("Play a playlist", Step::PlayPlaylist(0)),
         ("Show an overlay", Step::OverlayOn(0, true)),
         ("Show a message", Step::ShowMessage(0)),
-        ("Use a look", Step::UseLook(0)),
+        ("Change the look", Step::UseLook(0)),
+        (
+            "Change an output\u{2019}s layout",
+            Step::SetLayout(0, lucerna_core::DEFAULT_LAYOUT.into()),
+        ),
         ("Turn an output on or off", Step::OutputOn(0, true)),
         ("Turn a TV on or off", Step::TvOn(0, true)),
         ("Set a TV\u{2019}s input", Step::TvInput(0, 1)),
@@ -249,7 +258,7 @@ impl OperatorWindow {
                     .iter()
                     .find(|m| m.id == *id)
                     .map(|m| m.name.clone()),
-                Step::OutputOn(id, _) => self
+                Step::OutputOn(id, _) | Step::SetLayout(id, _) => self
                     .outputs
                     .read(cx)
                     .list()
@@ -349,7 +358,11 @@ impl OperatorWindow {
             Step::HideOverlays => "Take overlays off".into(),
             Step::OutputOn(_, true) => format!("Turn {name} on"),
             Step::OutputOn(_, false) => format!("Turn {name} off"),
-            Step::UseLook(_) => format!("Use the look {name}"),
+            Step::SetLayout(_, layout) => format!(
+                "Give {name} the layout {}",
+                crate::layouts::find(layout, cx).name
+            ),
+            Step::UseLook(_) => format!("Change to the look {name}"),
             Step::SendCommand(_) => format!("Send {name}"),
             Step::TvOn(_, true) => format!("Turn {name} on"),
             Step::TvOn(_, false) => format!("Turn {name} off"),
@@ -489,6 +502,13 @@ impl OperatorWindow {
                 .into_iter()
                 .map(|o| pick(o.name, Step::OutputOn(o.id, *on)))
                 .collect(),
+            Step::SetLayout(_, layout) => self
+                .outputs
+                .read(cx)
+                .list()
+                .into_iter()
+                .map(|o| pick(o.name, Step::SetLayout(o.id, layout.clone())))
+                .collect(),
             Step::UseLook(_) => settings
                 .looks
                 .iter()
@@ -622,6 +642,25 @@ impl OperatorWindow {
                         let n = seconds.saturating_add_signed(by).max(1);
                         this.set_step(home, index, Step::Wait(n), cx)
                     },
+                ))
+            }
+            Step::SetLayout(output, layout) => {
+                let output = *output;
+                let choices = crate::layouts::all(cx)
+                    .into_iter()
+                    .map(|l| {
+                        choice(l.name, move |this: &mut Self, _, cx| {
+                            this.set_step(home, index, Step::SetLayout(output, l.id.clone()), cx)
+                        })
+                    })
+                    .collect();
+                let shown = crate::layouts::find(layout, cx).name;
+                controls.child(self.dropdown(
+                    format!("step-layout-{index}"),
+                    shown,
+                    170.0,
+                    choices,
+                    cx,
                 ))
             }
             Step::TvInput(tv, hdmi) => {
@@ -879,6 +918,7 @@ impl OperatorWindow {
     pub(crate) fn with_first_choice(&self, step: Step, cx: &Context<Self>) -> Step {
         let settings = self.settings.read(cx).get();
         let timer = self.timers.read(cx).list().first().map_or(0, |t| t.id);
+        let output = || self.outputs.read(cx).list().first().map_or(0, |o| o.id);
         match step {
             Step::PlayPlaylist(0) => {
                 Step::PlayPlaylist(settings.playlists.first().map_or(0, |p| p.id))
@@ -899,9 +939,8 @@ impl OperatorWindow {
             Step::TvOn(0, on) => Step::TvOn(settings.tvs.first().map_or(0, |t| t.id), on),
             Step::TvInput(0, hdmi) => Step::TvInput(settings.tvs.first().map_or(0, |t| t.id), hdmi),
             Step::UseLook(0) => Step::UseLook(settings.looks.first().map_or(0, |l| l.id)),
-            Step::OutputOn(0, on) => {
-                Step::OutputOn(self.outputs.read(cx).list().first().map_or(0, |o| o.id), on)
-            }
+            Step::OutputOn(0, on) => Step::OutputOn(output(), on),
+            Step::SetLayout(0, layout) => Step::SetLayout(output(), layout),
             other => other,
         }
     }

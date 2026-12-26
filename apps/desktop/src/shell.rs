@@ -170,7 +170,10 @@ impl OperatorWindow {
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, _, _, cx| settings(this, cx)),
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    settings(this, cx)
+                }),
             )
     }
 

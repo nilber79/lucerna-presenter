@@ -180,6 +180,8 @@ pub(crate) struct UiState {
     /// Lists only what has this tag.
     pub show_tag: Option<String>,
     pub picked_id: Option<u32>,
+    /// The TVs picked together with Ctrl or Shift.
+    pub(crate) picked_tvs: Vec<u32>,
     pub picked_name: Option<String>,
     /// The open drop-down list, by its id, and the one just closed by a
     /// click elsewhere.
@@ -229,15 +231,15 @@ pub(crate) struct UiState {
 }
 
 /// A row of a right-click menu: its icon, its words and what it does.
-pub(crate) type ContextRow = (&'static str, &'static str, Pick);
+pub(crate) type ContextRow = (&'static str, SharedString, Pick);
 
 /// Makes a [`ContextRow`].
 pub(crate) fn context_row(
     icon_name: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     pick: impl Fn(&mut OperatorWindow, &mut gpui::Window, &mut Context<OperatorWindow>) + 'static,
 ) -> ContextRow {
-    (icon_name, label, Box::new(pick))
+    (icon_name, label.into(), Box::new(pick))
 }
 
 /// What a choice in a drop-down list does.
@@ -656,7 +658,7 @@ impl OperatorWindow {
         for (n, (icon_name, label, _)) in rows.iter().enumerate() {
             let rows = rows.clone();
             list = list.child(
-                menu_row(format!("context-{n}"), icon_name, *label).on_click(cx.listener(
+                menu_row(format!("context-{n}"), icon_name, label.clone()).on_click(cx.listener(
                     move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.ui.context = None;

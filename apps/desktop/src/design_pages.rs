@@ -620,10 +620,18 @@ impl OperatorWindow {
                             for output in used.filter(|o| o.layout == old_id) {
                                 output.layout = new_id.clone();
                             }
+                            let steps = s.events.iter_mut().flat_map(|e| &mut e.steps);
+                            for step in steps {
+                                if step.kind == "set_layout" && step.text == old_id {
+                                    step.text = new_id.clone();
+                                }
+                            }
                         },
                         cx,
                     )
                 });
+                self.sequences
+                    .update(cx, |s, cx| s.layout_renamed(&old_id, &new_id, cx));
                 self.outputs.update(cx, |o, cx| {
                     for output in o.list() {
                         if output.layout == old_id {

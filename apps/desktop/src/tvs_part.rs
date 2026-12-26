@@ -16,9 +16,10 @@ use crate::{
     operator::OperatorWindow,
     outputs_screen::{listed_row, section_page, title},
     present::tooltip_view,
+    run_list::Ghost,
     shell::power_pill,
     theme,
-    ui::{Choice, Field, TvPart, choice, context_row, detail, push_button, switch},
+    ui::{Choice, Field, TvPart, choice, context_row, detail, icon_button, push_button},
 };
 
 /// How a TV can be controlled, as the settings call it and in words.
@@ -71,7 +72,88 @@ fn input_name(input: u8) -> String {
     }
 }
 
+/// TVs dragged onto a group, by id.
+struct TvDrag(Vec<u32>);
+
 impl OperatorWindow {
+    /// Picks a TV; with Ctrl or Shift several, to drag them together.
+    fn pick_tv(&mut self, id: u32, keys: gpui::Modifiers, cx: &mut Context<Self>) {
+        let tvs: Vec<u32> = {
+            let settings = self.settings.read(cx).get();
+            settings.tvs.iter().map(|t| t.id).collect()
+        };
+        let first = self
+            .ui
+            .picked_id
+            .filter(|id| tvs.contains(id))
+            .or(tvs.first().copied());
+        let several = &mut self.ui.picked_tvs;
+        several.retain(|t| tvs.contains(t));
+        if keys.shift {
+            let place = |id: Option<u32>| tvs.iter().position(|t| Some(*t) == id);
+            if let (Some(a), Some(b)) = (place(first), place(Some(id))) {
+                *several = tvs[a.min(b)..=a.max(b)].to_vec();
+            }
+        } else if keys.secondary(cx) {
+            if several.is_empty() {
+                several.extend(first);
+            }
+            if several.contains(&id) {
+                several.retain(|t| *t != id);
+            } else {
+                several.push(id);
+            }
+            self.ui.picked_id = Some(id);
+        } else {
+            several.clear();
+            self.ui.picked_id = Some(id);
+        }
+        cx.notify();
+    }
+
+    fn add_to_group(&mut self, group: u32, tvs: &[u32], cx: &mut Context<Self>) {
+        self.change_tv_group(
+            group,
+            |g| {
+                for tv in tvs {
+                    if !g.tvs.contains(tv) {
+                        g.tvs.push(*tv);
+                    }
+                }
+            },
+            cx,
+        );
+        self.ui.picked_tvs.clear();
+    }
+
+    /// The right-click menu of a TV in the list.
+    fn tv_menu(&mut self, id: u32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let mut tvs = self.ui.picked_tvs.clone();
+        if !tvs.contains(&id) {
+            tvs = vec![id];
+        }
+        let (on, off) = (tvs.clone(), tvs.clone());
+        let mut rows = vec![
+            context_row("tv", "Turn on", move |this, _, cx| {
+                on.iter().for_each(|id| this.turn_tv(*id, true, cx))
+            }),
+            context_row("monitor-off", "Turn off", move |this, _, cx| {
+                off.iter().for_each(|id| this.turn_tv(*id, false, cx))
+            }),
+        ];
+        for group in &self.settings.read(cx).get().tv_groups {
+            let (id, tvs) = (group.id, tvs.clone());
+            if !tvs.iter().all(|t| group.tvs.contains(t)) {
+                rows.push(context_row(
+                    "group",
+                    format!("Add to {}", group.name),
+                    move |this, _, cx| this.add_to_group(id, &tvs, cx),
+                ));
+            }
+        }
+        self.open_context(at, rows, cx);
+    }
+
     pub(crate) fn change_tv(
         &mut self,
         id: u32,
@@ -135,18 +217,24 @@ impl OperatorWindow {
                 MouseButton::Right,
                 cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    let rows = vec![
+                    let mut rows = vec![
                         context_row("tv", "Turn on", move |this, _, cx| {
                             this.turn_tv(id, true, cx)
                         }),
                         context_row("monitor-off", "Turn off", move |this, _, cx| {
                             this.turn_tv(id, false, cx)
                         }),
-                        context_row("settings", "Settings", move |this, _, cx| {
+                    ];
+                    // On their page the settings are right there.
+                    let there = this.screen == crate::operator::Screen::Outputs
+                        && this.ui.section == Section::Tvs
+                        && this.ui.popover.is_none();
+                    if !there {
+                        rows.push(context_row("settings", "Settings", move |this, _, cx| {
                             this.go_to(Section::Tvs, cx);
                             this.ui.picked_id = Some(id);
-                        }),
-                    ];
+                        }));
+                    }
                     this.open_context(e.position, rows, cx);
                 }),
             )
@@ -329,20 +417,23 @@ impl OperatorWindow {
                 })
             })
             .collect();
+        let several = self.ui.picked_tvs.clone();
         let row = |id: u32, icon_name, name: String, note: Div, cx: &mut Context<Self>| {
-            listed_row(format!("tv-{id}"), picked == Some(id))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.ui.picked_id = Some(id);
-                    cx.notify();
-                }))
-                .child(icon(icon_name, 18.0, theme::mist()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
-                        .child(note),
-                )
+            listed_row(
+                format!("tv-{id}"),
+                picked == Some(id) || several.contains(&id),
+            )
+            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                this.pick_tv(id, e.modifiers(), cx)
+            }))
+            .child(icon(icon_name, 18.0, theme::mist()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
+                    .child(note),
+            )
         };
         let mut list = div().flex().flex_col().gap_2().child(
             title(
@@ -367,6 +458,27 @@ impl OperatorWindow {
             };
             let card =
                 row(tv.id, "tv", tv.name.clone(), note, cx).child(self.one_tv_switch(tv, &now, cx));
+            let id = tv.id;
+            let dragged = if several.contains(&id) {
+                several.clone()
+            } else {
+                vec![id]
+            };
+            let ghost = match dragged.len() {
+                1 => tv.name.clone(),
+                n => format!("{n} TVs"),
+            };
+            let card = card
+                .on_drag(TvDrag(dragged), move |_, _, _, cx| {
+                    let name = ghost.clone();
+                    cx.new(|_| Ghost(name))
+                })
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.tv_menu(id, e.position, cx)
+                    }),
+                );
             let card = div().flex().child(card);
             list = list.child(self.arranged(Arranged::Tvs, index, &tv.name, card, cx));
         }
@@ -375,7 +487,8 @@ impl OperatorWindow {
                 "Groups",
                 "TVs that are controlled as one, such as the two at the front of house. A group \
                  has one switch and one input list in the top bar, and actions, the calendar and \
-                 phones can use it like a TV. A TV can be in more than one.",
+                 phones can use it like a TV. Drag TVs from the list above onto a group; click \
+                 with Ctrl or Shift to pick several first. A TV can be in more than one.",
             )
             .child(
                 push_button("add-tv-group", Some("plus"), "Add group", false).on_click(
@@ -396,22 +509,26 @@ impl OperatorWindow {
         );
         for g in &groups {
             let inside = members(g, &tvs);
-            let names: Vec<&str> = tvs
-                .iter()
-                .filter(|t| inside.contains(&t.id))
-                .map(|t| t.name.as_str())
-                .collect();
-            let note = detail(if names.is_empty() {
-                "Choose its TVs at the right".into()
-            } else {
-                names.join(", ")
-            })
-            .truncate();
-            let switch = (!inside.is_empty()).then(|| self.tvs_switch(g.id, &inside, cx));
+            let group = g.id;
+            let mut names = div().flex().flex_wrap().gap_2().pt_1();
+            for tv in tvs.iter().filter(|t| inside.contains(&t.id)) {
+                names = names.child(self.tv_in_group(group, tv, cx));
+            }
+            if inside.is_empty() {
+                names = names.child(detail("Drag TVs here"));
+            }
+            let switch = (!inside.is_empty()).then(|| self.tvs_switch(group, &inside, cx));
             together = together.child(
-                div()
-                    .flex()
-                    .child(row(g.id, "group", g.name.clone(), note, cx).children(switch)),
+                div().flex().child(
+                    row(group, "group", g.name.clone(), names, cx)
+                        .children(switch)
+                        .drag_over::<TvDrag>(|s, _, _, _| {
+                            s.border_color(theme::warm_gold()).bg(theme::selected())
+                        })
+                        .on_drop(cx.listener(move |this, drag: &TvDrag, _, cx| {
+                            this.add_to_group(group, &drag.0, cx)
+                        })),
+                ),
             );
         }
         div()
@@ -458,7 +575,37 @@ impl OperatorWindow {
             )
     }
 
-    /// Which TVs are in a group.
+    /// A TV as its group lists it: a small icon, its name, and a cross that
+    /// takes it out.
+    fn tv_in_group(&self, group: u32, tv: &TvSetting, cx: &mut Context<Self>) -> Div {
+        let id = tv.id;
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pl_2()
+            .rounded_md()
+            .bg(theme::raised())
+            .text_size(px(12.0))
+            .child(icon("tv", 13.0, theme::mist()))
+            .child(tv.name.clone())
+            .child(
+                icon_button(
+                    format!("ungroup-{group}-{id}"),
+                    "x",
+                    "Take it out of this group",
+                    false,
+                    true,
+                )
+                .size(px(22.0))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.change_tv_group(group, |g| g.tvs.retain(|t| *t != id), cx)
+                })),
+            )
+    }
+
+    /// The settings of a group: its name, and the input for all its TVs.
     fn tv_group_side(
         &self,
         group: &TvGroupSetting,
@@ -466,7 +613,8 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = group.id;
-        let mut panel = side("tv-side", 350.0)
+        let some = !members(group, tvs).is_empty();
+        side("tv-side", 350.0)
             .child(self.tv_head(
                 id,
                 &group.name,
@@ -474,31 +622,9 @@ impl OperatorWindow {
                 cx,
                 move |s| s.tv_groups.retain(|g| g.id != id),
             ))
-            .child(detail("In this group"));
-        for tv in tvs {
-            let (member, inside) = (tv.id, group.tvs.contains(&tv.id));
-            panel = panel.child(
-                switch(format!("in-group-{member}"), tv.name.clone(), inside).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.change_tv_group(
-                            id,
-                            |g| {
-                                if inside {
-                                    g.tvs.retain(|t| *t != member);
-                                } else {
-                                    g.tvs.push(member);
-                                }
-                            },
-                            cx,
-                        )
-                    }),
-                ),
-            );
-        }
-        if tvs.is_empty() {
-            panel = panel.child(detail("Add the TVs first."));
-        }
-        panel
+            .children(
+                some.then(|| labeled("Set input", self.tv_input(id, "Choose\u{2026}".into(), cx))),
+            )
     }
 
     /// The settings of a TV.

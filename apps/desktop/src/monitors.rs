@@ -16,7 +16,7 @@ use crate::{
     present::tooltip_view,
     run_list::Ghost,
     slide, theme,
-    ui::{SideTab, detail, float, icon_button, menu_row, tab, tab_row},
+    ui::{SideTab, context_row, detail, float, icon_button, menu_row, tab, tab_row},
 };
 
 /// What a box of the operator view shows.
@@ -309,6 +309,14 @@ impl OperatorWindow {
                     .bg(frame)
                     .child(canvas),
             )
+            .when_some(output.map(|o| o.id), |d, id| {
+                d.on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.output_menu(id, e.position, cx)
+                    }),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -392,6 +400,43 @@ impl OperatorWindow {
                 );
         }
         card
+    }
+
+    /// The right-click menu of an output's picture: the layouts it can show,
+    /// and its settings.
+    fn output_menu(
+        &mut self,
+        id: crate::outputs::OutputId,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let outputs = self.outputs.read(cx).list();
+        let Some(output) = outputs.iter().find(|o| o.id == id) else {
+            return;
+        };
+        let mut rows: Vec<_> = crate::layouts::all(cx)
+            .into_iter()
+            .map(|layout| {
+                let now = layout.id == output.layout;
+                context_row(
+                    if now { "check" } else { "layout-dashboard" },
+                    layout.name,
+                    move |this, _, cx| {
+                        this.outputs
+                            .update(cx, |o, cx| o.set_layout(id, &layout.id, cx))
+                    },
+                )
+            })
+            .collect();
+        rows.push(context_row(
+            "settings",
+            "Output settings",
+            move |this, _, cx| {
+                this.go_to(crate::library_screen::Section::Outputs, cx);
+                this.ui.picked_id = Some(id);
+            },
+        ));
+        self.open_context(at, rows, cx);
     }
 
     fn next_canvas(&self, area: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Div {
