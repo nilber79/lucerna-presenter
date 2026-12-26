@@ -27,12 +27,12 @@ pub use design::{
 };
 pub use engine::{
     Aside, Command, Cursor, Engine, EngineError, Event, Held, Kept, LiveSnapshot, Overlay,
-    OverlayKind, OverlayPlace,
+    OverlayKind, OverlayPlace, Stop, next_stop,
 };
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,
-    PictureFilter, Presentation, PresentationId, Rect, Slide, SlideId, is_live,
+    PictureFilter, Presentation, PresentationId, Reach, Rect, Slide, SlideId, is_live,
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};

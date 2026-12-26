@@ -13,7 +13,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::model::{Item, MediaRef, Presentation, Slide};
+use crate::model::{Item, ItemKind, MediaRef, Presentation, Reach, Slide};
 
 /// A position in a presentation: an item index and a slide index within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -869,6 +869,37 @@ pub(crate) fn next_cursor(presentation: &Presentation, from: Cursor) -> Option<C
         .map(|(index, _)| Cursor::new(index, 0))
 }
 
+/// What Next gets to in the run of show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// The slide [`Command::Next`] shows.
+    Slide,
+    /// The action or playlist in this row.
+    Row(usize),
+}
+
+/// What comes after the slide at `from`, or after the action or playlist in
+/// row `past` when that is where the operator is. Rows that say so, and
+/// ones with nothing in them, are passed.
+pub fn next_stop(presentation: &Presentation, from: Cursor, past: Option<usize>) -> Option<Stop> {
+    if past.is_none() && from.slide + 1 < presentation.items.get(from.item)?.slides.len() {
+        return Some(Stop::Slide);
+    }
+    let start = past.unwrap_or(from.item) + 1;
+    presentation
+        .items
+        .iter()
+        .enumerate()
+        .skip(start)
+        .find_map(|(row, item)| match item.kind {
+            ItemKind::Action(_) | ItemKind::Playlist(_) => {
+                (item.reach != Reach::Skip).then_some(Stop::Row(row))
+            }
+            ItemKind::Header => None,
+            ItemKind::Slides => (!item.slides.is_empty()).then_some(Stop::Slide),
+        })
+}
+
 fn previous_cursor(presentation: &Presentation, from: Cursor) -> Option<Cursor> {
     if from.slide > 0 {
         return Some(Cursor::new(from.item, from.slide - 1));
@@ -1126,6 +1157,24 @@ mod tests {
         let before = engine.snapshot();
         assert_eq!(engine.apply(Command::Next).unwrap(), vec![]);
         assert_eq!(engine.snapshot(), before);
+    }
+
+    #[test]
+    fn next_stops_at_actions_on_its_way() {
+        let mut p = sample();
+        p.items
+            .insert(1, Item::row(8, "Lights", ItemKind::Action(1)));
+        p.items
+            .insert(2, Item::row(9, "Loop", ItemKind::Playlist(1)));
+        let last = Cursor::new(0, 1);
+        assert_eq!(next_stop(&p, Cursor::new(0, 0), None), Some(Stop::Slide));
+        assert_eq!(next_stop(&p, last, None), Some(Stop::Row(1)));
+        assert_eq!(next_stop(&p, last, Some(1)), Some(Stop::Row(2)));
+        assert_eq!(next_stop(&p, last, Some(2)), Some(Stop::Slide));
+        p.items[1].reach = Reach::Skip;
+        assert_eq!(next_stop(&p, last, None), Some(Stop::Row(2)));
+        // At the end there is nothing more.
+        assert_eq!(next_stop(&p, Cursor::new(5, 2), None), None);
     }
 
     #[test]

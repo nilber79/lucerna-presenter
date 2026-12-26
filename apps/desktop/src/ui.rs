@@ -15,6 +15,7 @@ use crate::{
     library_screen::Section,
     operator::OperatorWindow,
     present::tooltip_view,
+    scrollbar::Scrolls,
     text_edit::{EditorEvent, TextEditor},
     theme,
 };
@@ -177,6 +178,8 @@ pub(crate) struct UiState {
     /// The part of a zoom step the wheel has turned so far.
     pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
+    /// What the list under the run of show's + has.
+    pub(crate) add_kind: crate::run_list::AddKind,
     /// Where the slide lay in it when it was last drawn.
     pub(crate) design_place: std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>,
     pub(crate) strip_scroll: gpui::ScrollHandle,
@@ -591,7 +594,6 @@ impl OperatorWindow {
     /// Enter in a pop-up's search box takes its first result; Esc closes it.
     pub(crate) fn search_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) {
         cx.notify();
-        let query = self.show_search.read(cx).text().to_string();
         match (event, &self.ui.popover) {
             (EditorEvent::Changed, Some(Popover::Search)) => self.ui.search_at = 0,
             (EditorEvent::Up, Some(Popover::Search)) => {
@@ -612,20 +614,7 @@ impl OperatorWindow {
                     self.open_show(&show.path, cx);
                 }
             }
-            (EditorEvent::Entered, Some(Popover::AddRow)) => {
-                let first = self
-                    .document
-                    .read(cx)
-                    .library()
-                    .iter()
-                    .find(|e| e.matches(&query))
-                    .map(|e| e.path.clone());
-                if let Some(path) = first {
-                    let after = self.after_selected(cx);
-                    self.ui.popover = None;
-                    self.add_library_row(&path, after, cx);
-                }
-            }
+            (EditorEvent::Entered, Some(Popover::AddRow)) => self.add_first_choice(cx),
             (EditorEvent::Done, Some(Popover::Switcher | Popover::AddRow | Popover::Search)) => {
                 self.ui.popover = None;
             }
@@ -895,7 +884,7 @@ impl OperatorWindow {
                 .min_w(px(width))
                 .max_w(px(420.0))
                 .max_h(px(340.0))
-                .overflow_y_scroll()
+                .scrolls_over(format!("list-{id}"))
                 .p_1()
                 .rounded_md()
                 .bg(theme::raised())

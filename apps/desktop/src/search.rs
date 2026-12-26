@@ -10,6 +10,7 @@ use crate::{
     background_bar::media_name,
     icons::icon,
     operator::{OperatorWindow, Screen},
+    scrollbar::Scrolls,
     theme,
     ui::{Popover, detail, float, heading, search_box},
 };
@@ -349,7 +350,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .max_h(px((f32::from(self.viewport.height) - 200.0).max(200.0)))
-            .overflow_y_scroll();
+            .scrolls_over("search-found");
         if found.is_empty() {
             list = list.child(
                 detail(if typed {

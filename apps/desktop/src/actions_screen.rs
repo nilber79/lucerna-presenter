@@ -11,6 +11,7 @@ use crate::{
     library_screen::{page, pick_side, side},
     operator::OperatorWindow,
     run_list::Ghost,
+    scrollbar::Scrolls,
     theme,
     ui::{Choice, Field, choice, detail, heading, icon_button, push_button, switch},
 };
@@ -753,7 +754,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_1()
             .px_4()
-            .overflow_y_scroll();
+            .scrolls("action-list");
         for (index, action) in actions.iter().enumerate() {
             let id = action.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
@@ -879,7 +880,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_1()
             .px_4()
-            .overflow_y_scroll()
+            .scrolls("step-catalog")
             .child(
                 div()
                     .pb_1()
@@ -1085,7 +1086,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_4()
             .p_5()
-            .overflow_y_scroll()
+            .scrolls("action-editor")
             .child(
                 div()
                     .flex()

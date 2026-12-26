@@ -48,12 +48,15 @@ mod picture_watch;
 mod pictures;
 #[cfg(windows)]
 mod platform_windows;
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod pointer_guard;
 mod prepare;
 mod present;
 mod remote;
 mod run_list;
 mod scripture;
 mod scripture_page;
+mod scrollbar;
 mod search;
 mod sequences;
 mod session;
@@ -314,10 +317,10 @@ fn on_keys(
     });
     let m = media.clone();
     cx.on_action(move |_: &ToggleMeasurements, cx| m.update(cx, |m, cx| m.toggle_overlay(cx)));
-    let l = live.clone();
-    cx.on_action(move |_: &Next, cx| l.update(cx, |l, cx| l.apply(Command::Next, cx)));
-    let l = live.clone();
-    cx.on_action(move |_: &Previous, cx| l.update(cx, |l, cx| l.apply(Command::Previous, cx)));
+    let s = sequences.clone();
+    cx.on_action(move |_: &Next, cx| s.update(cx, |s, cx| s.next(cx)));
+    let s = sequences.clone();
+    cx.on_action(move |_: &Previous, cx| s.update(cx, |s, cx| s.previous(cx)));
     let l = live.clone();
     cx.on_action(move |_: &ClearSlide, cx| l.update(cx, |l, cx| l.apply(Command::ClearSlide, cx)));
     let l = live.clone();

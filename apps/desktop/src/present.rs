@@ -11,6 +11,7 @@ use crate::{
     docks::Dock,
     icons::icon,
     operator::{OperatorWindow, Screen, meter},
+    scrollbar::Scrolls,
     slide,
     sound_screen::Channel,
     theme,
@@ -90,9 +91,15 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_r_1()
             .border_color(theme::line())
-            .overflow_y_scroll()
             .child(self.run_list_title(cx))
-            .child(self.run_list(false, cx))
+            .child(
+                div()
+                    .id("service-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .scrolls("service-rows")
+                    .child(self.run_list(false, cx)),
+            )
     }
 
     fn slide_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -108,7 +115,7 @@ impl OperatorWindow {
             .gap_4()
             .px_6()
             .py_4()
-            .overflow_y_scroll()
+            .scrolls("slide-area")
             .children(warning);
         let Some(item) = presentation.items.get(index) else {
             return area.child(

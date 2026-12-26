@@ -14,6 +14,7 @@ use crate::{
     library_screen::page,
     midi_part::{self, by_number},
     operator::OperatorWindow,
+    scrollbar::Scrolls,
     slide_editor, text_edit, theme,
     ui::{heading, icon_button, push_button},
 };
@@ -615,7 +616,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_4()
             .p_5()
-            .overflow_y_scroll()
+            .scrolls("shortcuts")
             .child(page(
                 "Shortcuts",
                 "Keys for running the show. They work in every window, but not while you type \

@@ -3,8 +3,8 @@
 
 use lucerna_core::{
     AtEnd, Credits, Cue, Fill, Item, ItemId, ItemKind, MediaRef, NamedArrangement, PartExtra,
-    PictureFilter, PictureFit, Presentation, PresentationId, Slide, SlideId, Song, SongDetails,
-    SongPart, Template,
+    PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId, Song,
+    SongDetails, SongPart, Template,
 };
 use serde::{Deserialize, Serialize};
 
@@ -168,6 +168,10 @@ pub struct ItemData {
     /// What the row is, when it has no slides (version 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<RowData>,
+    /// What Next does at that row, unless it runs it and waits: "run_on" or
+    /// "skip".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
     /// How long its slides take to fade in, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_ms: Option<u32>,
@@ -453,6 +457,11 @@ impl ItemData {
             library_id: item.library_id.clone(),
             tags: item.tags.clone(),
             fade_ms: item.fade_ms,
+            reach: match item.reach {
+                Reach::Run => None,
+                Reach::RunOn => Some("run_on".into()),
+                Reach::Skip => Some("skip".into()),
+            },
             row: match item.kind {
                 ItemKind::Slides => None,
                 ItemKind::Header => Some(RowData::Header),
@@ -520,6 +529,11 @@ impl ItemData {
             library_id: self.library_id,
             tags: self.tags,
             fade_ms: self.fade_ms,
+            reach: match self.reach.as_deref() {
+                Some("run_on") => Reach::RunOn,
+                Some("skip") => Reach::Skip,
+                _ => Reach::Run,
+            },
             kind: match self.row {
                 None => ItemKind::Slides,
                 Some(RowData::Header) => ItemKind::Header,

@@ -8,7 +8,10 @@ use std::{
 };
 
 use gpui::{Context, Entity, Task};
-use lucerna_core::{Command, Cursor, MediaRef, OverlayKind, Sequence, SequenceRun, Step, Trigger};
+use lucerna_core::{
+    Command, Cursor, Item, ItemId, ItemKind, MediaRef, OverlayKind, Reach, RunState, Sequence,
+    SequenceRun, Step, Stop, Trigger, next_stop,
+};
 use lucerna_storage::settings::{EventSetting, SequenceSetting, StepSetting, TriggerSetting};
 
 use crate::{
@@ -37,6 +40,15 @@ pub struct Doers {
     pub equipment: Entity<Equipment>,
 }
 
+/// An action or a playlist in the run of show, as a place to be at.
+struct Place {
+    item: ItemId,
+    /// The slide on the screens then.
+    after: Cursor,
+    /// [`Live::shows`] then: a click on a slide leaves the place.
+    shows: u64,
+}
+
 /// All sequences and the ones running.
 pub struct Sequences {
     live: Entity<Live>,
@@ -51,6 +63,10 @@ pub struct Sequences {
     runs: HashMap<u32, SequenceRun>,
     /// What came of each sequence's last run or step, to show beside it.
     outcomes: HashMap<u32, String>,
+    /// The action or playlist in the run of show that Next got to last.
+    place: Option<Place>,
+    /// The action whose step is being carried out.
+    stepping: Option<u32>,
     /// The slide on screen when last looked at, and since when.
     shown: Option<(Option<u64>, Cursor)>,
     shown_at: Instant,
@@ -96,7 +112,10 @@ impl Sequences {
         });
         // At once, so a slide's sound starts with it. Until the first look
         // around, what is on the screens may be from before a crash.
-        cx.observe(&live, |this, _, cx| {
+        cx.observe(&live, |this, live, cx| {
+            if live.update(cx, |l, _| l.take_wants_next()) {
+                this.next(cx);
+            }
             if this.looked.is_some() {
                 this.watch_slide(cx);
             }
@@ -114,6 +133,8 @@ impl Sequences {
             list,
             runs: HashMap::new(),
             outcomes: HashMap::new(),
+            place: None,
+            stepping: None,
             shown: None,
             shown_at: Instant::now(),
             shows: 0,
@@ -166,6 +187,121 @@ impl Sequences {
         self.outcomes.remove(&id);
         self.advance(cx);
         cx.notify();
+    }
+
+    /// The row of the action or playlist where the operator is, if Next got
+    /// to one since the last slide.
+    pub fn at_row(&self, cx: &gpui::App) -> Option<usize> {
+        let place = self.place.as_ref()?;
+        let live = self.live.read(cx);
+        let snapshot = live.snapshot();
+        if snapshot.cursor != Some(place.after) || live.shows() != place.shows {
+            return None;
+        }
+        let presentation = snapshot.presentation.as_ref()?;
+        presentation.items.iter().position(|i| i.id == place.item)
+    }
+
+    /// What Next gets to, when that is an action or a playlist.
+    pub fn next_row(&self, cx: &gpui::App) -> Option<usize> {
+        let snapshot = self.live.read(cx).snapshot();
+        if snapshot.aside.is_some() {
+            return None;
+        }
+        let presentation = snapshot.presentation.as_ref()?;
+        match next_stop(presentation, snapshot.cursor?, self.at_row(cx))? {
+            Stop::Row(row) => Some(row),
+            Stop::Slide => None,
+        }
+    }
+
+    /// Goes to what comes next in the run of show: the next slide, or an
+    /// action or a playlist, which it runs.
+    pub fn next(&mut self, cx: &mut Context<Self>) {
+        let mut started = false;
+        // An action that waits for the operator goes on first, also when it
+        // went back to a slide before it.
+        for row in [self.at_row(cx), self.next_row(cx)].into_iter().flatten() {
+            if let Some(ItemKind::Action(id)) = self.kind_of(row, cx)
+                && self.state_of(id) == Some(RunState::WaitingForGo)
+                && self.stepping != Some(id)
+            {
+                self.go(id, cx);
+                return;
+            }
+        }
+        while let Some(row) = self.next_row(cx) {
+            let snapshot = self.live.read(cx).snapshot();
+            let (Some(after), Some(presentation)) = (snapshot.cursor, &snapshot.presentation)
+            else {
+                return;
+            };
+            let Item {
+                id, kind, reach, ..
+            } = presentation.items[row];
+            let shows = self.live.read(cx).shows();
+            // Before it runs: a step of it can be "Next slide".
+            self.place = Some(Place {
+                item: id,
+                after,
+                shows,
+            });
+            started = true;
+            let running = match kind {
+                ItemKind::Action(id) => self.stepping == Some(id) || self.state_of(id).is_some(),
+                _ => false,
+            };
+            match kind {
+                // Its own "Next slide" goes on after it, and doesn't start
+                // it over.
+                _ if running => {}
+                ItemKind::Action(id) => self.run(id, cx),
+                ItemKind::Playlist(id) => {
+                    let problem = play_playlist(id, &self.media, &self.music, &self.settings, cx);
+                    if let Some(problem) = problem {
+                        self.document.update(cx, |d, cx| d.tell(problem, cx));
+                    }
+                }
+                _ => {}
+            }
+            cx.notify();
+            // Going on, unless it went somewhere itself.
+            if !running && (reach != Reach::RunOn || self.at_row(cx) != Some(row)) {
+                return;
+            }
+        }
+        let more = {
+            let snapshot = self.live.read(cx).snapshot();
+            snapshot.next_cursor().is_some()
+        };
+        // At the end, the last action keeps its place.
+        if more || !started {
+            if more {
+                self.place = None;
+            }
+            self.live.update(cx, |l, cx| l.apply(Command::Next, cx));
+        }
+        cx.notify();
+    }
+
+    /// Goes back: from an action to the slide before it, which is still up,
+    /// or to the slide before.
+    pub fn previous(&mut self, cx: &mut Context<Self>) {
+        if self.at_row(cx).is_some() && self.live.read(cx).snapshot().aside.is_none() {
+            self.place = None;
+            cx.notify();
+            return;
+        }
+        self.live.update(cx, |l, cx| l.apply(Command::Previous, cx));
+    }
+
+    fn state_of(&self, id: u32) -> Option<RunState> {
+        self.runs.get(&id).map(|r| r.state())
+    }
+
+    fn kind_of(&self, row: usize, cx: &gpui::App) -> Option<ItemKind> {
+        let snapshot = self.live.read(cx).snapshot();
+        Some(snapshot.presentation.as_ref()?.items.get(row)?.kind)
     }
 
     /// Lets a waiting sequence carry on.
@@ -251,7 +387,10 @@ impl Sequences {
         }
         self.runs.retain(|_, run| !run.is_done());
         for (id, step) in due {
-            if let Some(problem) = self.carry_out(step, cx) {
+            self.stepping = Some(id);
+            let problem = self.carry_out(step, cx);
+            self.stepping = None;
+            if let Some(problem) = problem {
                 self.outcomes.insert(id, problem);
             }
         }
@@ -325,14 +464,15 @@ impl Sequences {
                 return crate::scripture::show(&self.document, &self.live, &reference, false, cx)
                     .err();
             }
-            Step::Next => self.live.update(cx, |l, cx| {
-                if l.snapshot().is_live() || l.snapshot().aside.is_some() {
-                    l.apply(Command::Next, cx)
+            Step::Next => {
+                let up = self.live.read(cx).snapshot();
+                if up.is_live() || up.aside.is_some() {
+                    self.next(cx)
                 } else {
-                    l.take(cx)
+                    self.live.update(cx, |l, cx| l.take(cx))
                 }
-            }),
-            Step::Previous => self.live.update(cx, |l, cx| l.apply(Command::Previous, cx)),
+            }
+            Step::Previous => self.previous(cx),
             Step::ClearSlide => self
                 .live
                 .update(cx, |l, cx| l.apply(Command::ClearSlide, cx)),
@@ -570,7 +710,7 @@ impl Sequences {
             .is_some_and(|ms| self.shown_at.elapsed() >= Duration::from_millis(u64::from(ms)));
         if !self.advanced && (sound_over || time_over) {
             self.advanced = true;
-            self.live.update(cx, |l, cx| l.apply(Command::Next, cx));
+            self.next(cx);
         }
     }
 

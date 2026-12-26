@@ -11,6 +11,7 @@ use crate::{
     music::{MusicStatus, song_name},
     operator::OperatorWindow,
     present::tooltip_view,
+    scrollbar::Scrolls,
     theme,
     ui::{Popover, detail, icon_button, push_button},
 };
@@ -385,7 +386,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .max_h(px(360.0))
-            .overflow_y_scroll();
+            .scrolls_over("play-lists");
         if playlists.is_empty() {
             list = list.child(
                 detail("No playlists yet. Make one in Library, under Playlists.")

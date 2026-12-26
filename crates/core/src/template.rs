@@ -70,6 +70,8 @@ impl Template {
     /// template fills the text placeholders with its text boxes in order
     /// (the "Words" placeholder first gets the first box when there is only
     /// one). The slide's own extra elements stay on top.
+    ///
+    /// Boxes of another template that are still empty go away.
     pub fn apply(&self, slide: &Slide) -> Slide {
         let mut own: Vec<Option<Element>> = slide.elements.iter().cloned().map(Some).collect();
         // Placeholders the slide already fills, by name.
@@ -142,11 +144,11 @@ impl Template {
         }
         // Whatever the slide had besides: its own elements (not an old
         // template's design) stay, on top.
-        elements.extend(
-            own.into_iter()
-                .flatten()
-                .filter(|e| !matches!(e.slot, Some(Slot::Design))),
-        );
+        elements.extend(own.into_iter().flatten().filter(|e| match e.slot {
+            Some(Slot::Design) => false,
+            Some(Slot::Placeholder(_)) => e.words().is_none_or(|w| !w.trim().is_empty()),
+            None => true,
+        }));
         Slide {
             id: slide.id,
             elements,
@@ -160,6 +162,40 @@ impl Template {
             template: Some(self.name.clone()),
             cue: slide.cue.clone(),
         }
+    }
+}
+
+impl Template {
+    /// `slide`, made from the template `old`, redone in this design
+    /// instead: everything `old` brought goes away. What the operator put on
+    /// the slide stays, in this template's placeholders as far as they go.
+    pub fn replace(&self, old: &Template, slide: &Slide) -> Slide {
+        let mut slide = slide.clone();
+        let here = self.placeholders();
+        slide.elements.retain_mut(|e| {
+            let Some(Slot::Placeholder(name)) = e.slot.clone() else {
+                return true;
+            };
+            if here.contains(&name.as_str()) {
+                return true;
+            }
+            if let ElementKind::Picture(picture) = &e.kind {
+                let brought = old.slide.elements.iter().any(|o| {
+                    o.slot == e.slot
+                        && matches!(&o.kind, ElementKind::Picture(p) if p.path == picture.path)
+                });
+                if brought {
+                    return false;
+                }
+            }
+            // Now a box like any other, for a free placeholder.
+            e.slot = None;
+            e.words().is_none_or(|w| !w.trim().is_empty())
+        });
+        if slide.background == old.slide.background {
+            slide.background = None;
+        }
+        self.apply(&slide)
     }
 }
 
@@ -216,6 +252,23 @@ mod tests {
         );
         e.slot = Some(Slot::Placeholder(name.into()));
         e
+    }
+
+    #[test]
+    fn another_template_replaces_the_first() {
+        let first = template();
+        let mut second = Slide::text(9, "Words go here");
+        second.elements[0].slot = Some(Slot::Placeholder(WORDS.into()));
+        let second = Template::from_slide("Plain", &second);
+        let slide = Slide::text(1, "Amazing grace");
+        let once = first.apply(&slide);
+        let twice = second.replace(&first, &once);
+        assert_eq!(twice.elements.len(), 1);
+        assert_eq!(twice.elements[0].words().unwrap().trim(), "Amazing grace");
+        assert_eq!(twice.template.as_deref(), Some("Plain"));
+        // Back and forth adds nothing.
+        let again = second.replace(&first, &first.replace(&second, &twice));
+        assert_eq!(again, twice);
     }
 
     fn template() -> Template {

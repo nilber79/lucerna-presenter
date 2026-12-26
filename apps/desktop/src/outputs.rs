@@ -18,7 +18,12 @@ use gpui::{
 use lucerna_storage::settings::{DisplaySetting, LookOutput, LookSetting, OutputSetting, Settings};
 
 use crate::{
-    live::Live, media::Media, output_window::OutputWindow, settings::AppSettings, timers::Timers,
+    live::Live,
+    media::Media,
+    output_window::OutputWindow,
+    pointer_guard::{Area, Rules},
+    settings::AppSettings,
+    timers::Timers,
 };
 
 /// Identifies an output; kept in the settings, so monitor boxes can name
@@ -58,6 +63,8 @@ pub struct DisplayInfo {
     pub number: u32,
     /// Its size in real pixels.
     pub pixels: (u32, u32),
+    /// Where it is, in the units the system moves the mouse in.
+    pub place: Area,
 }
 
 struct Output {
@@ -224,6 +231,23 @@ impl Outputs {
             this.displays.len()
         ));
         this
+    }
+
+    /// Where the mouse can't go: the displays with an output that is on,
+    /// except `home`, the one with Lucerna's own window.
+    pub fn mouse_rules(&self, home: DisplayId) -> Option<Rules> {
+        let own = self.displays.iter().find(|d| d.id == home)?;
+        let on = |d: &&DisplayInfo| {
+            d.id != home
+                && self.outputs.iter().any(|o| {
+                    matches!(o.status, Status::Live(_)) && o.target.as_ref() == Some(&d.key)
+                })
+        };
+        Some(Rules {
+            off: self.displays.iter().filter(on).map(|d| d.place).collect(),
+            displays: self.displays.iter().map(|d| d.place).collect(),
+            home: own.place,
+        })
     }
 
     /// Connected displays.
@@ -1031,10 +1055,15 @@ fn info(
     // On Windows, GPUI's UUID comes from the display's number, which Windows
     // can hand to another display when it starts.
     #[cfg(windows)]
-    let (number, pixels, path) = crate::platform_windows::display(id)
-        .map_or((0, scaled, None), |m| (m.number, m.pixels, m.path));
+    let (number, pixels, place, path) = crate::platform_windows::display(id)
+        .map_or((0, scaled, Area::default(), None), |m| {
+            (m.number, m.pixels, m.place, m.path)
+        });
     #[cfg(not(windows))]
-    let (number, pixels, path) = (0, scaled, None);
+    let (number, pixels, place, path) = {
+        let place = crate::pointer_guard::place(display.as_ref());
+        (0, scaled, place, None)
+    };
     let (key, old_key) = match path {
         Some(path) => (path, Some(key)),
         None => (key, None),
@@ -1048,6 +1077,7 @@ fn info(
         name: String::new(),
         number,
         pixels,
+        place,
     }
 }
 
@@ -1118,6 +1148,7 @@ mod tests {
             name: String::new(),
             number: 0,
             pixels: (w as u32, h as u32),
+            place: Area::default(),
         }
     }
 

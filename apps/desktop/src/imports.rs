@@ -12,6 +12,7 @@ use lucerna_storage::library;
 use crate::{
     folders,
     operator::OperatorWindow,
+    scrollbar::Scrolls,
     theme,
     ui::{Popover, detail, float, heading, menu_row, push_button},
 };
@@ -278,7 +279,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_2()
             .max_h(px(260.0))
-            .overflow_y_scroll();
+            .scrolls_over("import-skipped");
         for (name, why) in &outcome.skipped {
             skipped = skipped.child(
                 div()

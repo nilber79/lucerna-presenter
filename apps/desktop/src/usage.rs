@@ -13,6 +13,7 @@ use crate::{
     live::Live,
     operator::OperatorWindow,
     outputs::{Outputs, Status},
+    scrollbar::Scrolls,
     shell::show_date,
     theme,
     ui::{detail, heading, pill, push_button},
@@ -247,7 +248,7 @@ impl OperatorWindow {
             .min_h_0()
             .flex()
             .flex_col()
-            .overflow_y_scroll();
+            .scrolls("usage-list");
         if totals.is_empty() {
             list = list.child(
                 detail(

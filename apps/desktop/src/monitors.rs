@@ -15,6 +15,7 @@ use crate::{
     outputs::{OutputId, OutputInfo, Status},
     present::tooltip_view,
     run_list::Ghost,
+    scrollbar::Scrolls,
     slide, theme,
     ui::{SideTab, context_line, context_row, detail, float, icon_button, menu_row, tab, tab_row},
 };
@@ -224,7 +225,7 @@ impl OperatorWindow {
                     .id("operator-view")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .scrolls("operator-view")
                     .child(pictures)
                     .when(nothing, |d| {
                         d.child(detail(
@@ -286,7 +287,13 @@ impl OperatorWindow {
                 )
             }
             Source::Next => (
-                "Next slide".to_string(),
+                match self.sequences.read(cx).next_row(cx).and_then(|row| {
+                    let items = &snapshot.presentation.as_ref()?.items;
+                    Some(items.get(row)?.name.clone())
+                }) {
+                    Some(action) => format!("Next slide, after {action}"),
+                    None => "Next slide".to_string(),
+                },
                 theme::line_strong(),
                 self.next_canvas(area, cx),
             ),
@@ -620,7 +627,7 @@ impl OperatorWindow {
                     .id("side-list")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .scrolls("side-list")
                     .child(list)
                     .child(
                         div()

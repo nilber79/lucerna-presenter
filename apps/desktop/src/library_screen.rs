@@ -9,6 +9,7 @@ use lucerna_storage::shows::ShowEntry;
 use crate::{
     icons::icon,
     operator::{OperatorWindow, Screen},
+    scrollbar::Scrolls,
     shell::{changed_on, show_date, today},
     slide, theme,
     ui::{
@@ -193,7 +194,7 @@ pub(crate) fn side(id: &'static str, width: f32) -> Stateful<Div> {
         .bg(theme::deep_navy())
         .border_l_1()
         .border_color(theme::line())
-        .overflow_y_scroll()
+        .scrolls(id)
 }
 
 /// Width of [`pick_side`].
@@ -581,7 +582,7 @@ impl OperatorWindow {
             .min_h_0()
             .flex()
             .flex_col()
-            .overflow_y_scroll()
+            .scrolls("shows")
             .child(
                 div()
                     .flex()
@@ -960,7 +961,7 @@ impl OperatorWindow {
             .min_h_0()
             .flex()
             .flex_col()
-            .overflow_y_scroll();
+            .scrolls("presentations");
         if found.is_empty() {
             list = list.child(
                 detail(
@@ -1106,7 +1107,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .max_h(px(420.0))
-            .overflow_y_scroll();
+            .scrolls_over("tag-list");
         let tags = self.document.read(cx).all_tags();
         if tags.is_empty() {
             list = list.child(detail("No tags yet.").py_2());

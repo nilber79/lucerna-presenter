@@ -91,6 +91,8 @@ pub struct Monitor {
     pub number: u32,
     /// Its size in real pixels.
     pub pixels: (u32, u32),
+    /// Where it is on the desktop, in real pixels.
+    pub place: crate::pointer_guard::Area,
     /// A name that stays with this screen on this connector, also after a
     /// restart. Windows hands its numbers out again when it starts.
     pub path: Option<String>,
@@ -123,6 +125,12 @@ pub fn display(id: gpui::DisplayId) -> Option<Monitor> {
             place.right.abs_diff(place.left),
             place.bottom.abs_diff(place.top),
         ),
+        place: crate::pointer_guard::Area {
+            left: place.left,
+            top: place.top,
+            right: place.right,
+            bottom: place.bottom,
+        },
         path: monitor_path(&info.szDevice),
     })
 }

@@ -11,6 +11,7 @@ use crate::{
     library_screen::{Section, labeled, page, pick_side},
     operator::OperatorWindow,
     present::info,
+    scrollbar::Scrolls,
     shell::BAR_HEIGHT,
     theme,
     ui::{
@@ -175,7 +176,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_1()
             .px_4()
-            .overflow_y_scroll();
+            .scrolls("command-list");
         for (index, command) in commands.iter().enumerate() {
             let id = command.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
@@ -523,7 +524,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_4()
             .p_5()
-            .overflow_y_scroll()
+            .scrolls("command-editor")
             .child(head)
             .child(fields)
             .children(outcome)
@@ -760,7 +761,7 @@ impl OperatorWindow {
                         div()
                             .id("send-list")
                             .max_h(px(260.0))
-                            .overflow_y_scroll()
+                            .scrolls_over("send-list")
                             .child(sends),
                     )
             }))

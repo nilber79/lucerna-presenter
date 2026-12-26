@@ -19,6 +19,7 @@ use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 use crate::{
     icons::icon,
     operator::OperatorWindow,
+    scrollbar::Scrolls,
     theme,
     ui::{Field, context_row, heading, icon_button, push_button, search_box},
 };
@@ -402,7 +403,7 @@ impl OperatorWindow {
                     .flex_1()
                     .min_h_0()
                     .px_2()
-                    .overflow_y_scroll()
+                    .scrolls("media-picker-list")
                     .child(list),
             )
     }
@@ -925,7 +926,7 @@ impl OperatorWindow {
             .p_4()
             .border_r_1()
             .border_color(theme::line())
-            .overflow_y_scroll()
+            .scrolls("media-folders")
             .child(heading("Sources"))
             .child(sources)
             .child(div()
@@ -1000,7 +1001,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_3()
             .p_5()
-            .overflow_y_scroll()
+            .scrolls("media-grid")
             .child(
                 div()
                     .flex()

@@ -11,6 +11,7 @@ use crate::{
     icons::icon,
     operator::{OperatorWindow, Screen},
     outputs_screen::{FADES, fade_label},
+    scrollbar::Scrolls,
     text_edit::EditorEvent,
     theme,
     ui::{Field, detail, heading, menu_row, switch},
@@ -295,7 +296,7 @@ impl OperatorWindow {
             let mut list = div()
                 .id("slide-menu-list")
                 .max_h(px(180.0))
-                .overflow_y_scroll()
+                .scrolls_over("slide-menu-list")
                 .rounded_sm()
                 .bg(theme::deep_navy());
             for (n, (label, on, change)) in choices.into_iter().enumerate() {

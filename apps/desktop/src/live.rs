@@ -16,6 +16,8 @@ pub struct Live {
     cued: Option<Cursor>,
     /// How often a slide was asked for by name, the live one included.
     shows: u64,
+    /// Something on the screens is over and asks for what comes next.
+    wants_next: bool,
 }
 
 impl Live {
@@ -32,6 +34,7 @@ impl Live {
             last_error,
             cued: None,
             shows: 0,
+            wants_next: false,
         }
     }
 
@@ -87,6 +90,20 @@ impl Live {
     /// when the live slide is clicked again.
     pub fn shows(&self) -> u64 {
         self.shows
+    }
+
+    /// Asks for what comes next in the run of show. [`Sequences::next`]
+    /// answers, since that can be an action.
+    ///
+    /// [`Sequences::next`]: crate::sequences::Sequences::next
+    pub fn ask_next(&mut self, cx: &mut Context<Self>) {
+        self.wants_next = true;
+        cx.notify();
+    }
+
+    /// Whether [`Live::ask_next`] was called since the last look.
+    pub fn take_wants_next(&mut self) -> bool {
+        std::mem::take(&mut self.wants_next)
     }
 
     /// Applies a command and tells observers when something changed.

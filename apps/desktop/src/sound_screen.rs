@@ -14,6 +14,7 @@ use lucerna_storage::settings::Settings;
 use crate::{
     operator::{OperatorWindow, action_button, note, small_label},
     present::tooltip_view,
+    scrollbar::Scrolls,
     theme,
     ui::{float, push_button},
 };
@@ -161,7 +162,7 @@ impl OperatorWindow {
         div()
             .id("sound-page")
             .flex_1()
-            .overflow_y_scroll()
+            .scrolls("sound-page")
             .p_6()
             .flex()
             .flex_col()

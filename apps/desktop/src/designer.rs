@@ -20,6 +20,7 @@ use crate::{
     operator::OperatorWindow,
     present::tooltip_view,
     run_list::TemplateDrag,
+    scrollbar::Scrolls,
     slide,
     slide_editor::{Align, HexTarget, align, space_evenly, zoom_crop},
     theme,
@@ -928,7 +929,7 @@ impl OperatorWindow {
             .id(ElementId::Name(format!("list-{id}").into()))
             .min_w(px(150.0))
             .max_h(px(360.0))
-            .overflow_y_scroll();
+            .scrolls_over(format!("list-{id}"));
         let usable = !choices.is_empty();
         for (n, (label, pick)) in choices.into_iter().enumerate() {
             list = list.child(
@@ -1525,7 +1526,7 @@ impl OperatorWindow {
             .bg(theme::deep_navy())
             .border_l_1()
             .border_color(theme::line())
-            .overflow_y_scroll()
+            .scrolls("design-panel")
             .child(self.layers(s, &picked, cx));
         let selected = design
             .selected

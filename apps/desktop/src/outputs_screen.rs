@@ -9,6 +9,7 @@ use crate::{
     operator::OperatorWindow,
     outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
     present::tooltip_view,
+    scrollbar::Scrolls,
     slide, theme,
     ui::{Field, Popover, choice, detail, float, icon_button, push_button, switch},
 };
@@ -51,7 +52,7 @@ pub(crate) fn section_page(id: &'static str) -> Stateful<Div> {
         .flex_col()
         .gap_8()
         .p_6()
-        .overflow_y_scroll()
+        .scrolls(id)
 }
 
 /// The widths of the settings of an output, which stand side by side in a
@@ -262,20 +263,47 @@ impl OperatorWindow {
                         .flex_col()
                         .gap_3()
                         .child(
-                            title("Outputs", "What Lucerna sends to each display.").child(
-                                push_button("add-output", Some("plus"), "Add output", false)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.outputs.update(cx, |o, cx| {
-                                            o.add(cx);
-                                        });
-                                        cx.notify();
-                                    })),
-                            ),
+                            title("Outputs", "What Lucerna sends to each display.")
+                                .children(
+                                    crate::pointer_guard::POSSIBLE.then(|| self.mouse_switch(cx)),
+                                )
+                                .child(
+                                    push_button("add-output", Some("plus"), "Add output", false)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.outputs.update(cx, |o, cx| {
+                                                o.add(cx);
+                                            });
+                                            cx.notify();
+                                        })),
+                                ),
                         )
                         .child(rows),
                 )
                 .children(measuring.then(|| self.display_log(cx))),
         )
+    }
+
+    /// The switch that keeps the mouse off outputs that are on.
+    fn mouse_switch(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().keep_mouse_off;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                switch("keep-mouse-off", "Keep the mouse off outputs", on).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.keep_mouse_off = !s.keep_mouse_off, cx)
+                        });
+                    },
+                )),
+            )
+            .child(crate::present::info(
+                "keep-mouse-off-about",
+                "While an output is on, the mouse stops at the edge of its display. \
+                 The display with this window is always left free.",
+            ))
     }
 
     /// Phones and browsers that connect.

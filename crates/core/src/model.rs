@@ -436,6 +436,19 @@ pub enum ItemKind {
     Playlist(u32),
 }
 
+/// What happens when Next gets to an action or a playlist in the run of
+/// show.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// It runs, and the following Next goes on from there.
+    #[default]
+    Run,
+    /// It runs, and what comes after it follows at once.
+    RunOn,
+    /// Nothing: Next passes it, and it only runs by hand.
+    Skip,
+}
+
 /// An entry in a presentation's running order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
@@ -459,6 +472,8 @@ pub struct Item {
     /// How long its slides take to fade in, in milliseconds (0: a cut);
     /// `None` is each output's own.
     pub fade_ms: Option<u32>,
+    /// What Next does here, for an action or a playlist.
+    pub reach: Reach,
 }
 
 impl Item {
@@ -473,6 +488,7 @@ impl Item {
             tags: Vec::new(),
             kind: ItemKind::Slides,
             fade_ms: None,
+            reach: Reach::default(),
         }
     }
 
@@ -495,6 +511,7 @@ impl Item {
             tags: Vec::new(),
             kind: ItemKind::Slides,
             fade_ms: None,
+            reach: Reach::default(),
         }
     }
 

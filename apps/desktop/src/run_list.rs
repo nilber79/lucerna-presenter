@@ -3,19 +3,37 @@
 //! same list; rows drag to a new place in both.
 
 use gpui::{Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px};
-use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Song, SongPart};
+use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Reach, Song, SongPart};
 
 use crate::{
     icons::icon,
     library_screen::Section,
     operator::{OperatorWindow, Screen},
     present::tooltip_view,
+    scrollbar::Scrolls,
     theme,
     ui::{
         Field, Popover, context_line, context_row, detail, float, heading, icon_button, menu_row,
-        search_box,
+        search_box, tab, tab_row,
     },
 };
+
+/// What the list under the run of show's + has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AddKind {
+    #[default]
+    Library,
+    Actions,
+    Playlists,
+}
+
+/// One thing in that list.
+enum AddChoice {
+    /// A song or presentation of the library.
+    Entry(std::path::PathBuf),
+    /// An action or a playlist, with its name.
+    Row(String, ItemKind),
+}
 
 /// A row being dragged to a new place.
 #[derive(Debug, Clone, Copy)]
@@ -66,6 +84,11 @@ pub(crate) fn row_icon(item: &Item) -> &'static str {
 impl OperatorWindow {
     /// What a row says under its name.
     fn row_detail(&self, item: &Item, cx: &Context<Self>) -> String {
+        let reach = match item.reach {
+            Reach::Run => "",
+            Reach::RunOn => ", goes on",
+            Reach::Skip => ", by hand",
+        };
         match item.kind {
             ItemKind::Header => String::new(),
             ItemKind::Action(id) => {
@@ -74,12 +97,12 @@ impl OperatorWindow {
                     None => "Action was deleted".into(),
                     Some(s) => match sequences.run_of(id) {
                         Some(_) => "Action, running".into(),
-                        None if s.steps.len() == 1 => "Action, 1 step".into(),
-                        None => format!("Action, {} steps", s.steps.len()),
+                        None if s.steps.len() == 1 => format!("Action, 1 step{reach}"),
+                        None => format!("Action, {} steps{reach}", s.steps.len()),
                     },
                 }
             }
-            ItemKind::Playlist(_) => "Playlist".into(),
+            ItemKind::Playlist(_) => format!("Playlist{reach}"),
             ItemKind::Slides if item.is_video() => "Video".into(),
             ItemKind::Slides if item.slides.len() == 1 => "1 slide".into(),
             ItemKind::Slides => format!("{} slides", item.slides.len()),
@@ -91,11 +114,13 @@ impl OperatorWindow {
         let presentation = self.document.read(cx).presentation().clone();
         let live_item = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item);
         let in_sight = self.slide_in_sight(cx);
+        let at_row = self.sequences.read(cx).at_row(cx);
         let mut list = div().flex().flex_col().gap(px(2.0)).px_2();
         for (index, item) in presentation.items.iter().enumerate() {
             list = list.child({
                 let live = live_item == Some(index);
-                self.run_row(index, item, (live, live && in_sight), preparing, cx)
+                let here = live || at_row == Some(index);
+                self.run_row(index, item, (here, live && in_sight), preparing, cx)
             });
         }
         if presentation.items.is_empty() {
@@ -365,6 +390,23 @@ impl OperatorWindow {
                     this.go_to(section, cx);
                     this.ui.picked_id = Some(id);
                 }));
+                rows.push(context_line());
+                for (reach, label) in [
+                    (Reach::Run, "Next runs it, then waits"),
+                    (Reach::RunOn, "Next runs it and goes on"),
+                    (Reach::Skip, "Next passes it, run by hand"),
+                ] {
+                    let on = item.reach == reach;
+                    rows.push(context_row(
+                        if on { "check" } else { "circle" },
+                        label,
+                        move |this, _, cx| {
+                            this.document
+                                .update(cx, |d, cx| d.set_reach(index, reach, cx))
+                        },
+                    ));
+                }
+                rows.push(context_line());
             }
             ItemKind::Header => {}
         }
@@ -529,6 +571,67 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// What the list under the run of show's + has for what is typed: a
+    /// picture, a name, and what it adds.
+    fn add_choices(&self, cx: &Context<Self>) -> Vec<(&'static str, String, AddChoice)> {
+        let query = self.show_search.read(cx).text().to_string();
+        let words = query.trim().to_lowercase();
+        let named = |name: &str| name.to_lowercase().contains(&words);
+        match self.ui.add_kind {
+            AddKind::Library => {
+                let document = self.document.read(cx);
+                let found = document.library().iter().filter(|e| e.matches(&query));
+                found
+                    .take(200)
+                    .map(|e| {
+                        let picture = if e.kind == "Song" {
+                            "music"
+                        } else {
+                            "file-text"
+                        };
+                        (picture, e.name.clone(), AddChoice::Entry(e.path.clone()))
+                    })
+                    .collect()
+            }
+            AddKind::Actions => {
+                let list = self.sequences.read(cx).list();
+                list.iter()
+                    .filter(|s| named(&s.name))
+                    .map(|s| ("zap", s.name.clone(), ItemKind::Action(s.id)))
+                    .map(|(p, name, kind)| (p, name.clone(), AddChoice::Row(name, kind)))
+                    .collect()
+            }
+            AddKind::Playlists => {
+                let list = &self.settings.read(cx).get().playlists;
+                list.iter()
+                    .filter(|p| named(&p.name))
+                    .map(|p| ("list-video", p.name.clone(), ItemKind::Playlist(p.id)))
+                    .map(|(p, name, kind)| (p, name.clone(), AddChoice::Row(name, kind)))
+                    .collect()
+            }
+        }
+    }
+
+    fn add_choice(&mut self, choice: &AddChoice, cx: &mut Context<Self>) {
+        match choice {
+            AddChoice::Entry(path) => {
+                let after = self.after_selected(cx);
+                self.ui.popover = None;
+                self.add_library_row(path, after, cx);
+            }
+            AddChoice::Row(name, kind) => {
+                self.add_row(Item::row(0, name.clone(), *kind), cx);
+            }
+        }
+    }
+
+    /// Adds the first thing in that list, on Enter.
+    pub(crate) fn add_first_choice(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, _, choice)) = self.add_choices(cx).into_iter().next() {
+            self.add_choice(&choice, cx);
+        }
+    }
+
     /// What can be added: library presentations, then new things.
     pub(crate) fn add_row_menu(&self, cx: &mut Context<Self>) -> Div {
         let query = self.show_search.read(cx).text().to_string();
@@ -537,77 +640,45 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .max_h(px(260.0))
-            .overflow_y_scroll();
-        let entries: Vec<_> = self
-            .document
-            .read(cx)
-            .library()
-            .iter()
-            .filter(|e| e.matches(&query))
-            .take(40)
-            .cloned()
-            .collect();
-        if entries.is_empty() {
-            found = found.child(detail("Nothing in the library matches.").px_3().py_2());
-        }
-        for entry in entries {
-            let path = entry.path.clone();
+            .scrolls_over("add-found");
+        let kind = self.ui.add_kind;
+        let choices = self.add_choices(cx);
+        let any = !choices.is_empty();
+        for (n, (picture, name, choice)) in choices.into_iter().enumerate() {
             found = found.child(
-                menu_row(
-                    format!("add-lib-{}", entry.path.display()),
-                    if entry.kind == "Song" {
-                        "music"
-                    } else {
-                        "file-text"
-                    },
-                    entry.name.clone(),
+                menu_row(format!("add-found-{n}"), picture, name)
+                    .on_click(cx.listener(move |this, _, _, cx| this.add_choice(&choice, cx))),
+            );
+        }
+        if !any {
+            found = found.child(
+                detail(match kind {
+                    _ if !query.trim().is_empty() => "Nothing matches.",
+                    AddKind::Library => "The library is empty.",
+                    AddKind::Actions => "No actions yet. Make them in Setup, Actions.",
+                    AddKind::Playlists => "No playlists yet. Make them in Library, Playlists.",
+                })
+                .px_3()
+                .py_2(),
+            );
+        }
+        let mut tabs = tab_row();
+        for (which, picture, name) in [
+            (AddKind::Library, "folder-open", "Library"),
+            (AddKind::Actions, "zap", "Actions"),
+            (AddKind::Playlists, "list-video", "Playlists"),
+        ] {
+            tabs = tabs.child(
+                tab(
+                    format!("add-tab-{name}"),
+                    Some(picture),
+                    name,
+                    kind == which,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let after = this.after_selected(cx);
-                    this.ui.popover = None;
-                    this.add_library_row(&path, after, cx);
+                    this.ui.add_kind = which;
+                    cx.notify();
                 })),
-            );
-        }
-        let actions: Vec<(u32, String)> = self
-            .sequences
-            .read(cx)
-            .list()
-            .iter()
-            .filter(|s| s.name.to_lowercase().contains(&query.to_lowercase()))
-            .map(|s| (s.id, s.name.clone()))
-            .collect();
-        if !actions.is_empty() {
-            found = found.child(heading("Actions").px_3().pt_2());
-        }
-        for (id, name) in actions {
-            found = found.child(
-                menu_row(format!("add-action-{id}"), "zap", name.clone()).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.add_row(Item::row(0, name.clone(), ItemKind::Action(id)), cx);
-                    },
-                )),
-            );
-        }
-        let playlists: Vec<(u32, String)> = self
-            .settings
-            .read(cx)
-            .get()
-            .playlists
-            .iter()
-            .filter(|p| p.name.to_lowercase().contains(&query.to_lowercase()))
-            .map(|p| (p.id, p.name.clone()))
-            .collect();
-        if !playlists.is_empty() {
-            found = found.child(heading("Playlists").px_3().pt_2());
-        }
-        for (id, name) in playlists {
-            found = found.child(
-                menu_row(format!("add-playlist-{id}"), "list-video", name.clone()).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.add_row(Item::row(0, name.clone(), ItemKind::Playlist(id)), cx);
-                    }),
-                ),
             );
         }
         let left = match self.screen {
@@ -622,9 +693,11 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_1()
+            .child(tabs)
             .child(div().p_1().child(search_box(&self.show_search)))
             .child(found)
             .child(div().h(px(1.0)).my_1().bg(theme::line_strong()))
+            .child(heading("Or make something new").px_3().py_1())
             .child(
                 menu_row("add-new-song", "music", "New song")
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(true, cx))),

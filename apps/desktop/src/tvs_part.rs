@@ -17,6 +17,7 @@ use crate::{
     outputs_screen::{listed_row, section_page, title},
     present::tooltip_view,
     run_list::Ghost,
+    scrollbar::Scrolls,
     shell::power_pill,
     theme,
     ui::{Choice, Field, TvPart, choice, context_row, detail, icon_button, push_button},
@@ -315,7 +316,7 @@ impl OperatorWindow {
         let mut rows = div()
             .id("tv-rows")
             .max_h(px(420.0))
-            .overflow_y_scroll()
+            .scrolls_over("tv-rows")
             .flex()
             .flex_col()
             .gap_2();

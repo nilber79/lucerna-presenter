@@ -13,6 +13,7 @@ use crate::{
     media_library::MediaDrag,
     operator::OperatorWindow,
     run_list::Ghost,
+    scrollbar::Scrolls,
     theme,
     timers::time_of_day,
     ui::{
@@ -35,7 +36,7 @@ pub(crate) fn listing(id: &'static str) -> Stateful<Div> {
         .flex_col()
         .gap_3()
         .p_5()
-        .overflow_y_scroll()
+        .scrolls(id)
 }
 
 /// One row of a list.
@@ -452,7 +453,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_1()
             .px_4()
-            .overflow_y_scroll();
+            .scrolls("playlist-list");
         for playlist in &playlists {
             let id = playlist.id;
             let on = picked.as_ref().is_some_and(|p| p.id == id);
@@ -846,7 +847,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_4()
             .p_5()
-            .overflow_y_scroll()
+            .scrolls("playlist-editor")
             .drag_over::<MediaDrag>(|s, _, _, _| s.bg(theme::deep_navy()))
             .on_drop(cx.listener(move |this, drag: &MediaDrag, _, cx| {
                 let item = playlist_item(drag.path.clone());

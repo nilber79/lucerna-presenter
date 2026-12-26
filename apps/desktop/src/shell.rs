@@ -14,6 +14,7 @@ use crate::{
     operator::{OperatorWindow, Screen},
     outputs::{OutputInfo, Status},
     present::tooltip_view,
+    scrollbar::Scrolls,
     theme,
     ui::{Field, Popover, detail, float, heading, push_button, search_box},
     updates::{self, Getting, Known, VERSION},
@@ -571,7 +572,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .max_h(px((f32::from(self.viewport.height) - 220.0).max(160.0)))
-            .overflow_y_scroll();
+            .scrolls_over("switcher-list");
         let nothing = groups.iter().all(|(_, shows)| shows.is_empty());
         for (title, entries) in groups {
             if entries.is_empty() {

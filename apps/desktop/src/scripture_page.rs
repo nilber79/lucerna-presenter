@@ -15,6 +15,7 @@ use crate::{
     library_screen::{Section, labeled, page, side},
     operator::OperatorWindow,
     scripture,
+    scrollbar::Scrolls,
     text_edit::EditorEvent,
     theme,
     ui::{choice, detail, float, heading, icon_button, pill, push_button, search_box, switch},
@@ -456,7 +457,7 @@ impl OperatorWindow {
             .min_h_0()
             .flex()
             .flex_col()
-            .overflow_y_scroll();
+            .scrolls_over("passage-found");
         for (n, hit) in hits.into_iter().enumerate() {
             let typed = hit.reference.clone();
             let on = n == self.ui.search_at;
@@ -557,7 +558,7 @@ impl OperatorWindow {
             .w(px(200.0))
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
+            .scrolls_over("bible-chapters")
             .child(numbers);
         let picked = self.ui.bible_picked;
         let mut verses = div()
@@ -872,7 +873,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_3()
                     .p_5()
-                    .overflow_y_scroll()
+                    .scrolls("bibles")
                     .child(head)
                     .children(work)
                     .child(list)

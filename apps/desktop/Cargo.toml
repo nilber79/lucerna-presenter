@@ -53,6 +53,8 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # macOS doesn't need Xcode's separately downloaded Metal toolchain.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+# Keeps the mouse off the outputs; GPUI uses it too (MIT/Apache-2.0).
+core-graphics = "0.24"
 
 # Windows-only window tweaks GPUI doesn't offer (see src/platform_windows.rs).
 [target.'cfg(windows)'.dependencies]
@@ -63,6 +65,8 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

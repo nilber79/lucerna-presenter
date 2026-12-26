@@ -15,6 +15,7 @@ use crate::{
     messages,
     operator::OperatorWindow,
     overlays::Start,
+    scrollbar::Scrolls,
     slide, theme,
     ui::{Field, choice, detail, icon_button, push_button},
 };
@@ -617,7 +618,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_4()
                     .p_5()
-                    .overflow_y_scroll()
+                    .scrolls("overlays")
                     .child(self.looks_head(
                         "Designs that lie over the slides or a stage screen, and stay while the \
                          slides change: a logo, a speaker\u{2019}s name, a clock, the credits of \

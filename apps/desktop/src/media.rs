@@ -940,9 +940,7 @@ impl Media {
         self.ended_files.push(current.media.path.clone());
         match current.media.at_end {
             AtEnd::Hold => {}
-            AtEnd::Next => self
-                .live
-                .update(cx, |live, cx| live.apply(lucerna_core::Command::Next, cx)),
+            AtEnd::Next => self.live.update(cx, |live, cx| live.ask_next(cx)),
             AtEnd::Clear => self.set_background(None, cx),
         }
     }

@@ -867,6 +867,15 @@ impl Document {
         }
     }
 
+    /// Sets what Next does at the action or playlist in row `index`.
+    pub fn set_reach(&mut self, index: usize, reach: lucerna_core::Reach, cx: &mut Context<Self>) {
+        self.edit(cx, |p| {
+            if let Some(item) = p.items.get_mut(index) {
+                item.reach = reach;
+            }
+        });
+    }
+
     /// Sets how long an item's slides take to fade in, in milliseconds;
     /// `None` is each output's own.
     pub fn set_item_fade(&mut self, item: usize, fade: Option<u32>, cx: &mut Context<Self>) {
@@ -1294,6 +1303,7 @@ impl Document {
         let Some(template) = self.templates.iter().find(|t| t.name == name).cloned() else {
             return;
         };
+        let templates = self.templates.clone();
         self.edit(cx, |p| {
             let Some(item) = p.items.get_mut(cursor.item) else {
                 return;
@@ -1303,7 +1313,13 @@ impl Document {
             }
             for (i, slide) in item.slides.iter_mut().enumerate() {
                 if all || i == cursor.slide {
-                    *slide = template.apply(slide);
+                    let old = templates
+                        .iter()
+                        .find(|t| t.name != name && Some(&t.name) == slide.template.as_ref());
+                    *slide = match old {
+                        Some(old) => template.replace(old, slide),
+                        None => template.apply(slide),
+                    };
                 }
             }
         });

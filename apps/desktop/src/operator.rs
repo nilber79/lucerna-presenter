@@ -93,6 +93,9 @@ pub struct OperatorWindow {
     pub(crate) words_mode: bool,
     /// What the interface remembers that isn't the show.
     pub(crate) ui: UiState,
+    /// The display this window is on.
+    home: Option<gpui::DisplayId>,
+    mouse_guard: crate::pointer_guard::Guard,
     /// The search box of the switcher, the Library and the + menu.
     pub(crate) show_search: Entity<TextEditor>,
     /// SongSelect, while it is open.
@@ -254,11 +257,15 @@ impl OperatorWindow {
         let bench = cx.new(|cx| Document::for_bench(settings.clone(), cx));
         let observers = [
             cx.observe(&live, |_, _, cx| cx.notify()),
-            cx.observe(&outputs, |_, _, cx| cx.notify()),
+            cx.observe(&outputs, |this, _, cx| {
+                this.guard_mouse(cx);
+                cx.notify()
+            }),
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&document, |_, _, cx| cx.notify()),
             cx.observe(&settings, |this, _, cx| {
                 this.follow_midi(cx);
+                this.guard_mouse(cx);
                 cx.notify()
             }),
             cx.subscribe(&words_editor, |this, _, event, cx| {
@@ -344,6 +351,8 @@ impl OperatorWindow {
             benching: false,
             words_mode: false,
             ui: UiState::default(),
+            home: None,
+            mouse_guard: Default::default(),
             show_search,
             passage_search,
             sign_in: None,
@@ -385,6 +394,16 @@ impl OperatorWindow {
             focus,
             _observers: observers,
         }
+    }
+
+    /// Keeps the mouse off the displays with an output that is on, if the
+    /// operator wants that.
+    fn guard_mouse(&mut self, cx: &mut Context<Self>) {
+        let rules = self
+            .home
+            .filter(|_| self.settings.read(cx).get().keep_mouse_off)
+            .and_then(|home| self.outputs.read(cx).mouse_rules(home));
+        self.mouse_guard.follow(rules);
     }
 
     pub(crate) fn video(&self, cx: &mut Context<Self>) -> Div {
@@ -570,6 +589,12 @@ impl Render for OperatorWindow {
         self.previews_moving.set(false);
         self.ui.fields.borrow_mut().clear();
         self.ui.numbers.borrow_mut().clear();
+        crate::scrollbar::begin();
+        let home = window.display(cx).map(|d| d.id());
+        if home != self.home {
+            self.home = home;
+            self.guard_mouse(cx);
+        }
         self.ui.scripture = self.ui.scripture.filter(|on| *on == self.screen);
         if self.screen != Screen::Present {
             // Coming back to Present shows what is up, not how it came.
@@ -654,6 +679,7 @@ impl Render for OperatorWindow {
             .text_color(theme::soft_white())
             .child(self.top_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .child(crate::scrollbar::bars())
             .children(self.ui.scripture.map(|_| self.scripture_popover(cx)))
             .children(self.popover_layer(cx))
             .children(self.context_layer(cx))

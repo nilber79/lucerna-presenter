@@ -12,6 +12,7 @@ use crate::{
     operator::OperatorWindow,
     present::tooltip_view,
     run_list::{Ghost, LibraryDrag, TemplateDrag},
+    scrollbar::Scrolls,
     slide,
     text_edit::EditorEvent,
     theme,
@@ -223,7 +224,7 @@ impl OperatorWindow {
                     .id("prepare-rows")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll();
+                    .scrolls("prepare-rows");
                 if self.document.read(cx).is_closed() {
                     list.child(
                         div()
@@ -335,7 +336,7 @@ impl OperatorWindow {
             .flex_col()
             .gap(px(2.0))
             .px_2()
-            .overflow_y_scroll();
+            .scrolls("library-dock-list");
         if templates {
             list = list.child(self.template_cards(&query, tag.as_deref(), cx));
         } else if entries.is_empty() {
@@ -928,7 +929,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .overflow_y_scroll()
+                    .scrolls("words-side")
                     .child(
                         div()
                             .flex()
@@ -952,7 +953,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .overflow_y_scroll()
+                    .scrolls("words-slides")
                     .children(item.song.as_ref().map(|s| self.song_settings(item, s, cx)))
                     .child(div().flex().child(heading("Slides")))
                     .child(self.slide_grid(item, cx)),

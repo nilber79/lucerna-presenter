@@ -9,6 +9,7 @@ use crate::{
     layout_view,
     library_screen::{Section, labeled, side},
     operator::{OperatorWindow, Screen},
+    scrollbar::Scrolls,
     slide, theme,
     ui::{Field, choice, context_line, context_row, detail, push_button, switch},
 };
@@ -377,7 +378,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_4()
                     .p_5()
-                    .overflow_y_scroll()
+                    .scrolls("templates")
                     .child(self.looks_head(
                         if verses {
                             "How Bible passages look: a template with a box for the verses and \
@@ -657,7 +658,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_4()
                     .p_5()
-                    .overflow_y_scroll()
+                    .scrolls("layouts")
                     .child(
                         crate::library_screen::page(
                             "Layouts",

@@ -333,10 +333,16 @@ impl Remote {
             if matches!(action, Action::ClearTimers) {
                 self.timers.update(cx, |t, cx| t.clear_screen(cx));
             }
+            if matches!(action, Action::Next | Action::Previous) {
+                let up = self.live.read(cx).snapshot().is_live();
+                match action {
+                    Action::Next if !up => self.live.update(cx, |l, cx| l.take(cx)),
+                    Action::Next => self.sequences.update(cx, |s, cx| s.next(cx)),
+                    _ => self.sequences.update(cx, |s, cx| s.previous(cx)),
+                }
+                continue;
+            }
             self.live.update(cx, |live, cx| match action {
-                Action::Next if live.snapshot().is_live() => live.apply(Command::Next, cx),
-                Action::Next => live.take(cx),
-                Action::Previous => live.apply(Command::Previous, cx),
                 Action::GoTo { item, slide } => live.show(Cursor::new(item, slide), cx),
                 Action::ClearSlide => live.apply(Command::ClearSlide, cx),
                 Action::ClearBackground => live.apply(Command::SetBackground(None), cx),
