@@ -25,6 +25,8 @@ pub(crate) enum Section {
     Shows,
     Calendar,
     Presentations,
+    /// Find and replace.
+    Replace,
     Bibles,
     Media,
     Playlists,
@@ -65,6 +67,7 @@ const LIBRARY: Groups = &[
             Section::Bibles,
             Section::Media,
             Section::Playlists,
+            Section::Replace,
         ],
     ),
     ("How it looks", &[Section::Templates]),
@@ -113,6 +116,7 @@ impl Section {
             Section::Shows => "All runs of show",
             Section::Calendar => "Calendar",
             Section::Presentations => "Presentations",
+            Section::Replace => "Find and replace",
             Section::Bibles => "Bibles",
             Section::Media => "Media",
             Section::Playlists => "Playlists",
@@ -140,6 +144,7 @@ impl Section {
             Section::Shows => "list-ordered",
             Section::Calendar => "calendar",
             Section::Presentations => "file-text",
+            Section::Replace => "search",
             Section::Bibles => "book-open",
             Section::Media => "image",
             Section::Playlists => "list-video",
@@ -329,6 +334,7 @@ impl OperatorWindow {
         self.ui.picked_day = None;
         self.ui.picked_name = None;
         self.ui.show_filter = None;
+        self.ui.show_twins = false;
         self.ui.show_tag = None;
         let media = self.media_library.read(cx).selected.clone();
         if let (Section::Media, Some(path)) = (section, media) {
@@ -374,6 +380,7 @@ impl OperatorWindow {
             Section::Shows => self.shows_section(cx).into_any_element(),
             Section::Calendar => self.calendar_section(cx).into_any_element(),
             Section::Presentations => self.presentations_section(cx).into_any_element(),
+            Section::Replace => self.replace_section(cx).into_any_element(),
             Section::Bibles => self.bibles_section(cx).into_any_element(),
             Section::Media => self.media_screen(cx).into_any_element(),
             Section::Playlists => self.playlists_section(cx).into_any_element(),
@@ -466,6 +473,7 @@ impl OperatorWindow {
             Section::Presentations => document.library().len(),
             Section::Bibles => crate::scripture::list(cx).len(),
             Section::Media
+            | Section::Replace
             | Section::Usage
             | Section::Shortcuts
             | Section::Files
@@ -944,15 +952,43 @@ impl OperatorWindow {
                 }),
             ));
         }
+        // What seems to be saved more than once, and which belong together.
+        let twins: std::collections::HashMap<std::path::PathBuf, usize> =
+            lucerna_storage::library::twins(&entries)
+                .into_iter()
+                .enumerate()
+                .flat_map(|(group, all)| all.into_iter().map(move |i| (i, group)))
+                .map(|(i, group)| (entries[i].path.clone(), group))
+                .collect();
+        let twice = self.ui.show_twins && !twins.is_empty();
+        if !twins.is_empty() {
+            pills = pills.child(
+                pill("lib-twins", format!("Saved twice: {}", twins.len()), twice)
+                    .tooltip(|_, cx| {
+                        crate::present::tooltip_view(
+                            "Songs and presentations with the same name or the same words".into(),
+                            cx,
+                        )
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ui.show_twins = !this.ui.show_twins;
+                        cx.notify();
+                    })),
+            );
+        }
         let pills = pills.children(self.tag_filter(tags, cx));
         let mut found: Vec<_> = entries
             .into_iter()
             .filter_map(|e| Some((e.rank(&query)?, e)))
             .filter(|(_, e)| filter.as_ref().is_none_or(|kind| e.kind == *kind))
             .filter(|(_, e)| tag.as_ref().is_none_or(|t| has_tag(&e.tags, t)))
+            .filter(|(_, e)| !twice || twins.contains_key(&e.path))
             .collect();
         // Those with the words in their name come first.
         found.sort_by_key(|(rank, _)| *rank);
+        if twice {
+            found.sort_by_key(|(_, e)| twins.get(&e.path).copied());
+        }
         let found: Vec<_> = found.into_iter().map(|(_, e)| e).collect();
         let picked = self.ui.picked_show.clone();
         let mut list = div()
@@ -971,7 +1007,23 @@ impl OperatorWindow {
                 .p_3(),
             );
         }
+        if twice {
+            list = list.child(
+                detail(
+                    "These have the same name or the same words. Click each to compare, and \
+                     delete the one you don\u{2019}t need. It goes to Lucerna\u{2019}s Deleted \
+                     folder, and runs of show that use it keep their copy.",
+                )
+                .p_3(),
+            );
+        }
+        let mut group = None;
         for entry in &found {
+            let now = twins.get(&entry.path).copied();
+            if twice && group.is_some() && group != now {
+                list = list.child(div().flex_none().h(px(14.0)));
+            }
+            group = now;
             let path = entry.path.clone();
             let on = picked.as_ref() == Some(&path);
             list = list.child(
@@ -1030,7 +1082,20 @@ impl OperatorWindow {
                             .min_w_0()
                             .truncate(),
                     )
-                    .child(detail(entry.tags.join(", ")).max_w(px(160.0)).truncate()),
+                    .child(detail(entry.tags.join(", ")).max_w(px(160.0)).truncate())
+                    .children(twice.then(|| {
+                        let path = entry.path.clone();
+                        self.delete_button(
+                            format!("twin-delete-{}", path.display()),
+                            "Delete this one from the library",
+                            cx,
+                            move |this, cx| {
+                                this.document
+                                    .update(cx, |d, cx| d.delete_from_library(&path, cx));
+                                this.ui.picked_show = None;
+                            },
+                        )
+                    })),
             );
         }
         let preview = found.into_iter().find(|e| Some(&e.path) == picked.as_ref());

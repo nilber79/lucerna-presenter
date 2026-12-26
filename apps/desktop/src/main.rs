@@ -53,6 +53,7 @@ mod pointer_guard;
 mod prepare;
 mod present;
 mod remote;
+mod replace_page;
 mod run_list;
 mod scripture;
 mod scripture_page;

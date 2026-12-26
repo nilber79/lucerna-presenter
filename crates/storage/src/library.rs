@@ -85,6 +85,61 @@ impl Entry {
     }
 }
 
+/// The entries that seem to be the same thing saved more than once, in
+/// groups by place in `entries`: two of a kind with the same name, apart
+/// from a number or "copy" at its end, or with the same words.
+pub fn twins(entries: &[Entry]) -> Vec<Vec<usize>> {
+    let plain = |text: &str| -> Vec<String> {
+        text.to_lowercase()
+            .replace(['\'', '\u{2019}'], "")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let name = |entry: &Entry| {
+        let mut words = plain(&entry.name);
+        while words.len() > 1
+            && words
+                .last()
+                .is_some_and(|w| w == "copy" || (w.len() == 1 && w.chars().all(|c| c.is_numeric())))
+        {
+            words.pop();
+        }
+        words.join(" ")
+    };
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    // The group each name and each text is in.
+    let mut known: HashMap<(&str, bool, String), usize> = HashMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let text = plain(&entry.words).join(" ");
+        let mut keys = vec![(entry.kind, false, name(entry))];
+        // A few words can be the same by chance.
+        if text.len() > 40 {
+            keys.push((entry.kind, true, text));
+        }
+        let mut into: Vec<usize> = keys.iter().filter_map(|k| known.get(k).copied()).collect();
+        into.sort_unstable();
+        into.dedup();
+        let group = into.first().copied().unwrap_or_else(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        // It can bring two groups together.
+        for &other in into.iter().skip(1) {
+            let moved = std::mem::take(&mut groups[other]);
+            groups[group].extend(moved);
+            for at in known.values_mut().filter(|at| **at == other) {
+                *at = group;
+            }
+        }
+        groups[group].push(index);
+        known.extend(keys.into_iter().map(|k| (k, group)));
+    }
+    groups.retain(|g| g.len() > 1);
+    groups
+}
+
 /// The file name for a presentation: its name, without characters file
 /// systems refuse.
 fn file_name(name: &str) -> String {
@@ -299,4 +354,32 @@ fn first_line(item: &Item) -> String {
             }),
     };
     text.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_what_is_saved_twice() {
+        let entry = |name: &str, kind: &'static str, words: &str| Entry {
+            path: name.into(),
+            library_id: name.into(),
+            name: name.into(),
+            kind,
+            tags: Vec::new(),
+            first_line: String::new(),
+            words: words.into(),
+        };
+        let long = "amazing grace, how sweet the sound that saved someone like me";
+        let all = [
+            entry("Amazing Grace", "Song", long),
+            entry("Amazing Grace 2", "Song", "other words"),
+            entry("Amazing Grace", "Presentation", ""),
+            entry("Grace", "Song", &long.replace(',', "")),
+            entry("Psalm 23", "Song", "short"),
+            entry("Psalm 24", "Song", "short"),
+        ];
+        assert_eq!(twins(&all), [vec![0, 1, 3]]);
+    }
 }

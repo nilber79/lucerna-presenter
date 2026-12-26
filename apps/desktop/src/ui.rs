@@ -87,6 +87,9 @@ pub(crate) enum Field {
     VariableValue(String),
     /// The name on a sound button.
     SoundName(u32),
+    /// The words to find in Find and replace, and the ones to put there.
+    FindWords,
+    ReplaceWords,
     /// What a QR code opens, in the designer.
     QrText,
     MessageName(u32),
@@ -194,6 +197,9 @@ pub(crate) struct UiState {
     pub(crate) sections: (Option<Section>, Option<Section>, Option<Section>),
     pub picked_show: Option<std::path::PathBuf>,
     pub show_filter: Option<String>,
+    /// Whether Presentations shows only what seems to be saved twice.
+    pub show_twins: bool,
+    pub(crate) replace: crate::replace_page::Replace,
     /// Lists only what has this tag.
     pub show_tag: Option<String>,
     pub picked_id: Option<u32>,

@@ -1445,6 +1445,30 @@ impl Document {
         cx.notify();
     }
 
+    /// Replaces presentations in the library with `items`, and rows of the
+    /// open run of show that aren't in the library with `rows`.
+    pub fn put_back(&mut self, items: &[Item], rows: &[Item], cx: &mut Context<Self>) -> bool {
+        let folder = folders::library();
+        for item in items {
+            if let Err(error) = library::save(&folder, item) {
+                self.message = said(format!("Could not save {}: {error}", item.name));
+                self.follow_library(None, cx);
+                return false;
+            }
+        }
+        if !rows.is_empty() {
+            self.edit(cx, |p| {
+                for row in rows {
+                    if let Some(item) = p.items.iter_mut().find(|i| i.id == row.id) {
+                        *item = row.clone();
+                    }
+                }
+            });
+        }
+        self.follow_library(None, cx);
+        true
+    }
+
     /// Deletes a presentation from the library; its file goes to Lucerna's
     /// Deleted folder.
     pub fn delete_from_library(&mut self, path: &Path, cx: &mut Context<Self>) {

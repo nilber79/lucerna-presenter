@@ -12,6 +12,7 @@
 
 pub mod design;
 pub mod engine;
+pub mod find;
 pub mod layout;
 pub mod model;
 pub mod playlist;
@@ -29,6 +30,7 @@ pub use engine::{
     Aside, Command, Cursor, Engine, EngineError, Event, Held, Kept, LiveSnapshot, Overlay,
     OverlayKind, OverlayPlace, Stop, next_stop,
 };
+pub use find::{Find, FoundLine};
 pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,

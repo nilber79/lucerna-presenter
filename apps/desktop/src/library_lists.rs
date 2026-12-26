@@ -1090,6 +1090,14 @@ impl OperatorWindow {
                     self.change_message(id, |m| m.name = text, cx);
                 }
             }
+            Field::FindWords => {
+                self.ui.replace.find.words = text;
+                self.find_words(cx);
+            }
+            Field::ReplaceWords => {
+                self.ui.replace.with = text;
+                self.find_words(cx);
+            }
             Field::SoundName(id) => self.rename_sound(id, text, cx),
             Field::QrText => {
                 if !text.is_empty() {
