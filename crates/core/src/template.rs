@@ -26,6 +26,10 @@ pub const REFERENCE: &str = "Reference";
 /// The placeholder a song's credits go into, on the slide that shows them.
 pub const CREDITS: &str = "Credits";
 
+/// The placeholder a message's words go into, in a template made for
+/// messages.
+pub const MESSAGE: &str = "Message";
+
 /// A named slide design.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template {

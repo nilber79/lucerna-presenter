@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// What a message without a template looks like.
-const BAR: &str = "Bar at the bottom";
+pub(crate) const BAR: &str = "Bar at the bottom";
 
 impl OperatorWindow {
     /// Changes a message or overlay's place, its seconds or whether
@@ -332,16 +332,20 @@ impl OperatorWindow {
 
     pub(crate) fn messages_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let all = self.settings.read(cx).get().messages.clone();
-        // Only a design with a place for the words can be a message's look.
-        let templates: Vec<String> = self
-            .document
-            .read(cx)
-            .templates()
+        // The looks are those on Templates, Messages.
+        let all_templates = self.document.read(cx).templates();
+        let exists = |name: &String| all_templates.iter().any(|t| &t.name == name);
+        let templates: Vec<String> = all_templates
             .iter()
-            .filter(|t| t.placeholders().contains(&lucerna_core::WORDS))
+            .filter(|t| crate::design_pages::for_messages(t))
             .map(|t| t.name.clone())
             .collect();
-        let looks = !templates.is_empty();
+        // What each message is shown in: one whose template is gone is a bar.
+        let shown_in: Vec<String> = all
+            .iter()
+            .map(|m| m.template.clone().filter(exists))
+            .map(|name| name.unwrap_or_else(|| BAR.into()))
+            .collect();
         let head = |label: &'static str| {
             div()
                 .flex_none()
@@ -366,14 +370,14 @@ impl OperatorWindow {
                     .child(head("Name in Lucerna").w(px(150.0)))
                     .child(head("What the screen says").flex_1().min_w_0())
                     .child(head("Where").w(px(150.0)))
-                    .children(looks.then(|| head("Look").w(px(150.0))))
+                    .child(head("Look").w(px(170.0)))
                     .child(head("Goes away after").w(px(112.0)))
                     .child(div().flex_none().w(px(136.0))),
             );
         }
         for (index, m) in all.into_iter().enumerate() {
             let (kind, id) = (OverlayKind::Message, m.id);
-            let look = looks.then(|| {
+            let look = {
                 let set = |name: Option<String>| {
                     move |this: &mut Self, _: &mut gpui::Window, cx: &mut Context<Self>| {
                         let name = name.clone();
@@ -386,9 +390,15 @@ impl OperatorWindow {
                         .iter()
                         .map(|name| choice(name.clone(), set(Some(name.clone())))),
                 );
-                let shown = m.template.clone().unwrap_or_else(|| BAR.into());
-                self.dropdown(format!("message-look-{id}"), shown, 150.0, choices, cx)
-            });
+                choices.push(choice(
+                    "See or change the looks\u{2026}",
+                    |this: &mut Self, _, cx| {
+                        this.go_to(crate::library_screen::Section::MessageLooks, cx)
+                    },
+                ));
+                let shown = shown_in[index].clone();
+                self.dropdown(format!("message-look-{id}"), shown, 170.0, choices, cx)
+            };
             let row = row()
                 .child(name_cell(150.0).child(self.field(
                     Field::MessageName(id),
@@ -403,7 +413,7 @@ impl OperatorWindow {
                     cx,
                 )))
                 .child(self.place_choice(kind, id, &m.place, 150.0, cx))
-                .children(look)
+                .child(look)
                 .child(self.stays(kind, id, m.hide_after, cx).w(px(112.0)))
                 .child(
                     div()

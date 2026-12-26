@@ -7,8 +7,8 @@ use std::{sync::Arc, time::Duration};
 
 use gpui::{App, Entity, Global};
 use lucerna_core::{
-    Color, Command, Element, ElementKind, Overlay, OverlayKind, OverlayPlace, Rect, Shape,
-    ShapeKind, Slide, Template,
+    Color, Command, Element, ElementKind, MESSAGE, Overlay, OverlayKind, OverlayPlace, Rect, Shape,
+    ShapeKind, Slide, Slot, Template,
 };
 use lucerna_storage::{
     settings::{MessageSetting, PlaceSetting},
@@ -30,7 +30,13 @@ fn message(message: &MessageSetting, designs: &[Template]) -> Overlay {
         .as_ref()
         .and_then(|name| designs.iter().find(|t| &t.name == name));
     let slide = match design {
-        Some(template) => template.apply(&Slide::text(1, &message.text)),
+        Some(template) => {
+            let mut words = Slide::text(1, &message.text);
+            if template.placeholders().contains(&MESSAGE) {
+                words.elements[0].slot = Some(Slot::Placeholder(MESSAGE.into()));
+            }
+            template.apply(&words)
+        }
         None => bar(&message.text, message.place != PlaceSetting::Audience),
     };
     Overlay {
@@ -140,6 +146,14 @@ pub fn show_changes(live: &Entity<Live>, settings: &Entity<AppSettings>, cx: &mu
 
 /// Words on a bar along the bottom: dark over the slides, gold on stage,
 /// where someone has to notice.
+/// The bar as a template: how a message without one looks on the audience's
+/// screens or on the stage, and what a new template for messages starts as.
+pub(crate) fn bar_template(name: &str, stage: bool) -> Template {
+    let mut slide = bar("Your message goes here", stage);
+    slide.elements[1].slot = Some(Slot::Placeholder(MESSAGE.into()));
+    Template::from_slide(name, &slide)
+}
+
 fn bar(text: &str, stage: bool) -> Slide {
     let bounds = Rect {
         x: 0.0,
@@ -246,5 +260,25 @@ mod tests {
             shown.slide.elements[1].words().as_deref(),
             Some("Blue Honda, lights on")
         );
+    }
+
+    #[test]
+    fn a_message_fills_the_message_box_of_its_design() {
+        let mut design = bar_template("Mine", true);
+        let mut title = Element::text("Notice", Rect::FULL);
+        title.slot = Some(Slot::Design);
+        design.slide.elements.push(title);
+        let setting = MessageSetting {
+            text: "Nursery needs you".into(),
+            template: Some("Mine".into()),
+            ..Default::default()
+        };
+        let shown = message(&setting, &[design]).slide;
+        assert_eq!(shown.elements.len(), 3);
+        let words = |i: usize| shown.elements[i].words();
+        assert_eq!(words(1).as_deref(), Some("Nursery needs you"));
+        assert_eq!(words(2).as_deref(), Some("Notice"));
+        // The box's own size and color, not those of plain words.
+        assert_eq!(shown.elements[1].text_box().unwrap().style.size, 0.07);
     }
 }

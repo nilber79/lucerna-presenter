@@ -6,7 +6,7 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::
 use lucerna_core::{Credits, Cursor, Item, ItemKind, Song};
 
 use crate::{
-    design_pages::template_key,
+    design_pages::{for_messages, template_key},
     docks::Dock,
     document::Bench,
     operator::OperatorWindow,
@@ -288,6 +288,7 @@ impl OperatorWindow {
             let mut tags: Vec<String> = document
                 .templates()
                 .iter()
+                .filter(|t| !for_messages(t))
                 .flat_map(|t| self.design_tags(&template_key(&t.name), cx))
                 .collect();
             tags.sort_by_key(|t| (t.to_lowercase(), t.clone()));
@@ -481,6 +482,7 @@ impl OperatorWindow {
             .read(cx)
             .templates()
             .iter()
+            .filter(|t| !for_messages(t))
             .filter(|t| t.name.to_lowercase().contains(&query))
             .filter(|t| {
                 let tags = self.design_tags(&template_key(&t.name), cx);
@@ -721,7 +723,11 @@ impl OperatorWindow {
         let one = match &bench {
             Some(Bench::Template(name)) => Some((
                 name,
-                "Template. Every slide made from it changes with it.",
+                if self.template_page(name, cx) == crate::library_screen::Section::MessageLooks {
+                    "Template. Every message that uses it changes with it."
+                } else {
+                    "Template. Every slide made from it changes with it."
+                },
                 self.template_page(name, cx),
             )),
             Some(Bench::Layout(name)) => Some((
@@ -850,6 +856,7 @@ impl OperatorWindow {
             .read(cx)
             .templates()
             .iter()
+            .filter(|t| !for_messages(t))
             .map(|t| t.name.clone())
             .collect();
         let mut choices = Vec::new();

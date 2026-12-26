@@ -651,6 +651,7 @@ impl OperatorWindow {
     fn template_choices(&self, cx: &mut Context<Self>) -> Vec<crate::ui::Choice> {
         // Those made for verses come first.
         let mut templates = self.document.read(cx).templates().to_vec();
+        templates.retain(|t| !crate::design_pages::for_messages(t));
         templates.sort_by_key(|t| !crate::design_pages::for_verses(t));
         let names: Vec<String> = templates.into_iter().map(|t| t.name).collect();
         std::iter::once(String::new())

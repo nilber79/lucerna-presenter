@@ -28,6 +28,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Rename layouts, templates and overlays from the title while you design them.
 - Rotated boxes snap to other boxes while you resize them too.
 - The folder "Stage layouts" is now called "Layouts". Your layouts move over by themselves.
+- Library, Templates has a Messages tab with the looks messages can have, and the Look list in Setup shows only those.
 
 **New since 0.1.0**
 

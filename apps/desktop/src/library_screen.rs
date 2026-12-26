@@ -33,6 +33,8 @@ pub(crate) enum Section {
     Templates,
     /// The templates made for Bible passages.
     Verses,
+    /// The templates messages can be shown in.
+    MessageLooks,
     Layouts,
     Timers,
     Messages,
@@ -74,7 +76,12 @@ const LIBRARY: Groups = &[
 ];
 
 /// The kinds of templates, on tabs of one page.
-const LOOKS: &[Section] = &[Section::Templates, Section::Verses, Section::Overlays];
+const LOOKS: &[Section] = &[
+    Section::Templates,
+    Section::Verses,
+    Section::MessageLooks,
+    Section::Overlays,
+];
 
 const SETUP: Groups = &[
     (
@@ -124,7 +131,7 @@ impl Section {
             Section::Verses => "Bible verses",
             Section::Layouts => "Layouts",
             Section::Timers => "Timers",
-            Section::Messages => "Messages",
+            Section::Messages | Section::MessageLooks => "Messages",
             Section::Overlays => "Overlays",
             Section::Actions => "Actions",
             Section::Variables => "Variables",
@@ -152,7 +159,7 @@ impl Section {
             Section::Verses => "book-open",
             Section::Layouts => "layout-dashboard",
             Section::Timers => "timer",
-            Section::Messages => "message-square",
+            Section::Messages | Section::MessageLooks => "message-square",
             Section::Overlays => "layers",
             Section::Actions => "zap",
             Section::Variables => "variable",
@@ -386,7 +393,9 @@ impl OperatorWindow {
             Section::Bibles => self.bibles_section(cx).into_any_element(),
             Section::Media => self.media_screen(cx).into_any_element(),
             Section::Playlists => self.playlists_section(cx).into_any_element(),
-            Section::Templates | Section::Verses => self.templates_section(cx).into_any_element(),
+            Section::Templates | Section::Verses | Section::MessageLooks => {
+                self.templates_section(cx).into_any_element()
+            }
             Section::Layouts => self.layouts_section(cx).into_any_element(),
             Section::Timers => self.timers_section(cx).into_any_element(),
             Section::Messages => self.messages_section(cx).into_any_element(),
@@ -483,7 +492,7 @@ impl OperatorWindow {
                 return None;
             }
             Section::Playlists => settings.playlists.len(),
-            Section::Templates | Section::Verses => {
+            Section::Templates | Section::Verses | Section::MessageLooks => {
                 document.templates().len() + settings.overlays.len()
             }
             Section::Layouts => crate::layouts::all(cx).len(),

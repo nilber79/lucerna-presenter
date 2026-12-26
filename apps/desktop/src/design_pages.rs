@@ -9,6 +9,7 @@ use crate::{
     layout_view,
     library_screen::{Section, labeled, side},
     operator::{OperatorWindow, Screen},
+    overlay_pages::BAR,
     scrollbar::Scrolls,
     slide, theme,
     ui::{Field, choice, context_line, context_row, detail, push_button, switch},
@@ -21,6 +22,22 @@ pub(crate) const CARD: f32 = 230.0;
 /// reference.
 pub(crate) fn for_verses(template: &Template) -> bool {
     template.placeholders().contains(&lucerna_core::REFERENCE)
+}
+
+/// Whether a template is made for messages: it has a place for one.
+pub(crate) fn for_messages(template: &Template) -> bool {
+    template.placeholders().contains(&lucerna_core::MESSAGE)
+}
+
+/// The page of the Library a template is on.
+fn page_of(template: &Template) -> Section {
+    if for_messages(template) {
+        Section::MessageLooks
+    } else if for_verses(template) {
+        Section::Verses
+    } else {
+        Section::Templates
+    }
 }
 
 /// What a template's tags are kept under in the settings.
@@ -258,10 +275,8 @@ impl OperatorWindow {
     /// The page a template is on.
     pub(crate) fn template_page(&self, name: &str, cx: &Context<Self>) -> Section {
         let templates = self.document.read(cx).templates();
-        match templates.iter().find(|t| t.name == name) {
-            Some(t) if for_verses(t) => Section::Verses,
-            _ => Section::Templates,
-        }
+        let found = templates.iter().find(|t| t.name == name);
+        found.map_or(Section::Templates, page_of)
     }
 
     pub(crate) fn edit_layout(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -300,14 +315,16 @@ impl OperatorWindow {
     }
 
     pub(crate) fn templates_section(&self, cx: &mut Context<Self>) -> Div {
-        let verses = self.ui.section == Section::Verses;
+        let page = self.ui.section;
+        let verses = page == Section::Verses;
+        let messages = page == Section::MessageLooks;
         let query = self.show_search.read(cx).text().to_lowercase();
         let templates: Vec<Template> = self
             .document
             .read(cx)
             .templates()
             .iter()
-            .filter(|t| for_verses(t) == verses)
+            .filter(|t| page_of(t) == page)
             .filter(|t| t.name.to_lowercase().contains(query.trim()))
             .filter(|t| self.has_picked_tag(&template_key(&t.name), cx))
             .cloned()
@@ -315,18 +332,39 @@ impl OperatorWindow {
         let all = self.document.read(cx).templates();
         let tags = all
             .iter()
-            .filter(|t| for_verses(t) == verses)
+            .filter(|t| page_of(t) == page)
             .flat_map(|t| self.design_tags(&template_key(&t.name), cx))
             .collect();
         let filter = self.tag_filter(tags, cx);
-        let picked = templates
+        let named = templates
             .iter()
-            .find(|t| Some(&t.name) == self.ui.picked_name.as_ref())
-            .or(templates.first())
-            .cloned();
+            .find(|t| Some(&t.name) == self.ui.picked_name.as_ref());
+        // The bar every message has until it gets a template of its own.
+        let bar =
+            messages && self.ui.show_tag.is_none() && BAR.to_lowercase().contains(query.trim());
+        let bar_picked = bar && named.is_none();
+        let picked = named.or(templates.first().filter(|_| !bar_picked)).cloned();
         let thumb = size(px(CARD), px(CARD / slide::ASPECT));
         let mut grid = div().flex().flex_wrap().gap_4();
-        if templates.is_empty() {
+        if bar {
+            let look = crate::messages::bar_template(BAR, false).slide;
+            grid = grid.child(
+                card("message-bar".into(), BAR, bar_picked)
+                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                        this.ui.picked_name = None;
+                        if e.click_count() >= 2 {
+                            this.new_message_look(false, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .child(slide::canvas_with_video(
+                        &look.elements,
+                        look.fill,
+                        None,
+                        thumb,
+                    )),
+            );
+        } else if templates.is_empty() {
             grid = grid.child(detail(
                 if !query.trim().is_empty() || self.ui.show_tag.is_some() {
                     "Nothing matches."
@@ -384,6 +422,9 @@ impl OperatorWindow {
                             "How Bible passages look: a template with a box for the verses and \
                              one for the reference. Choose which one passages use here or in \
                              Bibles."
+                        } else if messages {
+                            "How messages look: a template with a box for the message. Choose \
+                             which one a message uses under Look in Setup, Messages."
                         } else {
                             "A design for slides. A Placeholder is a box each slide fills with \
                              its own words or picture; everything else is the same on every \
@@ -394,6 +435,10 @@ impl OperatorWindow {
                             cx.listener(move |this, _, _, cx| {
                                 if verses {
                                     this.new_passage_template(cx);
+                                    return;
+                                }
+                                if messages {
+                                    this.new_message_look(false, cx);
                                     return;
                                 }
                                 this.new_template("New template", None, cx);
@@ -408,6 +453,72 @@ impl OperatorWindow {
                     .child(grid),
             )
             .children(picked.map(|t| self.template_side(t, cx)))
+            .children(bar_picked.then(|| self.bar_side(cx)))
+    }
+
+    /// Makes a template for messages from the bar and opens it.
+    fn new_message_look(&mut self, stage: bool, cx: &mut Context<Self>) {
+        let look = crate::messages::bar_template("", stage);
+        self.new_template("Message", Some(look.slide), cx);
+        if let Some(name) = self.ui.picked_name.clone() {
+            self.edit_template(&name, cx);
+        }
+    }
+
+    /// The built-in bar: its two colors, and a way to make one's own of it.
+    fn bar_side(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let used = self.messages_in(None, cx);
+        let looks = [
+            (false, "bar-audience", "On the audience\u{2019}s screens"),
+            (true, "bar-stage", "On the stage"),
+        ];
+        side("template-side", 330.0)
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(BAR),
+            )
+            .child(detail(
+                "Comes with Lucerna. A message has this look until you choose another one for it.",
+            ))
+            .children(looks.map(|(stage, id, title)| {
+                let look = crate::messages::bar_template(BAR, stage).slide;
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(slide::canvas_with_video(
+                        &look.elements,
+                        look.fill,
+                        None,
+                        size(px(290.0), px(290.0 / slide::ASPECT)),
+                    ))
+                    .child(detail(title))
+                    .child(div().flex().child(
+                        push_button(id, Some("copy"), "Make your own from it", false).on_click(
+                            cx.listener(move |this, _, _, cx| this.new_message_look(stage, cx)),
+                        ),
+                    ))
+            }))
+            .child(labeled("Used by", detail(used).flex_1().min_w_0()))
+    }
+
+    /// The names of the messages shown in a template, or in the built-in bar.
+    fn messages_in(&self, template: Option<&str>, cx: &Context<Self>) -> String {
+        let templates = self.document.read(cx).templates();
+        let exists = |name: &&str| templates.iter().any(|t| t.name == *name);
+        let messages = &self.settings.read(cx).get().messages;
+        let names: Vec<&str> = messages
+            .iter()
+            .filter(|m| m.template.as_deref().filter(exists) == template)
+            .map(|m| m.name.as_str())
+            .collect();
+        if names.is_empty() {
+            "No message yet".into()
+        } else {
+            names.join(", ")
+        }
     }
 
     fn template_side(&self, template: Template, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -432,9 +543,12 @@ impl OperatorWindow {
             })
             .count();
         // The words of a slide say nothing about a passage.
-        let verses = for_verses(&template);
+        let page = page_of(&template);
+        let verses = page == Section::Verses;
+        let messages = page == Section::MessageLooks;
+        let own_words = verses || messages;
         let shown = match sample {
-            _ if verses => Some(template.slide.clone()),
+            _ if own_words => Some(template.slide.clone()),
             sample => sample.map(|s| template.apply(&s)),
         };
         let width = 290.0;
@@ -486,7 +600,7 @@ impl OperatorWindow {
                         backdrop,
                         size(px(width), px(width / slide::ASPECT)),
                     ))
-                    .children((!verses).then(|| detail("With the words of the selected row")))
+                    .children((!own_words).then(|| detail("With the words of the selected row")))
             }))
             .child(self.design_tags_line(template_key(&name), cx))
             .child(labeled(
@@ -519,6 +633,7 @@ impl OperatorWindow {
             .child(labeled(
                 "Used by",
                 detail(match used {
+                    _ if messages => self.messages_in(Some(&name), cx),
                     0 => "Nothing in this run of show".into(),
                     1 => "1 item in this run of show".to_string(),
                     n => format!("{n} items in this run of show"),

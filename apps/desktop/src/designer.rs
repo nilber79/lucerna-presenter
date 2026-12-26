@@ -160,6 +160,7 @@ pub(crate) fn placeholder_name(name: &str) -> &str {
         WORDS => "Words or verses",
         REFERENCE => "Bible reference",
         lucerna_core::CREDITS => "Song credits",
+        lucerna_core::MESSAGE => "Message",
         other => other,
     }
 }
@@ -1121,7 +1122,13 @@ impl OperatorWindow {
             .items
             .iter()
             .flat_map(|i| &i.slides)
-            .chain(document.templates().iter().map(|t| &t.slide));
+            .chain(
+                document
+                    .templates()
+                    .iter()
+                    .filter(|t| !crate::design_pages::for_messages(t))
+                    .map(|t| &t.slide),
+            );
         let mut found: std::collections::BTreeSet<&str> = slides
             .flat_map(|s| &s.elements)
             .filter(|e| e.text_box().is_some() && e.source.is_none())
@@ -1301,7 +1308,13 @@ impl OperatorWindow {
     /// Whether the box is a placeholder, and which.
     fn placeholder_line(&self, e: &Element, cx: &mut Context<Self>) -> Option<Div> {
         let names: &[&'static str] = match &e.kind {
-            ElementKind::Text(_) => &[WORDS, "Title", REFERENCE, lucerna_core::CREDITS],
+            ElementKind::Text(_) => &[
+                WORDS,
+                "Title",
+                REFERENCE,
+                lucerna_core::CREDITS,
+                lucerna_core::MESSAGE,
+            ],
             ElementKind::Picture(_) => &["Picture"],
             ElementKind::Shape(_) => return None,
         };
@@ -1323,7 +1336,8 @@ impl OperatorWindow {
         Some(info_line(
             "Placeholder",
             "In a template, a placeholder is a box each slide fills with its own words or picture. \
-             For Bible verses, make one box Words or verses and another Bible reference. Everything \
+             For Bible verses, make one box Words or verses and another Bible reference. \
+             A template with a Message box is listed as a look for messages. Everything \
              else looks the same on every slide.",
             self.dropdown("placeholder", now, 150.0, choices, cx),
         ))
