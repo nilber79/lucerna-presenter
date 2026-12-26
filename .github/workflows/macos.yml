@@ -31,6 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-tests
+          cache-on-failure: true
       - name: Format
         if: ${{ !inputs.test_version }}
         run: cargo fmt --all --check
@@ -58,12 +59,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-app
+          cache-on-failure: true
       - name: Build
         run: cargo build --release -p lucerna-desktop
       - name: Package
         run: scripts/macos/package.sh "${{ steps.version.outputs.version }}" target/release installer
       - name: Try the disk image
         run: scripts/macos/try.sh installer/*.dmg picture.png
+      # Small and as text, for those who can read the log but not the files.
+      - name: Picture
+        if: ${{ !cancelled() && hashFiles('picture.png') != '' }}
+        run: |
+          sips -Z 1100 -s format jpeg -s formatOptions 45 picture.png --out picture.jpg > /dev/null
+          base64 -i picture.jpg | fold -w 200
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

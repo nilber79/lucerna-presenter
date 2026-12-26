@@ -4,6 +4,7 @@
 //! Chromium starts helper processes by running this program again, so it
 //! has its own `main` (`harness = false` in Cargo.toml).
 
+#[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "macos"))]

@@ -15,6 +15,8 @@ mkdir -p "$contents/MacOS" "$contents/Resources/licenses" "$contents/PlugIns/gst
 cp "$build/lucerna" "$contents/MacOS/"
 cp "$GSTREAMER_ROOT/libexec/gstreamer-1.0/gst-plugin-scanner" "$contents/MacOS/"
 cp "$GSTREAMER_ROOT"/lib/gstreamer-1.0/*.dylib "$contents/PlugIns/gstreamer/"
+# This one is for plugins written in Python, and wants Python itself.
+rm -f "$contents/PlugIns/gstreamer/libgstpython.dylib"
 python3 scripts/macos/bundle.py "$GSTREAMER_ROOT" "$app"
 
 # The official GStreamer is for both kinds of Mac; this app is for one.
