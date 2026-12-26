@@ -589,7 +589,7 @@ impl Item {
             .map(|slide| {
                 main_text(slide)
                     .and_then(|i| slide.elements[i].words())
-                    .map(|t| t.trim().to_string())
+                    .map(|t| t.trim_end().trim_start_matches([' ', '\n']).to_string())
                     .unwrap_or_default()
             })
             .collect::<Vec<_>>()
@@ -613,7 +613,8 @@ impl Item {
                     current.clear();
                 }
             } else {
-                current.push(line.trim());
+                // Tabs at the start are the line's level in a list.
+                current.push(line.trim_end().trim_start_matches(' '));
             }
         }
         if !current.is_empty() {

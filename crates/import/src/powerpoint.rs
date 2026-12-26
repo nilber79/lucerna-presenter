@@ -10,7 +10,7 @@ use std::{
 
 use lucerna_core::{
     Color, Element, ElementKind, Fill, HAlign, Item, ListKind, MediaRef, Picture, PictureFit, Rect,
-    Run, RunFormat, Shape, ShapeKind, Slide, TextBox, TextStyle, VAlign,
+    Run, RunFormat, SOFT_BREAK, Shape, ShapeKind, Slide, TextBox, TextStyle, VAlign,
 };
 use roxmltree::{Document, Node};
 
@@ -404,6 +404,8 @@ struct Look {
     font: Option<String>,
     align: Option<HAlign>,
     list: Option<ListKind>,
+    /// How many levels under the first its paragraph is.
+    level: usize,
 }
 
 impl Look {
@@ -414,6 +416,9 @@ impl Look {
             Some("ctr") => self.align = Some(HAlign::Center),
             Some("r") => self.align = Some(HAlign::Right),
             _ => {}
+        }
+        if let Some(level) = node.attribute("lvl").and_then(|l| l.parse().ok()) {
+            self.level = level;
         }
         for inside in node.children().filter(Node::is_element) {
             match inside.tag_name().name() {
@@ -1103,17 +1108,27 @@ impl Reader<'_> {
             if index > 0 {
                 runs.push(("\n".into(), look.clone()));
             }
+            // In a list, a line's level is the tabs at its start.
+            let listed = look.list.is_some_and(|l| l != ListKind::None);
+            if listed && look.level > 0 {
+                runs.push(("\t".repeat(look.level.min(8)), look.clone()));
+            }
+            let row = if listed {
+                SOFT_BREAK.to_string()
+            } else {
+                "\n".to_string()
+            };
             for piece in paragraph.children().filter(Node::is_element) {
                 let mut here = look.clone();
                 if let Some(properties) = child(piece, "rPr") {
                     here.run(properties, theme);
                 }
                 let words = match piece.tag_name().name() {
-                    "br" => "\n".to_string(),
+                    "br" => row.clone(),
                     "r" | "fld" => child(piece, "t")
                         .and_then(|t| t.text())
                         .unwrap_or_default()
-                        .replace('\u{b}', "\n"),
+                        .replace('\u{b}', &row),
                     _ => continue,
                 };
                 if first.is_none() && !words.trim().is_empty() {

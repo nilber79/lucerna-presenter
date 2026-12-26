@@ -789,7 +789,7 @@ impl OperatorWindow {
                 menu_tool(
                     "text-list-button",
                     "list",
-                    "Bullets or numbers",
+                    "Bullets or numbers. Tab makes a sub-bullet, Ctrl+Enter a new line without one",
                     (has_text && style.list != ListKind::None, open("text-list")),
                     has_text,
                 ),
@@ -2282,6 +2282,101 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Where the tabs in a text box go.
+    fn tab_settings(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
+        const MOST: usize = 8;
+        let by_hand = !style.tabs.is_empty();
+        let choices = vec![
+            choice("Automatic", |this: &mut Self, _, cx| {
+                this.edit_text(cx, |t| t.style.tabs.clear())
+            }),
+            choice("Set by hand", |this: &mut Self, window, cx| {
+                let slide = this.design_slide(cx);
+                let at = this.design.as_ref().and_then(|d| d.selected);
+                let element = slide.zip(at).and_then(|(s, i)| s.elements.get(i).cloned());
+                let Some((element, text)) =
+                    element.and_then(|e| e.text_box().cloned().map(|t| (e, t)))
+                else {
+                    return;
+                };
+                if !text.style.tabs.is_empty() {
+                    return;
+                }
+                // They start where the columns are now.
+                let (width, height) = (1920.0, 1080.0);
+                let room = size(
+                    px(element.bounds.width * width),
+                    px(element.bounds.height * height),
+                );
+                let mut stops = slide::columns(&text, room, height, window);
+                stops.truncate(MOST);
+                if stops.is_empty() {
+                    stops = vec![0.25, 0.5, 0.75];
+                }
+                this.edit_text(cx, |t| t.style.tabs = stops.clone())
+            }),
+        ];
+        let shown = if by_hand { "Set by hand" } else { "Automatic" };
+        let mut out = div().flex().flex_col().gap_2().child(info_line(
+            "Columns",
+            "Press Tab between things to put them in columns, such as a date, a time and an \
+             event. In a list, Tab at the start of a line makes it a sub-bullet and Shift+Tab \
+             takes it back. Ctrl+Enter starts a new line without a new bullet.",
+            self.dropdown("tab-stops", shown, 168.0, choices, cx),
+        ));
+        for (n, stop) in style.tabs.iter().copied().enumerate() {
+            out = out.child(line(
+                format!("Tab {}", n + 1),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.stepper(
+                        format!("tab-stop-{n}"),
+                        (stop * 100.0, 1.0),
+                        percent_of(stop),
+                        cx,
+                        move |this, to, cx| {
+                            this.edit_text(cx, |t| {
+                                if let Some(stop) = t.style.tabs.get_mut(n) {
+                                    *stop = unit(to);
+                                }
+                            })
+                        },
+                    ))
+                    .child(
+                        crate::ui::icon_button(
+                            format!("tab-stop-remove-{n}"),
+                            "x",
+                            "Take this tab stop away",
+                            false,
+                            true,
+                        )
+                        .size(px(24.0))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_text(cx, |t| {
+                                if n < t.style.tabs.len() {
+                                    t.style.tabs.remove(n);
+                                }
+                            })
+                        })),
+                    ),
+            ));
+        }
+        if by_hand && style.tabs.len() < MOST {
+            out = out.child(
+                crate::ui::push_button("tab-stop-add", Some("plus"), "Add a tab stop", false)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit_text(cx, |t| {
+                            let last = t.style.tabs.iter().copied().fold(0.0, f32::max);
+                            t.style.tabs.push((last + 0.1).min(0.95));
+                        })
+                    })),
+            );
+        }
+        out
+    }
+
     fn text_settings(
         &self,
         panel: Div,
@@ -2459,6 +2554,7 @@ impl OperatorWindow {
                     ),
                 )
             }))
+            .child(self.tab_settings(st, cx))
             .child(line(
                 "Line spacing",
                 self.stepper(

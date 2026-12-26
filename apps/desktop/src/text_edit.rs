@@ -19,7 +19,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{slide::CaretRow, theme};
-use lucerna_core::TextBox;
+use lucerna_core::{ListKind, SOFT_BREAK, TextBox};
 
 actions!(
     text_edit,
@@ -40,6 +40,7 @@ actions!(
         SelectHome,
         SelectEnd,
         Newline,
+        SoftNewline,
         NextField,
         PreviousField,
         Paste,
@@ -48,6 +49,9 @@ actions!(
         Done,
     ]
 );
+
+/// The most levels a list has under its first.
+const DEEPEST: usize = 8;
 
 /// The key context text boxes set while focused.
 pub const CONTEXT: &str = "TextEditor";
@@ -77,6 +81,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-home", SelectHome, ctx),
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new("enter", Newline, ctx),
+        KeyBinding::new("ctrl-enter", SoftNewline, ctx),
+        KeyBinding::new("shift-enter", SoftNewline, ctx),
         KeyBinding::new("escape", Done, ctx),
         KeyBinding::new("tab", NextField, ctx),
         KeyBinding::new("shift-tab", PreviousField, ctx),
@@ -311,7 +317,7 @@ impl TextEditor {
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let offset = offset.min(self.content.len());
+        let offset = self.after_level(offset.min(self.content.len()));
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         cx.notify();
@@ -348,9 +354,12 @@ impl TextEditor {
 
     /// The start and end of the text line holding `offset`.
     fn line_range(&self, offset: usize) -> Range<usize> {
-        let start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let start = self.content[..offset]
+            .char_indices()
+            .rfind(|(_, c)| matches!(*c, '\n' | SOFT_BREAK))
+            .map_or(0, |(i, c)| i + c.len_utf8());
         let end = self.content[offset..]
-            .find('\n')
+            .find(['\n', SOFT_BREAK])
             .map_or(self.content.len(), |i| offset + i);
         start..end
     }
@@ -363,7 +372,13 @@ impl TextEditor {
         }
         self.goal_x = None;
         if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), cx);
+            let at = self.cursor_offset();
+            let (line, level) = self.level_at(at);
+            // Before a list line's level is the end of the line before it.
+            if self.in_list() && level > 0 && at <= line + level {
+                return self.move_to(line.saturating_sub(1), cx);
+            }
+            self.move_to(self.previous_boundary(at), cx);
         } else {
             self.move_to(self.selected_range.start, cx);
         }
@@ -458,13 +473,87 @@ impl TextEditor {
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
+            // The next line of a list comes without its level.
             let next = self.next_boundary(self.cursor_offset());
-            self.select_to(next, cx);
+            self.select_to(self.after_level(next), cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Whether words are typed into a list on a slide.
+    fn in_list(&self) -> bool {
+        let text = self.on_slide.as_ref().map(|(text, _)| text);
+        text.is_some_and(|t| t.style.list != ListKind::None)
+    }
+
+    /// The start of the line with `offset`, and how many tabs it starts
+    /// with: in a list, its level.
+    fn level_at(&self, offset: usize) -> (usize, usize) {
+        let start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let rest = &self.content[start..];
+        (start, rest.len() - rest.trim_start_matches('\t').len())
+    }
+
+    /// `offset`, but not among the tabs that are a list line's level.
+    fn after_level(&self, offset: usize) -> usize {
+        if !self.in_list() {
+            return offset;
+        }
+        let (start, level) = self.level_at(offset);
+        offset.max(start + level)
+    }
+
+    /// Ctrl+Enter or Shift+Enter: a new row in the same line of a list.
+    fn soft_newline(&mut self, _: &SoftNewline, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_list() {
+            self.replace_text_in_range(None, SOFT_BREAK.encode_utf8(&mut [0; 4]), window, cx);
+        } else {
+            self.newline(&Newline, window, cx);
+        }
+    }
+
+    /// Puts the selected lines one level deeper, or one less deep.
+    fn change_level(&mut self, deeper: bool, cx: &mut Context<Self>) {
+        let Range { mut start, mut end } = self.selected_range.clone();
+        let mut line = self.level_at(end).0;
+        let first = self.level_at(start).0;
+        loop {
+            let level = self.level_at(line).1;
+            if deeper && level < DEEPEST {
+                self.content.insert(line, '\t');
+                end += 1;
+                start += usize::from(line == first);
+            } else if !deeper && level > 0 {
+                self.content.remove(line);
+                end = end.saturating_sub(1).max(line);
+                if line == first {
+                    start = start.saturating_sub(1).max(line);
+                }
+            }
+            if line == first {
+                break;
+            }
+            line = self.level_at(line - 1).0;
+        }
+        self.selected_range = start..end.max(start);
+        self.marked_range = None;
+        self.goal_x = None;
+        cx.emit(EditorEvent::Changed);
+        cx.notify();
+    }
+
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_list() && self.selected_range.is_empty() {
+            let at = self.cursor_offset();
+            let (start, level) = self.level_at(at);
+            // An empty line goes a level up; the next line stays as deep.
+            if level > 0 && self.line_range(at) == (start..start + level) {
+                return self.change_level(false, cx);
+            }
+            let tabs = level.min(at - start);
+            let next = format!("\n{}", "\t".repeat(tabs));
+            return self.replace_text_in_range(None, &next, window, cx);
+        }
         if self.multiline {
             self.replace_text_in_range(None, "\n", window, cx);
         } else {
@@ -475,13 +564,25 @@ impl TextEditor {
         }
     }
 
-    fn next_field(&mut self, _: &NextField, _: &mut Window, cx: &mut Context<Self>) {
+    fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            let Range { start, end } = self.selected_range.clone();
+            let (line, level) = self.level_at(start);
+            let at_start = self.in_list() && start <= line + level;
+            if at_start || self.content[start..end].contains('\n') {
+                return self.change_level(true, cx);
+            }
+            return self.replace_text_in_range(None, "\t", window, cx);
+        }
         if !self.multiline {
             cx.emit(EditorEvent::Tab(true));
         }
     }
 
     fn previous_field(&mut self, _: &PreviousField, _: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            return self.change_level(false, cx);
+        }
         if !self.multiline {
             cx.emit(EditorEvent::Tab(false));
         }
@@ -991,10 +1092,13 @@ fn shape(
         underline: None,
         strikethrough: None,
     };
+    // A row that ends inside a line of a list shows as an arrow, which is as
+    // long as what it stands for.
+    let shown = text.replace(SOFT_BREAK, "\u{21b5}").replace('\t', " ");
     let shaped = window
         .text_system()
         .shape_text(
-            SharedString::from(text.to_string()),
+            SharedString::from(shown),
             font_size,
             &[run],
             Some(width.max(px(10.))),
@@ -1090,7 +1194,7 @@ impl Element for TextElement {
                     lines: Vec::new(),
                 });
                 if let Some(click) = editor.first_click.take() {
-                    let at = editor.offset_for_point(click);
+                    let at = editor.after_level(editor.offset_for_point(click));
                     editor.selected_range = at..at;
                 }
                 editor.slide_marks(bounds, line_height)
@@ -1308,6 +1412,7 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::select_home))
             .on_action(cx.listener(Self::select_end))
             .on_action(cx.listener(Self::newline))
+            .on_action(cx.listener(Self::soft_newline))
             .on_action(cx.listener(Self::done))
             .on_action(cx.listener(Self::next_field))
             .on_action(cx.listener(Self::previous_field))

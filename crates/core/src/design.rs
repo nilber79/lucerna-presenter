@@ -97,6 +97,10 @@ pub enum ListKind {
     Numbers,
 }
 
+/// Ends a row without ending the line: in a list, what follows gets no
+/// bullet or number of its own.
+pub const SOFT_BREAK: char = '\u{2028}';
+
 /// The size words have when nothing else says: 7.5 % of the slide's height.
 pub const DEFAULT_TEXT_SIZE: f32 = 0.075;
 
@@ -122,8 +126,12 @@ pub struct TextStyle {
     pub valign: VAlign,
     /// Line height as a multiple of the words' size.
     pub line_spacing: f32,
-    /// Bullets or numbers before each line.
+    /// Bullets or numbers before each line. Tabs at a line's start put it
+    /// that many levels under the lines before it.
     pub list: ListKind,
+    /// Where tabs go, as shares of the width words have in the box. Empty
+    /// lines the columns up by what is in them.
+    pub tabs: Vec<f32>,
     /// A soft dark shadow under the words, so they read over pictures.
     pub shadow: bool,
     /// Make the words smaller when they don't fit the box.
@@ -189,6 +197,7 @@ impl Default for TextStyle {
             valign: VAlign::Middle,
             line_spacing: 1.25,
             list: ListKind::None,
+            tabs: Vec::new(),
             shadow: false,
             shrink_to_fit: true,
             scroll: None,
@@ -367,6 +376,22 @@ impl TextBox {
     pub fn set_text(&mut self, text: &str) {
         let old = self.text();
         if old == text {
+            return;
+        }
+        // The same number of lines: each changes by itself, so the formats
+        // between two changes stay.
+        if old.matches('\n').count() == text.matches('\n').count() && old.contains('\n') {
+            let mut end = old.len();
+            for (was, now) in old.split('\n').rev().zip(text.split('\n').rev()) {
+                let start = end - was.len();
+                let prefix = common_prefix(was, now);
+                let suffix = common_suffix(&was[prefix..], &now[prefix..]);
+                if was != now {
+                    let with = &now[prefix..now.len() - suffix];
+                    self.replace_range(start + prefix, end - suffix, with);
+                }
+                end = start.saturating_sub(1);
+            }
             return;
         }
         let prefix = common_prefix(&old, text);
@@ -678,6 +703,20 @@ mod tests {
         );
         text.format_range(0, 13, |f| f.bold = None);
         assert_eq!(text.runs, vec![Run::plain("one two three")]);
+    }
+
+    #[test]
+    fn lines_that_change_keep_the_formats_between_them() {
+        let mut text = boxed(&[("one\n", false), ("two", true), ("\nthree", false)]);
+        text.set_text("\tone\n\ttwo\n\tthree");
+        assert_eq!(text.text(), "\tone\n\ttwo\n\tthree");
+        let bold_ones: String = text
+            .runs
+            .iter()
+            .filter(|r| r.format.bold == Some(true))
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(bold_ones.trim(), "two");
     }
 
     #[test]

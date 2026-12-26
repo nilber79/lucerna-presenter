@@ -61,6 +61,8 @@ fn words(slide: &Slide) -> String {
         .filter(|w| !w.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n")
+        .replace(lucerna_core::SOFT_BREAK, "\n")
+        .replace('\t', "   ")
 }
 
 /// Less, the zoom now (a click goes back to the usual size), and more.

@@ -19,7 +19,7 @@ use gpui::{
 };
 use lucerna_core::{
     Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFilter,
-    PictureFit, Run, Scroll, Shape, ShapeKind, TextBox, VAlign,
+    PictureFit, Run, SOFT_BREAK, Scroll, Shape, ShapeKind, TextBox, TextStyle, VAlign,
 };
 
 use crate::theme;
@@ -381,6 +381,9 @@ struct LineRuns {
     size: f32,
     /// How many bytes of `text` are its bullet or number.
     marker: usize,
+    /// How many levels under the first it is in a list. That many tabs at
+    /// its start aren't in `text`.
+    level: usize,
 }
 
 /// A line of a text box shaped at the box's width.
@@ -419,6 +422,20 @@ struct MixedRow {
     pieces: Vec<(f32, gpui::ShapedLine)>,
     /// Where each piece starts in the line's words.
     offsets: Vec<usize>,
+    /// Places for the cursor without a piece: before tabs and row ends.
+    marks: Vec<(usize, f32)>,
+}
+
+impl MixedRow {
+    fn new() -> Self {
+        MixedRow {
+            height: 0.0,
+            width: 0.0,
+            pieces: Vec::new(),
+            offsets: Vec::new(),
+            marks: Vec::new(),
+        }
+    }
 }
 
 /// The smallest a box's words shrink to fit: a fifth of their size.
@@ -448,7 +465,7 @@ fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Wi
     let room = (f32::from(box_size.height) - pad * 2.0).max(1.0);
     let lines = line_runs(text, None);
     let mut scale = 1.0;
-    let mut shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
+    let mut shaped = shape_lines(&lines, scale, slide_h, width, style, window);
     if style.shrink_to_fit && style.scroll.is_none() {
         for _ in 0..6 {
             let used: f32 = shaped.iter().map(|line| line.height).sum();
@@ -456,7 +473,7 @@ fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Wi
                 break;
             }
             scale = (scale * (room / used) * 0.98).max(SMALLEST_SHRINK);
-            shaped = shape_lines(&lines, scale, slide_h, width, style.line_spacing, window);
+            shaped = shape_lines(&lines, scale, slide_h, width, style, window);
         }
     }
     let used: f32 = shaped.iter().map(|line| line.height).sum();
@@ -508,8 +525,8 @@ pub fn caret_rows(
     // Where the line starts in the box's words.
     let mut start = 0;
     for (line, shaped) in laid.lines.iter().zip(&laid.shaped) {
-        let len = line.text.len() - line.marker;
-        let stop = |i: usize| (i >= line.marker).then(|| start + i - line.marker);
+        let len = line.level + line.text.len() - line.marker;
+        let stop = |i: usize| (i >= line.marker).then(|| start + line.level + i - line.marker);
         let letters = || {
             line.text
                 .char_indices()
@@ -550,15 +567,26 @@ pub fn caret_rows(
                 let mut row_top = top;
                 for (n, row) in rows.iter().enumerate() {
                     let edge = left(row.width);
-                    let last = n + 1 == rows.len();
-                    let mut stops = Vec::new();
+                    let mut stops: Vec<(usize, f32)> = row
+                        .marks
+                        .iter()
+                        .filter_map(|(i, x)| Some((stop(*i)?, edge + x)))
+                        .collect();
+                    if n == 0 {
+                        // Before the tabs of its level is the same place.
+                        let first = stops
+                            .iter()
+                            .find(|s| s.0 == start + line.level)
+                            .map(|s| s.1);
+                        let first = first.or_else(|| {
+                            let k = row.offsets.iter().position(|o| *o == line.marker)?;
+                            Some(edge + row.pieces[k].0)
+                        });
+                        stops.extend((0..line.level).filter_map(|i| Some((start + i, first?))));
+                    }
                     for (k, (at, piece)) in row.pieces.iter().enumerate() {
                         let from = row.offsets[k];
-                        let ends = last && k + 1 == row.pieces.len();
-                        for i in letters().filter(|i| {
-                            *i >= from
-                                && (*i < from + piece.len() || (ends && *i == from + piece.len()))
-                        }) {
+                        for i in letters().filter(|i| (from..from + piece.len()).contains(i)) {
                             if let Some(offset) = stop(i) {
                                 stops.push((
                                     offset,
@@ -567,6 +595,7 @@ pub fn caret_rows(
                             }
                         }
                     }
+                    stops.sort_by_key(|s| s.0);
                     out.push(CaretRow {
                         top: row_top,
                         height: row.height,
@@ -581,6 +610,21 @@ pub fn caret_rows(
     }
     out.retain(|row| !row.stops.is_empty());
     out
+}
+
+/// Where the columns of `text` start in a box of this size, as shares of the
+/// width its words have.
+pub fn columns(
+    text: &TextBox,
+    box_size: Size<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+) -> Vec<f32> {
+    let laid = lay_out(text, box_size, slide_h, window);
+    let unit = laid.scale * slide_h;
+    let flow = flow_of(&laid.lines, unit, laid.width, &text.style, window);
+    let shares = flow.columns.iter().map(|c| c / laid.width);
+    shares.map(|c| c.clamp(0.0, 1.0)).collect()
 }
 
 /// How often the words are drawn around themselves for their outline.
@@ -623,7 +667,7 @@ fn paint_text(
             a: 170,
         };
         let dark = line_runs(text, Some(shade));
-        let shadow = shape_lines(&dark, scale, slide_h, width, style.line_spacing, window);
+        let shadow = shape_lines(&dark, scale, slide_h, width, style, window);
         let offset = style.size * slide_h * scale * style.line_spacing * 0.05;
         paint_rows(
             &shadow,
@@ -638,7 +682,7 @@ fn paint_text(
         // GPUI can't draw a letter's edge, so the words are drawn all
         // around where they go.
         let edge = line_runs(text, Some(color));
-        let edge = shape_lines(&edge, scale, slide_h, width, style.line_spacing, window);
+        let edge = shape_lines(&edge, scale, slide_h, width, style, window);
         let away = style.outline_width * style.size * slide_h * scale;
         for step in 0..OUTLINE_STEPS {
             let (y, x) = (step as f32 * std::f32::consts::TAU / OUTLINE_STEPS as f32).sin_cos();
@@ -722,6 +766,7 @@ fn scrolled(
         text.style.align = HAlign::Left;
         for run in &mut text.runs {
             run.text = run.text.replace('\n', "   \u{00b7}   ");
+            run.text = run.text.replace(['\t', SOFT_BREAK], "   ");
         }
         room.width = px(ONE_LINE);
     }
@@ -1004,15 +1049,23 @@ fn shape_lines(
     scale: f32,
     slide_h: f32,
     width: f32,
-    spacing: f32,
+    style: &TextStyle,
     window: &mut Window,
 ) -> Vec<ShapedRows> {
-    lines
+    let spacing = style.line_spacing;
+    let unit = scale * slide_h;
+    let flow = flow_of(lines, unit, width, style, window);
+    let mut shaped: Vec<ShapedRows> = lines
         .iter()
-        .map(|line| {
+        .enumerate()
+        .map(|(n, line)| {
+            let breaks = line.text.contains(SOFT_BREAK);
+            if breaks || flow.starts[n].is_some() {
+                return shape_mixed(line, unit, width, spacing, &flow.of(n), window);
+            }
             let size = line.sizes.first().copied().unwrap_or(line.size);
             if line.sizes.iter().any(|s| (s - size).abs() > 1e-5) {
-                return shape_mixed(line, scale * slide_h, width, spacing, window);
+                return shape_mixed(line, unit, width, spacing, &Flow::default(), window);
             }
             let font_size = (size * slide_h * scale).max(1.0);
             let line_height = px(font_size * spacing);
@@ -1039,7 +1092,200 @@ fn shape_lines(
                 rows: Rows::Even(line_height, shaped),
             }
         })
-        .collect()
+        .collect();
+    // Lines that share columns or levels stay under each other: the box
+    // places them as one.
+    let together = |n: usize| flow.starts[n].is_some();
+    let widest = shaped
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| together(*n))
+        .map(|(_, line)| line.width())
+        .fold(0.0, f32::max);
+    for (n, line) in shaped.iter_mut().enumerate() {
+        if let Rows::Mixed(rows) = &mut line.rows
+            && together(n)
+        {
+            rows.iter_mut().for_each(|row| row.width = widest);
+        }
+    }
+    shaped
+}
+
+/// Where the parts of a line go that are not simply one after another.
+#[derive(Default)]
+struct Flow {
+    /// Where its bullet or number is, and where its words start. `None` for
+    /// a line that has neither columns nor levels.
+    start: Option<(f32, f32)>,
+    /// Where the columns after its tabs start.
+    columns: Vec<f32>,
+    /// Whether those are set by hand: a tab goes to the next one after the
+    /// words before it.
+    by_hand: bool,
+    /// The least room a tab leaves.
+    gap: f32,
+}
+
+/// The same for all lines of a box.
+struct Flows {
+    starts: Vec<Option<(f32, f32)>>,
+    columns: Vec<f32>,
+    by_hand: bool,
+    gap: f32,
+}
+
+impl Flows {
+    fn of(&self, line: usize) -> Flow {
+        Flow {
+            start: self.starts[line],
+            columns: self.columns.clone(),
+            by_hand: self.by_hand,
+            gap: self.gap,
+        }
+    }
+}
+
+impl Flow {
+    /// Where tab number `nth` of a row goes from `x`.
+    fn after_tab(&self, nth: usize, x: f32) -> f32 {
+        let next = if self.by_hand {
+            self.columns.iter().copied().find(|c| *c > x + 1.0)
+        } else {
+            self.columns.get(nth).copied().filter(|c| *c > x)
+        };
+        next.unwrap_or(x + self.gap)
+    }
+}
+
+/// How wide a bullet's place and a column's least room are, as a multiple of
+/// the words' size.
+const TAB_GAP: f32 = 1.2;
+
+/// Finds where the levels of a list and the columns of tabs go.
+fn flow_of(
+    lines: &[LineRuns],
+    unit: f32,
+    width: f32,
+    style: &TextStyle,
+    window: &mut Window,
+) -> Flows {
+    let gap = style.size * unit * TAB_GAP;
+    let list = style.list != ListKind::None;
+    let special = |line: &LineRuns| {
+        line.level > 0 || line.text.contains('\t') || (list && line.text.contains(SOFT_BREAK))
+    };
+    let mut out = Flows {
+        starts: vec![None; lines.len()],
+        columns: Vec::new(),
+        by_hand: !style.tabs.is_empty(),
+        gap,
+    };
+    // In a list, wrapped words go under the words, not under the bullet.
+    if list && (style.align == HAlign::Left || lines.iter().any(special)) {
+        let mut hangs: Vec<f32> = Vec::new();
+        for line in lines {
+            if hangs.len() <= line.level {
+                hangs.resize(line.level + 1, 0.0);
+            }
+            let wide = measure(line, 0..line.marker, false, unit, window);
+            hangs[line.level] = hangs[line.level].max(wide);
+        }
+        for hang in &mut hangs {
+            if *hang == 0.0 {
+                *hang = gap;
+            }
+        }
+        for (n, line) in lines.iter().enumerate() {
+            let marker: f32 = hangs[..line.level].iter().sum();
+            let words = marker + hangs[line.level];
+            out.starts[n] = (!line.text.is_empty() || line.level > 0).then_some((marker, words));
+        }
+    } else {
+        for (n, line) in lines.iter().enumerate() {
+            out.starts[n] = line.text.contains('\t').then_some((0.0, 0.0));
+        }
+    }
+    if out.by_hand {
+        out.columns = style.tabs.iter().map(|t| t * width).collect();
+        out.columns.sort_by(f32::total_cmp);
+        return out;
+    }
+    // Each column starts after the longest words of the one before it.
+    let mut rows: Vec<(f32, Vec<f32>)> = Vec::new();
+    for (line, start) in lines.iter().zip(&out.starts) {
+        let mut from = line.marker;
+        let mut cells = Vec::new();
+        let ends = line.text[line.marker..]
+            .char_indices()
+            .filter(|(_, c)| matches!(*c, '\t' | SOFT_BREAK));
+        for (at, c) in ends {
+            let at = line.marker + at;
+            if c == '\t' {
+                cells.push(measure(line, from..at, true, unit, window));
+            } else {
+                rows.push((start.map_or(0.0, |s| s.1), std::mem::take(&mut cells)));
+            }
+            from = at + c.len_utf8();
+        }
+        rows.push((start.map_or(0.0, |s| s.1), cells));
+    }
+    let most = rows.iter().map(|r| r.1.len()).max().unwrap_or(0);
+    for nth in 0..most {
+        let column = rows
+            .iter()
+            .filter_map(|(start, cells)| {
+                let from = if nth == 0 {
+                    *start
+                } else {
+                    out.columns[nth - 1]
+                };
+                Some((from + cells.get(nth)?).min(width * 0.75) + gap)
+            })
+            .fold(0.0, f32::max);
+        out.columns.push(column);
+    }
+    out
+}
+
+/// How wide the words of a line in `range` are in one row.
+fn measure(
+    line: &LineRuns,
+    range: Range<usize>,
+    trimmed: bool,
+    unit: f32,
+    window: &mut Window,
+) -> f32 {
+    let words = &line.text[range.clone()];
+    let end = if trimmed {
+        range.start + words.trim_end().len()
+    } else {
+        range.end
+    };
+    split_by_runs(range.start..end, &line.runs)
+        .into_iter()
+        .map(|(range, index)| f32::from(piece(line, range, index, unit, window).width))
+        .sum()
+}
+
+/// Shapes the words of a line in `range`, which are in run `index`.
+fn piece(
+    line: &LineRuns,
+    range: Range<usize>,
+    index: usize,
+    unit: f32,
+    window: &mut Window,
+) -> gpui::ShapedLine {
+    let run = TextRun {
+        len: range.len(),
+        ..line.runs[index].clone()
+    };
+    window.text_system().shape_line(
+        line.text[range].to_string().into(),
+        px((line.sizes[index] * unit).max(1.0)),
+        &[run],
+        None,
+    )
 }
 
 /// Shapes a line whose words have several sizes: each word piece by piece,
@@ -1049,72 +1295,85 @@ fn shape_mixed(
     unit: f32,
     width: f32,
     spacing: f32,
+    flow: &Flow,
     window: &mut Window,
 ) -> ShapedRows {
+    let empty = (line.sizes.last().copied().unwrap_or(line.size) * unit).max(1.0) * spacing;
     let mut rows: Vec<MixedRow> = Vec::new();
-    let mut row = MixedRow {
-        height: 0.0,
-        width: 0.0,
-        pieces: Vec::new(),
-        offsets: Vec::new(),
-    };
-    // Where the next word starts, after the spaces before it.
-    let mut x = 0.0;
-    for word in words(&line.text) {
-        let mut pieces = Vec::new();
-        let mut offsets = Vec::new();
-        let (mut word_w, mut inked, mut tallest) = (0.0_f32, 0.0_f32, 0.0_f32);
-        for (range, index) in split_by_runs(word, &line.runs) {
-            offsets.push(range.start);
-            let text = &line.text[range];
-            let font_size = (line.sizes[index] * unit).max(1.0);
-            let run = TextRun {
-                len: text.len(),
-                ..line.runs[index].clone()
-            };
-            let shape = |text: &str, run: TextRun| {
-                window.text_system().shape_line(
-                    text.to_string().into(),
-                    px(font_size),
-                    &[run],
-                    None,
-                )
-            };
-            let bare = text.trim_end();
-            if !bare.is_empty() {
-                let run = TextRun {
-                    len: bare.len(),
-                    ..run.clone()
-                };
-                inked = word_w + f32::from(shape(bare, run).width);
-            }
-            let piece = shape(text, run);
-            let piece_w = f32::from(piece.width);
-            pieces.push((word_w, piece));
-            word_w += piece_w;
-            tallest = tallest.max(font_size * spacing);
+    let mut row = MixedRow::new();
+    let (marker_x, words_x) = flow.start.unwrap_or_default();
+    // Where the next word starts, after the spaces before it, and where the
+    // words that don't fit the row go on in the next one.
+    let mut x = words_x;
+    let mut hang = words_x;
+    let mut tabs = 0;
+    let mut at = 0;
+    if flow.start.is_some() {
+        let mut marker = marker_x;
+        for (range, index) in split_by_runs(0..line.marker, &line.runs) {
+            row.offsets.push(range.start);
+            let shaped = piece(line, range, index, unit, window);
+            let wide = f32::from(shaped.width);
+            row.pieces.push((marker, shaped));
+            row.height = row.height.max(line.sizes[index] * unit * spacing);
+            marker += wide;
         }
-        if x + inked > width && !row.pieces.is_empty() {
-            rows.push(std::mem::replace(
-                &mut row,
-                MixedRow {
-                    height: 0.0,
-                    width: 0.0,
-                    pieces: Vec::new(),
-                    offsets: Vec::new(),
-                },
-            ));
-            x = 0.0;
-        }
-        row.offsets.extend(offsets);
-        row.pieces
-            .extend(pieces.into_iter().map(|(at, piece)| (x + at, piece)));
-        row.height = row.height.max(tallest);
-        if inked > 0.0 {
-            row.width = x + inked;
-        }
-        x += word_w;
+        at = line.marker;
     }
+    while at <= line.text.len() {
+        let rest = &line.text[at..];
+        let end = rest.find(['\t', SOFT_BREAK]).unwrap_or(rest.len());
+        for word in words(&rest[..end]) {
+            let word = at + word.start..at + word.end;
+            let mut pieces = Vec::new();
+            let mut offsets = Vec::new();
+            let (mut word_w, mut inked, mut tallest) = (0.0_f32, 0.0_f32, 0.0_f32);
+            for (range, index) in split_by_runs(word, &line.runs) {
+                offsets.push(range.start);
+                let bare = line.text[range.clone()].trim_end().len();
+                if bare > 0 {
+                    let bare = piece(line, range.start..range.start + bare, index, unit, window);
+                    inked = word_w + f32::from(bare.width);
+                }
+                let shaped = piece(line, range, index, unit, window);
+                let piece_w = f32::from(shaped.width);
+                pieces.push((word_w, shaped));
+                word_w += piece_w;
+                tallest = tallest.max((line.sizes[index] * unit).max(1.0) * spacing);
+            }
+            if x + inked > width && x > hang {
+                rows.push(std::mem::replace(&mut row, MixedRow::new()));
+                x = hang;
+            }
+            row.offsets.extend(offsets);
+            row.pieces
+                .extend(pieces.into_iter().map(|(at, piece)| (x + at, piece)));
+            row.height = row.height.max(tallest);
+            if inked > 0.0 {
+                row.width = x + inked;
+            }
+            x += word_w;
+        }
+        at += end;
+        row.marks.push((at, x));
+        match line.text[at..].chars().next() {
+            Some('\t') => {
+                x = flow.after_tab(tabs, x);
+                tabs += 1;
+                // A column wraps in itself, unless it is too narrow.
+                hang = if width - x > width * 0.2 { x } else { words_x };
+                at += 1;
+            }
+            Some(end) => {
+                row.height = if row.height > 0.0 { row.height } else { empty };
+                rows.push(std::mem::replace(&mut row, MixedRow::new()));
+                (x, hang, tabs) = (words_x, words_x, 0);
+                at += end.len_utf8();
+            }
+            None => break,
+        }
+    }
+    row.height = if row.height > 0.0 { row.height } else { empty };
     rows.push(row);
     ShapedRows {
         height: rows.iter().map(|r| r.height).sum(),
@@ -1159,26 +1418,48 @@ fn split_by_runs(range: Range<usize>, runs: &[TextRun]) -> Vec<(Range<usize>, us
 /// shadow).
 fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
     let style = &text.style;
-    let mut number = 0;
+    let mut numbers: Vec<usize> = Vec::new();
     text.lines()
         .into_iter()
-        .map(|runs| {
+        .map(|mut runs| {
             let mut out = LineRuns {
                 text: String::new(),
                 runs: Vec::new(),
                 sizes: Vec::new(),
                 size: style.size,
                 marker: 0,
+                level: 0,
             };
             if runs.is_empty() {
                 return out;
             }
+            if style.list != ListKind::None {
+                // Its level is the tabs at its start.
+                for run in &mut runs {
+                    let words = run.text.trim_start_matches('\t');
+                    out.level += run.text.len() - words.len();
+                    run.text = words.to_string();
+                    if !run.text.is_empty() {
+                        break;
+                    }
+                }
+                out.size = runs[0].format.size.unwrap_or(style.size);
+                runs.retain(|r| !r.text.is_empty());
+                if runs.is_empty() {
+                    return out;
+                }
+            }
             let marker = match style.list {
                 ListKind::None => None,
-                ListKind::Bullets => Some("\u{2022}  ".to_string()),
+                ListKind::Bullets => Some(if out.level % 2 == 0 {
+                    "\u{2022}  ".to_string()
+                } else {
+                    "\u{2013}  ".to_string()
+                }),
                 ListKind::Numbers => {
-                    number += 1;
-                    Some(format!("{number}.  "))
+                    numbers.resize(out.level + 1, 0);
+                    numbers[out.level] += 1;
+                    Some(format!("{}.  ", numbered(numbers[out.level], out.level)))
                 }
             };
             if let Some(marker) = marker {
@@ -1191,6 +1472,45 @@ fn line_runs(text: &TextBox, color: Option<Color>) -> Vec<LineRuns> {
             out
         })
         .collect()
+}
+
+/// Item `number` of a list as its level counts: 1, then a, then i.
+fn numbered(number: usize, level: usize) -> String {
+    match level % 3 {
+        1 => {
+            let mut left = number;
+            let mut out = Vec::new();
+            while left > 0 {
+                left -= 1;
+                out.push(char::from(b'a' + (left % 26) as u8));
+                left /= 26;
+            }
+            out.iter().rev().collect()
+        }
+        2 => {
+            let steps = [
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ];
+            let mut left = number;
+            let mut out = String::new();
+            for (value, letters) in steps {
+                while left >= value {
+                    out.push_str(letters);
+                    left -= value;
+                }
+            }
+            out
+        }
+        _ => number.to_string(),
+    }
 }
 
 fn push_run(line: &mut LineRuns, words: &str, run: &Run, text: &TextBox, color: Option<Color>) {
@@ -1233,6 +1553,22 @@ fn push_run(line: &mut LineRuns, words: &str, run: &Run, text: &TextBox, color: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn levels_count_on_their_own() {
+        let mut text = TextBox::plain("One\n\tInside\n\tMore\n\t\tDeep\nTwo\n\tAgain");
+        text.style.list = ListKind::Numbers;
+        let lines = line_runs(&text, None);
+        let markers: Vec<&str> = lines.iter().map(|l| l.text[..l.marker].trim()).collect();
+        assert_eq!(markers, ["1.", "a.", "b.", "i.", "2.", "a."]);
+        assert_eq!(lines[3].level, 2);
+        assert!(lines[3].text.ends_with("Deep"));
+        assert_eq!(numbered(28, 1), "ab");
+        assert_eq!(numbered(14, 2), "xiv");
+        // Without a list, tabs stay for columns.
+        text.style.list = ListKind::None;
+        assert_eq!(line_runs(&text, None)[1].text, "\tInside");
+    }
 
     #[test]
     fn words_keep_the_spaces_after_them() {

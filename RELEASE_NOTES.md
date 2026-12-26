@@ -12,6 +12,8 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **New in 0.2.8**
 
+- Columns: press Tab between a date, a time and an event, and they line up by themselves. You can also set the tab stops by hand.
+- Lists with sub-bullets: Tab at the start of a line goes a level deeper, Shift+Tab goes back. Ctrl+Enter starts a new line without a bullet.
 - A text box on a slide, layout, template or overlay can show a variable, such as the speaker's name.
 - New built-in variables: the length of the video or music that is playing, and the time left, counting down.
 - Show a text box, picture or shape only when something is true, for example when a variable isn't empty.

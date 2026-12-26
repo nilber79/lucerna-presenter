@@ -244,3 +244,19 @@ fn a_powerpoint_page_keeps_its_shape_fills_and_swapped_colors() {
     let (width, height) = (circle.width * 16.0, circle.height * 9.0);
     assert!((width - height).abs() < 1e-4, "{width} by {height}");
 }
+
+#[test]
+fn powerpoint_lists_keep_their_levels_and_rows() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Deck.pptx");
+    // Another box before the title's words, with a list in it.
+    let list = "</p:spPr><p:txBody><a:bodyPr/>\
+                <a:p><a:pPr><a:buChar char=\"x\"/></a:pPr><a:r><a:t>Choir</a:t></a:r></a:p>\
+                <a:p><a:pPr lvl=\"1\"><a:buChar char=\"x\"/></a:pPr><a:r><a:t>Wednesday</a:t></a:r>\
+                <a:br/><a:r><a:t>7 PM</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:spPr>";
+    pptx(&file, (1000, 500), list, "");
+    let (item, _) = decks::as_slides(&file, &folder.path().join("out")).unwrap();
+    let words = item.slides[0].elements[0].text_box().unwrap();
+    assert_eq!(words.style.list, ListKind::Bullets);
+    assert_eq!(words.text(), "Choir\n\tWednesday\u{2028}7 PM");
+}

@@ -7,6 +7,7 @@
 //! Core describes the boxes and works out the words they show; drawing is
 //! the app's job.
 
+use crate::design::SOFT_BREAK;
 use crate::{
     design::{Color, Fill, HAlign},
     engine::{LiveSnapshot, Overlay, OverlayPlace},
@@ -362,10 +363,12 @@ pub fn slide_text(slide: &Slide, text_box: Option<&TextPick>) -> String {
         Some(TextPick::Named(name)) => boxes.find(|e| e.label() == Some(name)),
         None => {
             let texts: Vec<_> = boxes.filter_map(Element::words).collect();
-            return texts.join("\n\n");
+            return texts.join("\n\n").replace(SOFT_BREAK, "\n");
         }
     };
-    one.and_then(Element::words).unwrap_or_default()
+    one.and_then(Element::words)
+        .unwrap_or_default()
+        .replace(SOFT_BREAK, "\n")
 }
 
 impl BoxContent {

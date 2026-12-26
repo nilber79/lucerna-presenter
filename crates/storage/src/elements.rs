@@ -376,6 +376,9 @@ pub struct TextStyleData {
     pub line_spacing: f32,
     /// `none`, `bullets` or `numbers`.
     pub list: String,
+    /// Where tabs go, as shares of the box's width.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<f32>,
     /// Shadow under the words.
     pub shadow: bool,
     /// Smaller words when they don't fit.
@@ -532,6 +535,7 @@ impl From<&TextStyle> for TextStyleData {
                 ListKind::Numbers => "numbers",
             }
             .into(),
+            tabs: s.tabs.clone(),
             shadow: s.shadow,
             shrink_to_fit: s.shrink_to_fit,
             scroll: match s.scroll {
@@ -585,6 +589,11 @@ impl From<TextStyleData> for TextStyle {
                 "numbers" => ListKind::Numbers,
                 _ => ListKind::None,
             },
+            tabs: s
+                .tabs
+                .into_iter()
+                .filter(|t| (0.0..=1.0).contains(t))
+                .collect(),
             shadow: s.shadow,
             shrink_to_fit: s.shrink_to_fit,
             scroll: match s.scroll.as_str() {
@@ -785,6 +794,7 @@ mod tests {
         });
         words.style.align = HAlign::Left;
         words.style.list = ListKind::Bullets;
+        words.style.tabs = vec![0.25, 0.5];
         let mut picture = Picture::new("logo.png");
         picture.fit = PictureFit::Fit;
         picture.opacity = 0.5;
