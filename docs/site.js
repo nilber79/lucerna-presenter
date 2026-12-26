@@ -72,12 +72,16 @@
   fetch("https://api.github.com/repos/nilber79/lucerna-presenter/releases?per_page=100")
     .then((answer) => (answer.ok ? answer.json() : []))
     .then((releases) => {
-      for (const release of releases) {
-        if (release.draft || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) continue;
+      const finished = releases.filter((r) => !r.draft && /^v\d+\.\d+\.\d+$/.test(r.tag_name));
+      document.querySelectorAll("[data-other]").forEach((a) => {
+        const file = finished.flatMap((r) => r.assets).find((f) => f.name.endsWith(a.dataset.other));
+        if (file) a.href = file.browser_download_url;
+      });
+      for (const release of finished) {
         const setup = release.assets.find((a) => /setup\.exe$/i.test(a.name));
         const file = setup || release.assets.find((a) => /windows.*\.zip$/i.test(a.name));
         if (!file) continue;
-        const note = `Early version ${release.tag_name.replace(/^v/, "")} for Windows, ${Math.round(file.size / 1e6)} MB ${setup ? "installer" : "zip"}.`;
+        const note = `Version ${release.tag_name.replace(/^v/, "")} for Windows, ${Math.round(file.size / 1e6)} MB ${setup ? "installer" : "zip"}.`;
         document.querySelectorAll("[data-steps]").forEach((list) => (list.hidden = (list.dataset.steps === "setup") !== !!setup));
         document.querySelectorAll("[data-download]").forEach((a) => (a.href = file.browser_download_url));
         document.querySelectorAll("[data-release]").forEach((p) => (p.textContent = note));

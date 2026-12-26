@@ -4,13 +4,17 @@ Presentation software for live events: song lyrics, slides, videos, web pages, t
 
 It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](https://github.com/zed-industries/gpui). It is free and always will be.
 
-**Early days.** Lucerna is in active development, and its first releases are for trying out, not for relying on. Most testing so far has been on Windows.
+**[Download Lucerna](https://github.com/nilber79/lucerna-presenter/releases/latest)** and try it at your next rehearsal.
 
-| System | Download | Where it stands |
-| --- | --- | --- |
-| Windows 10 and 11 | Installer (`-setup.exe`) | Used and tested the most. |
-| Linux | Package (`.deb`) for Ubuntu 24.04, Debian 13 and newer | Test versions, from 0.2.0-test.4 on. |
-| macOS 12 and newer, Apple processors | Disk image (`.dmg`) | Test versions, from 0.2.0-test.4 on. No web pages on outputs and no SongSelect Lyric Videos yet. |
+| System | Download |
+| --- | --- |
+| Windows 10 and 11 | Installer (`-setup.exe`) |
+| Ubuntu 24.04, Debian 13 and newer | Package (`.deb`) |
+| macOS 12 and newer, Apple processors | Disk image (`.dmg`). Web pages on outputs and SongSelect Lyric Videos don't work on macOS yet. |
+
+Windows has been used and tested the most. The downloads aren't signed yet, so Windows and macOS may warn about an unknown publisher; the [release notes](https://github.com/nilber79/lucerna-presenter/releases/latest) say what to do then.
+
+**Lucerna is still actively developed.** New versions come out often, and some basic features may still move or change. Your songs and runs of show open in newer versions. If something breaks or confuses you, please [open an issue](https://github.com/nilber79/lucerna-presenter/issues).
 
 ## What it does
 

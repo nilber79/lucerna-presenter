@@ -57,8 +57,6 @@ pub struct Settings {
     pub loop_image_seconds: u32,
     /// Whether to ask once a day if a newer Lucerna is out.
     pub check_updates: bool,
-    /// Whether versions made for testing count as newer ones.
-    pub test_versions: bool,
     /// Whether browsers on the network can reach the show (phone remote,
     /// stage screen, API).
     pub remote_enabled: bool,
@@ -687,7 +685,6 @@ impl Default for Settings {
             loop_shuffle: false,
             loop_image_seconds: 8,
             check_updates: true,
-            test_versions: false,
             remote_enabled: false,
             remote_port: 7380,
             remote_pin: String::new(),

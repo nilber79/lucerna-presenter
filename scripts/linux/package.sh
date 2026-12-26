@@ -69,10 +69,9 @@ depends="$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info "-l$app" "${lin
 # What it loads while it runs, which nothing can look up.
 depends+=", libvulkan1, libwayland-client0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav"
 
-# A test version comes before its finished one: 0.2.0~test.3 < 0.2.0.
 cat > "$root/DEBIAN/control" <<END
 Package: $name
-Version: ${version/-test./~test.}
+Version: $version
 Architecture: amd64
 Maintainer: Lucerna Presenter <noreply@github.com>
 Installed-Size: $(du -sk "$root" | cut -f1)

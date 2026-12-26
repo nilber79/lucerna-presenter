@@ -780,15 +780,7 @@ impl OperatorWindow {
                             .on_click(cx.listener(shift(7, path.clone()))),
                     ),
             ))
-            .child(labeled(
-                "Tags",
-                self.boxed_field(
-                    Field::ShowTags(path.clone()),
-                    &show.tags.join(", "),
-                    "Add tags",
-                    cx,
-                ),
-            ))
+            .child(self.tags_line(Field::ShowTags(path.clone()), &show.tags.join(", "), cx))
             .child(labeled("Changed", detail(changed_on(show.changed))))
             .child(heading("In this run of show"))
             .child(rows)
@@ -1214,15 +1206,7 @@ impl OperatorWindow {
                         },
                     )),
             )
-            .child(labeled(
-                "Tags",
-                self.boxed_field(
-                    Field::LibraryTags(path),
-                    &entry.tags.join(", "),
-                    "Add tags",
-                    cx,
-                ),
-            ))
+            .child(self.tags_line(Field::LibraryTags(path), &entry.tags.join(", "), cx))
             .children(
                 self.usage
                     .read(cx)

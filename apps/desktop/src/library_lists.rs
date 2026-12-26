@@ -1002,7 +1002,7 @@ impl OperatorWindow {
             }
             Field::RowName(index) => self
                 .document
-                .update(cx, |d, cx| d.rename_item(index, &text, cx)),
+                .update(cx, |d, cx| d.rename_row(index, &text, cx)),
             Field::TimerName(id) => self.timers.update(cx, |t, cx| t.rename(id, &text, cx)),
             Field::TimerLength(id) => {
                 let kind = self

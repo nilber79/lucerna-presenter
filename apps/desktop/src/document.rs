@@ -849,6 +849,24 @@ impl Document {
         self.push_edit(before, snapshot.cursor, cx);
     }
 
+    /// Renames a row of the run of show. One that is kept in the library is
+    /// that presentation, so it gets the name there too.
+    pub fn rename_row(&mut self, index: usize, name: &str, cx: &mut Context<Self>) {
+        let kept = self
+            .presentation
+            .items
+            .get(index)
+            .and_then(|i| i.library_id.clone());
+        let entry = kept.and_then(|id| {
+            let mut library = library::list(&folders::library()).into_iter();
+            library.find(|e| e.library_id == id)
+        });
+        match entry {
+            Some(entry) => self.rename_in_library(&entry.path, name.trim(), cx),
+            None => self.rename_item(index, name, cx),
+        }
+    }
+
     /// Sets how long an item's slides take to fade in, in milliseconds;
     /// `None` is each output's own.
     pub fn set_item_fade(&mut self, item: usize, fade: Option<u32>, cx: &mut Context<Self>) {
@@ -1544,14 +1562,13 @@ impl Document {
         if name.is_empty() || stored.name == name {
             return;
         }
-        let old = std::mem::replace(&mut stored.name, name.to_string());
+        stored.name = name.to_string();
         let folder = folders::library();
         if let Err(error) = library::save(&folder, &stored) {
             self.message = said(format!("Could not save to the library: {error}"));
         }
         self.library = library::list(&folder);
-        // A row with a name of its own keeps it.
-        let same = |i: &Item| i.library_id == stored.library_id && i.name == old;
+        let same = |i: &Item| i.library_id == stored.library_id;
         if stored.library_id.is_some() && self.presentation.items.iter().any(same) {
             let before = self.presentation.clone();
             for item in self.presentation.items.iter_mut().filter(|i| same(i)) {

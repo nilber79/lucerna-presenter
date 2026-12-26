@@ -20,7 +20,7 @@ pub(crate) enum Dock {
     PresentLeft,
     /// Present's outputs.
     PresentRight,
-    /// Prepare's run of show, library and media.
+    /// Prepare's run of show, library, media and templates.
     PrepareLeft,
 }
 
@@ -39,7 +39,7 @@ impl Dock {
         match self {
             Dock::PresentLeft => (180.0, 520.0),
             Dock::PresentRight => (400.0, 900.0),
-            Dock::PrepareLeft => (260.0, 640.0),
+            Dock::PrepareLeft => (290.0, 640.0),
         }
     }
 

@@ -434,7 +434,6 @@ impl OperatorWindow {
             "Output settings",
             move |this, _, cx| {
                 this.go_to(crate::library_screen::Section::Outputs, cx);
-                this.ui.picked_id = Some(id);
             },
         ));
         let title = format!("Layout shown on {}", output.name);

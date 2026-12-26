@@ -682,7 +682,7 @@ impl OperatorWindow {
         let getting = updates.getting().clone();
         let asking = updates.asking();
         let settings = self.settings.read(cx).get();
-        let (daily, tests) = (settings.check_updates, settings.test_versions);
+        let daily = settings.check_updates;
         let text = match (&known, &getting) {
             _ if asking => "Looking for a newer version\u{2026}".to_string(),
             (Known::Newer(newer), Getting::Percent(percent)) => {
@@ -755,34 +755,15 @@ impl OperatorWindow {
                     .child(detail(text).flex_1().min_w_0())
                     .children(button),
             )
-            .child(
-                row()
-                    .gap_4()
-                    .child(
-                        crate::ui::switch("update-daily", "Check daily", daily).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.settings.update(cx, |s, cx| {
-                                    s.update(|s| s.check_updates = !s.check_updates, cx)
-                                });
-                            }),
-                        ),
-                    )
-                    .child(
-                        crate::ui::switch("update-tests", "Test versions", tests).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.settings.update(cx, |s, cx| {
-                                    s.update(|s| s.test_versions = !s.test_versions, cx)
-                                });
-                                this.updates.update(cx, |u, cx| u.ask(cx));
-                            }),
-                        ),
-                    )
-                    .child(crate::present::info(
-                        "update-info",
-                        "Test versions have what is being worked on. Get them to try new things \
-                         out, not for a service.",
-                    )),
-            )
+            .child(row().gap_4().child(
+                crate::ui::switch("update-daily", "Check daily", daily).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.check_updates = !s.check_updates, cx)
+                        });
+                    },
+                )),
+            ))
     }
 
     /// What Present and Prepare show with no run of show open.

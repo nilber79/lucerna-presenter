@@ -28,6 +28,7 @@ pub(crate) enum LeftTab {
     RunOfShow,
     Library,
     Media,
+    Templates,
 }
 
 /// The words of an item as the words editor shows them.
@@ -37,9 +38,6 @@ fn editor_text(item: &Item) -> String {
         None => item.slides_text(),
     }
 }
-
-/// The templates among what the library tab can list.
-const TEMPLATES: &str = "Template";
 
 impl OperatorWindow {
     /// Keeps the designer and the words and notes boxes on the item being
@@ -195,18 +193,21 @@ impl OperatorWindow {
             ("tab-order", "Run of show", LeftTab::RunOfShow),
             ("tab-library", "Library", LeftTab::Library),
             ("tab-media", "Media", LeftTab::Media),
+            ("tab-templates", "Templates", LeftTab::Templates),
         ] {
             tabs = tabs.child(
-                tab(id, None, label, self.left_tab == value).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                tab(id, None, label, self.left_tab == value)
+                    .flex_auto()
+                    .px_1()
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.left_tab = value;
                         this.show_search.update(cx, |e, cx| e.set_text("", cx));
+                        this.library_tag = None;
                         if value == LeftTab::Library {
                             this.document.update(cx, |d, cx| d.reload_library(cx));
                         }
                         cx.notify();
-                    },
-                )),
+                    })),
             );
         }
         let tabs = tabs
@@ -242,7 +243,8 @@ impl OperatorWindow {
                     list.child(self.run_list(true, cx))
                 }
             }
-            LeftTab::Library => self.library_dock(cx),
+            LeftTab::Library => self.library_dock(false, cx),
+            LeftTab::Templates => self.library_dock(true, cx),
             LeftTab::Media => self.media_picker(
                 "Drag a video, picture or sound onto a slide, or into the layers.",
                 cx,
@@ -266,11 +268,11 @@ impl OperatorWindow {
             .child(body)
     }
 
-    /// The library beside the run of show: click to edit, drag to add.
-    fn library_dock(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The library beside the run of show: click to edit, drag to add. With
+    /// `templates`, the slide templates instead, to click or drag.
+    fn library_dock(&self, templates: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let query = self.show_search.read(cx).text().to_string();
         let kind = self.library_kind;
-        let templates = kind == Some(TEMPLATES);
         let tag = self.library_tag.clone();
         let document = self.document.read(cx);
         let entries: Vec<_> = document
@@ -302,7 +304,6 @@ impl OperatorWindow {
             ("Everything", None),
             ("Songs", Some("Song")),
             ("Presentations", Some("Presentation")),
-            ("Slide templates", Some(TEMPLATES)),
         ];
         let shown = kinds
             .iter()
@@ -313,8 +314,6 @@ impl OperatorWindow {
             .map(|(name, kind)| {
                 choice(name, move |this: &mut Self, _, _| {
                     this.library_kind = kind;
-                    // Templates have tags of their own.
-                    this.library_tag = None;
                 })
             })
             .collect();
@@ -326,6 +325,7 @@ impl OperatorWindow {
                 this.library_tag = Some(name.clone())
             })
         }));
+        let whole = self.dock_width(Dock::PrepareLeft, cx) - 24.0;
         let half = ((self.dock_width(Dock::PrepareLeft, cx) - 32.0) / 2.0).max(80.0);
         let mut list = div()
             .id("library-dock-list")
@@ -348,7 +348,7 @@ impl OperatorWindow {
                 .p_2(),
             );
         }
-        for entry in entries {
+        for entry in entries.into_iter().filter(|_| !templates) {
             let on = open.as_ref() == Some(&entry.library_id);
             let group = format!("dock-group-{}", entry.path.display());
             let add = entry.path.clone();
@@ -458,11 +458,13 @@ impl OperatorWindow {
                     .px_3()
                     .flex()
                     .gap_2()
-                    .child(self.dropdown("dock-kind", shown, half, kinds, cx))
+                    .when(!templates, |d| {
+                        d.child(self.dropdown("dock-kind", shown, half, kinds, cx))
+                    })
                     .child(self.dropdown(
                         "dock-tag",
                         tag.unwrap_or_else(|| "Any tag".into()),
-                        half,
+                        if templates { whole } else { half },
                         tag_choices,
                         cx,
                     )),
@@ -835,8 +837,7 @@ impl OperatorWindow {
             |this: &mut Self, _, cx| this.save_as_template(cx),
         ));
         choices.push(choice("Choose from pictures", |this: &mut Self, _, _| {
-            this.left_tab = LeftTab::Library;
-            this.library_kind = Some(TEMPLATES);
+            this.left_tab = LeftTab::Templates;
             this.library_tag = None;
         }));
         choices.push(choice("See all templates", |this: &mut Self, _, cx| {

@@ -512,6 +512,10 @@ pub(crate) fn pill(
         .child(label.into())
 }
 
+/// How tags are typed.
+const TAGS: &str = "Click to type tags. Put a comma between them: Christmas, choir, slow. The lists \
+                    can then show only what has a tag.";
+
 /// A small heading over a list.
 pub(crate) fn heading(text: impl Into<SharedString>) -> Div {
     div()
@@ -1033,6 +1037,10 @@ impl OperatorWindow {
         let shown = if value.is_empty() { empty } else { value }.to_string();
         let value_empty = value.is_empty();
         let value = value.to_string();
+        let tip = match field {
+            Field::ItemTags => TAGS,
+            _ => "Click to change",
+        };
         div()
             .id(ElementId::Name(format!("field-{field:?}").into()))
             .min_w(px(20.0))
@@ -1043,13 +1051,28 @@ impl OperatorWindow {
             .cursor_text()
             .when(value_empty, |d| d.text_color(theme::slate()))
             .hover(|s| s.bg(theme::line()))
-            .tooltip(|_, cx| tooltip_view("Click to change".into(), cx))
+            .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.edit_field(field.clone(), &value, window, cx);
             }))
             .child(shown)
             .into_any_element()
+    }
+
+    /// The tags of something, in a form.
+    pub(crate) fn tags_line(&self, field: Field, tags: &str, cx: &mut Context<Self>) -> Div {
+        crate::library_screen::labeled(
+            "Tags",
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(self.boxed_field(field, tags, "Add tags", cx))
+                .child(crate::present::info("tags-info", TAGS)),
+        )
     }
 
     /// `field` in a box, for forms. A click anywhere in the box types in it.

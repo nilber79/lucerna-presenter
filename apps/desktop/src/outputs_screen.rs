@@ -5,7 +5,7 @@ use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
-    library_screen::{labeled, side},
+    library_screen::labeled,
     operator::OperatorWindow,
     outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
     present::tooltip_view,
@@ -53,6 +53,61 @@ pub(crate) fn section_page(id: &'static str) -> Stateful<Div> {
         .p_6()
         .overflow_y_scroll()
 }
+
+/// The widths of the settings of an output, which stand side by side in a
+/// row in Outputs and in Looks.
+pub(crate) struct Columns {
+    pub(crate) name: f32,
+    /// On or off, only in Looks.
+    pub(crate) extra: f32,
+    pub(crate) display: f32,
+    pub(crate) layout: f32,
+    pub(crate) size: f32,
+    pub(crate) fade: f32,
+}
+
+impl Columns {
+    /// Between two of them.
+    pub(crate) const GAP: f32 = 10.0;
+
+    /// Shares `room` between them, with `extra` columns for on or off.
+    pub(crate) fn new(room: f32, extra: usize) -> Columns {
+        let parts = [125.0, 125.0 * extra as f32, 155.0, 175.0, 155.0, 125.0];
+        let room = room - Self::GAP * (4 + extra) as f32;
+        let by = (room / parts.iter().sum::<f32>()).clamp(0.7, 1.35);
+        let [name, extra, display, layout, size, fade] = parts.map(|w| (w * by).floor());
+        Columns {
+            name,
+            extra,
+            display,
+            layout,
+            size,
+            fade,
+        }
+    }
+
+    /// The names over the columns. `before` is the room left of them.
+    pub(crate) fn names(&self, before: Option<f32>, extra: &'static str) -> Div {
+        let cell = |width: f32, name: &'static str| {
+            crate::ui::heading(name).w(px(width)).flex_none().truncate()
+        };
+        div()
+            .flex()
+            .gap(px(Self::GAP))
+            .children(before.map(|w| div().w(px(w)).flex_none()))
+            .child(cell(self.name, "Output"))
+            .when(self.extra > 0.0, |d| d.child(cell(self.extra, extra)))
+            .child(cell(self.display, "On display"))
+            .child(cell(self.layout, "Layout"))
+            .child(cell(self.size, "Drawn at"))
+            .child(cell(self.fade, "Between slides"))
+    }
+}
+
+/// How wide an output's picture is in its row.
+const PICTURE: f32 = 96.0;
+/// The room for its switch and the button that removes it.
+const BUTTONS: f32 = 146.0;
 
 /// A row that can be picked, with a border around it.
 pub(crate) fn listed_row(id: String, picked: bool) -> Stateful<Div> {
@@ -175,53 +230,52 @@ impl OperatorWindow {
             .child(detail(about).text_center())
     }
 
-    /// The displays, what Lucerna sends to each, and at the right the
-    /// settings of the output picked.
+    /// How much room there is beside the list of pages.
+    pub(crate) fn outputs_room(&self) -> f32 {
+        // The pages' list, and the edges of the page.
+        f32::from(self.viewport.width) - 226.0 - 48.0
+    }
+
+    /// The displays, and what Lucerna sends to each.
     pub(crate) fn outputs_section(&self, cx: &mut Context<Self>) -> Div {
         let outputs = self.outputs.read(cx).list();
-        let picked = outputs
-            .iter()
-            .find(|o| Some(o.id) == self.ui.picked_id)
-            .or(outputs.first());
+        let columns = Columns::new(
+            self.outputs_room() - PICTURE - BUTTONS - 2.0 * Columns::GAP - 26.0,
+            0,
+        );
         let mut rows = div().flex().flex_col().gap_2();
         if outputs.is_empty() {
             rows = rows.child(detail("No outputs. Add one to show slides on a display."));
+        } else {
+            rows = rows.child(columns.names(Some(PICTURE), "").px(px(13.0)));
         }
         for output in &outputs {
-            let on = picked.is_some_and(|p| p.id == output.id);
-            rows = rows.child(self.output_row(output, on, cx));
+            rows = rows.child(self.output_row(output, &columns, cx));
         }
         let measuring = self.media.read(cx).overlay();
-        div()
-            .size_full()
-            .flex()
-            .child(
-                section_page("outputs-main")
-                    .child(self.displays_part(&outputs, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                title("Outputs", "What Lucerna sends to each display.").child(
-                                    push_button("add-output", Some("plus"), "Add output", false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.outputs.update(cx, |o, cx| {
-                                                o.add(cx);
-                                            });
-                                            let added =
-                                                this.outputs.read(cx).list().last().map(|o| o.id);
-                                            this.ui.picked_id = added;
-                                            cx.notify();
-                                        })),
-                                ),
-                            )
-                            .child(rows),
-                    )
-                    .children(measuring.then(|| self.display_log(cx))),
-            )
-            .children(picked.map(|output| self.output_side(output, cx)))
+        div().size_full().flex().child(
+            section_page("outputs-main")
+                .child(self.displays_part(&outputs, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            title("Outputs", "What Lucerna sends to each display.").child(
+                                push_button("add-output", Some("plus"), "Add output", false)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.outputs.update(cx, |o, cx| {
+                                            o.add(cx);
+                                        });
+                                        cx.notify();
+                                    })),
+                            ),
+                        )
+                        .child(rows),
+                )
+                .children(measuring.then(|| self.display_log(cx))),
+        )
     }
 
     /// Phones and browsers that connect.
@@ -344,73 +398,32 @@ impl OperatorWindow {
             .child(row)
     }
 
-    /// An output in the list, with the settings that tell it from others.
-    fn output_row(
-        &self,
-        output: &OutputInfo,
-        picked: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let id = output.id;
-        let displays = self.outputs.read(cx).displays();
-        let place = match &output.target {
-            None => ", no display yet".to_string(),
-            Some(key) => displays
-                .iter()
-                .find(|d| &d.key == key)
-                .map_or(", its display isn\u{2019}t connected".into(), |d| {
-                    format!(" on {}", d.name)
-                }),
-        };
-        let layout = crate::layouts::find(&output.layout, cx).name;
-        let area = size(px(96.0), px(96.0 / slide::ASPECT));
-        listed_row(format!("output-{id}"), picked)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.ui.picked_id = Some(id);
-                cx.notify();
-            }))
-            .child(self.output_canvas(Some(output), area, cx).flex_none())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(output.name.clone()),
-                    )
-                    .child(detail(format!("{layout}{place}")).truncate()),
-            )
-            .child(self.output_switch(output, cx))
-    }
-
-    /// The settings of an output.
-    fn output_side(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// An output: its picture, its settings side by side, and its switch.
+    fn output_row(&self, output: &OutputInfo, columns: &Columns, cx: &mut Context<Self>) -> Div {
         let id = output.id;
         let displays = self.outputs.read(cx).displays().to_vec();
         let display = displays
             .iter()
             .find(|d| output.target.as_deref() == Some(d.key.as_str()));
-        // What the size setting means on this display, in words.
+        // What needs saying about its display and size.
         let about = match (display, output.resolution) {
-            (None, _) if output.target.is_some() => "Its display isn\u{2019}t connected".into(),
-            (None, _) => "No display yet".to_string(),
-            (Some(d), None) => format!("{} \u{00d7} {}", d.pixels.0, d.pixels.1),
+            (None, _) if output.target.is_some() => {
+                Some("Its display isn\u{2019}t connected".to_string())
+            }
+            (None, _) => Some("Choose a display to turn it on".to_string()),
+            (Some(_), None) => None,
             (Some(d), Some((w, h))) => {
                 let fit = (d.pixels.0 as f32 / w as f32).min(d.pixels.1 as f32 / h as f32);
                 let (fw, fh) = (
                     (w as f32 * fit).round() as u32,
                     (h as f32 * fit).round() as u32,
                 );
-                if fw.abs_diff(d.pixels.0) < 2 && fh.abs_diff(d.pixels.1) < 2 {
-                    format!("Fills a {} \u{00d7} {} screen", d.pixels.0, d.pixels.1)
-                } else {
+                (fw.abs_diff(d.pixels.0) >= 2 || fh.abs_diff(d.pixels.1) >= 2).then(|| {
                     format!(
                         "Uses {fw} \u{00d7} {fh} of a {} \u{00d7} {} screen, black around it",
                         d.pixels.0, d.pixels.1
                     )
-                }
+                })
             }
         };
         let screens = displays
@@ -458,21 +471,61 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        side("output-side", 340.0)
+        let area = size(px(PICTURE), px(PICTURE / slide::ASPECT));
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme::line())
+            .bg(theme::deep_navy())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(Columns::GAP))
+                    .child(self.output_canvas(Some(output), area, cx).flex_none())
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .w(px(columns.name))
+                            .flex_none()
                             .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .child(self.field(Field::OutputName(id), &output.name, "Name", cx)),
                     )
+                    .child(self.dropdown(
+                        format!("output-display-{id}"),
+                        display.map_or("Choose a display".into(), |d| d.name.clone()),
+                        columns.display,
+                        screens,
+                        cx,
+                    ))
+                    .child(self.dropdown(
+                        format!("output-layout-{id}"),
+                        layout_name,
+                        columns.layout,
+                        layouts,
+                        cx,
+                    ))
+                    .child(self.dropdown(
+                        format!("output-size-{id}"),
+                        resolution_label(output.resolution),
+                        columns.size,
+                        sizes,
+                        cx,
+                    ))
+                    .child(self.dropdown(
+                        format!("output-fade-{id}"),
+                        fade_label(output.fade_ms),
+                        columns.fade,
+                        fades,
+                        cx,
+                    ))
+                    .child(div().flex_1())
+                    .child(self.output_switch(output, cx))
                     .child(self.delete_button(
                         format!("output-remove-{id}"),
                         "Remove this output",
@@ -480,47 +533,7 @@ impl OperatorWindow {
                         move |this, cx| this.outputs.update(cx, |o, cx| o.remove(id, cx)),
                     )),
             )
-            .child(labeled(
-                "On display",
-                self.dropdown(
-                    format!("output-display-{id}"),
-                    display.map_or("Choose a display".into(), |d| d.name.clone()),
-                    172.0,
-                    screens,
-                    cx,
-                ),
-            ))
-            .child(labeled(
-                "Layout",
-                self.dropdown(
-                    format!("output-layout-{id}"),
-                    layout_name,
-                    172.0,
-                    layouts,
-                    cx,
-                ),
-            ))
-            .child(labeled(
-                "Drawn at",
-                self.dropdown(
-                    format!("output-size-{id}"),
-                    resolution_label(output.resolution),
-                    172.0,
-                    sizes,
-                    cx,
-                ),
-            ))
-            .child(labeled(
-                "Between slides",
-                self.dropdown(
-                    format!("output-fade-{id}"),
-                    fade_label(output.fade_ms),
-                    172.0,
-                    fades,
-                    cx,
-                ),
-            ))
-            .child(detail(about))
+            .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))
     }
 
     /// Browser access: on or off, the addresses to open, and the PIN.

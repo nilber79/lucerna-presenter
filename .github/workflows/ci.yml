@@ -6,15 +6,15 @@ name: CI
 # Windows, Linux and macOS are built, tested and published apart from each
 # other, each in its own file: when one fails, the others still come out.
 #
-# A test version skips the format and lint checks, which are done before it's
-# started (scripts/before-build.sh). A finished version does them here too.
+# A build started by hand skips the format and lint checks, which are done
+# before it (scripts/before-build.sh). A pushed tag gets them here too.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      publish_test:
-        description: "Publish it as a test version (its number is in Cargo.toml, such as 0.2.0-test.1)"
+      publish:
+        description: "Publish it, as the version that is in Cargo.toml"
         type: boolean
         default: false
       system:
@@ -37,21 +37,18 @@ jobs:
     if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'Windows' }}
     uses: ./.github/workflows/windows.yml
     with:
-      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
-      test_version: ${{ inputs.publish_test == true }}
+      publish: ${{ github.ref_type == 'tag' || inputs.publish == true }}
 
   linux:
     name: Linux
     if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'Linux' }}
     uses: ./.github/workflows/linux.yml
     with:
-      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
-      test_version: ${{ inputs.publish_test == true }}
+      publish: ${{ github.ref_type == 'tag' || inputs.publish == true }}
 
   macos:
     name: macOS
     if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'macOS' }}
     uses: ./.github/workflows/macos.yml
     with:
-      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
-      test_version: ${{ inputs.publish_test == true }}
+      publish: ${{ github.ref_type == 'tag' || inputs.publish == true }}

@@ -65,10 +65,7 @@ impl OperatorWindow {
     /// The tags in the settings of a template or layout, to type.
     fn design_tags_line(&self, key: String, cx: &mut Context<Self>) -> Div {
         let tags = self.design_tags(&key, cx).join(", ");
-        labeled(
-            "Tags",
-            self.boxed_field(Field::DesignTags(key), &tags, "Add tags", cx),
-        )
+        self.tags_line(Field::DesignTags(key), &tags, cx)
     }
 
     fn delete_template(&mut self, name: &str, cx: &mut Context<Self>) {

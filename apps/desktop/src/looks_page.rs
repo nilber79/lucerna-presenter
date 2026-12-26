@@ -1,22 +1,19 @@
-//! Looks: how every output is set, under one name. The list is in the
-//! middle; the picked one is changed at the right, and the outputs follow
-//! only when it is used.
+//! Looks: how every output is set, under one name. A click on a look opens
+//! it, with a row for each output. The outputs follow only when it is used.
 
-use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
 use lucerna_storage::settings::{LookOutput, LookSetting};
 
 use crate::{
-    library_screen::{Section, labeled, side},
+    icons::icon,
+    library_screen::Section,
     operator::OperatorWindow,
     outputs::{OutputInfo, RESOLUTIONS, resolution_label},
-    outputs_screen::{FADES, fade_label, listed_row, section_page, title},
+    outputs_screen::{Columns, FADES, fade_label, section_page, title},
     present::tooltip_view,
     theme,
     ui::{Field, choice, detail, push_button},
 };
-
-/// Width of the drop-down lists at the right.
-const WIDTH: f32 = 172.0;
 
 /// What a look does with an output, as it keeps it.
 fn kept(output: &OutputInfo, on: bool) -> LookOutput {
@@ -31,13 +28,9 @@ fn kept(output: &OutputInfo, on: bool) -> LookOutput {
 }
 
 impl OperatorWindow {
-    /// The saved looks, and at the right what the picked one sets.
+    /// The saved looks, one under the other. One of them can be open.
     pub(crate) fn saved_looks_section(&self, cx: &mut Context<Self>) -> Div {
         let looks = self.settings.read(cx).get().looks.clone();
-        let picked = looks
-            .iter()
-            .find(|l| Some(l.id) == self.ui.picked_id)
-            .or(looks.first());
         let mut rows = div().flex().flex_col().gap_2();
         if looks.is_empty() {
             rows = rows.child(detail(
@@ -45,14 +38,13 @@ impl OperatorWindow {
             ));
         }
         for look in &looks {
-            let on = picked.is_some_and(|p| p.id == look.id);
-            rows = rows.child(self.look_row(look, on, cx));
+            rows = rows.child(self.look_card(look, self.ui.picked_id == Some(look.id), cx));
         }
         let head = title(
             "Looks",
             "A look keeps how every output is set: on or off, its display, its layout, its size \
-             and its fade. Change it at the right; the outputs only change when you use it. An \
-             action can use it too.",
+             and its fade. Click a look to change it; the outputs only change when you use it. \
+             An action can use it too.",
         )
         .child(
             push_button("add-look", Some("plus"), "New look", false)
@@ -78,18 +70,15 @@ impl OperatorWindow {
                     this.ui.picked_id = Some(id);
                 })),
         );
-        div()
-            .size_full()
-            .flex()
-            .child(
-                section_page("looks-main")
-                    .child(div().flex().flex_col().gap_3().child(head).child(rows)),
-            )
-            .children(picked.map(|look| self.look_side(look, cx)))
+        div().size_full().flex().child(
+            section_page("looks-main")
+                .child(div().flex().flex_col().gap_3().child(head).child(rows)),
+        )
     }
 
-    /// A look in the list: its name and what it does in a few words.
-    fn look_row(&self, look: &LookSetting, picked: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A look: its name and buttons, what it does in a few words, and when
+    /// it is open a row for each output.
+    fn look_card(&self, look: &LookSetting, open: bool, cx: &mut Context<Self>) -> Div {
         let id = look.id;
         let outputs = self.outputs.read(cx);
         let words: Vec<String> = outputs
@@ -105,24 +94,68 @@ impl OperatorWindow {
             })
             .collect();
         let on = outputs.is_look(look);
+        let list = outputs.list();
         let use_it = look.clone();
-        listed_row(format!("look-{id}"), picked)
+        let name = if open {
+            div()
+                .flex()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.field(Field::LookName(id), &look.name, "Name", cx))
+        } else {
+            div()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .child(look.name.clone())
+        };
+        let head = div()
+            .id(ElementId::Name(format!("look-{id}").into()))
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.ui.picked_id = Some(id);
+                this.ui.picked_id = (this.ui.picked_id != Some(id)).then_some(id);
                 cx.notify();
             }))
+            .child(icon(
+                if open {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+                16.0,
+                theme::mist(),
+            ))
+            .child(div().flex_1().min_w_0().child(name).when(!open, |d| {
+                d.child(detail(words.join(" \u{00b7} ")).truncate())
+            }))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(look.name.clone()),
-                    )
-                    .child(detail(words.join(" \u{00b7} ")).truncate()),
+                push_button(
+                    format!("look-keep-{id}"),
+                    Some("refresh-cw"),
+                    "Take over",
+                    false,
+                )
+                .tooltip(|_, cx| {
+                    tooltip_view("Sets this look to how the outputs are set now".into(), cx)
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    let outputs = this.outputs.read(cx).current_look();
+                    this.change_look(id, |l| l.outputs = outputs, cx);
+                })),
             )
+            .child(self.delete_button(
+                format!("look-delete-{id}"),
+                "Delete this look",
+                cx,
+                move |this, cx| {
+                    this.settings
+                        .update(cx, |s, cx| s.update(|s| s.looks.retain(|l| l.id != id), cx))
+                },
+            ))
             .child(
                 push_button(
                     format!("look-use-{id}"),
@@ -134,7 +167,37 @@ impl OperatorWindow {
                     cx.stop_propagation();
                     this.outputs.update(cx, |o, cx| o.use_look(&use_it, cx));
                 })),
-            )
+            );
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .rounded_lg()
+            .border_1()
+            .border_color(if open {
+                theme::preview_blue()
+            } else {
+                theme::line()
+            })
+            .bg(theme::deep_navy())
+            .when(!open, |d| d.hover(|s| s.border_color(theme::mist())))
+            .child(head);
+        if open {
+            // The page's and the card's own edges.
+            let columns = Columns::new(self.outputs_room() - 26.0, 1);
+            let mut table = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_3()
+                .pb_3()
+                .child(columns.names(None, "On or off"));
+            for output in &list {
+                let set = look.outputs.iter().find(|o| o.id == output.id);
+                table = table.child(self.look_output(id, output, set, &columns, cx));
+            }
+            card = card.child(table);
+        }
+        card
     }
 
     fn change_look(
@@ -187,75 +250,13 @@ impl OperatorWindow {
         );
     }
 
-    /// What the picked look does with every output.
-    fn look_side(&self, look: &LookSetting, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id = look.id;
-        let outputs = self.outputs.read(cx).list();
-        let mut column = side("look-side", 340.0)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::LookName(id), &look.name, "Name", cx)),
-                    )
-                    .child(self.delete_button(
-                        format!("look-delete-{id}"),
-                        "Delete this look",
-                        cx,
-                        move |this, cx| {
-                            this.settings.update(cx, |s, cx| {
-                                s.update(|s| s.looks.retain(|l| l.id != id), cx)
-                            })
-                        },
-                    )),
-            )
-            .child(
-                div().flex().child(
-                    push_button(
-                        format!("look-keep-{id}"),
-                        Some("refresh-cw"),
-                        "Take over how it is now",
-                        false,
-                    )
-                    .tooltip(|_, cx| {
-                        tooltip_view("Sets this look to how the outputs are set now".into(), cx)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let outputs = this.outputs.read(cx).current_look();
-                        this.change_look(id, |l| l.outputs = outputs, cx);
-                    })),
-                ),
-            );
-        for output in &outputs {
-            let set = look.outputs.iter().find(|o| o.id == output.id);
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .pt_4()
-                    .border_t_1()
-                    .border_color(theme::line())
-                    .child(self.look_output(id, output, set, cx)),
-            );
-        }
-        column
-    }
-
     /// What a look does with one output.
     fn look_output(
         &self,
         id: u32,
         output: &OutputInfo,
         set: Option<&LookOutput>,
+        columns: &Columns,
         cx: &mut Context<Self>,
     ) -> Div {
         let key = format!("{id}-{}", output.id);
@@ -279,24 +280,22 @@ impl OperatorWindow {
                 this.change_look(id, |l| l.outputs.retain(|o| o.id != gone), cx)
             }),
         ];
-        let block = div().flex().flex_col().gap_3().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(output.name.clone()),
-                )
-                .child(self.dropdown(format!("look-on-{key}"), state, WIDTH, states, cx)),
-        );
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(Columns::GAP))
+            .child(
+                div()
+                    .w(px(columns.name))
+                    .flex_none()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(output.name.clone()),
+            )
+            .child(self.dropdown(format!("look-on-{key}"), state, columns.extra, states, cx));
         // Also while it's off: turning the output on later uses these.
         let Some(set) = set else {
-            return block;
+            return row.child(detail("This look doesn\u{2019}t touch it."));
         };
         let displays = self.outputs.read(cx).displays().to_vec();
         let old = set.fade_ms.is_none();
@@ -344,34 +343,40 @@ impl OperatorWindow {
             .map(|ms| sets(fade_label(ms), Box::new(move |o| o.fade_ms = Some(ms))))
             .collect();
         let layout = crate::layouts::find(&set.layout, cx).name;
-        block
-            .child(labeled(
-                "Layout",
-                self.dropdown(format!("look-layout-{key}"), layout, WIDTH, layouts, cx),
-            ))
-            .child(labeled(
-                "On display",
-                self.dropdown(format!("look-display-{key}"), display, WIDTH, screens, cx),
-            ))
-            .child(labeled(
-                "Drawn at",
-                self.dropdown(
+        // Dimmed while it's off, but still there to change.
+        row.child(
+            div()
+                .flex()
+                .gap(px(Columns::GAP))
+                .when(!set.on, |d| d.opacity(0.55))
+                .child(self.dropdown(
+                    format!("look-display-{key}"),
+                    display,
+                    columns.display,
+                    screens,
+                    cx,
+                ))
+                .child(self.dropdown(
+                    format!("look-layout-{key}"),
+                    layout,
+                    columns.layout,
+                    layouts,
+                    cx,
+                ))
+                .child(self.dropdown(
                     format!("look-size-{key}"),
                     resolution_label(resolution),
-                    WIDTH,
+                    columns.size,
                     sizes,
                     cx,
-                ),
-            ))
-            .child(labeled(
-                "Between slides",
-                self.dropdown(
+                ))
+                .child(self.dropdown(
                     format!("look-fade-{key}"),
                     fade_label(set.fade_ms.unwrap_or(output.fade_ms)),
-                    WIDTH,
+                    columns.fade,
                     fades,
                     cx,
-                ),
-            ))
+                )),
+        )
     }
 }

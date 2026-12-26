@@ -372,7 +372,11 @@ impl OperatorWindow {
         if matches!(item.kind, ItemKind::Slides | ItemKind::Header) {
             rows.push(context_row(
                 "text-cursor-input",
-                "Rename",
+                if kept {
+                    "Rename, in the library too"
+                } else {
+                    "Rename"
+                },
                 move |this, window, cx| this.edit_field(Field::RowName(index), &rename, window, cx),
             ));
         }

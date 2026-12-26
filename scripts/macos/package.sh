@@ -33,8 +33,6 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$contents/Resources/lucerna.icns"
 
-# macOS wants plain numbers here: 0.2.0-test.3 is version 0.2.0, build 0.2.0.3.
-number="${version%%-*}"
 cat > "$contents/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,8 +45,8 @@ cat > "$contents/Info.plist" <<END
   <key>CFBundleName</key><string>Lucerna Presenter</string>
   <key>CFBundleDisplayName</key><string>Lucerna Presenter</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$number</string>
-  <key>CFBundleVersion</key><string>${version/-test/}</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
   <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET:-12.0}</string>
   <key>NSHighResolutionCapable</key><true/>

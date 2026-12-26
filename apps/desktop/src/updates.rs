@@ -86,7 +86,6 @@ pub struct Updates {
     asking: Option<Task<()>>,
     getting: Getting,
     download: Option<Task<()>>,
-    settings: Entity<AppSettings>,
     _daily: Task<()>,
 }
 
@@ -94,7 +93,6 @@ impl Updates {
     /// Starts asking daily, for as long as the setting is on.
     pub fn new(settings: Entity<AppSettings>, cx: &mut Context<Self>) -> Self {
         let _ = std::fs::remove_dir_all(crate::folders::updates());
-        let own = settings.clone();
         let daily = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FIRST).await;
             loop {
@@ -114,7 +112,6 @@ impl Updates {
             asking: None,
             getting: Getting::No,
             download: None,
-            settings: own,
             _daily: daily,
         }
     }
@@ -134,9 +131,8 @@ impl Updates {
         if self.asking.is_some() {
             return;
         }
-        let tests = self.settings.read(cx).get().test_versions;
         self.asking = Some(cx.spawn(async move |this, cx| {
-            let known = cx.background_spawn(async move { look(tests) }).await;
+            let known = cx.background_spawn(async move { look() }).await;
             this.update(cx, |this, cx| {
                 this.asking = None;
                 // A failed look doesn't undo what an earlier one found.
@@ -288,7 +284,7 @@ fn download(
 
 /// Asks GitHub. Sends nothing but the program's name, which GitHub
 /// requires.
-fn look(tests: bool) -> Known {
+fn look() -> Known {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .build()
@@ -300,7 +296,7 @@ fn look(tests: bool) -> Known {
         .call();
     match answer {
         Ok(mut answer) => match answer.body_mut().read_to_string() {
-            Ok(text) => newer(&text, VERSION, tests).map_or(Known::Newest, Known::Newer),
+            Ok(text) => newer(&text, VERSION).map_or(Known::Newest, Known::Newer),
             Err(_) => Known::NoAnswer,
         },
         // Nothing has been published.
@@ -313,8 +309,8 @@ fn look(tests: bool) -> Known {
 }
 
 /// The newest release in GitHub's answer, if it is newer than `version`.
-/// Versions for testing count only if `tests` says so.
-fn newer(answer: &str, version: &str, tests: bool) -> Option<Newer> {
+/// The ones that were only for testing (0.2.0-test.3) don't count.
+fn newer(answer: &str, version: &str) -> Option<Newer> {
     let answer: Value = serde_json::from_str(answer).ok()?;
     let own = numbers(version)?;
     answer
@@ -326,7 +322,7 @@ fn newer(answer: &str, version: &str, tests: bool) -> Option<Newer> {
             let at = numbers(found)?;
             // Each system has a build of its own, and one may be missing.
             let here = file(release, DOWNLOAD).is_some();
-            let wanted = here && (tests || at[3] == FINISHED);
+            let wanted = here && at[3] == FINISHED;
             (wanted && at > own && page.starts_with(PAGES)).then(|| {
                 (
                     at,
@@ -369,7 +365,7 @@ fn file(release: &Value, ending: &str) -> Option<Setup> {
     })
 }
 
-/// What stands for "not a test version", which comes after all its tests.
+/// What stands for a finished version, which comes after all its tests.
 const FINISHED: u32 = u32::MAX;
 
 /// "1.10.2" or "1.10.2-test.3" as numbers that compare the right way.
@@ -407,17 +403,17 @@ mod tests {
         };
         let page = format!("{PAGES}tag/v1.10.0");
         assert_eq!(
-            newer(&answer("v1.10.0", &page), "1.9.3", false).map(|n| n.version),
+            newer(&answer("v1.10.0", &page), "1.9.3").map(|n| n.version),
             Some("1.10.0".into())
         );
-        assert_eq!(newer(&answer("v1.10.0", &page), "1.10.0", false), None);
-        assert_eq!(newer(&answer("nightly", &page), "1.0.0", false), None);
+        assert_eq!(newer(&answer("v1.10.0", &page), "1.10.0"), None);
+        assert_eq!(newer(&answer("nightly", &page), "1.0.0"), None);
         assert_eq!(
-            newer(&answer("v2.0", "https://example.com/"), "1.0.0", false),
+            newer(&answer("v2.0", "https://example.com/"), "1.0.0"),
             None
         );
-        assert_eq!(newer("not json", "1.0.0", false), None);
-        assert_eq!(newer("[]", "1.0.0", false), None);
+        assert_eq!(newer("not json", "1.0.0"), None);
+        assert_eq!(newer("[]", "1.0.0"), None);
         // The newest counts, wherever it is in the list, pre-releases too.
         let several = serde_json::json!([
             {"tag_name": "v0.1.1", "html_url": page, "prerelease": true, "assets": files()},
@@ -425,25 +421,24 @@ mod tests {
             {"tag_name": "v0.2.0", "html_url": page, "prerelease": true, "assets": files()},
         ]);
         assert_eq!(
-            newer(&several.to_string(), "0.1.0", false).map(|n| n.version),
+            newer(&several.to_string(), "0.1.0").map(|n| n.version),
             Some("0.10.0".into())
         );
     }
 
     #[test]
-    fn test_versions_count_only_when_asked_for() {
+    fn versions_for_testing_do_not_count() {
         let page = format!("{PAGES}tag/x");
         let answer = serde_json::json!([
             {"tag_name": "v0.2.0-test.2", "html_url": page, "assets": files()},
             {"tag_name": "v0.2.0-test.10", "html_url": page, "assets": files()},
         ])
         .to_string();
-        let found = |own, tests| newer(&answer, own, tests).map(|n| n.version);
-        assert_eq!(found("0.1.0", false), None);
-        assert_eq!(found("0.1.0", true), Some("0.2.0-test.10".into()));
-        assert_eq!(found("0.2.0-test.10", true), None);
-        // The finished version comes after its tests.
-        assert_eq!(found("0.2.0", true), None);
+        assert_eq!(newer(&answer, "0.1.0"), None);
+        // From one of them, the way goes to the next finished one.
+        let answer = answer.replace("v0.2.0-test.10", "v0.2.6");
+        let found = newer(&answer, "0.2.0-test.5").map(|n| n.version);
+        assert_eq!(found, Some("0.2.6".into()));
         assert!(numbers("0.2.0") > numbers("0.2.0-test.10"));
     }
 
@@ -457,8 +452,8 @@ mod tests {
             serde_json::json!([{"tag_name": "v2.0.0", "html_url": page, "assets": files}])
                 .to_string()
         };
-        assert_eq!(newer(&answer(other), "1.0.0", false), None);
-        assert!(newer(&answer(files()), "1.0.0", false).is_some());
+        assert_eq!(newer(&answer(other), "1.0.0"), None);
+        assert!(newer(&answer(files()), "1.0.0").is_some());
     }
 
     #[test]

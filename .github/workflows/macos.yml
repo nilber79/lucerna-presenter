@@ -8,21 +8,31 @@ on:
         description: "Put the download on the Releases page"
         type: boolean
         default: false
-      test_version:
-        description: "It is a test version, such as 0.2.0-test.1"
-        type: boolean
-        default: false
 
 env:
   # The oldest macOS the app is for.
   MACOSX_DEPLOYMENT_TARGET: "12.0"
 
 jobs:
-  tests:
-    name: Tests
-    runs-on: macos-15
+  # For Macs with Apple's own processors (M1 and newer).
+  #
+  # GitHub gives up after 15 minutes when no Mac is free, and often only one
+  # kind of Mac is. So this asks for both kinds, and one is enough to publish.
+  app:
+    name: Tests and app
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version="$(scripts/version.sh "${{ github.ref_type == 'tag' && github.ref_name || '' }}")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: GStreamer
         run: scripts/macos/get-gstreamer.sh
       - uses: dtolnay/rust-toolchain@stable
@@ -30,37 +40,16 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos-tests
+          shared-key: ${{ matrix.mac }}-both
           cache-on-failure: true
       - name: Format
-        if: ${{ !inputs.test_version }}
+        if: ${{ github.ref_type == 'tag' }}
         run: cargo fmt --all --check
       - name: Lint
-        if: ${{ !inputs.test_version }}
+        if: ${{ github.ref_type == 'tag' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-
-  # For Macs with Apple's own processors (M1 and newer).
-  app:
-    name: App
-    # Another kind of Mac than the tests: often only one kind is free.
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - name: Version
-        id: version
-        shell: bash
-        run: |
-          version="$(scripts/version.sh "${{ github.ref_type == 'tag' && github.ref_name || '' }}" "${{ inputs.test_version }}")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: GStreamer
-        run: scripts/macos/get-gstreamer.sh
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-app
-          cache-on-failure: true
       - name: Build
         run: cargo build --release -p lucerna-desktop
       - name: Package
@@ -76,30 +65,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: macos-picture
+          name: macos-picture-${{ matrix.mac }}
           path: picture.png
           if-no-files-found: ignore
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: lucerna-macos
+          name: lucerna-macos-${{ matrix.mac }}
           path: installer
           retention-days: 30
 
   publish:
     name: Publish
-    if: ${{ inputs.publish }}
+    # Also when one of the two Macs never came, but not when one failed.
+    if: ${{ always() && inputs.publish && needs.app.result != 'failure' }}
     runs-on: ubuntu-latest
-    needs: [tests, app]
+    needs: app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: lucerna-macos
-          path: installer
+          pattern: lucerna-macos-*
+          path: installers
       - name: Put it on the Releases page
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          image="$(find installers -name '*.dmg' 2> /dev/null | sort | tail -1)"
+          [ -n "$image" ] || { echo "GitHub had no free Mac. Start it again." >&2; exit 1; }
           tag="v$(scripts/version.sh)"
-          scripts/publish.sh "$tag" "$GITHUB_SHA" ${{ inputs.test_version && 'TEST_NOTES.md' || 'RELEASE_NOTES.md' }} installer/*.dmg
+          scripts/publish.sh "$tag" "$GITHUB_SHA" RELEASE_NOTES.md "$image"
