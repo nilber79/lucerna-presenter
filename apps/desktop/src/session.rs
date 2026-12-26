@@ -126,7 +126,11 @@ pub fn keep(parts: Parts, cx: &mut App) -> Task<()> {
                     let part = path.with_extension("part");
                     let written = serde_json::to_vec(&session)
                         .map_err(std::io::Error::other)
-                        .and_then(|bytes| std::fs::write(&part, bytes))
+                        .and_then(|bytes| {
+                            // A new Lucerna has no folder yet.
+                            std::fs::create_dir_all(folders::app_data())?;
+                            std::fs::write(&part, bytes)
+                        })
                         .and_then(|()| std::fs::rename(&part, &path));
                     if let Err(error) = written {
                         eprintln!("Could not keep the session: {error}");

@@ -2,7 +2,7 @@
 //! to an `appsink` that hands us BGRA frames in memory.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Once,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -105,22 +105,32 @@ pub(crate) fn devices(class: &str) -> Option<Vec<gst::Device>> {
     Some(devices)
 }
 
-/// Initialises GStreamer once. When the app ships GStreamer's plugins in a
-/// `gstreamer` folder beside it (the Windows test build), point GStreamer
-/// there before it loads anything.
+/// GStreamer's plugins and its plugin scanner, when the app brought its own:
+/// in a `gstreamer` folder beside it on Windows, in the app's bundle on
+/// macOS. On Linux they are the system's.
+fn own_plugins() -> Option<(PathBuf, PathBuf)> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let (plugins, scanner) = if cfg!(target_os = "macos") {
+        (
+            dir.parent()?.join("PlugIns/gstreamer"),
+            dir.join("gst-plugin-scanner"),
+        )
+    } else {
+        let own = dir.join("gstreamer");
+        (own.join("plugins"), own.join("gst-plugin-scanner.exe"))
+    };
+    plugins.is_dir().then_some((plugins, scanner))
+}
+
+/// Initialises GStreamer once. When the app brought GStreamer's plugins,
+/// points GStreamer there before it loads anything.
 pub(crate) fn init() -> Result<(), OpenError> {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
-        if let Some(dir) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("gstreamer")))
-            .filter(|dir| dir.is_dir())
-        {
-            set_env("GST_PLUGIN_SYSTEM_PATH_1_0", &dir.join("plugins"));
-            set_env(
-                "GST_PLUGIN_SCANNER_1_0",
-                &dir.join("gst-plugin-scanner.exe"),
-            );
+        if let Some((plugins, scanner)) = own_plugins() {
+            set_env("GST_PLUGIN_SYSTEM_PATH_1_0", &plugins);
+            set_env("GST_PLUGIN_SCANNER_1_0", &scanner);
             set_env(
                 "GST_REGISTRY_1_0",
                 &std::env::temp_dir().join("lucerna-gst-registry.bin"),

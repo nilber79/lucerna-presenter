@@ -1,0 +1,168 @@
+name: Windows
+
+# Called by ci.yml.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: "Put the download on the Releases page"
+        type: boolean
+        default: false
+      test_version:
+        description: "It is a test version, such as 0.2.0-test.1"
+        type: boolean
+        default: false
+
+env:
+  # Chromium (CEF) runtime, downloaded once by the cef-dll-sys build script
+  # and kept between runs by actions/cache.
+  CEF_PATH: ${{ github.workspace }}-cef
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CEF_PATH }}
+          key: cef-158.1.1-${{ runner.os }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: GStreamer
+        shell: pwsh
+        run: scripts/get-gstreamer-windows.ps1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean -p cef-dll-sys
+      - name: Format
+        if: ${{ !inputs.test_version }}
+        run: cargo fmt --all --check
+      - name: Lint
+        if: ${{ !inputs.test_version }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        shell: pwsh
+        run: |
+          # Test programs live in target\debug\deps; Chromium's DLLs are one up.
+          $env:PATH = "$PWD\target\debug;$env:PATH"
+          cargo test --workspace
+
+  app:
+    name: App
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version="$(scripts/version.sh "${{ github.ref_type == 'tag' && github.ref_name || '' }}" "${{ inputs.test_version }}")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: GStreamer
+        shell: pwsh
+        run: scripts/get-gstreamer-windows.ps1
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CEF_PATH }}
+          key: cef-158.1.1-${{ runner.os }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows-app
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean --release -p cef-dll-sys
+      - name: Build
+        run: cargo build --release -p lucerna-desktop
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item target/release/lucerna.exe package/
+          # GStreamer: its libraries beside the app, its plugins and plugin
+          # scanner in package/gstreamer (the app points GStreamer there).
+          Copy-Item "$env:GSTREAMER_ROOT\bin\*.dll" package/
+          New-Item -ItemType Directory -Force package/gstreamer/plugins | Out-Null
+          Copy-Item "$env:GSTREAMER_ROOT\lib\gstreamer-1.0\*.dll" package/gstreamer/plugins/
+          Copy-Item "$env:GSTREAMER_ROOT\libexec\gstreamer-1.0\gst-plugin-scanner.exe" package/gstreamer/
+          # Chromium (CEF): the build script copied its runtime next to the app.
+          $cef = @("libcef.dll", "chrome_elf.dll", "d3dcompiler_47.dll", "libEGL.dll",
+                   "libGLESv2.dll", "vk_swiftshader.dll", "vk_swiftshader_icd.json",
+                   "vulkan-1.dll", "dxcompiler.dll", "dxil.dll", "icudtl.dat",
+                   "v8_context_snapshot.bin", "snapshot_blob.bin", "chrome_100_percent.pak",
+                   "chrome_200_percent.pak", "resources.pak")
+          foreach ($name in $cef) {
+            if (Test-Path "target/release/$name") {
+              if (Test-Path "package/$name") { Write-Host "CEF replaces GStreamer's $name" }
+              Copy-Item "target/release/$name" package/
+            } else { Write-Host "Not in this CEF build: $name" }
+          }
+          if (-not (Test-Path package/libcef.dll)) { throw "Chromium is missing from the package" }
+          Copy-Item -Recurse target/release/locales package/
+          # The licenses of everything in the package.
+          New-Item -ItemType Directory -Force package/licenses | Out-Null
+          Copy-Item LICENSE package/LICENSE.txt
+          Copy-Item THIRD_PARTY.md package/licenses/
+          Copy-Item apps/desktop/assets/fonts/OFL.txt package/licenses/Inter.txt
+          Copy-Item apps/desktop/assets/icons/LICENSE.txt package/licenses/Lucide.txt
+          python scripts/collect-licenses.py x86_64-pc-windows-msvc package/licenses/rust-libraries.txt
+          if ($LASTEXITCODE -ne 0) { throw "Could not collect the Rust licenses" }
+          $gst = Get-ChildItem $env:GSTREAMER_ROOT -Recurse -Directory -Filter licenses | Select-Object -First 1
+          if ($gst) { Copy-Item -Recurse $gst.FullName package/licenses/gstreamer }
+          else { Write-Host "::warning::GStreamer brought no license files" }
+          Copy-Item scripts/licenses/*.txt package/licenses/
+          $credits = Get-ChildItem $env:CEF_PATH -Recurse -File -Filter CREDITS.html | Select-Object -First 1
+          if ($credits) { Copy-Item $credits.FullName package/licenses/Chromium-credits.html }
+          else { Write-Host "::warning::Chromium brought no CREDITS.html" }
+          $total = (Get-ChildItem -Recurse -File package | Measure-Object Length -Sum).Sum
+          Write-Host ("Package size: {0:N0} MB" -f ($total / 1MB))
+          Get-ChildItem -Recurse -File package | Sort-Object Length -Descending |
+            Select-Object -First 25 FullName, Length
+      - name: Installer
+        shell: pwsh
+        run: |
+          $places = @("${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe")
+          $iscc = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            $iscc = Get-Item $places | Select-Object -Last 1
+          }
+          & $iscc.FullName /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DPackage=$PWD\package" "/O$PWD\installer" scripts\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer could not be made" }
+          Get-ChildItem installer | Select-Object Name, Length
+      - name: Try the installer
+        shell: pwsh
+        run: scripts/windows/try-installer.ps1 (Get-Item installer\*-setup.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucerna-installer
+          path: installer
+          retention-days: 30
+
+  publish:
+    name: Publish
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    needs: [tests, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lucerna-installer
+          path: installer
+      - name: Put it on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(scripts/version.sh)"
+          scripts/publish.sh "$tag" "$GITHUB_SHA" ${{ inputs.test_version && 'TEST_NOTES.md' || 'RELEASE_NOTES.md' }} installer/*-setup.exe

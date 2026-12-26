@@ -1,0 +1,114 @@
+name: Linux
+
+# Called by ci.yml.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: "Put the download on the Releases page"
+        type: boolean
+        default: false
+      test_version:
+        description: "It is a test version, such as 0.2.0-test.1"
+        type: boolean
+        default: false
+
+env:
+  # Chromium (CEF) runtime, downloaded once by the cef-dll-sys build script
+  # and kept between runs by actions/cache.
+  CEF_PATH: ${{ github.workspace }}-cef
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: scripts/linux/get-libraries.sh
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CEF_PATH }}
+          key: cef-158.1.1-${{ runner.os }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-tests
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean -p cef-dll-sys
+      - name: Format
+        if: ${{ !inputs.test_version }}
+        run: cargo fmt --all --check
+      - name: Lint
+        if: ${{ !inputs.test_version }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test, with a virtual display for Chromium
+        run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace
+
+  # On the oldest Ubuntu that has what Lucerna needs, so the package works on
+  # that one and on newer ones.
+  app:
+    name: App
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version="$(scripts/version.sh "${{ github.ref_type == 'tag' && github.ref_name || '' }}" "${{ inputs.test_version }}")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Libraries
+        run: scripts/linux/get-libraries.sh
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CEF_PATH }}
+          key: cef-158.1.1-${{ runner.os }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-app
+      # The kept build lacks Chromium's files beside the programs, and Cargo
+      # doesn't copy them again unless its build script runs again.
+      - name: Copy Chromium's files again
+        run: cargo clean --release -p cef-dll-sys
+      - name: Build
+        run: cargo build --release -p lucerna-desktop
+      - name: Package
+        run: scripts/linux/package.sh "${{ steps.version.outputs.version }}" target/release installer
+      - name: Try the package
+        run: scripts/linux/try.sh installer/*.deb picture.png
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-picture
+          path: picture.png
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucerna-linux
+          path: installer
+          retention-days: 30
+
+  publish:
+    name: Publish
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    needs: [tests, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lucerna-linux
+          path: installer
+      - name: Put it on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(scripts/version.sh)"
+          scripts/publish.sh "$tag" "$GITHUB_SHA" ${{ inputs.test_version && 'TEST_NOTES.md' || 'RELEASE_NOTES.md' }} installer/*.deb

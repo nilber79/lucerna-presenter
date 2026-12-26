@@ -324,7 +324,9 @@ fn newer(answer: &str, version: &str, tests: bool) -> Option<Newer> {
             let found = release["tag_name"].as_str()?.trim_start_matches(['v', 'V']);
             let page = release["html_url"].as_str()?;
             let at = numbers(found)?;
-            let wanted = tests || at[3] == FINISHED;
+            // Each system has a build of its own, and one may be missing.
+            let here = file(release, DOWNLOAD).is_some();
+            let wanted = here && (tests || at[3] == FINISHED);
             (wanted && at > own && page.starts_with(PAGES)).then(|| {
                 (
                     at,
@@ -340,12 +342,26 @@ fn newer(answer: &str, version: &str, tests: bool) -> Option<Newer> {
         .map(|(_, newer)| newer)
 }
 
-/// The installer among a release's files.
+/// How the name of this system's download ends.
+const DOWNLOAD: &str = if cfg!(windows) {
+    "-setup.exe"
+} else if cfg!(target_os = "macos") {
+    ".dmg"
+} else {
+    ".deb"
+};
+
+/// The Windows installer among a release's files.
 fn setup(release: &Value) -> Option<Setup> {
+    file(release, "-setup.exe")
+}
+
+/// The file among a release's files whose name ends in `ending`.
+fn file(release: &Value, ending: &str) -> Option<Setup> {
     release["assets"].as_array()?.iter().find_map(|file| {
         let address = file["browser_download_url"].as_str()?;
         let sum = file["digest"].as_str()?.strip_prefix("sha256:")?;
-        (address.starts_with(FILES) && address.ends_with("-setup.exe")).then(|| Setup {
+        (address.starts_with(FILES) && address.ends_with(ending)).then(|| Setup {
             address: address.to_string(),
             size: file["size"].as_u64().unwrap_or(0),
             sha256: sum.to_lowercase(),
@@ -377,10 +393,17 @@ fn numbers(version: &str) -> Option<[u32; 4]> {
 mod tests {
     use super::*;
 
+    /// A release's files, with a download for this system.
+    fn files() -> Value {
+        serde_json::json!([
+            {"browser_download_url": format!("{FILES}v1/L{DOWNLOAD}"), "digest": "sha256:00"},
+        ])
+    }
+
     #[test]
     fn only_a_newer_release_counts() {
         let answer = |tag: &str, page: &str| {
-            serde_json::json!([{"tag_name": tag, "html_url": page}]).to_string()
+            serde_json::json!([{"tag_name": tag, "html_url": page, "assets": files()}]).to_string()
         };
         let page = format!("{PAGES}tag/v1.10.0");
         assert_eq!(
@@ -397,9 +420,9 @@ mod tests {
         assert_eq!(newer("[]", "1.0.0", false), None);
         // The newest counts, wherever it is in the list, pre-releases too.
         let several = serde_json::json!([
-            {"tag_name": "v0.1.1", "html_url": page, "prerelease": true},
-            {"tag_name": "v0.10.0", "html_url": page, "prerelease": true},
-            {"tag_name": "v0.2.0", "html_url": page, "prerelease": true},
+            {"tag_name": "v0.1.1", "html_url": page, "prerelease": true, "assets": files()},
+            {"tag_name": "v0.10.0", "html_url": page, "prerelease": true, "assets": files()},
+            {"tag_name": "v0.2.0", "html_url": page, "prerelease": true, "assets": files()},
         ]);
         assert_eq!(
             newer(&several.to_string(), "0.1.0", false).map(|n| n.version),
@@ -411,8 +434,8 @@ mod tests {
     fn test_versions_count_only_when_asked_for() {
         let page = format!("{PAGES}tag/x");
         let answer = serde_json::json!([
-            {"tag_name": "v0.2.0-test.2", "html_url": page},
-            {"tag_name": "v0.2.0-test.10", "html_url": page},
+            {"tag_name": "v0.2.0-test.2", "html_url": page, "assets": files()},
+            {"tag_name": "v0.2.0-test.10", "html_url": page, "assets": files()},
         ])
         .to_string();
         let found = |own, tests| newer(&answer, own, tests).map(|n| n.version);
@@ -422,6 +445,20 @@ mod tests {
         // The finished version comes after its tests.
         assert_eq!(found("0.2.0", true), None);
         assert!(numbers("0.2.0") > numbers("0.2.0-test.10"));
+    }
+
+    #[test]
+    fn a_release_without_a_download_for_this_system_does_not_count() {
+        let other = serde_json::json!([
+            {"browser_download_url": format!("{FILES}v1/L.other"), "digest": "sha256:00"},
+        ]);
+        let page = format!("{PAGES}tag/x");
+        let answer = |files: Value| {
+            serde_json::json!([{"tag_name": "v2.0.0", "html_url": page, "assets": files}])
+                .to_string()
+        };
+        assert_eq!(newer(&answer(other), "1.0.0", false), None);
+        assert!(newer(&answer(files()), "1.0.0", false).is_some());
     }
 
     #[test]

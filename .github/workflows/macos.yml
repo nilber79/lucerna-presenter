@@ -1,0 +1,96 @@
+name: macOS
+
+# Called by ci.yml.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: "Put the download on the Releases page"
+        type: boolean
+        default: false
+      test_version:
+        description: "It is a test version, such as 0.2.0-test.1"
+        type: boolean
+        default: false
+
+env:
+  # The oldest macOS the app is for.
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: GStreamer
+        run: scripts/macos/get-gstreamer.sh
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-tests
+      - name: Format
+        if: ${{ !inputs.test_version }}
+        run: cargo fmt --all --check
+      - name: Lint
+        if: ${{ !inputs.test_version }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  # For Macs with Apple's own processors (M1 and newer).
+  app:
+    name: App
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version="$(scripts/version.sh "${{ github.ref_type == 'tag' && github.ref_name || '' }}" "${{ inputs.test_version }}")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: GStreamer
+        run: scripts/macos/get-gstreamer.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-app
+      - name: Build
+        run: cargo build --release -p lucerna-desktop
+      - name: Package
+        run: scripts/macos/package.sh "${{ steps.version.outputs.version }}" target/release installer
+      - name: Try the disk image
+        run: scripts/macos/try.sh installer/*.dmg picture.png
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: macos-picture
+          path: picture.png
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucerna-macos
+          path: installer
+          retention-days: 30
+
+  publish:
+    name: Publish
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    needs: [tests, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lucerna-macos
+          path: installer
+      - name: Put it on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(scripts/version.sh)"
+          scripts/publish.sh "$tag" "$GITHUB_SHA" ${{ inputs.test_version && 'TEST_NOTES.md' || 'RELEASE_NOTES.md' }} installer/*.dmg

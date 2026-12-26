@@ -2,6 +2,12 @@ name: CI
 
 # Runs only for a version tag such as v0.2.0, or by hand from the Actions page
 # (Run workflow). Everyday changes are tested before they are pushed.
+#
+# Windows, Linux and macOS are built, tested and published apart from each
+# other, each in its own file: when one fails, the others still come out.
+#
+# A test version skips the format and lint checks, which are done before it's
+# started (scripts/before-build.sh). A finished version does them here too.
 on:
   push:
     tags: ["v*"]
@@ -11,249 +17,41 @@ on:
         description: "Publish it as a test version (its number is in Cargo.toml, such as 0.2.0-test.1)"
         type: boolean
         default: false
+      system:
+        description: "Which system to build for"
+        type: choice
+        options: [All, Windows, Linux, macOS]
+        default: All
 
-# A newer push to the same branch stops the older run.
+# Starting the same build again stops the older one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.system || 'All' }}
   cancel-in-progress: true
 
-env:
-  # Chromium (CEF) runtime, downloaded once by the cef-dll-sys build script
-  # and kept between runs by actions/cache.
-  CEF_PATH: ${{ github.workspace }}-cef
+permissions:
+  contents: write
 
 jobs:
-  check:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Linux libraries for GPUI, GStreamer and Chromium
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
-            ninja-build xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-            libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libasound2t64 \
-            libasound2-dev
-      - uses: actions/cache@v4
-        with:
-          path: ${{ env.CEF_PATH }}
-          key: cef-158.1.1-${{ runner.os }}
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-      - name: GStreamer (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: scripts/get-gstreamer-windows.ps1
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      # The kept build lacks Chromium's files beside the programs, and Cargo
-      # doesn't copy them again unless its build script runs again.
-      - name: Copy Chromium's files again
-        run: cargo clean -p cef-dll-sys
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test (Linux, with a virtual display for Chromium)
-        if: runner.os == 'Linux'
-        run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace
-      - name: Test (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          # Test programs live in target\debug\deps; Chromium's DLLs are one up.
-          $env:PATH = "$PWD\target\debug;$env:PATH"
-          cargo test --workspace
+  windows:
+    name: Windows
+    if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'Windows' }}
+    uses: ./.github/workflows/windows.yml
+    with:
+      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
+      test_version: ${{ inputs.publish_test == true }}
 
-  # Apart from the others: there is no macOS download yet, so a release
-  # doesn't wait for a macOS machine to come free.
-  check-macos:
-    name: macos-latest
-    if: ${{ !inputs.publish_test }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: GStreamer
-        run: |
-          brew install gstreamer
-          echo "RUSTFLAGS=-L native=$(brew --prefix)/lib" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --workspace
+  linux:
+    name: Linux
+    if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'Linux' }}
+    uses: ./.github/workflows/linux.yml
+    with:
+      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
+      test_version: ${{ inputs.publish_test == true }}
 
-  clips:
-    name: Test clips
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - name: Make clips
-        run: scripts/make-test-clips.sh clips 20
-      - uses: actions/upload-artifact@v4
-        with:
-          name: test-clips
-          path: clips
-          retention-days: 30
-
-  windows-app:
-    name: Windows app
-    runs-on: windows-latest
-    needs: clips
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-      - name: GStreamer
-        shell: pwsh
-        run: scripts/get-gstreamer-windows.ps1
-      - uses: actions/cache@v4
-        with:
-          path: ${{ env.CEF_PATH }}
-          key: cef-158.1.1-${{ runner.os }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release
-      # The kept build lacks Chromium's files beside the programs, and Cargo
-      # doesn't copy them again unless its build script runs again.
-      - name: Copy Chromium's files again
-        run: cargo clean --release -p cef-dll-sys
-      - name: Build
-        run: cargo build --release -p lucerna-desktop
-      - uses: actions/download-artifact@v4
-        with:
-          name: test-clips
-          path: package/clips
-      - name: Package
-        shell: pwsh
-        run: |
-          Copy-Item target/release/lucerna.exe package/
-          # GStreamer: its libraries beside the app, its plugins and plugin
-          # scanner in package/gstreamer (the app points GStreamer there).
-          Copy-Item "$env:GSTREAMER_ROOT\bin\*.dll" package/
-          New-Item -ItemType Directory -Force package/gstreamer/plugins | Out-Null
-          Copy-Item "$env:GSTREAMER_ROOT\lib\gstreamer-1.0\*.dll" package/gstreamer/plugins/
-          Copy-Item "$env:GSTREAMER_ROOT\libexec\gstreamer-1.0\gst-plugin-scanner.exe" package/gstreamer/
-          # Chromium (CEF): the build script copied its runtime next to the app.
-          $cef = @("libcef.dll", "chrome_elf.dll", "d3dcompiler_47.dll", "libEGL.dll",
-                   "libGLESv2.dll", "vk_swiftshader.dll", "vk_swiftshader_icd.json",
-                   "vulkan-1.dll", "dxcompiler.dll", "dxil.dll", "icudtl.dat",
-                   "v8_context_snapshot.bin", "snapshot_blob.bin", "chrome_100_percent.pak",
-                   "chrome_200_percent.pak", "resources.pak")
-          foreach ($name in $cef) {
-            if (Test-Path "target/release/$name") {
-              if (Test-Path "package/$name") { Write-Host "CEF replaces GStreamer's $name" }
-              Copy-Item "target/release/$name" package/
-            } else { Write-Host "Not in this CEF build: $name" }
-          }
-          if (-not (Test-Path package/libcef.dll)) { throw "Chromium is missing from the package" }
-          Copy-Item -Recurse target/release/locales package/
-          # The licenses of everything in the package.
-          New-Item -ItemType Directory -Force package/licenses | Out-Null
-          Copy-Item LICENSE package/LICENSE.txt
-          Copy-Item THIRD_PARTY.md package/licenses/
-          Copy-Item apps/desktop/assets/fonts/OFL.txt package/licenses/Inter.txt
-          Copy-Item apps/desktop/assets/icons/LICENSE.txt package/licenses/Lucide.txt
-          python scripts/collect-licenses.py x86_64-pc-windows-msvc package/licenses/rust-libraries.txt
-          if ($LASTEXITCODE -ne 0) { throw "Could not collect the Rust licenses" }
-          $gst = Get-ChildItem $env:GSTREAMER_ROOT -Recurse -Directory -Filter licenses | Select-Object -First 1
-          if ($gst) { Copy-Item -Recurse $gst.FullName package/licenses/gstreamer }
-          else { Write-Host "::warning::GStreamer brought no license files" }
-          Copy-Item scripts/licenses/*.txt package/licenses/
-          $credits = Get-ChildItem $env:CEF_PATH -Recurse -File -Filter CREDITS.html | Select-Object -First 1
-          if ($credits) { Copy-Item $credits.FullName package/licenses/Chromium-credits.html }
-          else { Write-Host "::warning::Chromium brought no CREDITS.html" }
-          $total = (Get-ChildItem -Recurse -File package | Measure-Object Length -Sum).Sum
-          Write-Host ("Package size: {0:N0} MB" -f ($total / 1MB))
-          Get-ChildItem -Recurse -File package | Sort-Object Length -Descending |
-            Select-Object -First 25 FullName, Length
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lucerna-windows
-          path: package
-          retention-days: 30
-      - name: Version
-        id: version
-        shell: pwsh
-        run: |
-          $app = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
-            Where-Object name -eq "lucerna-desktop"
-          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$($app.version)") {
-            throw "The tag is ${{ github.ref_name }}, but Cargo.toml says $($app.version)"
-          }
-          if ("${{ inputs.publish_test }}" -eq "true" -and $app.version -notmatch "-test\.\d+$") {
-            throw "Cargo.toml says $($app.version), which is not a test version"
-          }
-          "version=$($app.version)" >> $env:GITHUB_OUTPUT
-      - name: Installer
-        shell: pwsh
-        run: |
-          $places = @("${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe")
-          $iscc = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -Last 1
-          if (-not $iscc) {
-            choco install innosetup --yes --no-progress
-            $iscc = Get-Item $places | Select-Object -Last 1
-          }
-          & $iscc.FullName /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DPackage=$PWD\package" "/O$PWD\installer" scripts\windows\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "The installer could not be made" }
-          Get-ChildItem installer | Select-Object Name, Length
-      - name: Try the installer
-        shell: pwsh
-        run: scripts/windows/try-installer.ps1 (Get-Item installer\*-setup.exe).FullName
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lucerna-installer
-          path: installer
-          retention-days: 30
-
-  # A version tag puts the Windows installer on the Releases page, as a
-  # pre-release until the tag's notes say otherwise. A test version goes there
-  # too, for those who turned on "Test versions" in Lucerna.
-  release:
-    name: Release
-    if: github.ref_type == 'tag' || inputs.publish_test
-    runs-on: ubuntu-latest
-    needs: [check, windows-app]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: lucerna-installer
-          path: installer
-      - name: Put it on the Releases page
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.windows-app.outputs.version }}
-        run: |
-          notes=RELEASE_NOTES.md
-          if [ "${{ inputs.publish_test }}" = true ]; then notes=TEST_NOTES.md; fi
-          # The tag may have been made on the Releases page, with a release.
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" --clobber installer/*-setup.exe
-            gh release edit "$TAG" --title "Lucerna Presenter $TAG" --notes-file "$notes"
-          else
-            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
-              --title "Lucerna Presenter $TAG" --notes-file "$notes" installer/*-setup.exe
-          fi
+  macos:
+    name: macOS
+    if: ${{ !inputs.system || inputs.system == 'All' || inputs.system == 'macOS' }}
+    uses: ./.github/workflows/macos.yml
+    with:
+      publish: ${{ github.ref_type == 'tag' || inputs.publish_test == true }}
+      test_version: ${{ inputs.publish_test == true }}

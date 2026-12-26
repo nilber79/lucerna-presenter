@@ -37,8 +37,8 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 
 You need Rust 1.100 or newer and a recent GStreamer (1.20 or newer) with its development files.
 
-- **Debian and Ubuntu:** install the packages listed in `.github/workflows/ci.yml`.
-- **macOS:** `brew install gstreamer`.
+- **Debian and Ubuntu:** `scripts/linux/get-libraries.sh` installs them.
+- **macOS:** GStreamer's own installers, the runtime and the development one (`scripts/macos/get-gstreamer.sh` shows how CI does it).
 - **Windows:** the Visual Studio Build Tools and GStreamer's MSVC installer (`scripts/get-gstreamer-windows.ps1` shows how CI does it).
 
 Chromium's runtime, about 300 MB, is downloaded by the build. Set `CEF_PATH` to keep one copy between builds, or build without web pages with `--no-default-features`.

@@ -7,7 +7,7 @@ In this repository:
 | [Inter](https://rsms.me/inter/) typeface | SIL Open Font License 1.1 | `apps/desktop/assets/fonts/OFL.txt` |
 | [Lucide](https://lucide.dev/) icons | ISC | `apps/desktop/assets/icons/LICENSE.txt` |
 
-Used by the built app and shipped with it on Windows:
+Used by the built app and shipped with it, except that on Linux GStreamer comes from the system, and that the macOS app has no Chromium yet:
 
 | What | License |
 | --- | --- |
@@ -17,4 +17,4 @@ Used by the built app and shipped with it on Windows:
 
 Fetched only when you ask for one, in Library, Bibles: translations in the public domain from [Open Bibles](https://github.com/seven1m/open-bibles).
 
-The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3. The Windows download has their texts in its `licenses` folder.
+The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3. Every download has their texts in it: in the `licenses` folder on Windows, in `/usr/share/doc/lucerna-presenter` on Linux, and in the app's `Contents/Resources/licenses` on macOS.
