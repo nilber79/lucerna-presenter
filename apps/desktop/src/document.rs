@@ -1073,12 +1073,16 @@ impl Document {
         };
         let live_here = snapshot.cursor.filter(|c| c.item == item);
         let old = live_here.and_then(|c| song.layout().get(c.slide).copied());
+        // Past the last words is the slide with only the credits.
+        let on_credits = live_here.is_some_and(|c| c.slide == song.layout().len());
         let old_lines = usize::from(song.lines_per_slide);
         let before = self.presentation.clone();
         let song = song_mut(&mut self.presentation, item).expect("checked above");
         if !change(song) {
             return;
         }
+        let credits = song.credits_slide().unwrap_or(song.layout().len() - 1);
+        let on_credits = on_credits.then(|| Cursor::new(item, credits));
         let cursor = old.map(|at| {
             let entries = song.arrangement.len();
             let entry = map(at.entry)
@@ -1091,7 +1095,9 @@ impl Document {
             Cursor::new(item, song.entry_start(entry) + within)
         });
         self.presentation.items[item].rebuild();
-        let cursor = cursor.or(snapshot.cursor.filter(|c| c.item != item));
+        let cursor = cursor
+            .or(on_credits)
+            .or(snapshot.cursor.filter(|c| c.item != item));
         self.push_edit(before, cursor, cx);
     }
 
@@ -1284,9 +1290,8 @@ impl Document {
         self.edit(cx, |p| {
             for item in &mut p.items {
                 if let Some(song) = item.song.as_mut()
-                    && song.template.as_ref().is_some_and(|t| t.name == from)
+                    && follow_template(song, from, &template)
                 {
-                    song.template = Some(template.clone());
                     item.rebuild();
                 }
                 for slide in &mut item.slides {
@@ -1343,6 +1348,23 @@ impl Document {
         self.edit(cx, |p| {
             if let Some(song) = song_mut(p, item) {
                 song.template = template;
+                p.items[item].rebuild();
+            }
+        });
+    }
+
+    /// Makes the slide with the credits of song `item` in the template named
+    /// `name`, or like the rest of the song with `None`.
+    pub fn set_credits_template(
+        &mut self,
+        item: usize,
+        name: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let template = name.and_then(|n| self.templates.iter().find(|t| t.name == n).cloned());
+        self.edit(cx, |p| {
+            if let Some(song) = song_mut(p, item) {
+                song.credits_template = template;
                 p.items[item].rebuild();
             }
         });
@@ -1672,17 +1694,25 @@ impl Document {
     }
 }
 
+/// Puts `template` wherever `song` uses the one called `name`. Returns
+/// whether it does.
+fn follow_template(song: &mut Song, name: &str, template: &Template) -> bool {
+    let mut used = false;
+    for own in [&mut song.template, &mut song.credits_template] {
+        if own.as_ref().is_some_and(|t| t.name == name) {
+            *own = Some(template.clone());
+            used = true;
+        }
+    }
+    used
+}
+
 /// Redoes everything in `p` made from `template` in its design as it is
 /// now.
 fn restyle(p: &mut Presentation, template: &Template) {
     for item in &mut p.items {
         if let Some(song) = item.song.as_mut() {
-            if song
-                .template
-                .as_ref()
-                .is_some_and(|t| t.name == template.name)
-            {
-                song.template = Some(template.clone());
+            if follow_template(song, &template.name, template) {
                 item.rebuild();
             }
             continue;
@@ -1705,6 +1735,7 @@ fn copy_words(from: &Item, to: &mut Item) {
             to_song.set_lines_per_slide(from_song.lines_per_slide);
             to_song.details = from_song.details.clone();
             to_song.template = from_song.template.clone();
+            to_song.credits_template = from_song.credits_template.clone();
             to_song.extras = from_song.extras.clone();
             to.rebuild();
         }

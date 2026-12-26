@@ -5,6 +5,7 @@
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
 use lucerna_core::{
     AudienceView, BoxContent, Element, Layout, LiveSnapshot, OverlayKind, OverlayPlace, StageView,
+    TextPick,
 };
 
 use crate::{slide, slide::Backdrop, theme, timers::TimerView};
@@ -158,10 +159,17 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
     let height = f32::from(screen.height);
     let mut drawn = Vec::new();
     for element in elements.iter().filter(|e| !e.hidden) {
+        // In the designer and in pictures of a design, every box shows.
+        let designing = inputs.output.is_none();
+        if !designing && !shows_now(element, inputs) {
+            continue;
+        }
         let words = match &element.source {
             None => {
+                let mut element = element.clone();
+                element.show_when = None;
                 let filled = lucerna_core::fill_elements(
-                    std::slice::from_ref(element),
+                    std::slice::from_ref(&element),
                     &inputs.snapshot.variables,
                 );
                 drawn.extend(filled.iter().map(|e| inputs.draw(e, width, height)));
@@ -184,7 +192,10 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
                 );
                 continue;
             }
-            Some(source) => source_words(source, inputs),
+            Some(source) => match source_words(source, inputs) {
+                words if designing && words.trim().is_empty() => sample_words(source, inputs),
+                words => words,
+            },
         };
         let late = matches!(element.source, Some(BoxContent::Timer(id))
             if inputs.timers.iter().any(|t| t.id == id && t.overtime));
@@ -208,6 +219,59 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
         drawn.push(inputs.draw(&shown, width, height));
     }
     drawn
+}
+
+/// Whether an element is on the screens now, by its condition.
+fn shows_now(element: &Element, inputs: &Inputs<'_>) -> bool {
+    let Some(condition) = &element.show_when else {
+        return true;
+    };
+    let there = |yes: bool| if yes { "yes" } else { "" }.to_string();
+    let words = match condition.of.as_ref().or(element.source.as_ref()) {
+        None => match element.words() {
+            Some(words) => lucerna_core::fill(&words, &inputs.snapshot.variables),
+            None => return true,
+        },
+        Some(BoxContent::CurrentSlide) => there(inputs.snapshot.shows_slide()),
+        Some(BoxContent::NextSlide) => {
+            there(StageView::from_snapshot(inputs.snapshot).next.is_some())
+        }
+        Some(source) if source.is_picture() => return true,
+        Some(source) => source_words(source, inputs),
+    };
+    condition.holds(&words)
+}
+
+/// What a box could say, for the designer while it has nothing to say.
+fn sample_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
+    match source {
+        BoxContent::CurrentText { text_box: None } => "The words on\nthe screens now".into(),
+        BoxContent::NextText { text_box: None } => "The words that\ncome next".into(),
+        BoxContent::CurrentText { text_box } => match text_box {
+            Some(TextPick::Named(name)) => {
+                format!("{} now", crate::designer::placeholder_name(name))
+            }
+            _ => "Words now".into(),
+        },
+        BoxContent::NextText { text_box } => match text_box {
+            Some(TextPick::Named(name)) => {
+                format!("{} next", crate::designer::placeholder_name(name))
+            }
+            _ => "Words next".into(),
+        },
+        BoxContent::Notes => "Notes for the stage".into(),
+        BoxContent::ItemName => "Song name \u{00b7} 1 of 8".into(),
+        BoxContent::AudienceStatus => "The audience sees the slide".into(),
+        BoxContent::Timers | BoxContent::ScreenTimers => {
+            inputs.timers.first().map_or("Countdown 5:00".into(), |t| {
+                format!("{} {}", t.name, t.text)
+            })
+        }
+        BoxContent::Timer(_) => "5:00".into(),
+        BoxContent::Message => "A message to this screen".into(),
+        BoxContent::Variable(name) => crate::variables::sample(name),
+        _ => String::new(),
+    }
 }
 
 /// What a box shows as words.
@@ -312,7 +376,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             let clock = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
             words(&clock, area, screen, Style::Clock)
         }
-        BoxContent::CurrentText { .. } => words(
+        BoxContent::CurrentText { .. } | BoxContent::Variable(_) => words(
             &content.text(snapshot).unwrap_or_default(),
             area,
             screen,

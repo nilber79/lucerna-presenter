@@ -424,7 +424,10 @@ impl OperatorWindow {
             .items
             .iter()
             .filter(|i| match &i.song {
-                Some(song) => song.template.as_ref().is_some_and(|t| t.name == name),
+                Some(song) => [&song.template, &song.credits_template]
+                    .into_iter()
+                    .flatten()
+                    .any(|t| t.name == name),
                 None => i.slides.iter().any(|s| s.template.as_ref() == Some(&name)),
             })
             .count();

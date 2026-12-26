@@ -176,6 +176,7 @@ fn main() -> std::process::ExitCode {
             });
             let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
             variables::follow_music(&music, &live, &settings, cx);
+            variables::follow_times(&media, &music, &live, cx);
             let equipment = cx.new(|cx| {
                 equipment::Equipment::new(live.clone(), settings.clone(), document.clone(), cx)
             });

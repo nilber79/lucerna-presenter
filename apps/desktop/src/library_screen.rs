@@ -173,6 +173,8 @@ pub(crate) fn page(title: &'static str, tip: &'static str) -> Div {
     div()
         .flex()
         .flex_none()
+        // What has no room beside the title goes under it.
+        .flex_wrap()
         .items_center()
         .gap_3()
         .child(
@@ -1315,7 +1317,10 @@ impl OperatorWindow {
                     .about(&entry.name)
                     .map(|when| labeled("Last shown", detail(when))),
             )
-            .children((!used.is_empty()).then(|| labeled("Used in", detail(used.join(", ")))))
+            .children(
+                (!used.is_empty())
+                    .then(|| labeled("Used in", detail(used.join(", ")).flex_1().min_w_0())),
+            )
             .child(slides)
     }
 }

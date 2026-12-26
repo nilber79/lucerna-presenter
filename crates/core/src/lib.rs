@@ -31,7 +31,10 @@ pub use engine::{
     OverlayKind, OverlayPlace, Stop, next_stop,
 };
 pub use find::{Find, FoundLine};
-pub use layout::{BoxContent, CUSTOM, DEFAULT_LAYOUT, Layout, LayoutBox, builtin_layouts, layout};
+pub use layout::{
+    BoxContent, CUSTOM, Condition, DEFAULT_LAYOUT, Layout, LayoutBox, Test, TextPick,
+    builtin_layouts, layout,
+};
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,
     PictureFilter, Presentation, PresentationId, Reach, Rect, Slide, SlideId, is_live,

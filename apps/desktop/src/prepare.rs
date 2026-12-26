@@ -571,8 +571,20 @@ impl OperatorWindow {
             } else {
                 "Use on this slide"
             },
-            move |this, _, cx| this.use_template(&one, false, cx),
+            move |this, _, cx| this.use_template(&one, song, cx),
         )];
+        let credits = self
+            .design_item(cx)
+            .and_then(|i| i.song)
+            .is_some_and(|s| s.credits_slide().is_some());
+        if credits {
+            let name = name.to_string();
+            rows.push(context_row(
+                "type",
+                "Use on the slide with the credits",
+                move |this, _, cx| this.set_credits_template(Some(&name), cx),
+            ));
+        }
         if !song {
             rows.push(context_row(
                 "copy",
@@ -590,13 +602,21 @@ impl OperatorWindow {
     }
 
     /// Puts the slide being designed (or all of them, or the whole song) in
-    /// a template.
+    /// a template. The slide with a song's credits can have its own.
     pub(crate) fn use_template(&mut self, name: &str, all: bool, cx: &mut Context<Self>) {
         self.commit_typing(cx);
         let Some(cursor) = self.design.as_ref().map(|d| d.cursor) else {
             return;
         };
-        let song = self.design_item(cx).is_some_and(|i| i.song.is_some());
+        let song = self.design_item(cx).and_then(|i| i.song);
+        if !all
+            && let Some(song) = &song
+            && song.credits_slide() == Some(cursor.slide)
+        {
+            self.set_credits_template(Some(name), cx);
+            return;
+        }
+        let song = song.is_some();
         self.undoable(cx, |d, cx| {
             if song {
                 d.set_song_template(cursor.item, Some(name), cx)
@@ -607,9 +627,33 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    fn set_credits_template(&mut self, name: Option<&str>, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let item = self.work_item();
+        self.undoable(cx, |d, cx| d.set_credits_template(item, name, cx));
+        cx.notify();
+    }
+
+    /// Whether the slide being designed is the one with the song's credits.
+    fn on_credits(&self, song: &Song) -> bool {
+        let slide = self.design.as_ref().map(|d| d.cursor.slide);
+        slide.is_some() && song.credits_slide() == slide
+    }
+
+    /// Whether the slide being designed shows a song's credits in a design
+    /// of their own.
+    pub(crate) fn on_credits_design(&self, cx: &gpui::App) -> bool {
+        self.design_item(cx)
+            .and_then(|i| i.song)
+            .is_some_and(|s| s.credits_template.is_some() && self.on_credits(&s))
+    }
+
     /// The template of the song, or of the slide being designed.
     fn template_of(&self, item: &Item) -> Option<String> {
         match &item.song {
+            Some(song) if self.on_credits(song) && song.credits_template.is_some() => {
+                song.credits_template.as_ref().map(|t| t.name.clone())
+            }
             Some(song) => song.template.as_ref().map(|t| t.name.clone()),
             None => {
                 let slide = self.design.as_ref().map_or(0, |d| d.cursor.slide);
@@ -809,7 +853,12 @@ impl OperatorWindow {
             .map(|t| t.name.clone())
             .collect();
         let mut choices = Vec::new();
-        if song {
+        let on_credits = item.song.as_ref().is_some_and(|s| self.on_credits(s));
+        if on_credits {
+            choices.push(choice("The same as the song", |this: &mut Self, _, cx| {
+                this.set_credits_template(None, cx)
+            }));
+        } else if song {
             choices.push(choice("No template", move |this: &mut Self, _, cx| {
                 this.undoable(cx, |d, cx| d.set_song_template(index, None, cx))
             }));
@@ -962,6 +1011,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_4()
+                    .pr_3()
                     .scrolls("words-slides")
                     .children(item.song.as_ref().map(|s| self.song_settings(item, s, cx)))
                     .child(div().flex().child(heading("Slides")))
@@ -1112,8 +1162,9 @@ impl OperatorWindow {
             Credits::Hidden => "Don\u{2019}t show credits",
             Credits::First => "Credits on the first slide",
             Credits::Last => "Credits on the last slide",
+            Credits::Own => "Credits on their own slide",
         };
-        let credit_choices = [Credits::Hidden, Credits::First, Credits::Last]
+        let credit_choices = [Credits::Hidden, Credits::First, Credits::Last, Credits::Own]
             .into_iter()
             .map(|c| {
                 choice(credits(c), move |this: &mut Self, _, cx| {
@@ -1179,7 +1230,7 @@ impl OperatorWindow {
                             .child(self.dropdown(
                                 "credits",
                                 credits(details.credits),
-                                196.0,
+                                216.0,
                                 credit_choices,
                                 cx,
                             )),

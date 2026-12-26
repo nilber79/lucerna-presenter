@@ -21,11 +21,36 @@ pub(crate) struct Custom {
 impl Global for Custom {}
 
 fn folder() -> PathBuf {
-    folders::library().join("Stage layouts")
+    folders::library().join("Layouts")
+}
+
+/// Older versions called the folder "Stage layouts".
+fn move_old_folder() {
+    let old = folders::library().join("Stage layouts");
+    let new = folder();
+    if !old.is_dir() {
+        return;
+    }
+    if !new.exists() {
+        if let Err(error) = std::fs::rename(&old, &new) {
+            eprintln!("Could not rename the folder of the layouts: {error}");
+        }
+        return;
+    }
+    // Both are there: what the new one doesn't have goes over.
+    for file in std::fs::read_dir(&old).into_iter().flatten().flatten() {
+        let to = new.join(file.file_name());
+        if !to.exists() {
+            let _ = std::fs::rename(file.path(), to);
+        }
+    }
+    // Only goes when nothing is left in it.
+    let _ = std::fs::remove_dir(&old);
 }
 
 /// Reads the operator's layouts from their folder.
 pub fn load(cx: &mut App) {
+    move_old_folder();
     let all = templates::list(&folder());
     cx.default_global::<Custom>().all = all;
 }

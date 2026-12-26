@@ -10,17 +10,17 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **Still actively developed.** New versions come out often, and some basic features may still move or change. Go through a rehearsal with a new version before you use it in a service. Your songs and runs of show open in newer versions.
 
-**New in 0.2.7**
+**New in 0.2.8**
 
-- Actions and playlists in the run of show run when you get to them with Next. Right-click one to have it go on by itself, or to run it only by hand.
-- On Windows and macOS, the mouse stays off displays with an output that is on. A switch in Outputs turns that off.
-- Lock the outputs with the lock at the top, so a stray click can't turn one off.
-- A Sounds tab in Present, with buttons that play short sounds.
-- QR codes on slides, under Picture in the designer.
-- Find and replace words in the whole library, and see which songs are saved twice.
-- Save a run of show, song or presentation as a PDF, to print or send.
-- Choosing another template replaces the first one instead of adding to it.
-- Lists show a scroll bar when there is more in them, and the title over the run of show stays in place.
+- A text box on a slide, layout, template or overlay can show a variable, such as the speaker's name.
+- New built-in variables: the length of the video or music that is playing, and the time left, counting down.
+- Show a text box, picture or shape only when something is true, for example when a variable isn't empty.
+- Name the layers in the designer: double-click one. A layout picks a slide's text box by that name.
+- A song's credits can have a slide of their own, with their own template and background.
+- The layout designer shows sample text, and a line around the part that will be visible.
+- Rename layouts, templates and overlays from the title while you design them.
+- Rotated boxes snap to other boxes while you resize them too.
+- The folder "Stage layouts" is now called "Layouts". Your layouts move over by themselves.
 
 **New since 0.1.0**
 
@@ -30,6 +30,9 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - The Mixer opens from its button and from every meter, and sets where each source plays.
 - What is on the screens stays there while you change slides, layouts and messages. "Update screens" puts the changes on.
 - Right-click a row of the run of show for a menu.
+- Actions and playlists in the run of show run when you get to them with Next.
+- A Sounds tab in Present, with buttons that play short sounds.
+- Save a run of show, song or presentation as a PDF, to print or send.
 - If Lucerna ever closes by itself, it starts again with what was on the screens.
 
 *Designing slides*
@@ -38,11 +41,14 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Text boxes can have a background, a border, round corners, padding and a text outline.
 - What hangs over the slide's edge or lies beside it stays visible while you design.
 - Every number can be typed.
+- QR codes on slides, under Picture in the designer.
+- Find and replace words in the whole library, and see which songs are saved twice.
 - Slide templates have a tab of their own in Prepare, as pictures to click or drag onto a slide.
 
 *Outputs and equipment*
 
 - Outputs and looks show all their settings in one row for each output.
+- Lock the outputs, and keep the mouse off displays with an output that is on (Windows and macOS).
 - Displays keep their names and outputs when Windows numbers them differently.
 - Layouts are beside looks, and layouts and templates can have tags.
 - Turn TVs and projectors on and off and set their input, one by one or in groups: LG, Sony Bravia, Roku, PJLink, or your own commands.

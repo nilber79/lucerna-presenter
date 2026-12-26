@@ -14,6 +14,15 @@ use crate::{
     projection::fill,
 };
 
+/// One of a slide's text boxes, for a box of a layout that shows only it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextPick {
+    /// By its place among the slide's text boxes, counted from 0.
+    Nth(usize),
+    /// By its name (see [`Element::label`]).
+    Named(String),
+}
+
 /// What one box of a layout shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoxContent {
@@ -26,15 +35,15 @@ pub enum BoxContent {
     /// The slide that would show next.
     NextSlide,
     /// The words of the live slide as plain text. `text_box` picks one text
-    /// box of the slide (counted from 0); `None` joins them all.
+    /// box of the slide; `None` joins them all.
     CurrentText {
         /// Which text box to read, if not all of them.
-        text_box: Option<usize>,
+        text_box: Option<TextPick>,
     },
     /// The words of the next slide, as `CurrentText` does for the live one.
     NextText {
         /// Which text box to read, if not all of them.
-        text_box: Option<usize>,
+        text_box: Option<TextPick>,
     },
     /// The live slide's stage notes.
     Notes,
@@ -55,6 +64,51 @@ pub enum BoxContent {
     Message,
     /// What another output (by id) shows.
     OutputCopy(u32),
+    /// The value of the variable with this name. The one kind that boxes of
+    /// a slide can show too.
+    Variable(String),
+}
+
+/// When an element shows, if not always.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condition {
+    /// The words it goes by; `None` is what the element itself says.
+    pub of: Option<BoxContent>,
+    /// What has to be true of them.
+    pub test: Test,
+}
+
+/// What a [`Condition`] asks of some words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Test {
+    /// There are any.
+    Filled,
+    /// There are none.
+    Empty,
+    /// They are exactly these, whatever the capitals.
+    Is(String),
+    /// They are anything else.
+    IsNot(String),
+}
+
+impl Condition {
+    /// Shows an element only while it says something.
+    pub const FILLED: Condition = Condition {
+        of: None,
+        test: Test::Filled,
+    };
+
+    /// Whether it is true when what it goes by says `words`.
+    pub fn holds(&self, words: &str) -> bool {
+        let words = words.trim();
+        let same = |to: &str| words.to_lowercase() == to.trim().to_lowercase();
+        match &self.test {
+            Test::Filled => !words.is_empty(),
+            Test::Empty => words.is_empty(),
+            Test::Is(to) => same(to),
+            Test::IsNot(to) => !same(to),
+        }
+    }
 }
 
 impl BoxContent {
@@ -282,18 +336,36 @@ pub fn layout(id: &str) -> Layout {
     all.swap_remove(index)
 }
 
+/// The words a slide has on screen now: its variables filled in, without the
+/// boxes that don't show. `text_box` is as for [`slide_text`].
+pub fn slide_words(
+    slide: &Slide,
+    text_box: Option<&TextPick>,
+    variables: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let shown = Slide {
+        elements: crate::projection::fill_elements(&slide.elements, variables),
+        ..slide.clone()
+    };
+    slide_text(&shown, text_box)
+}
+
 /// The words a text box shows: `text_box` picks one text element of the
 /// slide, `None` joins all of them with a blank line between.
-pub fn slide_text(slide: &Slide, text_box: Option<usize>) -> String {
-    let mut texts = slide
+pub fn slide_text(slide: &Slide, text_box: Option<&TextPick>) -> String {
+    let mut boxes = slide
         .elements
         .iter()
-        .filter(|e| !e.hidden)
-        .filter_map(Element::words);
-    match text_box {
-        Some(index) => texts.nth(index).unwrap_or_default(),
-        None => texts.collect::<Vec<_>>().join("\n\n"),
-    }
+        .filter(|e| !e.hidden && e.text_box().is_some());
+    let one = match text_box {
+        Some(TextPick::Nth(index)) => boxes.nth(*index),
+        Some(TextPick::Named(name)) => boxes.find(|e| e.label() == Some(name)),
+        None => {
+            let texts: Vec<_> = boxes.filter_map(Element::words).collect();
+            return texts.join("\n\n");
+        }
+    };
+    one.and_then(Element::words).unwrap_or_default()
 }
 
 impl BoxContent {
@@ -305,21 +377,22 @@ impl BoxContent {
             .as_deref()
             .filter(|_| !snapshot.slide_cleared);
         match self {
-            BoxContent::CurrentText { text_box } => Some(fill(
-                &snapshot
+            BoxContent::CurrentText { text_box } => Some(
+                snapshot
                     .stage_slide()
-                    .map(|s| slide_text(s, *text_box))
+                    .map(|s| slide_words(s, text_box.as_ref(), &snapshot.variables))
                     .unwrap_or_default(),
-                &snapshot.variables,
-            )),
-            BoxContent::NextText { text_box } => Some(fill(
-                &snapshot
+            ),
+            BoxContent::NextText { text_box } => Some(
+                snapshot
                     .next_slide()
                     .filter(|_| snapshot.aside.is_some() || !snapshot.slide_cleared)
-                    .map(|s| slide_text(s, *text_box))
+                    .map(|s| slide_words(s, text_box.as_ref(), &snapshot.variables))
                     .unwrap_or_default(),
-                &snapshot.variables,
-            )),
+            ),
+            BoxContent::Variable(name) => {
+                Some(snapshot.variables.get(name).cloned().unwrap_or_default())
+            }
             BoxContent::Notes => Some(fill(
                 &snapshot
                     .stage_slide()
@@ -408,11 +481,26 @@ mod tests {
     }
 
     #[test]
+    fn a_text_box_is_found_by_its_name() {
+        let mut slide = Slide::text(1, "Words");
+        slide.elements[0].slot = Some(crate::Slot::Placeholder("Words".into()));
+        let mut other = Element::text("Second language", Rect::FULL);
+        other.name = "Spanish".into();
+        slide.elements.insert(0, other);
+        let named = |n: &str| slide_text(&slide, Some(&TextPick::Named(n.into())));
+        assert_eq!(named("Spanish"), "Second language");
+        assert_eq!(named("Words"), "Words");
+        assert_eq!(named("German"), "");
+    }
+
+    #[test]
     fn text_boxes_read_the_current_and_next_slide() {
         let engine = engine();
         let snapshot = engine.snapshot();
         let current = BoxContent::CurrentText { text_box: None };
-        let first = BoxContent::CurrentText { text_box: Some(1) };
+        let first = BoxContent::CurrentText {
+            text_box: Some(TextPick::Nth(1)),
+        };
         let next = BoxContent::NextText { text_box: None };
         assert_eq!(
             current.text(&snapshot).unwrap(),
@@ -450,7 +538,9 @@ mod tests {
     #[test]
     fn a_missing_text_box_is_empty_and_unknown_layouts_show_slides() {
         let engine = engine();
-        let missing = BoxContent::CurrentText { text_box: Some(5) };
+        let missing = BoxContent::CurrentText {
+            text_box: Some(TextPick::Nth(5)),
+        };
         assert_eq!(missing.text(&engine.snapshot()).unwrap(), "");
         assert_eq!(layout("nope").id, "slides");
         assert_eq!(layout("clock").id, "clock");

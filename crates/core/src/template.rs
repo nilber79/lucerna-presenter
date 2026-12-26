@@ -96,7 +96,7 @@ impl Template {
             .iter()
             .filter(|e| {
                 e.as_ref()
-                    .is_some_and(|e| e.slot.is_none() && e.words().is_some())
+                    .is_some_and(|e| e.slot.is_none() && e.source.is_none() && e.words().is_some())
             })
             .count();
         let mut order: Vec<usize> = (0..filled.len()).collect();
@@ -115,6 +115,7 @@ impl Template {
             let part = &self.slide.elements[filled[k].0];
             let same_kind = |e: &Element| {
                 e.slot.is_none()
+                    && e.source.is_none()
                     && std::mem::discriminant(&e.kind) == std::mem::discriminant(&part.kind)
             };
             filled[k].1 = own
@@ -204,6 +205,10 @@ impl Template {
 /// formats) or picture file.
 fn fill_placeholder(part: &Element, mine: Option<Element>) -> Element {
     let mut out = part.clone();
+    // A box that shows a variable has no words of the slide's.
+    if part.source.is_some() {
+        return out;
+    }
     let Some(mine) = mine else {
         // Nothing to put there: an empty text box, or the template's own
         // picture.
@@ -231,7 +236,10 @@ pub fn main_text(slide: &Slide) -> Option<usize> {
         .elements
         .iter()
         .position(|e| e.words().is_some() && e.slot == Some(Slot::Placeholder(WORDS.into())))
-        .or_else(|| slide.elements.iter().position(|e| e.words().is_some()))
+        .or_else(|| {
+            let own = |e: &Element| e.words().is_some() && e.source.is_none();
+            slide.elements.iter().position(own)
+        })
 }
 
 #[cfg(test)]

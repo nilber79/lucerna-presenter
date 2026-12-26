@@ -8,9 +8,9 @@ use gpui::{
     Window, div, prelude::*, px, size,
 };
 use lucerna_core::{
-    AtEnd, BoxContent, Color, Cursor, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
-    ListKind, MediaRef, Picture, PictureFit, REFERENCE, Rect, RunFormat, Scroll, Shape, ShapeKind,
-    Slide, Slot, TextBox, TextStyle, VAlign, WORDS,
+    AtEnd, BoxContent, Color, Condition, Cursor, Element, ElementKind, Entrance, EntranceKind,
+    Fill, HAlign, ListKind, MediaRef, Picture, PictureFit, REFERENCE, Rect, RunFormat, Scroll,
+    Shape, ShapeKind, Slide, Slot, Test, TextBox, TextPick, TextStyle, VAlign, WORDS,
 };
 
 use crate::{
@@ -165,12 +165,19 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
         Some(BoxContent::NextSlide) => "The next slide".into(),
         Some(BoxContent::CurrentText { text_box: None }) => "Live words".into(),
         Some(BoxContent::CurrentText {
-            text_box: Some(at), ..
-        }) => format!("Live words, text box {}", at + 1),
+            text_box: Some(TextPick::Nth(at)),
+        }) => format!("Live words: text box {}", at + 1),
+        Some(BoxContent::CurrentText {
+            text_box: Some(TextPick::Named(name)),
+        }) => format!("Live words: {}", placeholder_name(name)),
+        Some(BoxContent::Variable(name)) => name.clone(),
         Some(BoxContent::NextText { text_box: None }) => "Next words".into(),
         Some(BoxContent::NextText {
-            text_box: Some(at), ..
-        }) => format!("Next words, text box {}", at + 1),
+            text_box: Some(TextPick::Nth(at)),
+        }) => format!("Next words: text box {}", at + 1),
+        Some(BoxContent::NextText {
+            text_box: Some(TextPick::Named(name)),
+        }) => format!("Next words: {}", placeholder_name(name)),
         Some(BoxContent::Notes) => "Slide notes".into(),
         Some(BoxContent::Clock) => "Clock".into(),
         Some(BoxContent::ItemName) => "Name and slide number".into(),
@@ -254,6 +261,20 @@ fn line(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
                 .text_color(theme::mist())
                 .child(label.into()),
         )
+        .child(control)
+}
+
+/// A setting with an explanation behind an icon.
+fn info_line(label: &'static str, tip: &'static str, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .min_h(px(32.0))
+        .text_size(px(12.0))
+        .child(div().text_color(theme::mist()).child(label))
+        .child(crate::present::info(label, tip))
+        .child(div().flex_1())
         .child(control)
 }
 
@@ -1016,10 +1037,10 @@ impl OperatorWindow {
         const APP_FONT: &str = "Inter";
         let shown = look.font.clone().unwrap_or_else(|| APP_FONT.into());
         if !usable {
-            return div().w(px(116.0)).opacity(0.4).child(self.dropdown(
+            return div().w(px(104.0)).opacity(0.4).child(self.dropdown(
                 "no-font",
                 "Font",
-                116.0,
+                104.0,
                 Vec::new(),
                 cx,
             ));
@@ -1040,14 +1061,14 @@ impl OperatorWindow {
             .collect();
         div()
             .mr_1()
-            .child(self.dropdown("font", shown, 116.0, choices, cx))
+            .child(self.dropdown("font", shown, 104.0, choices, cx))
     }
 
     fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
         if !usable {
             return div()
                 .opacity(0.4)
-                .child(self.dropdown("no-size", "", 68.0, Vec::new(), cx));
+                .child(self.dropdown("no-size", "", 76.0, Vec::new(), cx));
         }
         let choices = SIZES
             .into_iter()
@@ -1060,7 +1081,7 @@ impl OperatorWindow {
         div().mr_1().child(self.dropdown(
             "text-size",
             format!("{:.0}", look.size * 1080.0),
-            68.0,
+            76.0,
             choices,
             cx,
         ))
@@ -1621,12 +1642,15 @@ impl OperatorWindow {
                     },
                 ))
         };
-        let layout = self.designing_layout(cx);
         let mut list = div().flex().flex_col().gap(px(2.0));
         for (i, e) in s.elements.iter().enumerate().rev() {
             let (icon_name, name) = match &e.kind {
-                _ if layout && e.source.is_some() => {
-                    ("monitor", source_name(e.source.as_ref(), self, cx))
+                _ if e.source.is_some() => {
+                    let icon = match e.source {
+                        Some(BoxContent::Variable(_)) => "variable",
+                        _ => "monitor",
+                    };
+                    (icon, source_name(e.source.as_ref(), self, cx))
                 }
                 ElementKind::Text(t) => {
                     let words: String = t.text().replace('\n', " ").chars().take(40).collect();
@@ -1648,16 +1672,26 @@ impl OperatorWindow {
                     ShapeKind::Line => ("slash", "Line".to_string()),
                 },
             };
+            // The operator's own name goes first; the tooltip says what it is.
+            let (name, full) = match e.name.as_str() {
+                "" => (name.clone(), name),
+                own => (own.to_string(), format!("{own}: {name}")),
+            };
+            let full = format!("{full}\nDouble-click to rename it");
             let ghost = name.clone();
-            let full = name.clone();
+            let typing = self.ui.field == Some(Field::LayerName(i));
+            let (typed, conditional) = (name.clone(), e.show_when.is_some());
             let id = format!("layer-{i}");
             let locked = e.locked;
             list = list.child(
                 row(id.clone(), picked.contains(&i))
                     .tooltip(move |_, cx| tooltip_view(full.clone(), cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| {
                         this.commit_typing(cx);
-                        this.select(Some(i), cx)
+                        this.select(Some(i), cx);
+                        if e.click_count() >= 2 {
+                            this.edit_field(Field::LayerName(i), &typed, window, cx);
+                        }
                     }))
                     .on_drag(LayerDrag(i), move |_, _, _, cx| {
                         let ghost = ghost.clone();
@@ -1679,8 +1713,12 @@ impl OperatorWindow {
                             .min_w_0()
                             .truncate()
                             .when(e.hidden, |d| d.text_color(theme::slate()))
-                            .child(name),
+                            .map(|d| match typing {
+                                true => d.child(self.field_editor.clone()),
+                                false => d.child(name),
+                            }),
                     )
+                    .children(conditional.then(|| icon("git-branch", 13.0, theme::soft_gold())))
                     .child(
                         div()
                             .when(!locked, |d| d.invisible().group_hover(id, |s| s.visible()))
@@ -1843,7 +1881,9 @@ impl OperatorWindow {
                         .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
                 ),
         );
-        if layout && e.text_box().is_some() {
+        // A box that slides fill in with their words can't show others.
+        let placeholder = !layout && matches!(e.slot, Some(Slot::Placeholder(_)));
+        if e.text_box().is_some() && !placeholder {
             panel = panel.child(line(
                 "Shows",
                 self.dropdown(
@@ -1854,9 +1894,11 @@ impl OperatorWindow {
                     cx,
                 ),
             ));
-        } else if !layout {
+        }
+        if !layout && e.source.is_none() {
             panel = panel.children(self.placeholder_line(e, cx));
         }
+        panel = self.condition_settings(panel, e, cx);
         panel = match &e.kind {
             ElementKind::Text(text) if !e.source.as_ref().is_some_and(BoxContent::is_picture) => {
                 self.text_settings(panel, text, e.slot.is_none() && e.source.is_none(), cx)
@@ -1919,52 +1961,190 @@ impl OperatorWindow {
             }))
     }
 
-    /// What a box of a stage layout can show.
-    fn source_choices(&self, cx: &mut Context<Self>) -> Vec<Choice> {
-        let mut sources = vec![
-            None,
-            Some(BoxContent::CurrentText { text_box: None }),
-            Some(BoxContent::NextText { text_box: None }),
-            Some(BoxContent::CurrentSlide),
-            Some(BoxContent::NextSlide),
-            Some(BoxContent::Slide),
-            Some(BoxContent::Notes),
-            Some(BoxContent::ItemName),
-            Some(BoxContent::AudienceStatus),
-            Some(BoxContent::Clock),
-            Some(BoxContent::Timers),
-            Some(BoxContent::Message),
-        ];
-        sources.extend(
-            self.timers
-                .read(cx)
-                .list()
-                .iter()
-                .map(|t| Some(BoxContent::Timer(t.id))),
-        );
-        sources.extend(
-            self.outputs
-                .read(cx)
-                .list()
-                .iter()
-                .map(|o| Some(BoxContent::OutputCopy(o.id))),
-        );
-        for n in 0..4 {
-            sources.push(Some(BoxContent::CurrentText { text_box: Some(n) }));
+    /// The names of the text boxes that slides and templates have, for a
+    /// layout to pick one: those every template knows first.
+    fn text_box_names(&self, cx: &gpui::App) -> Vec<String> {
+        let document = self.document.read(cx);
+        let slides = document
+            .presentation()
+            .items
+            .iter()
+            .flat_map(|i| &i.slides)
+            .chain(document.templates().iter().map(|t| &t.slide));
+        let mut found: std::collections::BTreeSet<&str> = slides
+            .flat_map(|s| &s.elements)
+            .filter(|e| e.text_box().is_some() && e.source.is_none())
+            .filter_map(Element::label)
+            .collect();
+        let known = [WORDS, "Title", REFERENCE, lucerna_core::CREDITS];
+        for name in known {
+            found.remove(name);
         }
-        for n in 0..4 {
-            sources.push(Some(BoxContent::NextText { text_box: Some(n) }));
-        }
-        sources
+        known.into_iter().chain(found).map(str::to_string).collect()
+    }
+
+    /// Every variable: the operator's, then Lucerna's own.
+    fn variable_names(&self, cx: &gpui::App) -> Vec<String> {
+        let own: Vec<String> = crate::variables::own(self.settings.read(cx).get())
             .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let variables = &self.live.read(cx).snapshot().variables;
+        let mut names: Vec<String> = variables
+            .keys()
+            .filter(|n| !own.contains(n))
+            .cloned()
+            .collect();
+        names.extend(own);
+        names
+    }
+
+    /// What a box can show besides its own words. On a slide that is only a
+    /// variable.
+    fn sources(&self, cx: &gpui::App) -> Vec<BoxContent> {
+        let variables = self
+            .variable_names(cx)
+            .into_iter()
+            .map(BoxContent::Variable);
+        if !self.designing_layout(cx) {
+            return variables.collect();
+        }
+        let mut sources = vec![
+            BoxContent::CurrentText { text_box: None },
+            BoxContent::NextText { text_box: None },
+            BoxContent::CurrentSlide,
+            BoxContent::NextSlide,
+            BoxContent::Slide,
+            BoxContent::Notes,
+            BoxContent::ItemName,
+            BoxContent::AudienceStatus,
+            BoxContent::Clock,
+            BoxContent::Timers,
+            BoxContent::Message,
+        ];
+        let timers = self.timers.read(cx).list();
+        sources.extend(timers.iter().map(|t| BoxContent::Timer(t.id)));
+        let outputs = self.outputs.read(cx).list();
+        sources.extend(outputs.iter().map(|o| BoxContent::OutputCopy(o.id)));
+        let names = self.text_box_names(cx);
+        let pick = |name: &String| Some(TextPick::Named(name.clone()));
+        sources.extend(
+            names
+                .iter()
+                .map(|n| BoxContent::CurrentText { text_box: pick(n) }),
+        );
+        sources.extend(
+            names
+                .iter()
+                .map(|n| BoxContent::NextText { text_box: pick(n) }),
+        );
+        sources.extend(variables);
+        sources
+    }
+
+    /// The choices for what a box shows.
+    fn source_choices(&self, cx: &mut Context<Self>) -> Vec<Choice> {
+        std::iter::once(None)
+            .chain(self.sources(cx).into_iter().map(Some))
             .map(|source| {
-                let name = source_name(source.as_ref(), self, cx);
+                let name = match &source {
+                    Some(BoxContent::Variable(name)) => format!("Variable: {name}"),
+                    source => source_name(source.as_ref(), self, cx),
+                };
                 choice(name, move |this: &mut Self, _, cx| {
                     let source = source.clone();
-                    this.edit_selected(cx, |e| e.source = source)
+                    this.edit_selected(cx, |e| e.set_source(source))
                 })
             })
             .collect()
+    }
+
+    /// When the element shows.
+    fn condition_settings(&self, mut panel: Div, e: &Element, cx: &mut Context<Self>) -> Div {
+        let set = |to: Option<Condition>| {
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                let to = to.clone();
+                this.edit_selected(cx, |e| e.show_when = to)
+            }
+        };
+        let own = e.text_box().is_some();
+        let mut choices = vec![choice("Always", set(None))];
+        if own {
+            choices.push(choice(
+                "When this box isn\u{2019}t empty",
+                set(Some(Condition::FILLED)),
+            ));
+        }
+        for of in self.sources(cx) {
+            // A picture of a slide or a screen has no words to go by.
+            if of.is_picture() || of == BoxContent::Clock {
+                continue;
+            }
+            let name = format!("Depends on: {}", source_name(Some(&of), self, cx));
+            let of = Some(of);
+            choices.push(choice(
+                name,
+                set(Some(Condition {
+                    of,
+                    test: Test::Filled,
+                })),
+            ));
+        }
+        let now = match &e.show_when {
+            None => "Always".to_string(),
+            Some(Condition { of: None, .. }) => "When not empty".into(),
+            Some(Condition { of, .. }) => source_name(of.as_ref(), self, cx),
+        };
+        panel = panel.child(info_line(
+            "Visible",
+            "When this shows on the screens: always, only while its own words aren\u{2019}t \
+                 empty, or depending on something else, such as a variable. Here in the designer \
+                 it always shows.",
+            self.dropdown("show-when", now, 168.0, choices, cx),
+        ));
+        let Some(Condition { of: Some(of), test }) = &e.show_when else {
+            return panel;
+        };
+        let name = |test: &Test| match test {
+            Test::Filled => "isn\u{2019}t empty",
+            Test::Empty => "is empty",
+            Test::Is(_) => "is",
+            Test::IsNot(_) => "is not",
+        };
+        let value = match test {
+            Test::Is(value) | Test::IsNot(value) => value.clone(),
+            _ => String::new(),
+        };
+        let tests = [
+            Test::Filled,
+            Test::Empty,
+            Test::Is(value.clone()),
+            Test::IsNot(value.clone()),
+        ];
+        let choices = tests
+            .into_iter()
+            .map(|test| {
+                let label = name(&test);
+                let of = Some(of.clone());
+                choice(label, set(Some(Condition { of, test })))
+            })
+            .collect();
+        panel = panel.child(line(
+            "If it",
+            self.dropdown("show-test", name(test), 168.0, choices, cx),
+        ));
+        if matches!(test, Test::Is(_) | Test::IsNot(_)) {
+            panel = panel.child(line(
+                "",
+                div().w(px(168.0)).flex().child(self.boxed_field(
+                    Field::ShowValue,
+                    &value,
+                    "Type the words",
+                    cx,
+                )),
+            ));
+        }
+        panel
     }
 
     /// Whether the box is a placeholder, and which.
@@ -1989,25 +2169,13 @@ impl OperatorWindow {
                 },
             ));
         }
-        Some(
-            div()
-                .id("placeholder-line")
-                .tooltip(|_, cx| {
-                    tooltip_view(
-                        "In a template, a placeholder is a box each slide fills with its own \
-                         words or picture. For Bible verses, make one box Words or verses and \
-                         another Bible reference. Everything else looks the same on every slide."
-                            .into(),
-                        cx,
-                    )
-                })
-                .child(line(
-                    "Placeholder",
-                    self.dropdown("placeholder", now, 150.0, choices, cx),
-                ))
-                .into_any_element(),
-        )
-        .map(|e| div().child(e))
+        Some(info_line(
+            "Placeholder",
+            "In a template, a placeholder is a box each slide fills with its own words or picture. \
+             For Bible verses, make one box Words or verses and another Bible reference. Everything \
+             else looks the same on every slide.",
+            self.dropdown("placeholder", now, 150.0, choices, cx),
+        ))
     }
 
     /// How the element comes in when the slide is shown.
@@ -2123,17 +2291,7 @@ impl OperatorWindow {
     ) -> Div {
         let st = &text.style;
         let formatted = text.runs.iter().any(|r| r.format != RunFormat::default());
-        let mut names: Vec<String> = crate::variables::own(self.settings.read(cx).get())
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-        let variables = &self.live.read(cx).snapshot().variables;
-        let more: Vec<String> = variables
-            .keys()
-            .filter(|n| !names.contains(n))
-            .cloned()
-            .collect();
-        names.splice(0..0, more);
+        let names = self.variable_names(cx);
         let insert = names
             .into_iter()
             .map(|name| {
@@ -2144,21 +2302,12 @@ impl OperatorWindow {
             .collect();
         // What a placeholder or a box with a source says comes from elsewhere.
         let insert_line = own_words.then(|| {
-            div()
-                .id("insert-line")
-                .tooltip(|_, cx| {
-                    tooltip_view(
-                        "Puts a variable among the words, where the cursor was. The slide \
-                             shows its value: your own variables, or the title, artist and other \
-                             details of the music that plays."
-                            .into(),
-                        cx,
-                    )
-                })
-                .child(line(
-                    "Insert",
-                    self.dropdown("insert-variable", "Variable", 150.0, insert, cx),
-                ))
+            info_line(
+                "Insert",
+                "Puts a variable among the words, where the cursor was. The slide shows its value: \
+                 your own variables, or the title, artist and other details of the music that plays.",
+                self.dropdown("insert-variable", "Variable", 150.0, insert, cx),
+            )
         });
         panel
             .children(insert_line)
@@ -2552,7 +2701,12 @@ impl OperatorWindow {
         }
         let mut panel = part().child(heading("Background"));
         if self.design_item(cx).is_some_and(|i| i.song.is_some()) {
-            panel = panel.child(detail("The same behind the whole song."));
+            let credits = self.on_credits_design(cx);
+            panel = panel.child(detail(if credits {
+                "Only behind the credits."
+            } else {
+                "The same behind the whole song."
+            }));
         }
         panel = panel
             .child(line(
@@ -3037,6 +3191,24 @@ impl OperatorWindow {
                     self.apply_color(target, Some(color), cx);
                 }
                 self.ui.menu = None;
+            }
+            Field::LayerName(at) => {
+                let text = text.to_string();
+                self.design_edit(cx, |s, _| {
+                    if let Some(e) = s.elements.get_mut(at) {
+                        e.name = text;
+                    }
+                });
+            }
+            Field::ShowValue => {
+                let text = text.to_string();
+                self.edit_selected(cx, |e| {
+                    if let Some(Condition { test, .. }) = &mut e.show_when
+                        && let Test::Is(value) | Test::IsNot(value) = test
+                    {
+                        *value = text;
+                    }
+                });
             }
             Field::NextAfter(_) => {
                 if let Some(ms) = crate::slide_menu::parse_next_after(text) {

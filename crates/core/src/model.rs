@@ -8,7 +8,7 @@
 use std::fmt;
 
 use crate::design::{Fill, Picture, PictureFit, Shape, TextBox};
-use crate::layout::BoxContent;
+use crate::layout::{BoxContent, Condition};
 use crate::song::Song;
 use crate::template::{Slot, main_text};
 
@@ -106,6 +106,10 @@ pub struct Element {
     /// How it comes in when the slide is shown; `None` to be there at once
     /// (or with the output's own fade).
     pub entrance: Option<Entrance>,
+    /// What the operator calls it; empty to go by what it is.
+    pub name: String,
+    /// When it shows; `None` for always.
+    pub show_when: Option<Condition>,
 }
 
 /// How an element comes in when its slide is shown.
@@ -190,6 +194,8 @@ impl Element {
             slot: None,
             source: None,
             entrance: None,
+            name: String::new(),
+            show_when: None,
         }
     }
 
@@ -207,6 +213,37 @@ impl Element {
             0.0
         };
         self.turn = if turn >= 360.0 { 0.0 } else { turn };
+    }
+
+    /// The name others know it by: the operator's, or else that of the
+    /// placeholder it is.
+    pub fn label(&self) -> Option<&str> {
+        match &self.slot {
+            _ if !self.name.is_empty() => Some(&self.name),
+            Some(Slot::Placeholder(name)) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Has it show `source` instead of its own words, or those again.
+    pub fn set_source(&mut self, source: Option<BoxContent>) {
+        let was = match &self.source {
+            Some(BoxContent::Variable(name)) => Some(format!("{{{name}}}")),
+            _ => None,
+        };
+        let now = match &source {
+            Some(BoxContent::Variable(name)) => Some(format!("{{{name}}}")),
+            _ => None,
+        };
+        if let Some(text) = self.text_box_mut() {
+            // A slide's words name the variable, as when it is typed.
+            match now {
+                Some(now) => text.set_text(&now),
+                None if was == Some(text.text()) => text.set_text(""),
+                None => {}
+            }
+        }
+        self.source = source;
     }
 
     /// The element's words, if it is a text box.
@@ -613,6 +650,12 @@ impl Item {
     /// A short label for slide `index`: the song part's name, or the slide
     /// number for other items.
     pub fn slide_label(&self, index: usize) -> String {
+        if let Some(song) = &self.song
+            && song.layout().len() == index
+            && song.credits_slide() == Some(index)
+        {
+            return "Credits".into();
+        }
         if let Some(song) = &self.song
             && let Some(at) = song.layout().get(index)
             && let Some(part) = song.parts.get(at.part)

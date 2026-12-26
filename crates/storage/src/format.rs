@@ -192,6 +192,9 @@ pub struct SongData {
     /// The design the song's slides are made in (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<TemplateData>,
+    /// The design of the slide with the credits, if not the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credits_template: Option<TemplateData>,
     /// Author and so on (version 3).
     #[serde(default, skip_serializing_if = "is_default")]
     pub details: DetailsData,
@@ -422,6 +425,10 @@ impl ItemData {
                     .template
                     .as_ref()
                     .map(|t| TemplateData::from_core(t, media_path)),
+                credits_template: song
+                    .credits_template
+                    .as_ref()
+                    .map(|t| TemplateData::from_core(t, media_path)),
                 details: DetailsData {
                     author: song.details.author.clone(),
                     copyright: song.details.copyright.clone(),
@@ -431,6 +438,7 @@ impl ItemData {
                         Credits::Hidden => "",
                         Credits::First => "first",
                         Credits::Last => "last",
+                        Credits::Own => "own",
                     }
                     .into(),
                 },
@@ -494,6 +502,7 @@ impl ItemData {
                 out.set_lines_per_slide(song.lines_per_slide);
                 out.background = song.background.map(|m| media_ref(m, media_path));
                 out.template = song.template.map(|t| t.into_core(media_path));
+                out.credits_template = song.credits_template.map(|t| t.into_core(media_path));
                 out.details = SongDetails {
                     author: song.details.author,
                     copyright: song.details.copyright,
@@ -502,6 +511,7 @@ impl ItemData {
                     credits: match song.details.credits.as_str() {
                         "first" => Credits::First,
                         "last" => Credits::Last,
+                        "own" => Credits::Own,
                         _ => Credits::Hidden,
                     },
                 };

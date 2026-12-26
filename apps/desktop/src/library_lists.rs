@@ -1188,9 +1188,11 @@ impl OperatorWindow {
                 });
             }
             Field::Number(id) => self.number_typed(&id, &text, cx),
-            Field::ColorCode(_) | Field::MediaTime(_) | Field::NextAfter(None) => {
-                self.design_field_typed(field, &text, cx)
-            }
+            Field::LayerName(_)
+            | Field::ShowValue
+            | Field::ColorCode(_)
+            | Field::MediaTime(_)
+            | Field::NextAfter(None) => self.design_field_typed(field, &text, cx),
             Field::DesignName => self.rename_on_bench(&text, cx),
             Field::TemplateName(_) | Field::LayoutName(_) => self.rename_design(&field, &text, cx),
             Field::EventName(_) | Field::EventTime(_) | Field::EventDate(_) => {

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::design::Fill;
 use crate::engine::{Cursor, LiveSnapshot};
+use crate::layout::BoxContent;
 use crate::model::{Element, MediaRef, Presentation, Slide};
 
 /// `text` with every `{name}` of a known variable replaced by its value.
@@ -44,6 +45,14 @@ pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>)
         .iter()
         .map(|element| {
             let mut element = element.clone();
+            if let Some(BoxContent::Variable(name)) = &element.source
+                && !variables.contains_key(name)
+                && let Some(text) = element.text_box_mut()
+            {
+                // The variable is gone.
+                text.set_text("");
+                text.style.remove_panel();
+            }
             if let Some(text) = element.text_box_mut() {
                 let had_words = !text.text().trim().is_empty();
                 for run in &mut text.runs {
@@ -53,6 +62,13 @@ pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>)
                     text.style.remove_panel();
                 }
             }
+            let holds = element.show_when.as_ref().is_none_or(|c| match &c.of {
+                None => element.words().is_none_or(|w| c.holds(&w)),
+                Some(BoxContent::Variable(name)) => c.holds(variables.get(name).map_or("", |v| v)),
+                // Only layouts and overlays know the others.
+                Some(_) => true,
+            });
+            element.hidden |= !holds;
             element
         })
         .collect()
@@ -209,6 +225,37 @@ mod tests {
         let mut e = Engine::new();
         e.apply(Command::Load(p)).unwrap();
         e
+    }
+
+    #[test]
+    fn boxes_show_variables_and_only_when_they_should() {
+        use crate::{Condition, Rect, Test};
+        let mut left = Element::text("mine", Rect::FULL);
+        left.set_source(Some(BoxContent::Variable("Left".into())));
+        assert_eq!(left.words().as_deref(), Some("{Left}"));
+        left.show_when = Some(Condition::FILLED);
+        let mut band = Element::text("Band", Rect::FULL);
+        band.show_when = Some(Condition {
+            of: Some(BoxContent::Variable("Mode".into())),
+            test: Test::Is("Prayer".into()),
+        });
+        let shown = |left_is: &str, mode: &str| {
+            let variables = BTreeMap::from([
+                ("Left".to_string(), left_is.to_string()),
+                ("Mode".to_string(), mode.to_string()),
+            ]);
+            fill_elements(&[left.clone(), band.clone()], &variables)
+                .into_iter()
+                .filter(|e| !e.hidden)
+                .filter_map(|e| e.words())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown("1:02", "prayer "), ["1:02", "Band"]);
+        assert!(shown("", "Song").is_empty());
+        // A variable that was deleted says nothing.
+        assert!(fill_elements(&[left.clone()], &BTreeMap::new())[0].hidden);
+        left.set_source(None);
+        assert_eq!(left.words().as_deref(), Some(""));
     }
 
     #[test]

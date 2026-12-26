@@ -83,6 +83,8 @@ pub enum Credits {
     First,
     /// At the bottom of the last slide.
     Last,
+    /// On a slide of their own after the last one.
+    Own,
 }
 
 /// Who wrote a song, and what a license report needs.
@@ -113,6 +115,11 @@ impl SongDetails {
             parts.push(format!("CCLI Song #{}", self.ccli.trim()));
         }
         parts.join("  \u{00b7}  ")
+    }
+
+    /// The credits as shown on a slide of their own.
+    fn lines(&self) -> String {
+        self.line().replace("  \u{00b7}  ", "\n")
     }
 }
 
@@ -157,6 +164,8 @@ pub struct Song {
     /// The design every slide of the song is made in, if any: the words
     /// go into its "Words" placeholder (or its first text placeholder).
     pub template: Option<crate::template::Template>,
+    /// The design of the slide with the credits, if not the same.
+    pub credits_template: Option<Template>,
     /// Author, copyright and so on.
     pub details: SongDetails,
     /// Arrangements kept to switch to.
@@ -180,6 +189,7 @@ impl Song {
             lines_per_slide: 2,
             background: None,
             template: None,
+            credits_template: None,
             details: SongDetails::default(),
             arrangements: Vec::new(),
             extras: Vec::new(),
@@ -382,18 +392,78 @@ impl Song {
             .sum()
     }
 
+    /// The slide that shows the credits, if any does.
+    pub fn credits_slide(&self) -> Option<usize> {
+        if self.details.line().is_empty() {
+            return None;
+        }
+        match self.details.credits {
+            Credits::Hidden => None,
+            Credits::First => Some(0),
+            Credits::Last => self.layout().len().checked_sub(1),
+            Credits::Own => Some(self.layout().len()),
+        }
+    }
+
+    /// The design of the slide at `index`.
+    fn template_at(&self, index: usize) -> Option<&Template> {
+        self.credits_template
+            .as_ref()
+            .filter(|_| self.credits_slide() == Some(index))
+            .or(self.template.as_ref())
+    }
+
+    /// The slide with only the credits.
+    fn credits_page(&self, id: u64) -> Slide {
+        let mut slide = Slide::text(id, self.details.lines());
+        let template = self.template_at(self.layout().len());
+        // Without a place for credits, they go where words go.
+        if template.is_none_or(|t| t.placeholders().contains(&CREDITS)) {
+            slide.elements[0].slot = Some(Slot::Placeholder(CREDITS.into()));
+        }
+        match template {
+            Some(template) => slide = template.apply(&slide),
+            None => {
+                if let Some(text) = slide.elements[0].text_box_mut() {
+                    text.style.size = 0.05;
+                    text.style.bold = false;
+                }
+            }
+        }
+        if let Some(background) = self.behind_credits() {
+            slide.background = background;
+        }
+        slide
+    }
+
+    /// The video or picture behind the credits: the song's, unless their own
+    /// design has one, a color or a blend. `None` when the design they share
+    /// with the words decides.
+    fn behind_credits(&self) -> Option<Option<MediaRef>> {
+        let own = self.credits_template.as_ref().map(|t| &t.slide);
+        if let Some(own) = own.filter(|s| s.background.is_some() || s.fill.is_some()) {
+            return Some(own.background.clone());
+        }
+        self.background.is_some().then(|| self.background.clone())
+    }
+
     /// The song's slides, numbered from 1, each with the background.
     pub fn slides(&self) -> Vec<Slide> {
-        let mut slides = Vec::new();
+        let shown = self.credits_slide();
+        let mut slides: Vec<Slide> = Vec::new();
         for &part in &self.arrangement {
             for (within, text) in self.part_slides(part).into_iter().enumerate() {
                 let id = slides.len() as u64 + 1;
                 let mut slide = Slide::text(id, text);
                 slide.background = self.background.clone();
-                if let Some(template) = &self.template {
+                if let Some(template) = self.template_at(slides.len()) {
                     slide = template.apply(&slide);
                     // The song's own background wins over the template's.
-                    if self.background.is_some() {
+                    if shown == Some(slides.len()) {
+                        if let Some(background) = self.behind_credits() {
+                            slide.background = background;
+                        }
+                    } else if self.background.is_some() {
                         slide.background = self.background.clone();
                     }
                 }
@@ -417,14 +487,9 @@ impl Song {
                 slides.push(slide);
             }
         }
-        let shown = match self.details.credits {
-            Credits::Hidden => None,
-            Credits::First => Some(0),
-            Credits::Last => slides.len().checked_sub(1),
-        };
         let line = self.details.line();
         for (index, slide) in slides.iter_mut().enumerate() {
-            let here = shown == Some(index) && !line.is_empty();
+            let here = shown == Some(index);
             let place = slide.elements.iter().position(is_credits);
             match (place, here) {
                 (Some(at), true) => {
@@ -439,7 +504,21 @@ impl Song {
                 (None, false) => {}
             }
         }
+        if shown == Some(slides.len()) {
+            slides.push(self.credits_page(slides.len() as u64 + 1));
+        }
         slides
+    }
+
+    /// The background the credits' own design has after their slide `old`
+    /// became `slide`: a new one is only behind the credits.
+    fn credits_backdrop(&self, old: &Slide, slide: &Slide) -> Option<MediaRef> {
+        if old.background != slide.background {
+            return slide.background.clone();
+        }
+        self.credits_template
+            .as_ref()
+            .and_then(|t| t.slide.background.clone())
     }
 
     /// Takes over slide `index` as changed in the designer. Its look becomes
@@ -447,7 +526,24 @@ impl Song {
     /// so they change wherever the part is sung.
     pub fn set_slide(&mut self, index: usize, slide: &Slide) {
         let before = self.slides();
-        let (Some(old), Some(at)) = (before.get(index), self.layout().get(index).copied()) else {
+        let Some(old) = before.get(index) else {
+            return;
+        };
+        let own_credits = self.credits_template.is_some() && self.credits_slide() == Some(index);
+        let Some(at) = self.layout().get(index).copied() else {
+            // The slide with only the credits: just its look can change.
+            let mut design = credits_design(slide);
+            let backdrop = own_credits && old.background != slide.background;
+            if backdrop || design != credits_design(old) {
+                design.background = self.credits_backdrop(old, slide);
+                let name = self
+                    .credits_template
+                    .as_ref()
+                    .map_or("", |t| t.name.as_str());
+                self.credits_template = Some(Template::from_slide(name, &design));
+            } else if old.background != slide.background {
+                self.background = slide.background.clone();
+            }
             return;
         };
         let words_of = |s: &Slide| main_text(s).and_then(|i| s.elements[i].text_box().cloned());
@@ -460,24 +556,34 @@ impl Song {
                 extra.words = if plain { Vec::new() } else { now.runs.clone() };
             }
         });
-        if old.background != slide.background {
+        let backdrop = old.background != slide.background;
+        if backdrop && !own_credits {
             self.background = slide.background.clone();
         }
+        let credits_backdrop = self.credits_backdrop(old, slide);
         let design = song_design(slide);
-        if design != song_design(old) {
+        if (backdrop && own_credits) || design != song_design(old) {
             let mut slide = design;
-            let kept = self.template.as_ref().and_then(|t| {
+            let template = if own_credits {
+                &mut self.credits_template
+            } else {
+                &mut self.template
+            };
+            let kept = template.as_ref().and_then(|t| {
                 let had = !old.elements.iter().any(is_credits);
                 had.then(|| t.slide.elements.iter().find(|e| is_credits(e)).cloned())?
             });
             slide.elements.extend(kept);
-            slide.background = self
-                .template
-                .as_ref()
-                .and_then(|t| t.slide.background.clone())
-                .filter(|_| self.background.is_none() && old.background == slide.background);
-            let name = self.template.as_ref().map_or("", |t| t.name.as_str());
-            self.template = Some(Template::from_slide(name, &slide));
+            slide.background = if own_credits {
+                credits_backdrop
+            } else {
+                template
+                    .as_ref()
+                    .and_then(|t| t.slide.background.clone())
+                    .filter(|_| self.background.is_none() && !backdrop)
+            };
+            let name = template.as_ref().map_or("", |t| t.name.as_str());
+            *template = Some(Template::from_slide(name, &slide));
         }
         if let Some(now) = now
             && was.is_none_or(|w| w.text() != now.text())
@@ -591,6 +697,27 @@ fn credits_line(words: &str) -> Element {
     line
 }
 
+/// Only what the slide with the credits looks like. The box they are in is
+/// their placeholder.
+fn credits_design(slide: &Slide) -> Slide {
+    let mut out = slide.clone();
+    if !out.elements.iter().any(is_credits)
+        && let Some(words) = main_text(&out)
+    {
+        out.elements[words].slot = Some(Slot::Placeholder(CREDITS.into()));
+    }
+    for element in out.elements.iter_mut().filter(|e| is_credits(e)) {
+        if let Some(text) = element.text_box_mut() {
+            text.runs = vec![Run::plain("Credits")];
+        }
+    }
+    out.stage_notes.clear();
+    out.cue = Cue::default();
+    out.template = None;
+    out.background = None;
+    out
+}
+
 /// Only what a slide looks like: without the words of its placeholders, its
 /// notes or its cue. Its main text box is the "Words" placeholder.
 fn song_design(slide: &Slide) -> Slide {
@@ -600,6 +727,7 @@ fn song_design(slide: &Slide) -> Slide {
     }
     for element in &mut out.elements {
         if let Some(Slot::Placeholder(name)) = element.slot.clone()
+            && element.source.is_none()
             && let Some(text) = element.text_box_mut()
         {
             text.runs = vec![Run::plain(name)];
@@ -819,6 +947,77 @@ pub fn moved_index(index: usize, from: usize, to: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credits_get_their_own_slide_and_design() {
+        let named = |name: &str, slot: &str| {
+            let mut slide = Slide::text(1, "x");
+            slide.elements[0].slot = Some(Slot::Placeholder(slot.into()));
+            Template::from_slide(name, &slide)
+        };
+        let mut song = Song::new(vec![SongPart::new("Verse 1", "One\nTwo\nThree")]);
+        song.template = Some(named("Lyrics", WORDS));
+        song.details.author = "Ann".into();
+        song.details.ccli = "12".into();
+        song.details.credits = Credits::Own;
+        let slides = song.slides();
+        assert_eq!(slides.len(), 3);
+        assert_eq!(song.credits_slide(), Some(2));
+        assert_eq!(slides[2].template.as_deref(), Some("Lyrics"));
+        // Its own design, whether that has a place for credits or for words.
+        for slot in [CREDITS, WORDS] {
+            song.credits_template = Some(named("Small", slot));
+            let slides = song.slides();
+            assert_eq!(slides[0].template.as_deref(), Some("Lyrics"));
+            assert_eq!(slides[2].template.as_deref(), Some("Small"));
+            let words = slides[2].elements[0].words();
+            assert_eq!(words.as_deref(), Some("Ann\nCCLI Song #12"), "{slot}");
+        }
+        // Moving things there changes only that design.
+        let mut slide = song.slides()[2].clone();
+        slide.elements[0].bounds.x = 0.3;
+        let lyrics = song.template.clone();
+        song.set_slide(2, &slide);
+        assert_eq!(song.template, lyrics);
+        assert_eq!(song.slides()[2].elements[0].bounds.x, 0.3);
+        // So does a background there, and it stays when moving on.
+        let picture = |name: &str| Some(MediaRef::looping(name));
+        song.background = picture("song.png");
+        let mut slide = song.slides()[2].clone();
+        assert_eq!(slide.background, song.background);
+        slide.background = picture("credits.png");
+        song.set_slide(2, &slide);
+        assert_eq!(song.background, picture("song.png"));
+        assert_eq!(song.slides()[2].background, picture("credits.png"));
+        song.details.credits = Credits::Last;
+        assert_eq!(song.slides()[0].background, picture("song.png"));
+        assert_eq!(song.slides()[1].background, picture("credits.png"));
+        let mut slide = song.slides()[1].clone();
+        slide.background = picture("song.png");
+        song.set_slide(1, &slide);
+        assert_eq!(song.slides()[1].background, picture("song.png"));
+        // A blend or color there takes the place of the song's background.
+        let mut slide = song.slides()[1].clone();
+        slide.fill = Some(crate::design::Fill::Color(crate::design::Color::BLACK));
+        slide.background = None;
+        song.set_slide(1, &slide);
+        assert_eq!(song.slides()[1].background, None);
+        song.credits_template = Some(named("Small", WORDS));
+        assert_eq!(song.slides()[1].background, picture("song.png"));
+        let mut slide = song.slides()[1].clone();
+        slide.fill = Some(crate::design::Fill::Color(crate::design::Color::BLACK));
+        song.set_slide(1, &slide);
+        assert_eq!(song.slides()[1].background, None);
+        // On the last lyrics, that slide has the design.
+        song.details.credits = Credits::Last;
+        let slides = song.slides();
+        assert_eq!(slides.len(), 2);
+        assert_eq!(slides[1].template.as_deref(), Some("Small"));
+        // Without any credits there is no such slide.
+        song.details = SongDetails::default();
+        song.details.credits = Credits::Own;
+        assert_eq!(song.slides().len(), 2);
+    }
 
     #[test]
     fn a_designed_slide_changes_its_part_and_the_whole_look() {

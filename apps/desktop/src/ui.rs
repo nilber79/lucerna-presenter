@@ -137,6 +137,10 @@ pub(crate) enum Field {
     /// A mix on the Sound screen, by its place (0 is Main).
     MixName(usize),
     TemplateName(String),
+    /// The name of a layer in the designer, by its place.
+    LayerName(usize),
+    /// What a box goes by to show.
+    ShowValue,
     LayoutName(String),
     /// The name of what is being designed: a template, layout or overlay.
     DesignName,

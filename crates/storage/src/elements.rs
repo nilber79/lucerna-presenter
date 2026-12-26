@@ -2,9 +2,9 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    BoxContent, Color, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign, ListKind,
-    Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, TextBox, TextStyle,
-    VAlign,
+    BoxContent, Color, Condition, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
+    ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, Test,
+    TextBox, TextPick, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,58 @@ pub struct ElementData {
     /// How it comes in when the slide is shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrance: Option<EntranceData>,
+    /// What the operator calls it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// When it shows, if not always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<ConditionData>,
+}
+
+/// When an element shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConditionData {
+    /// The words it goes by; missing for the element's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<SourceData>,
+    /// "filled", "empty", "is" or "is_not".
+    pub test: String,
+    /// What the words are or are not.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub value: String,
+}
+
+impl ConditionData {
+    fn from_core(c: &Condition) -> Self {
+        let (test, value) = match &c.test {
+            Test::Filled => ("filled", ""),
+            Test::Empty => ("empty", ""),
+            Test::Is(to) => ("is", to.as_str()),
+            Test::IsNot(to) => ("is_not", to.as_str()),
+        };
+        ConditionData {
+            of: c.of.as_ref().map(SourceData::from_core),
+            test: test.into(),
+            value: value.into(),
+        }
+    }
+
+    /// `None`, which is always shown, for one a newer version added.
+    fn into_core(self) -> Option<Condition> {
+        Some(Condition {
+            of: match self.of {
+                Some(of) => Some(of.into_core()?),
+                None => None,
+            },
+            test: match self.test.as_str() {
+                "filled" => Test::Filled,
+                "empty" => Test::Empty,
+                "is" => Test::Is(self.value),
+                "is_not" => Test::IsNot(self.value),
+                _ => return None,
+            },
+        })
+    }
 }
 
 /// How an element comes in.
@@ -94,16 +146,33 @@ pub struct SourceData {
     /// The text box, timer or output it names, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub which: Option<u32>,
+    /// The text box or variable it names, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl SourceData {
     fn from_core(content: &BoxContent) -> Self {
+        let nth = |pick: &Option<TextPick>| match pick {
+            Some(TextPick::Nth(n)) => Some(*n as u32),
+            _ => None,
+        };
+        let name = match content {
+            BoxContent::CurrentText {
+                text_box: Some(TextPick::Named(name)),
+            }
+            | BoxContent::NextText {
+                text_box: Some(TextPick::Named(name)),
+            }
+            | BoxContent::Variable(name) => Some(name.clone()),
+            _ => None,
+        };
         let (kind, which) = match content {
             BoxContent::Slide => ("slide", None),
             BoxContent::CurrentSlide => ("current_slide", None),
             BoxContent::NextSlide => ("next_slide", None),
-            BoxContent::CurrentText { text_box } => ("current_text", text_box.map(|n| n as u32)),
-            BoxContent::NextText { text_box } => ("next_text", text_box.map(|n| n as u32)),
+            BoxContent::CurrentText { text_box } => ("current_text", nth(text_box)),
+            BoxContent::NextText { text_box } => ("next_text", nth(text_box)),
             BoxContent::Notes => ("notes", None),
             BoxContent::Clock => ("clock", None),
             BoxContent::ItemName => ("item_name", None),
@@ -113,16 +182,21 @@ impl SourceData {
             BoxContent::Timer(id) => ("timer", Some(*id)),
             BoxContent::Message => ("message", None),
             BoxContent::OutputCopy(id) => ("output", Some(*id)),
+            BoxContent::Variable(_) => ("variable", None),
         };
         SourceData {
             kind: kind.into(),
             which,
+            name,
         }
     }
 
     /// `None` for a kind a newer version added.
     fn into_core(self) -> Option<BoxContent> {
-        let text_box = self.which.map(|n| n as usize);
+        let text_box = match &self.name {
+            Some(name) => Some(TextPick::Named(name.clone())),
+            None => self.which.map(|n| TextPick::Nth(n as usize)),
+        };
         Some(match self.kind.as_str() {
             "slide" => BoxContent::Slide,
             "current_slide" => BoxContent::CurrentSlide,
@@ -137,6 +211,7 @@ impl SourceData {
             "screen_timers" => BoxContent::ScreenTimers,
             "timer" => BoxContent::Timer(self.which?),
             "message" => BoxContent::Message,
+            "variable" => BoxContent::Variable(self.name?),
             "output" => BoxContent::OutputCopy(self.which?),
             _ => return None,
         })
@@ -581,6 +656,8 @@ impl ElementData {
             }),
             source: element.source.as_ref().map(SourceData::from_core),
             entrance: element.entrance.map(EntranceData::from_core),
+            name: element.name.clone(),
+            show_when: element.show_when.as_ref().map(ConditionData::from_core),
         }
     }
 
@@ -649,6 +726,8 @@ impl ElementData {
                 SlotData::Placeholder(name) => Slot::Placeholder(name),
             }),
             source: self.source.and_then(SourceData::into_core),
+            name: self.name,
+            show_when: self.show_when.and_then(ConditionData::into_core),
             entrance: self.entrance.and_then(EntranceData::into_core),
         };
         element.set_turn(self.turn);
@@ -723,7 +802,14 @@ mod tests {
         });
         shape.group = Some(2);
         shape.slot = Some(Slot::Placeholder("Words".into()));
-        shape.source = Some(BoxContent::NextText { text_box: Some(1) });
+        shape.name = "Band".into();
+        shape.show_when = Some(Condition {
+            of: Some(BoxContent::Variable("Media time left".into())),
+            test: Test::IsNot("0:00".into()),
+        });
+        shape.source = Some(BoxContent::NextText {
+            text_box: Some(TextPick::Nth(1)),
+        });
         let elements = vec![
             Element::new(ElementKind::Text(words), Rect::FULL),
             Element::new(ElementKind::Picture(picture), Rect::FULL),

@@ -961,9 +961,10 @@ impl OperatorWindow {
             }
         };
         let mut bounds = apply(fx, fy);
-        // The sides of a turned box don't run along the guides.
+        // The sides of a turned box run along the guides only after quarter
+        // turns.
         let snaps =
-            drag.handle == Handle::Move || (drag.turn == 0.0 && drag.handle != Handle::Turn);
+            drag.handle == Handle::Move || (drag.turn % 90.0 == 0.0 && drag.handle != Handle::Turn);
         if snaps && free == self.no_snapping {
             let reach_x = SNAP_PX / width;
             let reach_y = SNAP_PX / height;
@@ -995,21 +996,7 @@ impl OperatorWindow {
                 bounds = apply(fx, fy);
             } else {
                 // Only the edges the knob moves snap.
-                let (sx, sy) = drag.handle.spot();
-                let edge_x = if sx == 0.0 {
-                    Some(bounds.x)
-                } else if sx == 1.0 {
-                    Some(bounds.x + bounds.width)
-                } else {
-                    None
-                };
-                let edge_y = if sy == 0.0 {
-                    Some(bounds.y)
-                } else if sy == 1.0 {
-                    Some(bounds.y + bounds.height)
-                } else {
-                    None
-                };
+                let (edge_x, edge_y) = moving_edges(drag.handle.spot(), bounds, drag.turn);
                 if let Some(e) = edge_x
                     && let Some((shift, line)) = snap_axis([e, e, e], &xs, reach_x)
                 {
@@ -1891,6 +1878,19 @@ fn snap_axis(edges: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)>
     best
 }
 
+/// Where the edges are that a knob at `spot` of a box moves, as the box is
+/// seen after quarter turns: the upright one and the level one.
+fn moving_edges(spot: (f32, f32), bounds: Rect, turn: f32) -> (Option<f32>, Option<f32>) {
+    let (x, y) = turned_by((spot.0 - 0.5, spot.1 - 0.5), turn);
+    let seen = bounds.turned(turn, slide::ASPECT);
+    let edge = |side: f32, from: f32, size: f32| match side {
+        s if s < -0.25 => Some(from),
+        s if s > 0.25 => Some(from + size),
+        _ => None,
+    };
+    (edge(x, seen.x, seen.width), edge(y, seen.y, seen.height))
+}
+
 /// Left, center and right of a box (or top, middle and bottom).
 fn edges_x(r: Rect) -> [f32; 3] {
     [r.x, r.x + r.width / 2.0, r.x + r.width]
@@ -2031,6 +2031,20 @@ mod tests {
             width: w,
             height: h,
         }
+    }
+
+    #[test]
+    fn a_turned_box_moves_the_edges_one_sees() {
+        let b = r(0.2, 0.4, 0.4, 0.2);
+        let seen = b.turned(270.0, slide::ASPECT);
+        // At 270 degrees the left knob is at the bottom.
+        let (x, y) = moving_edges((0.0, 0.5), b, 270.0);
+        assert!(x.is_none());
+        assert!((y.unwrap() - (seen.y + seen.height)).abs() < 1e-4);
+        assert_eq!(
+            moving_edges((1.0, 0.5), b, 0.0),
+            (Some(b.x + b.width), None)
+        );
     }
 
     #[test]

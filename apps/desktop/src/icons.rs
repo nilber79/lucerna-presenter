@@ -22,7 +22,7 @@ icons! {
     "align-vertical-space-around" "arrow-down" "arrow-up" "blend" "bold" "book-open"
     "bring-to-front" "calendar" "camera" "check" "chevron-down" "chevron-left"
     "chevron-right" "chevron-up" "circle" "clock" "columns-2" "copy" "crop" "download"
-    "ellipsis" "external-link" "eye" "eye-off" "file-text" "folder" "folder-open" "globe"
+    "ellipsis" "external-link" "eye" "eye-off" "file-text" "folder" "folder-open" "git-branch" "globe"
     "grip-vertical" "group" "heading" "headphones" "history" "image" "import" "info"
     "italic" "keyboard" "layers" "layout-dashboard" "layout-grid" "list" "list-ordered"
     "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "minus"

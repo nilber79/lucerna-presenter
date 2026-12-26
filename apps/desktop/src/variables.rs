@@ -2,18 +2,124 @@
 //! `{name}`. The live engine holds them; every change is also saved in the
 //! settings, so they are there after a restart.
 
-use std::{cell::RefCell, path::Path, rc::Rc};
+use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 use gpui::{App, AppContext as _, Entity};
 use lucerna_core::Command;
 use lucerna_media::SoundTags;
 use lucerna_storage::settings::{Settings, VariableSetting};
 
-use crate::{live::Live, music::Music, settings::AppSettings, song_details};
+use crate::{live::Live, media::Media, music::Music, settings::AppSettings, song_details};
 
 /// Title, artist and album of the song that plays, in one line and without
 /// gaps for what isn't known.
 pub const MUSIC_CREDITS: &str = "Music credits";
+
+/// How long what plays is, and how long it has left. The left ones count
+/// down every second.
+const PLACES: [(&str, &str); 4] = [
+    ("Media length", "How long the video on the screens is"),
+    ("Media time left", "How long that video still plays"),
+    ("Music length", "How long the song that plays is"),
+    ("Music time left", "How long that song still plays"),
+];
+
+/// How often the times above are looked at.
+const TICK: Duration = Duration::from_millis(200);
+
+/// What the designer shows for a variable that is empty now.
+pub fn sample(name: &str) -> String {
+    match name {
+        "Media length" | "Music length" => "4:30".into(),
+        "Media time left" | "Music time left" => "1:15".into(),
+        name => name.to_string(),
+    }
+}
+
+/// The two times as shown: whole seconds, the time left rounded up so that
+/// it reaches 0:00 at the very end. A video that loops has no time left.
+fn times(at: Option<Duration>, length: Option<Duration>, loops: bool) -> [String; 2] {
+    let clock = crate::background_bar::clock;
+    let Some(length) = length.filter(|l| !l.is_zero()) else {
+        return Default::default();
+    };
+    let left = at.filter(|_| !loops).map(|at| {
+        let left = length.saturating_sub(at).as_millis() as u64;
+        clock(Duration::from_secs(left.div_ceil(1000)))
+    });
+    [
+        clock(Duration::from_secs_f64(length.as_secs_f64().round())),
+        left.unwrap_or_default(),
+    ]
+}
+
+/// Where a file is and how long it is, counted within the part of it from
+/// `start` to `end` (0 for the file's own), in milliseconds.
+fn playing_part(
+    at: Option<Duration>,
+    length: Option<Duration>,
+    (start, end): (u32, u32),
+) -> (Option<Duration>, Option<Duration>) {
+    let ms = |ms: u32| Duration::from_millis(ms.into());
+    let last = match length {
+        Some(length) if end > start => Some(length.min(ms(end))),
+        length => length,
+    };
+    (
+        at.map(|at| at.saturating_sub(ms(start))),
+        last.map(|last| last.saturating_sub(ms(start))),
+    )
+}
+
+/// Keeps the variables with the times of what plays.
+pub fn follow_times(
+    media: &Entity<Media>,
+    music: &Entity<Music>,
+    live: &Entity<Live>,
+    cx: &mut App,
+) {
+    let (media, music, live) = (media.downgrade(), music.downgrade(), live.downgrade());
+    cx.spawn(async move |cx| {
+        loop {
+            let going = cx.update(|cx| {
+                let (media, music, live) = (media.upgrade()?, music.upgrade()?, live.upgrade()?);
+                let video = media.read(cx).background_status(cx);
+                let song = music.read(cx).status();
+                // Only the part of the file that plays counts.
+                let background = live.read(cx).snapshot().background.clone();
+                let part = background.map_or((0, 0), |m| (m.start_ms, m.end_ms));
+                let [length, left] = video.map_or_else(Default::default, |v| {
+                    let (at, length) = playing_part(v.at, v.length, part);
+                    times(at, length, v.looping)
+                });
+                let [song_length, song_left] = song.map_or_else(Default::default, |s| {
+                    times(Some(s.at), Some(s.length), false)
+                });
+                let now = [length, left, song_length, song_left];
+                let variables = &live.read(cx).snapshot().variables;
+                let changed: Vec<_> = PLACES
+                    .iter()
+                    .zip(now)
+                    .filter(|((name, _), now)| variables.get(*name) != Some(now))
+                    .map(|((name, _), now)| Command::SetVariable(name.to_string(), now))
+                    .collect();
+                if !changed.is_empty() {
+                    live.update(cx, |l, cx| {
+                        for command in changed {
+                            l.apply(command, cx);
+                        }
+                    });
+                }
+                Some(())
+            });
+            if going.is_none() {
+                break;
+            }
+            cx.background_executor().timer(TICK).await;
+        }
+    })
+    .detach();
+}
 
 /// The variables Lucerna sets itself, and what they are. They aren't saved.
 pub fn own(settings: &Settings) -> Vec<(String, String)> {
@@ -31,6 +137,7 @@ pub fn own(settings: &Settings) -> Vec<(String, String)> {
         .collect();
     let line = "Title, artist and album in one line".into();
     all.insert(3, (MUSIC_CREDITS.into(), line));
+    all.extend(PLACES.map(|(name, about)| (name.to_string(), about.to_string())));
     all
 }
 
@@ -199,4 +306,27 @@ fn save(live: &Entity<Live>, settings: &Entity<AppSettings>, cx: &mut App) {
         })
         .collect();
     settings.update(cx, |s, cx| s.update(|s| s.variables = list, cx));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, playing_part, times};
+
+    #[test]
+    fn a_part_of_a_file_counts_from_its_own_start() {
+        let s = |s: u64| Some(Duration::from_secs(s));
+        assert_eq!(playing_part(s(15), s(60), (10_000, 30_000)), (s(5), s(20)));
+        assert_eq!(playing_part(s(15), s(60), (10_000, 0)), (s(5), s(50)));
+        assert_eq!(playing_part(s(15), s(60), (0, 0)), (s(15), s(60)));
+    }
+
+    #[test]
+    fn time_left_reaches_zero_at_the_end() {
+        let s = |s: f64| Some(Duration::from_secs_f64(s));
+        assert_eq!(times(s(0.0), s(90.4), false), ["1:30", "1:31"]);
+        assert_eq!(times(s(89.5), s(90.4), false), ["1:30", "0:01"]);
+        assert_eq!(times(s(90.4), s(90.4), false), ["1:30", "0:00"]);
+        assert_eq!(times(s(3.0), s(10.0), true), ["0:10", ""]);
+        assert_eq!(times(s(3.0), None, false), ["", ""]);
+    }
 }

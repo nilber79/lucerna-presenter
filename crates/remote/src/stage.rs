@@ -3,7 +3,8 @@
 
 use lucerna_core::{
     BoxContent, Element, Fill, HAlign, Layout, LiveSnapshot, OverlayKind, OverlayPlace, TextStyle,
-    VAlign, fill, layout::slide_text,
+    VAlign, fill,
+    layout::{slide_text, slide_words},
 };
 use serde_json::{Value, json};
 
@@ -60,44 +61,65 @@ pub(crate) fn stage_messages(snapshot: &LiveSnapshot) -> String {
         .join("\n")
 }
 
-/// One box. Browsers get a slide's words in place of its picture.
-fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Option<Value> {
-    let source = element.source.as_ref();
-    let mut late = false;
-    let text = match source {
-        None => fill(&element.words()?, &snapshot.variables),
-        Some(BoxContent::Clock) => String::new(),
-        Some(BoxContent::Timer(id)) => timers
+/// What a source says now, and whether that is a timer past its end.
+fn source_words(
+    source: &BoxContent,
+    snapshot: &LiveSnapshot,
+    timers: &[StageTimer],
+    late: &mut bool,
+) -> Option<String> {
+    Some(match source {
+        BoxContent::Clock => "clock".into(),
+        BoxContent::Timer(id) => timers
             .iter()
             .find(|t| t.id == *id)
             .map(|t| {
-                late = t.overtime;
+                *late = t.overtime;
                 t.time.clone()
             })
             .unwrap_or_default(),
-        Some(content @ (BoxContent::Timers | BoxContent::ScreenTimers)) => timers
+        BoxContent::Timers | BoxContent::ScreenTimers => timers
             .iter()
-            .filter(|t| match content {
+            .filter(|t| match source {
                 BoxContent::Timers => t.running,
                 _ => t.on_screen,
             })
             .map(|t| format!("{} {}", t.name, t.time))
             .collect::<Vec<_>>()
             .join("\n"),
-        Some(BoxContent::Slide | BoxContent::OutputCopy(_)) => {
+        BoxContent::Slide | BoxContent::OutputCopy(_) => {
             let shown = snapshot.shows_slide() && !snapshot.blanked;
             snapshot
                 .stage_slide()
                 .filter(|_| shown)
-                .map(|s| fill(&slide_text(s, None), &snapshot.variables))
+                .map(|s| slide_words(s, None, &snapshot.variables))
                 .unwrap_or_default()
         }
-        Some(BoxContent::Message) => stage_messages(snapshot),
-        Some(BoxContent::CurrentSlide) => {
-            BoxContent::CurrentText { text_box: None }.text(snapshot)?
+        BoxContent::Message => stage_messages(snapshot),
+        BoxContent::CurrentSlide => BoxContent::CurrentText { text_box: None }.text(snapshot)?,
+        BoxContent::NextSlide => BoxContent::NextText { text_box: None }.text(snapshot)?,
+        content => content.text(snapshot)?,
+    })
+}
+
+/// One box. Browsers get a slide's words in place of its picture.
+fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Option<Value> {
+    let source = element.source.as_ref();
+    let mut late = false;
+    if let Some(condition) = &element.show_when {
+        let words = match condition.of.as_ref().or(source) {
+            None => element.words().map(|w| fill(&w, &snapshot.variables)),
+            Some(source) => source_words(source, snapshot, timers, &mut false),
+        };
+        if words.is_some_and(|w| !condition.holds(&w)) {
+            return None;
         }
-        Some(BoxContent::NextSlide) => BoxContent::NextText { text_box: None }.text(snapshot)?,
-        Some(content) => content.text(snapshot)?,
+    }
+    let text = match source {
+        None => fill(&element.words()?, &snapshot.variables),
+        // The page keeps the time itself.
+        Some(BoxContent::Clock) => String::new(),
+        Some(source) => source_words(source, snapshot, timers, &mut late)?,
     };
     let slide = source.is_some_and(BoxContent::is_picture);
     let style = if slide {
