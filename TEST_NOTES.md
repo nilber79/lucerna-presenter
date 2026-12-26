@@ -26,3 +26,11 @@ In Lucerna, turn on **Test versions** in the menu under the run of show's name t
 - Setup, Commands: OBS directly, through its own WebSocket server: scenes, recording, streaming, muting, the virtual camera and the replay buffer.
 - Setup, Commands: press Companion's buttons by page, row and column.
 - Lucerna keeps what is on the screens from its very first start on, for when it has to start again.
+- The screens keep what they show while you change slides, layouts and messages. "Update screens" at the top puts the changes on.
+- Setup, Commands: set Companion's custom variables, and get their value now. Lucerna's own variables work in them.
+- Outputs: Layouts are beside Looks, and a look can be changed directly. Right-click a preview to give that output another layout. Actions can change a look or one output's layout.
+- Outputs, TVs and projectors: drag TVs onto a group; Ctrl or Shift picks several.
+- Designer: text boxes can have a background, a border, round corners, padding and a text outline.
+- Designer: rotated words stay rotated while you type.
+- Setup, Shortcuts: MIDI keys, pads and buttons run the show and your actions, and a MIDI message can show a slide by its number.
+- Messages at the bottom of Present go away by themselves. A click takes them away at once.

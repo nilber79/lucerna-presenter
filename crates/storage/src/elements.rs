@@ -166,7 +166,7 @@ pub enum KindData {
         runs: Option<Vec<RunData>>,
         /// The look of the box.
         #[serde(default)]
-        style: TextStyleData,
+        style: Box<TextStyleData>,
     },
     /// A picture.
     Picture {
@@ -311,6 +311,23 @@ pub struct TextStyleData {
     /// How fast, in slide heights a second.
     #[serde(skip_serializing_if = "is_zero")]
     pub scroll_speed: f32,
+    /// Color of the line around every letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<String>,
+    /// Its thickness, as a share of the words' size.
+    pub outline_width: f32,
+    /// Color behind the words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    /// Color of the line around the box.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+    /// Its thickness.
+    pub border_width: f32,
+    /// Corner rounding.
+    pub corner_radius: f32,
+    /// Room between the box's edges and its words.
+    pub padding: f32,
 }
 
 impl Default for TextStyleData {
@@ -449,6 +466,13 @@ impl From<&TextStyle> for TextStyleData {
             }
             .into(),
             scroll_speed: s.scroll.map_or(0.0, |s| s.speed),
+            outline: s.outline.map(Color::to_hex),
+            outline_width: s.outline_width,
+            fill: s.fill.map(Color::to_hex),
+            border: s.border.map(Color::to_hex),
+            border_width: s.border_width,
+            corner_radius: s.corner_radius,
+            padding: s.padding,
         }
     }
 }
@@ -495,6 +519,13 @@ impl From<TextStyleData> for TextStyle {
                 }),
                 _ => None,
             },
+            outline: s.outline.as_deref().and_then(Color::from_hex),
+            outline_width: s.outline_width.clamp(0.0, 0.5),
+            fill: s.fill.as_deref().and_then(Color::from_hex),
+            border: s.border.as_deref().and_then(Color::from_hex),
+            border_width: s.border_width.clamp(0.0, 0.2),
+            corner_radius: s.corner_radius.clamp(0.0, 0.5),
+            padding: s.padding.clamp(0.0, 0.3),
         }
     }
 }
@@ -509,7 +540,7 @@ impl ElementData {
                 KindData::Text {
                     text: text.text(),
                     runs: formatted.then(|| text.runs.iter().map(RunData::from_core).collect()),
-                    style: TextStyleData::from(&text.style),
+                    style: Box::new(TextStyleData::from(&text.style)),
                 }
             }
             ElementKind::Picture(p) => KindData::Picture {
@@ -563,7 +594,7 @@ impl ElementData {
                         Some(runs) => runs.into_iter().map(RunData::into_core).collect(),
                         None => vec![Run::plain(text)],
                     },
-                    style: style.into(),
+                    style: (*style).into(),
                 };
                 text_box.tidy();
                 ElementKind::Text(text_box)

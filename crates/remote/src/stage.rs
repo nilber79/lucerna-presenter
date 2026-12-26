@@ -126,6 +126,12 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
         "size": style.size,
         "color": style.color.to_hex(),
         "bold": style.bold,
+        "outline": style.outline.map(|c| c.to_hex()),
+        "outline_width": style.outline_width,
+        "fill": style.fill.map(|c| c.to_hex()),
+        "border": style.border.map(|c| c.to_hex()),
+        "border_width": style.border_width,
+        "corner_radius": style.corner_radius,
         "italic": style.italic,
         "align": match style.align {
             HAlign::Left => "left",

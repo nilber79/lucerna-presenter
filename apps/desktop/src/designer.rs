@@ -1135,7 +1135,12 @@ impl OperatorWindow {
         }
         let none = matches!(
             target,
-            HexTarget::Slide | HexTarget::ShapeInside | HexTarget::ShapeEdge
+            HexTarget::Slide
+                | HexTarget::ShapeInside
+                | HexTarget::ShapeEdge
+                | HexTarget::BoxFill
+                | HexTarget::BoxBorder
+                | HexTarget::Outline
         );
         let content = div()
             .flex()
@@ -2044,6 +2049,97 @@ impl OperatorWindow {
         });
         panel
             .children(insert_line)
+            .child(line(
+                "Background",
+                self.color_button("box-fill", HexTarget::BoxFill, st.fill, None, cx),
+            ))
+            .children(st.fill.map(|fill| {
+                line(
+                    "Background opacity",
+                    stepper(
+                        "box-opacity",
+                        pct(f32::from(fill.a) / 255.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_text(cx, |t| {
+                                if let Some(c) = &mut t.style.fill {
+                                    let seen = f32::from(c.a) / 255.0 + by as f32 * 0.05;
+                                    c.a = (seen.clamp(0.0, 1.0) * 255.0).round() as u8;
+                                }
+                            })
+                        },
+                    ),
+                )
+            }))
+            .child(line(
+                "Border",
+                self.color_button("box-border", HexTarget::BoxBorder, st.border, None, cx),
+            ))
+            .children(st.border.map(|_| {
+                line(
+                    "Border width",
+                    stepper(
+                        "box-border-width",
+                        format!("{:.1}", st.border_width * 100.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_text(cx, |t| {
+                                t.style.border_width =
+                                    (t.style.border_width + by as f32 * 0.001).clamp(0.001, 0.2)
+                            })
+                        },
+                    ),
+                )
+            }))
+            .children(st.panel().map(|_| {
+                line(
+                    "Round corners",
+                    stepper(
+                        "box-corners",
+                        format!("{:.0}", st.corner_radius * 100.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_text(cx, |t| {
+                                t.style.corner_radius =
+                                    (t.style.corner_radius + by as f32 * 0.01).clamp(0.0, 0.5)
+                            })
+                        },
+                    ),
+                )
+            }))
+            .child(line(
+                "Padding",
+                stepper(
+                    "box-padding",
+                    format!("{:.0}", st.padding * 100.0),
+                    cx,
+                    |this, by, cx| {
+                        this.edit_text(cx, |t| {
+                            t.style.padding = (t.style.padding + by as f32 * 0.01).clamp(0.0, 0.3)
+                        })
+                    },
+                ),
+            ))
+            .child(line(
+                "Text outline",
+                self.color_button("text-outline", HexTarget::Outline, st.outline, None, cx),
+            ))
+            .children(st.outline.map(|_| {
+                line(
+                    "Outline width",
+                    stepper(
+                        "outline-width",
+                        format!("{:.0}", st.outline_width * 100.0),
+                        cx,
+                        |this, by, cx| {
+                            this.edit_text(cx, |t| {
+                                t.style.outline_width =
+                                    (t.style.outline_width + by as f32 * 0.01).clamp(0.01, 0.2)
+                            })
+                        },
+                    ),
+                )
+            }))
             .child(
                 switch("text-shadow", "Shadow", st.shadow).on_click(cx.listener(
                     |this, _, _, cx| this.edit_text(cx, |t| t.style.shadow = !t.style.shadow),

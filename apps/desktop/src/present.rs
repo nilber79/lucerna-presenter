@@ -409,7 +409,17 @@ impl OperatorWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(detail(message.unwrap_or_default()).truncate()),
+                    .children(message.map(|message| {
+                        let whole = message.clone();
+                        detail(message)
+                            .id("told")
+                            .truncate()
+                            .cursor_pointer()
+                            .tooltip(move |_, cx| tooltip_view(whole.clone(), cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.document.update(cx, |d, cx| d.hush(cx))
+                            }))
+                    })),
             )
             .child(meters)
             .child(

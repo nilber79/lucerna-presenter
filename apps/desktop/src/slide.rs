@@ -161,6 +161,11 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         .top(px(b.y * height))
         .w(px(b.width * width))
         .h(px(b.height * height));
+    // Behind the words, and only while there are any.
+    let panel = element
+        .text_box()
+        .filter(|text| !text.text().trim().is_empty())
+        .and_then(|text| text.style.panel());
     if element.turn != 0.0 {
         let element = element.clone();
         return frame.child(
@@ -169,7 +174,12 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
                 move |bounds, (), window, cx| {
                     let words = |window: &mut Window| match &element.kind {
                         ElementKind::Text(text) => {
-                            words_svg(text, bounds.size, height, moving, window)
+                            let (words, cut) = words_svg(text, bounds.size, height, moving, window);
+                            let behind = panel.as_ref().map(|panel| {
+                                let (w, h) = (bounds.size.width, bounds.size.height);
+                                crate::turned::shape_svg(panel, w.into(), h.into(), height)
+                            });
+                            (behind.unwrap_or_default() + &words, cut)
                         }
                         _ => (String::new(), false),
                     };
@@ -182,7 +192,11 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
     match &element.kind {
         ElementKind::Text(text) => {
             let text = text.clone();
-            frame.child(
+            let behind = panel.map(|panel| {
+                let (w, h) = (b.width * width, b.height * height);
+                draw_shape(div().absolute().size_full(), &panel, w, h, height)
+            });
+            frame.children(behind).child(
                 gpui::canvas(
                     |_, _, _| {},
                     move |bounds, (), window, cx| match text.style.scroll {
@@ -432,7 +446,7 @@ struct Laid {
 /// asks for that.
 fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Window) -> Laid {
     let style = &text.style;
-    let pad = slide_h * 0.02;
+    let pad = slide_h * style.padding;
     let width = (f32::from(box_size.width) - pad * 2.0).max(1.0);
     let room = (f32::from(box_size.height) - pad * 2.0).max(1.0);
     let lines = line_runs(text, None);
@@ -572,6 +586,9 @@ pub fn caret_rows(
     out
 }
 
+/// How often the words are drawn around themselves for their outline.
+const OUTLINE_STEPS: usize = 16;
+
 /// Draws a text box.
 fn paint_text(
     text: &TextBox,
@@ -619,6 +636,24 @@ fn paint_text(
             window,
             cx,
         );
+    }
+    if let Some(color) = style.outline {
+        // GPUI can't draw a letter's edge, so the words are drawn all
+        // around where they go.
+        let edge = line_runs(text, Some(color));
+        let edge = shape_lines(&edge, scale, slide_h, width, style.line_spacing, window);
+        let away = style.outline_width * style.size * slide_h * scale;
+        for step in 0..OUTLINE_STEPS {
+            let (y, x) = (step as f32 * std::f32::consts::TAU / OUTLINE_STEPS as f32).sin_cos();
+            paint_rows(
+                &edge,
+                point(left + px(x * away), px(top + y * away)),
+                area(top).size,
+                align,
+                window,
+                cx,
+            );
+        }
     }
     paint_rows(
         &shaped,
@@ -741,7 +776,18 @@ fn words_svg(
             text.style.align,
             shift,
             (w, h),
-            Some(shade),
+            Some((shade, 0.0)),
+            &mut words,
+        );
+    }
+    if let Some(color) = text.style.outline {
+        let away = text.style.outline_width * text.style.size * slide_h * laid.scale;
+        rows_svg(
+            &laid,
+            text.style.align,
+            (from_x, from_y),
+            (w, h),
+            Some((color, away)),
             &mut words,
         );
     }
@@ -757,13 +803,14 @@ fn words_svg(
 }
 
 /// Writes the words of `laid`, moved by `shift`, that can be seen in a box
-/// of `room`. `shade` replaces every color.
+/// of `room`. `shade` replaces every color, and draws them larger by so
+/// much all around.
 fn rows_svg(
     laid: &Laid,
     align: HAlign,
     shift: (f32, f32),
     room: (f32, f32),
-    shade: Option<Color>,
+    shade: Option<(Color, f32)>,
     out: &mut String,
 ) {
     let share = match align {
@@ -786,8 +833,16 @@ fn rows_svg(
         }
         let word = line.text[range].trim();
         let run = &line.runs[run];
-        let color = shade.unwrap_or_else(|| core_color(run.color));
-        let fill = crate::turned::paint_attribute("fill", color);
+        let color = shade.map_or_else(|| core_color(run.color), |(color, _)| color);
+        let mut fill = crate::turned::paint_attribute("fill", color);
+        if let Some((color, wider)) = shade.filter(|(_, wider)| *wider > 0.0) {
+            let edge = crate::turned::paint_attribute("stroke", color);
+            let _ = write!(
+                fill,
+                "{edge} stroke-width=\"{:.2}\" stroke-linejoin=\"round\"",
+                wider * 2.0
+            );
+        }
         if !word.is_empty() {
             let _ = write!(
                 out,

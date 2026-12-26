@@ -11,7 +11,7 @@ publish.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde_json = "1"
 rosc = "0.11"
-# MIDI out on every system (MIT).
+# MIDI out and in on every system (MIT).
 midir = "0.11"
 # LG's network control is encrypted; PJLink's password is hashed (all
 # MIT/Apache-2.0).

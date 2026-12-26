@@ -58,7 +58,9 @@ pub struct Document {
     /// Every run of show, as last read from the folder.
     shows: Vec<ShowEntry>,
     recovery_file: Option<PathBuf>,
-    message: Option<String>,
+    message: Option<Said>,
+    /// Takes the message away once it was there long enough to read.
+    _clear: Option<Task<()>>,
     /// No presentation is open: the operator closed it.
     closed: bool,
     /// It holds one thing from the library being edited on its own, not a
@@ -69,6 +71,22 @@ pub struct Document {
     /// The library's templates, as last read from its folder.
     templates: Vec<Template>,
     _autosave: Task<()>,
+}
+
+/// Something told to the operator.
+struct Said {
+    text: String,
+    /// Whether it is already due to go away.
+    timed: bool,
+}
+
+fn said(text: String) -> Option<Said> {
+    (!text.is_empty()).then_some(Said { text, timed: false })
+}
+
+/// How long a message stays: time to notice it, and to read it.
+fn reading_time(text: &str) -> Duration {
+    Duration::from_millis((6000 + 100 * text.chars().count() as u64).min(30_000))
 }
 
 impl Document {
@@ -87,6 +105,7 @@ impl Document {
                 }
             }
         });
+        cx.observe_self(Self::time_message).detach();
         Document {
             live,
             settings,
@@ -100,6 +119,7 @@ impl Document {
             shows: Vec::new(),
             recovery_file: None,
             message: None,
+            _clear: None,
             closed: false,
             bench: None,
             library: library::list(&folders::library()),
@@ -149,7 +169,7 @@ impl Document {
 
     /// Tells the operator something, at the bottom of Present.
     pub fn tell(&mut self, message: String, cx: &mut Context<Self>) {
-        self.message = Some(message);
+        self.message = said(message);
         cx.notify();
     }
 
@@ -186,7 +206,7 @@ impl Document {
         self.path = None;
         self.reset_counts();
         self.closed = true;
-        self.message = Some(format!("Closed {name}"));
+        self.message = said(format!("Closed {name}"));
         cx.notify();
     }
 
@@ -225,7 +245,7 @@ impl Document {
                         self.autosaved = self.edits;
                     }
                     Err(error) => {
-                        self.message = Some(format!("Could not save to the library: {error}"));
+                        self.message = said(format!("Could not save to the library: {error}"));
                     }
                 }
             }
@@ -257,7 +277,7 @@ impl Document {
                 }
             }
             Err(error) => {
-                self.message = Some(format!("Could not save: {error}"));
+                self.message = said(format!("Could not save: {error}"));
                 self.keep_recovery();
             }
         }
@@ -332,7 +352,7 @@ impl Document {
                     )
                 });
             }
-            Err(error) => self.message = Some(format!("Could not rename it: {error}")),
+            Err(error) => self.message = said(format!("Could not rename it: {error}")),
         }
         self.reload_shows(cx);
         cx.notify();
@@ -355,7 +375,7 @@ impl Document {
                 lucerna_storage::save(path, &show)
             });
             if let Err(error) = result {
-                self.message = Some(format!("Could not change it: {error}"));
+                self.message = said(format!("Could not change it: {error}"));
             }
         }
         self.reload_shows(cx);
@@ -381,7 +401,7 @@ impl Document {
         match result {
             Ok(()) => Some(to),
             Err(error) => {
-                self.message = Some(format!("Could not copy it: {error}"));
+                self.message = said(format!("Could not copy it: {error}"));
                 cx.notify();
                 None
             }
@@ -392,15 +412,15 @@ impl Document {
     /// Deleted folder). The open one can't be deleted.
     pub fn delete_show(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.path.as_deref() == Some(path) {
-            self.message = Some("That run of show is open. Open another one first.".into());
+            self.message = said("That run of show is open. Open another one first.".into());
         } else if let Err(error) = shows::discard(path, &folders::deleted()) {
-            self.message = Some(format!("Could not delete it: {error}"));
+            self.message = said(format!("Could not delete it: {error}"));
         } else {
             let gone = path.to_path_buf();
             self.settings.update(cx, |s, cx| {
                 s.update(|s| s.recent.retain(|p| *p != gone), cx)
             });
-            self.message = Some("Deleted. A copy is in Lucerna's Deleted folder.".into());
+            self.message = said("Deleted. A copy is in Lucerna's Deleted folder.".into());
         }
         self.reload_shows(cx);
         cx.notify();
@@ -411,9 +431,28 @@ impl Document {
         &self.settings
     }
 
-    /// The last thing to tell the operator about files.
+    /// Takes the message away.
+    pub fn hush(&mut self, cx: &mut Context<Self>) {
+        self.message = None;
+        cx.notify();
+    }
+
+    /// Lets a new message go by itself after a while.
+    fn time_message(&mut self, cx: &mut Context<Self>) {
+        let Some(said) = self.message.as_mut().filter(|said| !said.timed) else {
+            return;
+        };
+        said.timed = true;
+        let stays = reading_time(&said.text);
+        self._clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(stays).await;
+            let _ = this.update(cx, |this, cx| this.hush(cx));
+        }));
+    }
+
+    /// The last thing to tell the operator, for a while after it was said.
     pub fn message(&self) -> Option<&str> {
-        self.message.as_deref()
+        self.message.as_ref().map(|said| said.text.as_str())
     }
 
     /// Where Save as… starts, and the name it suggests.
@@ -448,7 +487,7 @@ impl Document {
                 self.switch_to(presentation, Some(path.to_path_buf()), cx)?;
                 Ok(missing)
             });
-        self.message = Some(match result {
+        self.message = said(match result {
             Ok(missing) => {
                 self.remember(path, cx);
                 if missing.is_empty() {
@@ -462,8 +501,7 @@ impl Document {
                 }
             }
             Err(error) => format!("Could not open {}: {error}", path.display()),
-        })
-        .filter(|m| !m.is_empty());
+        });
         cx.notify();
     }
 
@@ -499,7 +537,7 @@ impl Document {
                 true
             }
             Err(error) => {
-                self.message = Some(format!("Could not save: {error}"));
+                self.message = said(format!("Could not save: {error}"));
                 false
             }
         };
@@ -520,9 +558,9 @@ impl Document {
                 self.dirty = true;
                 self.recovery_file = Some(file);
                 self.edits = 1;
-                self.message = Some("Restored unsaved changes.".into());
+                self.message = said("Restored unsaved changes.".into());
             }
-            Err(error) => self.message = Some(error),
+            Err(error) => self.message = said(error),
         }
         cx.notify();
     }
@@ -934,7 +972,7 @@ impl Document {
     pub fn remove_item(&mut self, index: usize, cx: &mut Context<Self>) {
         let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
         if live_item == Some(index) {
-            self.message = Some("The live item can't be removed. Move off it first.".into());
+            self.message = said("The live item can't be removed. Move off it first.".into());
             cx.notify();
             return;
         }
@@ -1033,7 +1071,7 @@ impl Document {
             }
             Err(error) => {
                 self.presentation = before;
-                self.message = Some(format!("Could not make that change: {error}"));
+                self.message = said(format!("Could not make that change: {error}"));
             }
         }
         cx.notify();
@@ -1053,7 +1091,7 @@ impl Document {
             }
             Err(error) => {
                 self.presentation = before;
-                self.message = Some(format!("Could not change the slide: {error}"));
+                self.message = said(format!("Could not change the slide: {error}"));
             }
         }
         cx.notify();
@@ -1181,7 +1219,7 @@ impl Document {
     /// and redoes every slide and song of the run of show made from it.
     pub fn save_template(&mut self, template: Template, cx: &mut Context<Self>) {
         if let Err(error) = templates::save(&templates_folder(), &template) {
-            self.message = Some(format!("Could not save the template: {error}"));
+            self.message = said(format!("Could not save the template: {error}"));
             cx.notify();
             return;
         }
@@ -1195,7 +1233,7 @@ impl Document {
             return;
         };
         if self.templates.iter().any(|t| t.name == to) {
-            self.message = Some(format!("There is already a template called {to}"));
+            self.message = said(format!("There is already a template called {to}"));
             cx.notify();
             return;
         }
@@ -1223,7 +1261,7 @@ impl Document {
     /// their look.
     pub fn remove_template(&mut self, name: &str, cx: &mut Context<Self>) {
         if let Err(error) = templates::remove(&templates_folder(), name) {
-            self.message = Some(format!("Could not delete the template: {error}"));
+            self.message = said(format!("Could not delete the template: {error}"));
         }
         self.templates = templates::list(&templates_folder());
         cx.notify();
@@ -1273,7 +1311,7 @@ impl Document {
         let mut item = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = Some(format!("Could not open that presentation: {error}"));
+                self.message = said(format!("Could not open that presentation: {error}"));
                 cx.notify();
                 return None;
             }
@@ -1290,7 +1328,7 @@ impl Document {
             Some(at)
         });
         if added.is_some() {
-            self.message = Some(format!("Added {name}"));
+            self.message = said(format!("Added {name}"));
         }
         added
     }
@@ -1345,7 +1383,7 @@ impl Document {
                 }
             }
             Err(error) => {
-                self.message = Some(format!("Could not save to the library: {error}"));
+                self.message = said(format!("Could not save to the library: {error}"));
             }
         }
         self.library = library::list(&folder);
@@ -1373,7 +1411,7 @@ impl Document {
     /// Deletes a presentation from the library; its file goes to Lucerna's
     /// Deleted folder.
     pub fn delete_from_library(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.message = Some(match shows::discard(path, &folders::deleted()) {
+        self.message = said(match shows::discard(path, &folders::deleted()) {
             Ok(()) => "Deleted. A copy is in Lucerna\u{2019}s Deleted folder.".into(),
             Err(error) => format!("Could not delete it: {error}"),
         });
@@ -1455,7 +1493,7 @@ impl Document {
         let mut stored = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = Some(format!("Could not open that presentation: {error}"));
+                self.message = said(format!("Could not open that presentation: {error}"));
                 cx.notify();
                 return;
             }
@@ -1466,7 +1504,7 @@ impl Document {
         stored.tags = tags.clone();
         let folder = folders::library();
         if let Err(error) = library::save(&folder, &stored) {
-            self.message = Some(format!("Could not save to the library: {error}"));
+            self.message = said(format!("Could not save to the library: {error}"));
         }
         self.library = library::list(&folder);
         let id = stored.library_id.clone();
@@ -1495,7 +1533,7 @@ impl Document {
         let mut stored = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = Some(format!("Could not open that presentation: {error}"));
+                self.message = said(format!("Could not open that presentation: {error}"));
                 cx.notify();
                 return;
             }
@@ -1506,7 +1544,7 @@ impl Document {
         let old = std::mem::replace(&mut stored.name, name.to_string());
         let folder = folders::library();
         if let Err(error) = library::save(&folder, &stored) {
-            self.message = Some(format!("Could not save to the library: {error}"));
+            self.message = said(format!("Could not save to the library: {error}"));
         }
         self.library = library::list(&folder);
         // A row with a name of its own keeps it.

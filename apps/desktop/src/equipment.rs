@@ -180,8 +180,9 @@ impl Equipment {
         let name = name.to_string();
         self.asked.remove(&(id, name.clone()));
         let asked = name.clone();
+        let line = host(&to).to_string();
         self.on_line(
-            &host(&to).to_string(),
+            &line,
             move || lucerna_control::companion_variable(&to, &asked),
             cx,
             move |this, value| {

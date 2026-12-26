@@ -79,6 +79,7 @@ pub struct OperatorWindow {
     pub(crate) equipment: Entity<crate::equipment::Equipment>,
     /// The sequences.
     pub(crate) sequences: Entity<crate::sequences::Sequences>,
+    pub(crate) midi: crate::midi_part::Midi,
     /// The music layer.
     pub(crate) music: Entity<crate::music::Music>,
     /// What was shown when.
@@ -256,7 +257,10 @@ impl OperatorWindow {
             cx.observe(&outputs, |_, _, cx| cx.notify()),
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&document, |_, _, cx| cx.notify()),
-            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |this, _, cx| {
+                this.follow_midi(cx);
+                cx.notify()
+            }),
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
@@ -321,12 +325,17 @@ impl OperatorWindow {
                 }
             }
         });
+        let me = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = me.update(cx, |this, cx| this.follow_midi(cx));
+        });
         Self {
             live,
             outputs,
             remote,
             timers,
             sequences,
+            midi: Default::default(),
             equipment,
             music,
             usage,

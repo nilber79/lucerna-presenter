@@ -90,6 +90,8 @@ pub struct Settings {
     pub playlists: Vec<PlaylistSetting>,
     /// Keys the operator changed. What isn't here has its usual keys.
     pub shortcuts: Vec<ShortcutSetting>,
+    /// MIDI devices Lucerna doesn't listen to, by name.
+    pub midi_off: Vec<String>,
     /// Messages the operator can show over the slides.
     pub messages: Vec<MessageSetting>,
     /// Designs shown over the slides or the stage; each is a file in the
@@ -129,6 +131,10 @@ pub struct ShortcutSetting {
     pub what: String,
     /// The keys, such as "ctrl-shift-g". Empty for none.
     pub keys: Vec<String>,
+    /// MIDI presses that do it too, such as "note/1/60": the kind, the
+    /// channel and the number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub midi: Vec<String>,
 }
 
 /// One sequence: steps run with one click.
@@ -694,6 +700,7 @@ impl Default for Settings {
             messages: Vec::new(),
             overlays: Vec::new(),
             shortcuts: Vec::new(),
+            midi_off: Vec::new(),
             displays: Vec::new(),
             looks: Vec::new(),
             present_left_width: 260.0,

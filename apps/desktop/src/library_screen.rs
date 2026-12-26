@@ -335,6 +335,7 @@ impl OperatorWindow {
         }
         self.ui.keys_note = None;
         self.stop_listening(cx);
+        self.follow_midi(cx);
         self.show_search.update(cx, |e, cx| e.set_text("", cx));
         self.document.update(cx, |d, cx| {
             d.reload_shows(cx);

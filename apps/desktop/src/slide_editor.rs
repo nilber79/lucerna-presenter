@@ -251,7 +251,7 @@ struct Drag {
 }
 
 /// `(x, y)` turned clockwise about the origin.
-fn turned_by((x, y): (f32, f32), degrees: f32) -> (f32, f32) {
+pub(crate) fn turned_by((x, y): (f32, f32), degrees: f32) -> (f32, f32) {
     let (sin, cos) = degrees.to_radians().sin_cos();
     (x * cos - y * sin, x * sin + y * cos)
 }
@@ -302,6 +302,12 @@ pub(crate) struct Design {
 /// What a typed color code changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HexTarget {
+    /// Behind a text box's words.
+    BoxFill,
+    /// The line around a text box.
+    BoxBorder,
+    /// The line around its letters.
+    Outline,
     Words,
     ShapeInside,
     ShapeEdge,
@@ -1047,20 +1053,6 @@ impl OperatorWindow {
         design.also.clear();
         design.chosen = None;
         design.editing_words = Some(index);
-        // A turned box is upright while its words are typed, so the click
-        // goes where those words will be.
-        let canvas = *design.canvas.borrow();
-        let b = element.bounds;
-        let middle = canvas.origin
-            + gpui::point(
-                canvas.size.width * (b.x + b.width / 2.0),
-                canvas.size.height * (b.y + b.height / 2.0),
-            );
-        let click = click.map(|at| {
-            let from = at - middle;
-            let (x, y) = turned_by((f32::from(from.x), f32::from(from.y)), -element.turn);
-            middle + gpui::point(px(x), px(y))
-        });
         self.design_words.update(cx, |e, cx| {
             e.set_text(&words, cx);
             e.begin_at(click, cx);
@@ -1212,6 +1204,16 @@ impl OperatorWindow {
                     self.format_words(cx, |s| s.color = c, |f, _| f.color = Some(c));
                 }
             }
+            HexTarget::BoxFill => self.edit_text(cx, |t| {
+                // Picking another color keeps how much shows through.
+                let seen = t.style.fill.map_or(255, |c| c.a);
+                t.style.fill = color.map(|c| Color {
+                    a: if c.a == 255 { seen } else { c.a },
+                    ..c
+                });
+            }),
+            HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
+            HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),
             HexTarget::ShapeInside => self.edit_shape(cx, |s| s.fill = color),
             HexTarget::ShapeEdge => self.edit_shape(cx, |s| s.border = color),
             HexTarget::Slide => {
@@ -1338,19 +1340,6 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let design = self.design.as_ref().expect("open");
-        // The words being typed are upright, and turn back after.
-        let upright;
-        let s = match design.editing_words.and_then(|i| s.elements.get(i)) {
-            Some(e) if e.turn != 0.0 => {
-                let mut slide = s.clone();
-                if let Some(i) = design.editing_words {
-                    slide.elements[i].turn = 0.0;
-                }
-                upright = slide;
-                &upright
-            }
-            _ => s,
-        };
         let width = f32::from(canvas.width);
         let height = f32::from(canvas.height);
         let backdrop = self.slide_backdrop(s, cx);
@@ -1505,29 +1494,38 @@ impl OperatorWindow {
             ));
             if editing {
                 if let Some(text) = element.text_box().cloned() {
-                    self.design_words
-                        .update(cx, |e, _| e.set_on_slide(text, height));
+                    self.design_words.update(cx, |e, _| {
+                        e.set_on_slide(text, height, (element.turn, gpui::size(px(w), px(h))))
+                    });
                 }
-                overlay = overlay.child(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(w))
-                        .h(px(h))
-                        .child(self.design_words.clone()),
+                let around = reach(element);
+                let (ax, ay, aw, ah) = (
+                    around.x * width,
+                    around.y * height,
+                    around.width * width,
+                    around.height * height,
                 );
                 // The box's edges still move it while its words are typed.
                 const EDGE: f32 = 6.0;
-                for (n, (ex, ey, ew, eh)) in [
-                    (x - EDGE, y - EDGE, w + EDGE * 2.0, EDGE),
-                    (x - EDGE, y + h, w + EDGE * 2.0, EDGE),
-                    (x - EDGE, y, EDGE, h),
-                    (x + w, y, EDGE, h),
-                ]
-                .into_iter()
-                .enumerate()
-                {
+                let edges = if element.turn == 0.0 {
+                    vec![
+                        (x - EDGE, y - EDGE, w + EDGE * 2.0, EDGE),
+                        (x - EDGE, y + h, w + EDGE * 2.0, EDGE),
+                        (x - EDGE, y, EDGE, h),
+                        (x + w, y, EDGE, h),
+                    ]
+                } else {
+                    vec![(ax - EDGE, ay - EDGE, aw + EDGE * 2.0, ah + EDGE * 2.0)]
+                };
+                let (ex, ey) = (EDGE / width, EDGE / height);
+                let outer = Rect {
+                    x: b.x - ex,
+                    y: b.y - ey,
+                    width: b.width + ex * 2.0,
+                    height: b.height + ey * 2.0,
+                };
+                let turn = element.turn;
+                for (n, (ex, ey, ew, eh)) in edges.into_iter().enumerate() {
                     overlay = overlay.child(
                         div()
                             .id(ElementId::Name(format!("design-edge-{n}").into()))
@@ -1540,6 +1538,9 @@ impl OperatorWindow {
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                    if !this.is_on(outer, turn, e.position) {
+                                        return;
+                                    }
                                     cx.stop_propagation();
                                     window.focus(&this.focus, cx);
                                     this.start_drag(index, Handle::Move, e, cx);
@@ -1552,6 +1553,16 @@ impl OperatorWindow {
                             ),
                     );
                 }
+                // Last, so that clicks on the words reach them first.
+                overlay = overlay.child(
+                    div()
+                        .absolute()
+                        .left(px(ax))
+                        .top(px(ay))
+                        .w(px(aw))
+                        .h(px(ah))
+                        .child(self.design_words.clone()),
+                );
             }
             if !element.locked && design.also.iter().all(|i| *i == index) {
                 const KNOB: f32 = 9.0;

@@ -600,7 +600,7 @@ impl OperatorWindow {
         step: &Step,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut controls = div().flex().flex_none().items_center().gap_2();
+        let mut controls = div().flex().flex_wrap().max_w_full().items_center().gap_2();
         if let Some(choices) = self.step_choices(home, index, step, cx) {
             let shown = match step {
                 Step::SetFader(strip, _) | Step::Mute(strip, _) => strip_name(strip).to_string(),

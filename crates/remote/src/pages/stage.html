@@ -100,6 +100,13 @@ function place(layout) {
       color: b.late ? "#e85a5a" : b.color, fontWeight: b.bold ? 700 : 400, fontStyle: b.italic ? "italic" : "",
       textAlign: b.align, justifyContent: side[b.align], alignItems: b.valign, transform: b.turn ? `rotate(${b.turn}deg)` : "", fontVariantNumeric: "tabular-nums",
     });
+    if (b.text && b.fill) el.style.background = b.fill;
+    if (b.text && b.border) el.style.border = `${b.border_width * 100}vh solid ${b.border}`;
+    if (b.text) el.style.borderRadius = b.corner_radius * 100 + "vh";
+    if (b.outline) {
+      el.style.webkitTextStroke = `${b.outline_width * 2}em ${b.outline}`;
+      el.style.paintOrder = "stroke fill";
+    }
     root.appendChild(el);
     fit(el, b.size * window.innerHeight / Math.min(window.innerHeight, window.innerWidth));
   }

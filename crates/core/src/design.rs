@@ -130,6 +130,35 @@ pub struct TextStyle {
     pub shrink_to_fit: bool,
     /// Words that move on their own.
     pub scroll: Option<Scroll>,
+    /// A line around every letter.
+    pub outline: Option<Color>,
+    /// How thick that line is, as a share of the words' size.
+    pub outline_width: f32,
+    /// What is behind the words.
+    pub fill: Option<Color>,
+    /// The line around the box.
+    pub border: Option<Color>,
+    /// How thick that line is, as a share of the slide's height.
+    pub border_width: f32,
+    /// How round the box's corners are, as a share of the slide's height.
+    pub corner_radius: f32,
+    /// Room between the box's edges and its words, as a share of the
+    /// slide's height.
+    pub padding: f32,
+}
+
+impl TextStyle {
+    /// The box behind the words as a shape, if it has any.
+    pub fn panel(&self) -> Option<Shape> {
+        (self.fill.is_some() || self.border.is_some()).then_some(Shape {
+            kind: ShapeKind::RoundedRectangle,
+            fill: self.fill,
+            border: self.border,
+            border_width: self.border_width,
+            corner_radius: self.corner_radius,
+            opacity: 1.0,
+        })
+    }
 }
 
 /// Words that run through their box over and over.
@@ -157,6 +186,13 @@ impl Default for TextStyle {
             shadow: false,
             shrink_to_fit: true,
             scroll: None,
+            outline: None,
+            outline_width: 0.05,
+            fill: None,
+            border: None,
+            border_width: 0.004,
+            corner_radius: 0.0,
+            padding: 0.02,
         }
     }
 }

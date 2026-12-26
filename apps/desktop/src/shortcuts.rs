@@ -12,6 +12,7 @@ use crate::{
     ClearSlide, CloseFile, GoLive, NewFile, Next, OpenFile, Previous, SaveFile, SaveFileAs,
     ToggleBlank, ToggleMeasurements,
     library_screen::page,
+    midi_part::{self, by_number},
     operator::OperatorWindow,
     slide_editor, text_edit, theme,
     ui::{heading, icon_button, push_button},
@@ -111,12 +112,31 @@ fn keys_of(what: &str, settings: &Settings) -> Vec<String> {
     if let Some(own) = settings.shortcuts.iter().find(|s| s.what == what) {
         return own.keys.clone();
     }
+    usual(what)
+}
+
+/// The keys `what` has until the operator picks others.
+fn usual(what: &str) -> Vec<String> {
     COMMANDS
         .iter()
         .find(|c| c.id == what)
         .map(|c| c.usual.iter().map(|k| k.to_string()).collect())
         .unwrap_or_default()
 }
+
+/// The MIDI presses that do `what`.
+fn midi_of(what: &str, settings: &Settings) -> Vec<String> {
+    settings
+        .shortcuts
+        .iter()
+        .find(|s| s.what == what)
+        .map(|s| s.midi.clone())
+        .unwrap_or_default()
+}
+
+const BY_NUMBER_TIP: &str = "For a sequencer or another program that sends MIDI. A note or \
+     control carries the number in its value (velocity): 3 shows the third one. With a program \
+     change, the program is the number. Slides are counted in the item that is live.";
 
 /// The first keys that do `what`, as people write them.
 pub(crate) fn keys_shown(what: &str, settings: &Settings) -> Option<String> {
@@ -167,18 +187,9 @@ pub fn bind_all(settings: &Settings, cx: &mut App) {
         }
     };
     for command in &COMMANDS {
-        let action: &dyn Action = match command.id {
-            "next" => &Next,
-            "previous" => &Previous,
-            "go" => &GoLive,
-            "clear_slide" => &ClearSlide,
-            "clear_background" => &ClearBackground,
-            "clear_all" => &ClearEverything,
-            "black" => &ToggleBlank,
-            "scripture" => &FindPassage,
-            _ => &QuickSearch,
-        };
-        add(keys_of(command.id, settings), action, cx);
+        if let Some(action) = action_for(command.id) {
+            add(keys_of(command.id, settings), action.as_ref(), cx);
+        }
     }
     for own in &settings.shortcuts {
         if let Some(id) = action_id(&own.what) {
@@ -200,6 +211,24 @@ pub fn bind_all(settings: &Settings, cx: &mut App) {
     text_edit::bind_keys(cx);
     slide_editor::bind_keys(cx);
     cx.bind_keys(typed);
+}
+
+/// What the window is told when `what` is asked for.
+pub(crate) fn action_for(what: &str) -> Option<Box<dyn Action>> {
+    Some(match what {
+        "next" => Box::new(Next),
+        "previous" => Box::new(Previous),
+        "go" => Box::new(GoLive),
+        "clear_slide" => Box::new(ClearSlide),
+        "clear_background" => Box::new(ClearBackground),
+        "clear_all" => Box::new(ClearEverything),
+        "black" => Box::new(ToggleBlank),
+        "scripture" => Box::new(FindPassage),
+        "search" => Box::new(QuickSearch),
+        _ => Box::new(RunShortcut {
+            id: action_id(what)?,
+        }),
+    })
 }
 
 fn action_id(what: &str) -> Option<u32> {
@@ -283,6 +312,7 @@ impl OperatorWindow {
         cx.clear_key_bindings();
         self.ui.keys_for = Some(what);
         self.ui.keys_note = None;
+        self.follow_midi(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -292,6 +322,7 @@ impl OperatorWindow {
         if self.ui.keys_for.take().is_some() {
             let settings = self.settings.read(cx).get().clone();
             bind_all(&settings, cx);
+            self.follow_midi(cx);
             cx.notify();
         }
     }
@@ -304,6 +335,11 @@ impl OperatorWindow {
         let keys = written(key);
         if keys == "escape" {
             self.stop_listening(cx);
+            return true;
+        }
+        if by_number(&what) {
+            self.ui.keys_note = Some("This needs MIDI: a key has no number to send.".into());
+            cx.notify();
             return true;
         }
         let taken = FILE_KEYS.contains(&keys.as_str())
@@ -339,15 +375,64 @@ impl OperatorWindow {
         true
     }
 
+    /// Gives the MIDI press to what is waiting for keys.
+    pub(crate) fn take_midi(&mut self, press: &str, cx: &mut Context<Self>) {
+        let Some(what) = self.ui.keys_for.clone() else {
+            return;
+        };
+        let mut before = None;
+        for (other, label) in self.shortcut_list(cx) {
+            let mut has = midi_of(&other, self.settings.read(cx).get());
+            if other != what && has.iter().any(|m| m == press) {
+                has.retain(|m| m != press);
+                before = Some(label);
+                self.set_midi(&other, has, cx);
+            }
+        }
+        let mut has = midi_of(&what, self.settings.read(cx).get());
+        if !has.iter().any(|m| m == press) {
+            has.push(press.to_string());
+        }
+        self.set_midi(&what, has, cx);
+        self.stop_listening(cx);
+        let any = by_number(&what);
+        self.ui.keys_note = before.map(|label| {
+            format!(
+                "{} did \u{201c}{label}\u{201d} before.",
+                midi_part::shown(press, any)
+            )
+        });
+    }
+
+    fn set_midi(&mut self, what: &str, midi: Vec<String>, cx: &mut Context<Self>) {
+        let keys = keys_of(what, self.settings.read(cx).get());
+        self.set_shortcut(what, keys, midi, cx);
+    }
+
     fn set_keys(&mut self, what: &str, keys: Vec<String>, cx: &mut Context<Self>) {
+        let midi = midi_of(what, self.settings.read(cx).get());
+        self.set_shortcut(what, keys, midi, cx);
+    }
+
+    fn set_shortcut(
+        &mut self,
+        what: &str,
+        keys: Vec<String>,
+        midi: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.update(cx, |s, cx| {
             s.update(
-                |s| match s.shortcuts.iter_mut().find(|s| s.what == what) {
-                    Some(own) => own.keys = keys,
-                    None => s.shortcuts.push(ShortcutSetting {
-                        what: what.to_string(),
-                        keys,
-                    }),
+                |s| {
+                    s.shortcuts.retain(|s| s.what != what);
+                    // What is as usual isn't kept, so it follows new versions.
+                    if keys != usual(what) || !midi.is_empty() {
+                        s.shortcuts.push(ShortcutSetting {
+                            what: what.to_string(),
+                            keys,
+                            midi,
+                        });
+                    }
                 },
                 cx,
             )
@@ -360,7 +445,9 @@ impl OperatorWindow {
     fn shortcut_list(&self, cx: &Context<Self>) -> Vec<(String, String)> {
         COMMANDS
             .iter()
-            .map(|c| (c.id.to_string(), c.label.to_string()))
+            .map(|c| (c.id, c.label))
+            .chain(midi_part::BY_NUMBER)
+            .map(|(id, label)| (id.to_string(), label.to_string()))
             .chain(
                 self.sequences
                     .read(cx)
@@ -384,9 +471,12 @@ impl OperatorWindow {
             }
             let waiting = self.ui.keys_for.as_ref() == Some(&what);
             let keys = keys_of(&what, &settings);
-            let changed = settings.shortcuts.iter().any(|s| s.what == what) && !in_actions;
+            let midi = midi_of(&what, &settings);
+            let numbered = by_number(&what);
+            let changed = keys != usual(&what) && !in_actions;
             let mut caps = div().flex().flex_wrap().items_center().gap_2();
-            for key in &keys {
+            let all = (keys.iter().map(|k| (k, false))).chain(midi.iter().map(|m| (m, true)));
+            for (key, from_midi) in all {
                 let (what, gone) = (what.clone(), key.clone());
                 caps = caps.child(
                     div()
@@ -401,14 +491,25 @@ impl OperatorWindow {
                         .cursor_pointer()
                         .hover(|s| s.border_color(theme::alert()))
                         .tooltip(|_, cx| {
-                            crate::present::tooltip_view("Click to take this key off".into(), cx)
+                            crate::present::tooltip_view("Click to take this off".into(), cx)
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let mut keys = keys_of(&what, this.settings.read(cx).get());
-                            keys.retain(|k| *k != gone);
-                            this.set_keys(&what, keys, cx);
+                            let settings = this.settings.read(cx).get();
+                            if from_midi {
+                                let mut midi = midi_of(&what, settings);
+                                midi.retain(|m| *m != gone);
+                                this.set_midi(&what, midi, cx);
+                            } else {
+                                let mut keys = keys_of(&what, settings);
+                                keys.retain(|k| *k != gone);
+                                this.set_keys(&what, keys, cx);
+                            }
                         }))
-                        .child(shown(key)),
+                        .child(if from_midi {
+                            midi_part::shown(key, numbered)
+                        } else {
+                            shown(key)
+                        }),
                 );
             }
             let add = what.clone();
@@ -420,16 +521,30 @@ impl OperatorWindow {
                     .border_1()
                     .border_color(theme::preview_blue())
                     .text_size(px(13.0))
-                    .child("Press the keys\u{2026} (Esc to stop)")
+                    .child(if numbered {
+                        "Press something on the MIDI device\u{2026} (Esc to stop)"
+                    } else {
+                        "Press the keys, or a MIDI button\u{2026} (Esc to stop)"
+                    })
                     .into_any_element()
             } else {
-                icon_button(format!("keys-{what}"), "plus", "Add a key", false, true)
-                    .size(px(28.0))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.listen_for_keys(add.clone(), window, cx);
-                    }))
-                    .into_any_element()
+                icon_button(
+                    format!("keys-{what}"),
+                    "plus",
+                    if numbered {
+                        "Add a MIDI message"
+                    } else {
+                        "Add a key or MIDI button"
+                    },
+                    false,
+                    true,
+                )
+                .size(px(28.0))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.listen_for_keys(add.clone(), window, cx);
+                }))
+                .into_any_element()
             });
             let back = what.clone();
             list = list.child(
@@ -441,17 +556,24 @@ impl OperatorWindow {
                     .py_1()
                     .border_b_1()
                     .border_color(theme::line())
-                    .child(div().w(px(330.0)).flex_none().child(label))
+                    .child(
+                        div()
+                            .w(px(330.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(label)
+                            .children(
+                                numbered.then(|| crate::present::info("By number", BY_NUMBER_TIP)),
+                            ),
+                    )
                     .child(caps.flex_1())
                     .children(changed.then(|| {
                         push_button(format!("keys-back-{what}"), None, "Usual keys", false)
                             .h(px(28.0))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.settings.update(cx, |s, cx| {
-                                    s.update(|s| s.shortcuts.retain(|s| s.what != back), cx)
-                                });
-                                let settings = this.settings.read(cx).get().clone();
-                                bind_all(&settings, cx);
+                                this.set_keys(&back, usual(&back), cx);
                             }))
                     })),
             );
@@ -468,8 +590,10 @@ impl OperatorWindow {
                 "Shortcuts",
                 "Keys for running the show. They work in every window, but not while you type \
                  in a text box, unless they use Ctrl, Alt or Cmd. Actions you make in the Library \
-                 can have keys too.",
+                 can have keys too. Keys, pads and buttons of a MIDI device work the same way: \
+                 click +, then press the button on the device.",
             ))
+            .child(self.midi_devices(cx))
             .children(
                 self.ui
                     .keys_note
@@ -498,7 +622,7 @@ mod tests {
         assert_eq!(keys_of("black", &settings), ["b"]);
         settings.shortcuts.push(ShortcutSetting {
             what: "black".into(),
-            keys: vec![],
+            ..Default::default()
         });
         assert!(keys_of("black", &settings).is_empty());
     }

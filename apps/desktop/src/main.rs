@@ -35,6 +35,7 @@ mod looks_page;
 mod media;
 mod media_library;
 mod messages;
+mod midi_part;
 mod monitors;
 mod music;
 mod operator;

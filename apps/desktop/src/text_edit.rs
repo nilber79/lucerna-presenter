@@ -153,6 +153,8 @@ pub struct TextEditor {
     /// slide's height: the slide draws the words, this only the cursor and
     /// the selection.
     on_slide: Option<(TextBox, f32)>,
+    /// How far that box is turned, in degrees, and its size.
+    turned: (f32, gpui::Size<Pixels>),
     /// Where the slide drew the words.
     rows: Vec<CaretRow>,
     /// A click that started the typing, to put the cursor there.
@@ -198,6 +200,7 @@ impl TextEditor {
             goal_x: None,
             drawn: None,
             on_slide: None,
+            turned: (0.0, gpui::Size::default()),
             rows: Vec::new(),
             first_click: None,
             return_focus: None,
@@ -262,9 +265,11 @@ impl TextEditor {
     }
 
     /// Types on a slide: `text` is the box as the slide shows it, on a slide
-    /// `slide_h` pixels tall.
-    pub fn set_on_slide(&mut self, text: TextBox, slide_h: f32) {
+    /// `slide_h` pixels tall. `turned` is how far the box is turned and how
+    /// large it is; the space given to this editor is then what it covers.
+    pub fn set_on_slide(&mut self, text: TextBox, slide_h: f32, turned: (f32, gpui::Size<Pixels>)) {
         self.on_slide = Some((text, slide_h));
+        self.turned = turned;
     }
 
     /// Puts the cursor where the click that started the typing was, or
@@ -519,6 +524,14 @@ impl TextEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Beside a turned box is what lies under it.
+        if self.turned.0 != 0.0
+            && let Some(drawn) = &self.drawn
+            && !drawn.bounds.contains(&self.upright(event.position))
+        {
+            window.prevent_default();
+            return;
+        }
         // Keeps the screen behind from taking the keyboard back.
         cx.stop_propagation();
         window.focus(&self.focus_handle, cx);
@@ -601,12 +614,22 @@ impl TextEditor {
             .map_or(self.content.len(), |s| s.0)
     }
 
+    /// Where a place in the window would be if the box weren't turned.
+    fn upright(&self, position: Point<Pixels>) -> Point<Pixels> {
+        match &self.drawn {
+            Some(drawn) if self.turned.0 != 0.0 => {
+                turned_about(drawn.bounds.center(), position, -self.turned.0)
+            }
+            _ => position,
+        }
+    }
+
     /// The offset nearest a point in window coordinates.
     fn offset_for_point(&self, position: Point<Pixels>) -> usize {
         let Some(drawn) = self.drawn.as_ref() else {
             return self.content.len();
         };
-        let local = position - drawn.bounds.origin;
+        let local = self.upright(position) - drawn.bounds.origin;
         if local.y < px(0.) && self.on_slide.is_none() {
             return 0;
         }
@@ -895,6 +918,35 @@ impl TextEditor {
     }
 }
 
+/// `at` turned about `middle`.
+fn turned_about(middle: Point<Pixels>, at: Point<Pixels>, degrees: f32) -> Point<Pixels> {
+    let from = at - middle;
+    let (x, y) = crate::slide_editor::turned_by((f32::from(from.x), f32::from(from.y)), degrees);
+    middle + point(px(x), px(y))
+}
+
+/// Fills `part` of a box that is turned about its `middle`.
+fn paint_turned(
+    part: Bounds<Pixels>,
+    middle: Point<Pixels>,
+    degrees: f32,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
+    let corners = [
+        part.origin,
+        part.top_right(),
+        part.bottom_right(),
+        part.bottom_left(),
+    ]
+    .map(|corner| turned_about(middle, corner, degrees));
+    let mut path = gpui::PathBuilder::fill();
+    path.add_polygon(&corners, true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
 /// Draws a text box's text, selection and cursor.
 struct TextElement {
     editor: Entity<TextEditor>,
@@ -1014,6 +1066,12 @@ impl Element for TextElement {
     ) -> Prepaint {
         let line_height = window.line_height();
         if let Some((text, slide_h)) = self.editor.read(cx).on_slide.clone() {
+            let (turn, own) = self.editor.read(cx).turned;
+            let bounds = if turn == 0.0 {
+                bounds
+            } else {
+                Bounds::centered_at(bounds.center(), own)
+            };
             let rows = crate::slide::caret_rows(&text, bounds.size, slide_h, window);
             return self.editor.update(cx, |editor, _| {
                 editor.rows = rows;
@@ -1132,6 +1190,20 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.editor.clone()),
             cx,
         );
+        let turn = self.editor.read(cx).turned.0;
+        if turn != 0.0 {
+            let middle = bounds.center();
+            let shade = theme::preview_blue().opacity(0.35);
+            for selection in prepaint.selection.drain(..) {
+                paint_turned(selection, middle, turn, shade, window);
+            }
+            if focus_handle.is_focused(window)
+                && let Some(cursor) = prepaint.cursor.take()
+            {
+                paint_turned(cursor, middle, turn, theme::warm_gold(), window);
+            }
+            return;
+        }
         for selection in prepaint.selection.drain(..) {
             window.paint_quad(fill(selection, theme::preview_blue().opacity(0.35)));
         }

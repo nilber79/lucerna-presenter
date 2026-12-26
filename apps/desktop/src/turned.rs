@@ -310,7 +310,7 @@ pub fn escaped(text: &str) -> String {
 }
 
 /// A shape as [`crate::slide::draw`] shows it upright.
-fn shape_svg(shape: &Shape, w: f32, h: f32, slide_h: f32) -> String {
+pub fn shape_svg(shape: &Shape, w: f32, h: f32, slide_h: f32) -> String {
     let edge = (shape.border_width * slide_h).max(1.0);
     let mut out = format!("<g opacity=\"{}\">", shape.opacity.clamp(0.0, 1.0));
     match shape.kind {
