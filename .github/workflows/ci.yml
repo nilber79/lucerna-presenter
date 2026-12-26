@@ -2,11 +2,6 @@ name: CI
 
 # Runs only for a version tag such as v0.2.0, or by hand from the Actions page
 # (Run workflow). Everyday changes are tested before they are pushed.
-#
-# A test version is for trying out on Windows, so only Windows decides whether
-# it comes out: the app is built and the tests run there. The format, lint and
-# Linux checks are done before it's started (scripts/before-build.sh), and
-# again here for a finished version.
 on:
   push:
     tags: ["v*"]
@@ -34,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.publish_test && '["windows-latest"]' || '["windows-latest", "ubuntu-latest"]') }}
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries for GPUI, GStreamer and Chromium
@@ -67,10 +62,8 @@ jobs:
       - name: Copy Chromium's files again
         run: cargo clean -p cef-dll-sys
       - name: Format
-        if: ${{ !inputs.publish_test }}
         run: cargo fmt --all --check
       - name: Lint
-        if: ${{ !inputs.publish_test }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test (Linux, with a virtual display for Chromium)
         if: runner.os == 'Linux'
@@ -104,10 +97,8 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-  # The clips are for the package a finished version keeps, not the installer.
   clips:
     name: Test clips
-    if: ${{ !inputs.publish_test }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,8 +118,6 @@ jobs:
     name: Windows app
     runs-on: windows-latest
     needs: clips
-    # Also when the clips were left out, which would otherwise skip this.
-    if: ${{ !failure() && !cancelled() }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -152,14 +141,12 @@ jobs:
       - name: Build
         run: cargo build --release -p lucerna-desktop
       - uses: actions/download-artifact@v4
-        if: ${{ !inputs.publish_test }}
         with:
           name: test-clips
           path: package/clips
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item target/release/lucerna.exe package/
           # GStreamer: its libraries beside the app, its plugins and plugin
           # scanner in package/gstreamer (the app points GStreamer there).
@@ -244,7 +231,7 @@ jobs:
   # too, for those who turned on "Test versions" in Lucerna.
   release:
     name: Release
-    if: ${{ !failure() && !cancelled() && (github.ref_type == 'tag' || inputs.publish_test) }}
+    if: github.ref_type == 'tag' || inputs.publish_test
     runs-on: ubuntu-latest
     needs: [check, windows-app]
     permissions:
