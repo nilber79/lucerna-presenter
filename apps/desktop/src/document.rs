@@ -167,6 +167,18 @@ impl Document {
         self.bench.as_ref()
     }
 
+    /// Follows a new name of the template, layout or overlay on the bench,
+    /// so that it is saved there from now on.
+    pub fn bench_renamed(&mut self, to: &str, cx: &mut Context<Self>) {
+        if let Some(Bench::Template(name) | Bench::Layout(name) | Bench::Overlay(name)) =
+            &mut self.bench
+        {
+            *name = to.to_string();
+        }
+        self.templates = templates::list(&templates_folder());
+        cx.notify();
+    }
+
     /// Tells the operator something, at the bottom of Present.
     pub fn tell(&mut self, message: String, cx: &mut Context<Self>) {
         self.message = said(message);
@@ -1262,14 +1274,13 @@ impl Document {
         let Some(mut template) = self.templates.iter().find(|t| t.name == from).cloned() else {
             return;
         };
-        if self.templates.iter().any(|t| t.name == to) {
-            self.message = said(format!("There is already a template called {to}"));
+        template.name = to.to_string();
+        if let Err(error) = templates::rename(&templates_folder(), from, &template) {
+            self.message = said(format!("Could not rename the template: {error}"));
             cx.notify();
             return;
         }
-        template.name = to.to_string();
-        self.save_template(template.clone(), cx);
-        self.remove_template(from, cx);
+        self.templates = templates::list(&templates_folder());
         self.edit(cx, |p| {
             for item in &mut p.items {
                 if let Some(song) = item.song.as_mut()

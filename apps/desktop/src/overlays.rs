@@ -104,10 +104,24 @@ fn add_setting(settings: &Entity<AppSettings>, name: String, cx: &mut App) -> u3
 
 /// `name`, or with a number after it if an overlay has it already.
 pub fn free_name(settings: &Entity<AppSettings>, name: &str, cx: &App) -> String {
-    let taken = &settings.read(cx).get().overlays;
+    free_name_for("", settings, name, cx)
+}
+
+/// The same for the overlay that is called `own` now, which may keep its
+/// name but for the capitals.
+pub fn free_name_for(own: &str, settings: &Entity<AppSettings>, name: &str, cx: &App) -> String {
+    let all = &settings.read(cx).get().overlays;
+    let others = all.iter().map(|o| &o.name).filter(|n| *n != own);
     crate::design_pages::free(name, |n| {
-        taken.iter().any(|o| o.name.eq_ignore_ascii_case(n))
+        others.clone().any(|other| other.eq_ignore_ascii_case(n))
     })
+}
+
+/// Gives a design another name.
+pub fn rename(from: &str, design: &Template, cx: &mut App) -> Result<(), StorageError> {
+    templates::rename(&folder(), from, design)?;
+    read(cx);
+    Ok(())
 }
 
 /// What a new overlay can start as.

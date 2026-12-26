@@ -85,6 +85,23 @@ pub fn list(folder: &Path) -> Vec<Template> {
     out
 }
 
+/// Saves `template` under its new name and takes away the file of the name
+/// it had, `from`. Names that differ only in capitals, or in characters a
+/// file can't have, share one file on some systems, which must stay.
+pub fn rename(folder: &Path, from: &str, template: &Template) -> Result<PathBuf, StorageError> {
+    let (old, new) = (file_for(folder, from), file_for(folder, &template.name));
+    let same = |p: &Path| p.to_string_lossy().to_lowercase();
+    if same(&old) == same(&new) {
+        if old != new && old.exists() {
+            std::fs::rename(&old, &new).map_err(|e| StorageError::io(e, &old))?;
+        }
+        return save(folder, template);
+    }
+    let saved = save(folder, template)?;
+    remove(folder, from)?;
+    Ok(saved)
+}
+
 /// Deletes the template file for `name`, if there is one.
 pub fn remove(folder: &Path, name: &str) -> Result<(), StorageError> {
     let path = file_for(folder, name);
@@ -98,6 +115,20 @@ pub fn remove(folder: &Path, name: &str) -> Result<(), StorageError> {
 mod tests {
     use super::*;
     use lucerna_core::{Slide, Slot};
+
+    #[test]
+    fn renaming_keeps_the_design_whatever_the_new_name_is() {
+        let folder = std::env::temp_dir().join(format!("lucerna-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut template = Template::from_slide("lobby", &Slide::text(1, "Words"));
+        save(&folder, &template).unwrap();
+        for to in ["Lobby", "Lobby?", "Lobby*", "Foyer"] {
+            let from = std::mem::replace(&mut template.name, to.to_string());
+            rename(&folder, &from, &template).unwrap();
+            assert_eq!(list(&folder), vec![template.clone()], "{from} to {to}");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     #[test]
     fn templates_save_list_and_open() {

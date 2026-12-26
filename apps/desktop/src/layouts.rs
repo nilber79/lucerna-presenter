@@ -64,8 +64,7 @@ pub fn rename(from: &str, to: &str, cx: &mut App) -> Result<(), StorageError> {
         return Ok(());
     };
     layout.name = to.to_string();
-    templates::save(&folder(), &layout)?;
-    templates::remove(&folder(), from)?;
+    templates::rename(&folder(), from, &layout)?;
     for kept in &mut cx.default_global::<Custom>().kept {
         if kept.name == from {
             kept.name = to.to_string();
@@ -128,12 +127,15 @@ pub fn remove(name: &str, cx: &mut App) -> Result<(), StorageError> {
 
 /// `name`, or with a number after it if a layout has it already.
 pub fn free_name(name: &str, cx: &App) -> String {
-    let taken = |n: &str| all(cx).iter().any(|l| l.name.eq_ignore_ascii_case(n));
-    if !taken(name) {
-        return name.to_string();
-    }
-    (2..)
-        .map(|n| format!("{name} {n}"))
-        .find(|n| !taken(n))
-        .unwrap_or_default()
+    free_name_for("", name, cx)
+}
+
+/// The same for the layout that is called `own` now, which may keep its
+/// name but for the capitals.
+pub fn free_name_for(own: &str, name: &str, cx: &App) -> String {
+    let all = all(cx);
+    let others = all.iter().map(|l| &l.name).filter(|n| *n != own);
+    crate::design_pages::free(name, |n| {
+        others.clone().any(|other| other.eq_ignore_ascii_case(n))
+    })
 }

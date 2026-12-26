@@ -1191,6 +1191,7 @@ impl OperatorWindow {
             Field::ColorCode(_) | Field::MediaTime(_) | Field::NextAfter(None) => {
                 self.design_field_typed(field, &text, cx)
             }
+            Field::DesignName => self.rename_on_bench(&text, cx),
             Field::TemplateName(_) | Field::LayoutName(_) => self.rename_design(&field, &text, cx),
             Field::EventName(_) | Field::EventTime(_) | Field::EventDate(_) => {
                 self.event_field_typed(field, text, cx)

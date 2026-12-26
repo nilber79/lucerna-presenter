@@ -411,6 +411,18 @@ impl OperatorWindow {
                                                     .left(at.x)
                                                     .top(at.y)
                                                     .child(self.design_canvas(&slide, canvas, cx)),
+                                            )
+                                            // What the screens show ends here,
+                                            // whatever the colors are.
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .left(at.x - px(1.0))
+                                                    .top(at.y - px(1.0))
+                                                    .w(canvas.width + px(2.0))
+                                                    .h(canvas.height + px(2.0))
+                                                    .border_1()
+                                                    .border_color(theme::mist()),
                                             ),
                                     ),
                             )

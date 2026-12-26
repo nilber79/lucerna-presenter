@@ -138,6 +138,8 @@ pub(crate) enum Field {
     MixName(usize),
     TemplateName(String),
     LayoutName(String),
+    /// The name of what is being designed: a template, layout or overlay.
+    DesignName,
     DisplayName(String),
     /// The name and tags of the item in Prepare.
     ItemName,

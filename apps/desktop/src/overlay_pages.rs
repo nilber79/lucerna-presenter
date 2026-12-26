@@ -536,13 +536,12 @@ impl OperatorWindow {
         let Some(slide) = crate::overlays::design(&from, cx) else {
             return;
         };
-        let to = crate::overlays::free_name(&self.settings, to, cx);
+        let to = crate::overlays::free_name_for(&from, &self.settings, to, cx);
         let renamed = Template {
             name: to.clone(),
             slide,
         };
-        if crate::overlays::save(&renamed, cx).is_ok() {
-            let _ = crate::overlays::remove(&from, cx);
+        if crate::overlays::rename(&from, &renamed, cx).is_ok() {
             self.settings.update(cx, |s, cx| {
                 s.update(
                     |s| {

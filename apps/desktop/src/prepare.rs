@@ -694,7 +694,16 @@ impl OperatorWindow {
         };
         if let Some((name, about, section)) = one {
             return header
-                .child(title(div()).child(name.clone()))
+                .child(
+                    title(
+                        div()
+                            .min_w_0()
+                            .max_w(px(320.0))
+                            .flex()
+                            .when(self.ui.field == Some(Field::DesignName), |d| d.w(px(320.0))),
+                    )
+                    .child(self.field(Field::DesignName, name, "Name", cx)),
+                )
                 .child(detail(about))
                 .child(div().flex_1())
                 .child(

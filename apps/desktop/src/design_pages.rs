@@ -764,6 +764,50 @@ impl OperatorWindow {
             .child(self.dropdown("layout-use", "Use it on\u{2026}", 200.0, choices, cx))
     }
 
+    /// Gives the template, layout or overlay that is being designed another
+    /// name.
+    pub(crate) fn rename_on_bench(&mut self, to: &str, cx: &mut Context<Self>) {
+        let Some(bench) = self.bench.read(cx).bench().cloned() else {
+            return;
+        };
+        // What was changed so far is saved under the old name first.
+        self.commit_typing(cx);
+        self.bench.update(cx, |b, cx| b.flush(cx));
+        let named = match bench {
+            Bench::Presentation => None,
+            Bench::Template(from) => {
+                let templates = self.bench.read(cx).templates().to_vec();
+                self.document.update(cx, |d, _| d.set_templates(templates));
+                self.ui.picked_name = Some(from.clone());
+                self.rename_design(&Field::TemplateName(from), to, cx);
+                self.ui.picked_name.clone()
+            }
+            Bench::Layout(from) => {
+                let custom = lucerna_core::CUSTOM;
+                self.ui.picked_name = Some(format!("{custom}{from}"));
+                self.rename_design(&Field::LayoutName(from), to, cx);
+                let id = self.ui.picked_name.as_deref();
+                id.and_then(|n| n.strip_prefix(custom)).map(str::to_string)
+            }
+            Bench::Overlay(from) => {
+                let id = self.overlay_named(&from, cx);
+                id.and_then(|id| {
+                    self.rename_overlay(id, to, cx);
+                    let all = &self.settings.read(cx).get().overlays;
+                    all.iter().find(|o| o.id == id).map(|o| o.name.clone())
+                })
+            }
+        };
+        if let Some(name) = named {
+            self.bench.update(cx, |b, cx| b.bench_renamed(&name, cx));
+        }
+    }
+
+    fn overlay_named(&self, name: &str, cx: &gpui::App) -> Option<u32> {
+        let all = &self.settings.read(cx).get().overlays;
+        all.iter().find(|o| o.name == name).map(|o| o.id)
+    }
+
     /// Gives a template or layout another name, everywhere it is used.
     pub(crate) fn rename_design(&mut self, field: &Field, to: &str, cx: &mut Context<Self>) {
         if to.is_empty() {
@@ -771,12 +815,20 @@ impl OperatorWindow {
         }
         match field {
             Field::TemplateName(from) if from != to => {
+                let templates = self.document.read(cx).templates();
+                let others = templates.iter().map(|t| &t.name).filter(|n| *n != from);
+                let to = &free(to, |n| {
+                    others.clone().any(|other| other.eq_ignore_ascii_case(n))
+                });
                 self.document
                     .update(cx, |d, cx| d.rename_template(from, to, cx));
                 self.move_design_tags(&template_key(from), Some(&template_key(to)), cx);
                 self.settings.update(cx, |s, cx| {
                     s.update(
                         |s| {
+                            if s.scripture.template == *from {
+                                s.scripture.template = to.to_string();
+                            }
                             for m in &mut s.messages {
                                 if m.template.as_ref() == Some(from) {
                                     m.template = Some(to.to_string());
@@ -789,7 +841,7 @@ impl OperatorWindow {
                 self.ui.picked_name = Some(to.to_string());
             }
             Field::LayoutName(from) if from != to => {
-                let to = crate::layouts::free_name(to, cx);
+                let to = crate::layouts::free_name_for(from, to, cx);
                 let old_id = format!("{}{from}", lucerna_core::CUSTOM);
                 if crate::layouts::rename(from, &to, cx).is_err() {
                     return;
