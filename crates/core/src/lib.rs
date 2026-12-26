@@ -23,7 +23,7 @@ pub mod timer;
 
 pub use design::{
     Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, Scroll,
-    Shape, ShapeKind, TextBox, TextStyle, VAlign,
+    Shape, ShapeKind, TextBox, TextStyle, VAlign, qr_address, qr_text,
 };
 pub use engine::{
     Aside, Command, Cursor, Engine, EngineError, Event, Held, Kept, LiveSnapshot, Overlay,

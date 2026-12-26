@@ -738,6 +738,30 @@ impl OperatorWindow {
         }
     }
 
+    /// Adds a QR code and asks what it opens.
+    pub(crate) fn add_qr_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        let start = "https://";
+        let picture = Picture {
+            fit: lucerna_core::PictureFit::Fit,
+            ..Picture::new(lucerna_core::qr_address(start))
+        };
+        // As wide as it is high.
+        let height = 0.36;
+        let width = height / crate::slide::ASPECT;
+        self.add_element(
+            ElementKind::Picture(picture),
+            Rect {
+                x: (1.0 - width) / 2.0,
+                y: (1.0 - height) / 2.0,
+                width,
+                height,
+            },
+            cx,
+        );
+        self.edit_field(crate::ui::Field::QrText, start, window, cx);
+    }
+
     pub(crate) fn add_picture(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,

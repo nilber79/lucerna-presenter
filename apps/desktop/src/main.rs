@@ -69,6 +69,7 @@ mod slide_editor;
 mod slide_menu;
 mod slide_views;
 mod song_details;
+mod sound_pads;
 mod sound_screen;
 mod text_edit;
 mod theme;

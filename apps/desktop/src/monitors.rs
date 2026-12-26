@@ -472,7 +472,7 @@ impl OperatorWindow {
         let messages = has(OverlayKind::Message);
         let overlays = has(OverlayKind::Design);
         let timers = self.timers.read(cx).any_on_screen();
-        let music = self.music.read(cx).active();
+        let music = self.music.read(cx).active() || self.music.read(cx).pads_play();
         let any =
             background || slide || messages || overlays || timers || music || snapshot.blanked;
         div()
@@ -525,7 +525,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-music",
                 "music",
-                "Stop the music",
+                "Stop the music and sounds",
                 music,
                 cx,
                 |this, cx| this.music.update(cx, |m, cx| m.stop(cx)),
@@ -587,22 +587,28 @@ impl OperatorWindow {
 
     fn side_tabs(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.ui.side_tab;
-        // The words matter more than the icons when there is little room.
-        let icons = self.dock_width(crate::docks::Dock::PresentRight, cx) >= 440.0;
+        // The words matter more than the icons when there is little room,
+        // and with even less the words are in tooltips.
+        let room = self.dock_width(crate::docks::Dock::PresentRight, cx);
+        let (icons, words) = (!(400.0..560.0).contains(&room), room >= 400.0);
         let mut tabs = tab_row();
         for (which, picture, name) in [
             (SideTab::Timers, "timer", "Timers"),
             (SideTab::Actions, "zap", "Actions"),
             (SideTab::Messages, "message-square", "Messages"),
             (SideTab::Overlays, "layers", "Overlays"),
+            (SideTab::Sounds, "volume-2", "Sounds"),
         ] {
             tabs = tabs.child(
                 tab(
                     format!("side-{name}"),
                     icons.then_some(picture),
-                    name,
+                    if words { name } else { "" },
                     chosen == which,
                 )
+                .when(!words, |d| {
+                    d.tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.ui.side_tab = which;
                     cx.notify();
@@ -610,10 +616,12 @@ impl OperatorWindow {
             );
         }
         let (list, section) = match chosen {
-            SideTab::Timers => (self.timer_rows(cx), Section::Timers),
-            SideTab::Actions => (self.action_rows(cx), Section::Actions),
-            SideTab::Messages => (self.message_rows(cx), Section::Messages),
-            SideTab::Overlays => (self.overlay_rows(cx), Section::Overlays),
+            SideTab::Timers => (self.timer_rows(cx), Some(Section::Timers)),
+            SideTab::Actions => (self.action_rows(cx), Some(Section::Actions)),
+            SideTab::Messages => (self.message_rows(cx), Some(Section::Messages)),
+            SideTab::Overlays => (self.overlay_rows(cx), Some(Section::Overlays)),
+            // Set up right there.
+            SideTab::Sounds => (self.sound_pads(cx), None),
         };
         div()
             .flex_1()
@@ -629,7 +637,7 @@ impl OperatorWindow {
                     .min_h_0()
                     .scrolls("side-list")
                     .child(list)
-                    .child(
+                    .children(section.map(|section| {
                         div()
                             .id("side-setup")
                             .py_2()
@@ -640,8 +648,8 @@ impl OperatorWindow {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.go_to(section, cx);
                             }))
-                            .child("Set these up\u{2026}"),
-                    ),
+                            .child("Set these up\u{2026}")
+                    })),
             )
     }
 

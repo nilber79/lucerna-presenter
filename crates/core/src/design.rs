@@ -246,6 +246,29 @@ impl RunFormat {
     }
 }
 
+/// How the address of a QR code starts. It stands where a picture's file
+/// does; the rest is what the code opens.
+const QR: &str = "qr://";
+
+/// The address of the QR code that opens `text`, for [`Picture::path`]. A
+/// web address typed without its start ("example.com/give") gets it, since
+/// phones only open whole ones.
+pub fn qr_address(text: &str) -> String {
+    let host = text.split('/').next().unwrap_or_default();
+    let ending = host.rsplit('.').next().unwrap_or_default();
+    let web = host.contains('.')
+        && ending.len() >= 2
+        && ending.chars().all(|c| c.is_ascii_alphabetic())
+        && !text.contains([' ', ':', '@']);
+    let start = if web { "https://" } else { "" };
+    format!("{QR}{start}{text}")
+}
+
+/// What the QR code at `path` opens, if it is one.
+pub fn qr_text(path: &str) -> Option<&str> {
+    path.strip_prefix(QR)
+}
+
 /// Some words that share one format.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
@@ -595,6 +618,17 @@ mod tests {
                 .collect(),
             style: TextStyle::default(),
         }
+    }
+
+    #[test]
+    fn qr_codes_open_whole_addresses() {
+        let opens = |typed: &str| qr_text(&qr_address(typed)).unwrap().to_string();
+        assert_eq!(opens("example.com/give"), "https://example.com/give");
+        assert_eq!(opens("http://example.com"), "http://example.com");
+        assert_eq!(opens("me@example.com"), "me@example.com");
+        assert_eq!(opens("Version 3.5"), "Version 3.5");
+        assert_eq!(opens("3.5"), "3.5");
+        assert_eq!(qr_text("/photos/a.png"), None);
     }
 
     #[test]

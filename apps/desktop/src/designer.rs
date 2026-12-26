@@ -701,10 +701,19 @@ impl OperatorWindow {
                     }
                 },
             )))
-            .child(
-                add_tool("add-picture", "image", "Picture")
-                    .on_click(cx.listener(|this, _, _, cx| this.add_picture(cx))),
-            )
+            .child(self.menu_under(
+                "pictures",
+                add_tool("add-picture", "image", "Picture"),
+                vec![
+                    choice("Picture file\u{2026}", |this: &mut Self, _, cx| {
+                        this.add_picture(cx)
+                    }),
+                    choice("QR code", |this: &mut Self, window, cx| {
+                        this.add_qr_code(window, cx)
+                    }),
+                ],
+                cx,
+            ))
             .child(self.menu_under(
                 "shapes",
                 add_tool("add-shape", "square", "Shape"),
@@ -1616,7 +1625,10 @@ impl OperatorWindow {
                     };
                     ("type", name)
                 }
-                ElementKind::Picture(p) => ("image", file_name(&p.path)),
+                ElementKind::Picture(p) => match lucerna_core::qr_text(&p.path) {
+                    Some(text) => ("qr-code", format!("QR code: {text}")),
+                    None => ("image", file_name(&p.path)),
+                },
                 ElementKind::Shape(shape) => match shape.kind {
                     ShapeKind::Rectangle => ("square", "Rectangle".to_string()),
                     ShapeKind::RoundedRectangle => ("square", "Rounded rectangle".to_string()),
@@ -1793,6 +1805,7 @@ impl OperatorWindow {
         let layout = self.designing_layout(cx);
         let title = match &e.kind {
             ElementKind::Text(_) => "Text box",
+            ElementKind::Picture(p) if lucerna_core::qr_text(&p.path).is_some() => "QR code",
             ElementKind::Picture(_) => "Picture",
             ElementKind::Shape(_) => "Shape",
         };
@@ -2319,6 +2332,9 @@ impl OperatorWindow {
     }
 
     fn picture_settings(&self, panel: Div, p: &Picture, cx: &mut Context<Self>) -> Div {
+        if let Some(text) = lucerna_core::qr_text(&p.path) {
+            return self.qr_settings(panel, p, text, cx);
+        }
         let zoom = 1.0 / p.crop.width.max(0.01);
         let path = p.path.clone();
         panel
@@ -2377,6 +2393,57 @@ impl OperatorWindow {
                         this.select(None, cx);
                     })),
             )
+    }
+
+    fn qr_settings(&self, panel: Div, p: &Picture, text: &str, cx: &mut Context<Self>) -> Div {
+        panel
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(detail("Opens"))
+                            .child(crate::present::info(
+                                "qr-about",
+                                "A web address, or any text. Phones that scan the code open it. \
+                                 Try it with your phone before the event: a code needs about a \
+                                 fifth of the screen to scan from far back.",
+                            )),
+                    )
+                    .child(div().flex().child(self.field(
+                        Field::QrText,
+                        text,
+                        "https://example.com",
+                        cx,
+                    ))),
+            )
+            .child(line(
+                "Opacity",
+                self.stepper(
+                    "picture-opacity",
+                    (p.opacity * 100.0, 1.0),
+                    pct(p.opacity),
+                    cx,
+                    |this, to, cx| this.edit_picture(cx, |p| p.opacity = unit(to)),
+                ),
+            ))
+            .child(line(
+                "Round corners",
+                self.stepper(
+                    "picture-corners",
+                    (p.corner_radius * 100.0, 1.0),
+                    format!("{:.0}", p.corner_radius * 100.0),
+                    cx,
+                    |this, to, cx| {
+                        this.edit_picture(cx, |p| p.corner_radius = (to / 100.0).clamp(0.0, 0.5))
+                    },
+                ),
+            ))
     }
 
     fn shape_settings(&self, panel: Div, s: &Shape, cx: &mut Context<Self>) -> Div {

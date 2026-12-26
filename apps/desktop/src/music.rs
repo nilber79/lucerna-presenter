@@ -68,6 +68,8 @@ pub struct Music {
     ended: Vec<u32>,
     /// Songs played on their own that ended, by their files.
     ended_files: Vec<String>,
+    /// The sound buttons that play, by id.
+    pads: Vec<(u32, Box<dyn Player>)>,
     _tick: Task<()>,
 }
 
@@ -95,6 +97,7 @@ impl Music {
             last_error: None,
             ended: Vec::new(),
             ended_files: Vec::new(),
+            pads: Vec::new(),
             _tick: tick,
         }
     }
@@ -181,9 +184,59 @@ impl Music {
         self.start_current(cx);
     }
 
+    /// Plays the sound of a button over everything else, or stops it.
+    pub fn toggle_pad(&mut self, id: u32, path: &str, cx: &mut Context<Self>) {
+        self.last_error = None;
+        if self.pads.iter().any(|(pad, _)| *pad == id) {
+            self.stop_pad(id, cx);
+            return;
+        }
+        let route = self.media.read(cx).route();
+        match lucerna_media::open_audio(path, &route, 1.0) {
+            Ok(player) => self.pads.push((id, player)),
+            Err(error) => self.last_error = Some(format!("{}: {error}", song_name(path))),
+        }
+        cx.notify();
+    }
+
+    /// Stops the sound of a button.
+    pub fn stop_pad(&mut self, id: u32, cx: &mut Context<Self>) {
+        let (stopped, kept) = std::mem::take(&mut self.pads)
+            .into_iter()
+            .partition(|(pad, _)| *pad == id);
+        self.pads = kept;
+        self.let_pads_go(stopped);
+        cx.notify();
+    }
+
+    fn let_pads_go(&mut self, pads: Vec<(u32, Box<dyn Player>)>) {
+        self.leaving
+            .extend(pads.into_iter().map(|(_, player)| Leaving {
+                player,
+                since: Instant::now(),
+                fade: Duration::from_millis(150),
+            }));
+    }
+
+    /// Whether the sound of any button plays.
+    pub fn pads_play(&self) -> bool {
+        !self.pads.is_empty()
+    }
+
+    /// How far a button's sound is and how long it lasts, while it plays.
+    pub fn pad_place(&self, id: u32) -> Option<(Duration, Duration)> {
+        let (_, player) = self.pads.iter().find(|(pad, _)| *pad == id)?;
+        Some((
+            player.position().unwrap_or_default(),
+            player.duration().unwrap_or_default(),
+        ))
+    }
+
     /// Fades out and stops.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.running = None;
+        let pads = std::mem::take(&mut self.pads);
+        self.let_pads_go(pads);
         self.let_go(STOP_FADE);
         cx.notify();
     }
@@ -336,6 +389,17 @@ impl Music {
             }
             !done
         });
+        if !self.pads.is_empty() {
+            self.pads.retain(|(_, player)| match player.state() {
+                PlayerState::Failed(error) => {
+                    self.last_error = Some(error);
+                    false
+                }
+                state => state != PlayerState::Ended,
+            });
+            // The buttons show how far they are.
+            cx.notify();
+        }
         let Some(now) = &self.now else {
             return;
         };

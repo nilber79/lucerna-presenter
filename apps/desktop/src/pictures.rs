@@ -50,6 +50,9 @@ impl Asset for Sized {
 }
 
 fn read(path: &Path, most: u32, filter: PictureFilter) -> Result<Arc<RenderImage>, String> {
+    if let Some(text) = path.to_str().and_then(lucerna_core::qr_text) {
+        return qr_code(text, most);
+    }
     let error = |e: image::ImageError| e.to_string();
     let mut decoder = ImageReader::open(path)
         .map_err(|e| e.to_string())?
@@ -77,6 +80,27 @@ fn read(path: &Path, most: u32, filter: PictureFilter) -> Result<Arc<RenderImage
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }
 
+/// A QR code that opens `text`, dark on white with its quiet edge, no
+/// larger than `most` pixels.
+fn qr_code(text: &str, most: u32) -> Result<Arc<RenderImage>, String> {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let code = QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|e| e.to_string())?;
+    const EDGE: i32 = 4;
+    let side = (code.size() + 2 * EDGE) as u32;
+    // Whole pixels for each square, so its edges are sharp.
+    let square = (most.min(1600) / side).max(1);
+    let pixels = RgbaImage::from_fn(side * square, side * square, |x, y| {
+        let at = |v: u32| (v / square) as i32 - EDGE;
+        let ink = if code.get_module(at(x), at(y)) {
+            0
+        } else {
+            255
+        };
+        image::Rgba([ink, ink, ink, 255])
+    });
+    Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
+}
+
 thread_local! {
     /// When each version of each picture was last drawn.
     static SHOWN: RefCell<HashMap<Version, Instant>> = RefCell::default();
@@ -94,11 +118,15 @@ fn note(version: &Version) {
 /// Moving pictures and drawings go through GPUI's own reader, which knows
 /// no filters.
 fn special(path: &Path) -> bool {
-    path.extension().is_some_and(|e| {
-        ["gif", "webp", "svg"]
-            .iter()
-            .any(|s| e.eq_ignore_ascii_case(s))
-    })
+    let code = path
+        .to_str()
+        .is_some_and(|p| lucerna_core::qr_text(p).is_some());
+    !code
+        && path.extension().is_some_and(|e| {
+            ["gif", "webp", "svg"]
+                .iter()
+                .any(|s| e.eq_ignore_ascii_case(s))
+        })
 }
 
 /// The picture at `path` for a place `width` pixels wide.

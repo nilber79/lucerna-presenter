@@ -64,6 +64,7 @@ pub(crate) enum SideTab {
     Actions,
     Messages,
     Overlays,
+    Sounds,
 }
 
 /// A name or value typed in place.
@@ -84,6 +85,10 @@ pub(crate) enum Field {
     ActionName(u32),
     VariableName(String),
     VariableValue(String),
+    /// The name on a sound button.
+    SoundName(u32),
+    /// What a QR code opens, in the designer.
+    QrText,
     MessageName(u32),
     MessageText(u32),
     OverlayName(u32),

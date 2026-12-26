@@ -88,6 +88,8 @@ pub struct Settings {
     pub songs: Vec<SongInfo>,
     /// Playlists of music, videos and pictures.
     pub playlists: Vec<PlaylistSetting>,
+    /// The buttons that each play a short sound.
+    pub sound_pads: Vec<SoundPad>,
     /// Tags of templates and layouts, by what they are and their name
     /// ("template:Welcome") or id ("layout:slides").
     pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
@@ -372,6 +374,18 @@ pub struct MessageSetting {
     pub hidden: bool,
     /// Which screens it is on.
     pub place: PlaceSetting,
+}
+
+/// A button that plays a short sound.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundPad {
+    /// Stable id.
+    pub id: u32,
+    /// The words on it.
+    pub name: String,
+    /// The sound file.
+    pub path: PathBuf,
 }
 
 /// Something to send to other equipment: a web request, OSC, text or MIDI.
@@ -699,6 +713,7 @@ impl Default for Settings {
             variables: Vec::new(),
             song_fields: Vec::new(),
             songs: Vec::new(),
+            sound_pads: Vec::new(),
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),
