@@ -1,0 +1,267 @@
+//! Songs found by a word or two: hymns that come with Lucerna, all in the
+//! public domain, and what LRCLIB answers on the internet.
+//!
+//! The hymns are from the Open Hymnal Project. `scripts/collect-hymns.py`
+//! makes `data/hymns.json` from it.
+
+use std::sync::OnceLock;
+
+use lucerna_core::{Item, Song, SongPart};
+use serde_json::Value;
+
+/// Where a song was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The hymns that come with Lucerna.
+    Hymns,
+    /// lrclib.net.
+    Lrclib,
+}
+
+/// A song that was found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    /// Its title.
+    pub title: String,
+    /// Who wrote it (a hymn) or who sings it.
+    pub by: String,
+    /// Where it is from.
+    pub source: Source,
+    /// Its words, in parts.
+    pub song: Song,
+}
+
+impl Found {
+    /// The song as something to put in the library.
+    pub fn item(&self) -> Item {
+        let mut song = self.song.clone();
+        if self.source == Source::Hymns {
+            song.details.author = self.by.clone();
+            song.details.copyright = "Public domain".into();
+        }
+        Item::song(1, self.title.clone(), song)
+    }
+}
+
+/// A hymn, and its title and words as they are looked through.
+struct Hymn {
+    found: Found,
+    title: String,
+    words: String,
+}
+
+/// Lower case without accents and punctuation.
+fn bare(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\u{e0}'..='\u{e5}' => out.push('a'),
+            '\u{e8}'..='\u{eb}' => out.push('e'),
+            '\u{ec}'..='\u{ef}' => out.push('i'),
+            '\u{f2}'..='\u{f6}' => out.push('o'),
+            '\u{f9}'..='\u{fc}' => out.push('u'),
+            c if c.is_alphanumeric() => out.push(c),
+            '\'' | '\u{2019}' => {}
+            _ if !out.ends_with(' ') => out.push(' '),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+fn all() -> &'static [Hymn] {
+    static ALL: OnceLock<Vec<Hymn>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let read: Value = serde_json::from_str(include_str!("../data/hymns.json"))
+            .expect("the hymns are checked by a test");
+        let hymns = read.as_array().into_iter().flatten();
+        hymns
+            .map(|h| {
+                let text = |key: &str| h[key].as_str().unwrap_or_default().to_string();
+                let verses = h["verses"].as_array().into_iter().flatten();
+                let mut parts: Vec<SongPart> = verses
+                    .enumerate()
+                    .map(|(n, v)| {
+                        SongPart::new(format!("Verse {}", n + 1), v.as_str().unwrap_or_default())
+                    })
+                    .collect();
+                let mut order: Vec<usize> = (0..parts.len()).collect();
+                let chorus = text("chorus");
+                if !chorus.is_empty() {
+                    let at = parts.len();
+                    parts.push(SongPart::new("Chorus", chorus));
+                    order = order.into_iter().flat_map(|verse| [verse, at]).collect();
+                }
+                let title = text("title");
+                let all: Vec<&str> = parts.iter().map(|p| p.text.as_str()).collect();
+                Hymn {
+                    title: bare(&title),
+                    words: bare(&all.join(" ")),
+                    found: Found {
+                        title,
+                        by: text("words"),
+                        source: Source::Hymns,
+                        song: Song::new(parts).with_arrangement(order),
+                    },
+                }
+            })
+            .collect()
+    })
+}
+
+/// The hymns with all of these words: in the title first, then together in
+/// their verses, then anywhere in them. Every hymn if nothing was typed.
+pub fn hymns(typed: &str) -> Vec<&'static Found> {
+    let typed = bare(typed);
+    let words: Vec<&str> = typed.split(' ').collect();
+    let has = |text: &str| words.iter().all(|w| text.contains(w));
+    let mut found: Vec<(u8, &Hymn)> = all()
+        .iter()
+        .filter_map(|h| {
+            let rank = if h.title.starts_with(&typed) {
+                0
+            } else if has(&h.title) {
+                1
+            } else if h.words.contains(&typed) {
+                2
+            } else if has(&h.words) {
+                3
+            } else {
+                return None;
+            };
+            Some((rank, h))
+        })
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, h)| &h.found).collect()
+}
+
+/// Where to ask LRCLIB for songs with these words in their title, artist or
+/// album. It is open to every program and needs no account.
+pub const LRCLIB: &str = "https://lrclib.net/api/search";
+
+/// The songs in LRCLIB's answer. The same words come only once, however
+/// many recordings there are.
+pub fn from_lrclib(answer: &str) -> Option<Vec<Found>> {
+    let read: Value = serde_json::from_str(answer).ok()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for one in read.as_array()? {
+        let text = |key: &str| one[key].as_str().unwrap_or_default().trim().to_string();
+        let words = text("plainLyrics");
+        let title = text("trackName");
+        if title.is_empty() || words.is_empty() || !seen.insert(bare(&words)) {
+            continue;
+        }
+        let Some(song) = in_parts(&words) else {
+            continue;
+        };
+        found.push(Found {
+            title,
+            by: text("artistName"),
+            source: Source::Lrclib,
+            song,
+        });
+    }
+    Some(found)
+}
+
+/// Copied words as a song: what comes again is the chorus.
+fn in_parts(words: &str) -> Option<Song> {
+    let words = words.replace("\r\n", "\n").replace('\u{266a}', "");
+    let blocks: Vec<String> = words
+        .split("\n\n")
+        .map(|b| {
+            let lines = b.lines().map(str::trim).filter(|l| !l.is_empty());
+            lines.collect::<Vec<_>>().join("\n")
+        })
+        .filter(|b| !b.is_empty())
+        .collect();
+    // Some have the names of the parts already.
+    if blocks.iter().any(|b| b.starts_with('[')) {
+        return Song::from_text(&words).map(|parsed| parsed.song);
+    }
+    let mut parts: Vec<SongPart> = Vec::new();
+    let mut order = Vec::new();
+    let (mut verses, mut choruses) = (0, 0);
+    for block in &blocks {
+        let same = |text: &str| bare(text) == bare(block);
+        if let Some(at) = parts.iter().position(|p| same(&p.text)) {
+            order.push(at);
+            continue;
+        }
+        let name = if blocks.iter().filter(|b| same(b)).count() > 1 {
+            choruses += 1;
+            match choruses {
+                1 => "Chorus".to_string(),
+                n => format!("Chorus {n}"),
+            }
+        } else {
+            verses += 1;
+            format!("Verse {verses}")
+        };
+        order.push(parts.len());
+        parts.push(SongPart::new(name, block.clone()));
+    }
+    (!parts.is_empty()).then(|| Song::new(parts).with_arrangement(order))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_hymn_has_words_and_a_writer() {
+        assert_eq!(hymns("").len(), all().len());
+        assert!(all().len() > 250);
+        for hymn in all() {
+            let Found {
+                title, by, song, ..
+            } = &hymn.found;
+            assert!(!title.is_empty() && !by.is_empty(), "{title}");
+            assert!(!song.parts.is_empty(), "{title}");
+            assert!(song.parts.iter().all(|p| !p.text.is_empty()), "{title}");
+        }
+    }
+
+    #[test]
+    fn hymns_are_found_by_title_and_by_words() {
+        assert_eq!(
+            hymns("mighty fortress")[0].title,
+            "A Mighty Fortress Is Our God"
+        );
+        assert_eq!(hymns("AMAZING, grace")[0].title, "Amazing Grace");
+        assert!(
+            hymns("saved a wretch")
+                .iter()
+                .any(|h| h.title == "Amazing Grace")
+        );
+        assert!(hymns("no hymn says xyzzy").is_empty());
+        let item = hymns("Blessed Assurance")[0].item();
+        let song = item.song.unwrap();
+        assert_eq!(song.details.copyright, "Public domain");
+        // The chorus after every verse.
+        assert_eq!(song.arrangement, [0, 3, 1, 3, 2, 3]);
+    }
+
+    #[test]
+    fn lrclibs_answer_becomes_songs() {
+        let words = "One line\nAnd another\n\nThis comes again\n\nSecond verse\n\nThis comes again";
+        let answer = serde_json::json!([
+            {"trackName": "Made Up", "artistName": "Nobody", "plainLyrics": words},
+            {"trackName": "Made Up (Live)", "artistName": "Nobody", "plainLyrics": words},
+            {"trackName": "Only Music", "artistName": "Nobody", "plainLyrics": null},
+        ]);
+        let found = from_lrclib(&answer.to_string()).unwrap();
+        assert_eq!(found.len(), 1);
+        let names: Vec<&str> = found[0]
+            .song
+            .parts
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(names, ["Verse 1", "Chorus", "Verse 2"]);
+        assert_eq!(found[0].song.arrangement, [0, 1, 2, 1]);
+        assert!(from_lrclib("<html>").is_none());
+    }
+}

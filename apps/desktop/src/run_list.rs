@@ -711,6 +711,11 @@ impl OperatorWindow {
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(true, cx))),
             )
             .child(
+                menu_row("add-find-song", "globe", "Find a song online\u{2026}").on_click(
+                    cx.listener(|this, _, window, cx| this.open_find_song(true, window, cx)),
+                ),
+            )
+            .child(
                 menu_row("add-new-slides", "file-text", "New presentation")
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(false, cx))),
             )

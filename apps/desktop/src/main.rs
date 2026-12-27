@@ -22,6 +22,7 @@ mod document;
 mod equipment;
 mod file_actions;
 mod files_page;
+mod find_song;
 mod folders;
 mod fonts;
 mod guides;

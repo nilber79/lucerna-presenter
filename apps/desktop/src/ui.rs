@@ -46,6 +46,8 @@ pub(crate) enum Popover {
     Tags,
     /// Bringing in files from other programs.
     Import,
+    /// Finding a song's words, also to put it in the run of show.
+    FindSong(bool),
     /// Finding anything.
     Search,
     /// The outputs, when the top bar has no room for them.
@@ -239,6 +241,8 @@ pub(crate) struct UiState {
     pub(crate) bible_hits: std::cell::RefCell<Option<BibleHits>>,
     /// A translation being fetched or read, or why that failed.
     pub(crate) bible_work: Option<Result<String, String>>,
+    /// What was found in the box for finding a song.
+    pub(crate) find_song: crate::find_song::FindSong,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
     /// The result Enter takes in the search box, and the media files to
@@ -744,6 +748,7 @@ impl OperatorWindow {
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),
             Popover::Import => self.import_popover(cx),
+            Popover::FindSong(_) => self.find_song_popover(cx),
             Popover::Search => self.search_popover(cx),
         };
         Some(

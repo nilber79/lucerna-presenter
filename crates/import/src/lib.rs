@@ -29,6 +29,7 @@ mod song;
 mod text;
 mod videopsalm;
 mod wire;
+pub mod words;
 mod xml;
 
 pub use rtf::to_text as rtf_to_text;

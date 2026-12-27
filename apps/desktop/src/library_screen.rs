@@ -1192,6 +1192,12 @@ impl OperatorWindow {
                                 choice("Song", |this: &mut Self, _, cx| {
                                     this.new_library_item(true, cx)
                                 }),
+                                choice(
+                                    "Find a song online\u{2026}",
+                                    |this: &mut Self, window, cx| {
+                                        this.open_find_song(false, window, cx)
+                                    },
+                                ),
                                 choice("Import\u{2026}", |this: &mut Self, _, cx| {
                                     this.open_import(cx)
                                 }),
