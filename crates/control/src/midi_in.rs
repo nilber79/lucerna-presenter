@@ -216,4 +216,74 @@ mod tests {
         assert_eq!(read(&[0xC0, 5]), Some((MidiKind::Program, 1, 5, 5)));
         assert_eq!(read(&[0xF8]), None);
     }
+
+    /// Goes through the system's own MIDI, with a pretend controller and a
+    /// pretend device. Windows has no pretend devices of its own, and a
+    /// computer without MIDI has nothing to try.
+    #[cfg(unix)]
+    #[test]
+    fn midi_goes_in_and_out_through_the_system() {
+        use midir::{
+            MidiOutput,
+            os::unix::{VirtualInput, VirtualOutput},
+        };
+        const WAIT: Duration = Duration::from_secs(10);
+
+        let Ok(from) = MidiOutput::new("Pretend controller") else {
+            eprintln!("No MIDI on this computer, so nothing was tried");
+            return;
+        };
+        let Ok(mut from) = from.create_virtual("Pretend controller") else {
+            eprintln!("No pretend MIDI devices here, so nothing was tried");
+            return;
+        };
+        let (tell, told) = mpsc::channel();
+        let listener = MidiListener::start(move |event| {
+            let _ = tell.send(event);
+        });
+        listener.listen(true, Vec::new());
+        // Pressed until it is heard: the listener opens the device in its
+        // own time.
+        let start = std::time::Instant::now();
+        let heard = loop {
+            from.send(&[0x92, 60, 100]).unwrap();
+            match told.recv_timeout(Duration::from_millis(200)) {
+                Ok(MidiEvent::Press(press)) => break Some(press),
+                _ if start.elapsed() > WAIT => break None,
+                _ => {}
+            }
+        };
+        let press = MidiPress {
+            kind: MidiKind::NoteOn,
+            channel: 3,
+            number: 60,
+            value: 100,
+        };
+        assert_eq!(heard, Some(press), "devices: {:?}", listener.devices());
+
+        let (got, gets) = mpsc::channel();
+        let _device = MidiInput::new("Pretend device")
+            .unwrap()
+            .create_virtual(
+                "Pretend device",
+                move |_, bytes, _| {
+                    let _ = got.send(bytes.to_vec());
+                },
+                (),
+            )
+            .unwrap();
+        let start = std::time::Instant::now();
+        let name = loop {
+            let found = crate::midi::outputs()
+                .into_iter()
+                .find(|name| name.contains("Pretend device"));
+            match found {
+                Some(name) => break name,
+                None if start.elapsed() > WAIT => panic!("the pretend device isn't listed"),
+                None => std::thread::sleep(Duration::from_millis(100)),
+            }
+        };
+        crate::midi::send(&name, MidiKind::Control, 2, 7, 90).unwrap();
+        assert_eq!(gets.recv_timeout(WAIT), Ok(vec![0xB1, 7, 90]));
+    }
 }

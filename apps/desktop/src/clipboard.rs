@@ -220,12 +220,14 @@ mod tests {
     fn copied_words_keep_their_look_and_fit_into_the_box_they_go_to() {
         let mut from = TextBox::plain("Welcome to church");
         from.style.italic = true;
+        from.style.bold = false;
         from.format_range(0, 7, |f| f.bold = Some(true));
         // "come to"
         let looks = pieces(&from, 3, 10);
         assert_eq!(looks.iter().map(|p| p.0).collect::<Vec<_>>(), [4, 3]);
         let mut to = TextBox::plain("Please come to us");
         to.style.italic = true;
+        to.style.bold = false;
         look_like(&mut to, 7, &looks);
         assert_eq!(to.format_at(8).bold, Some(true));
         // What the box does anyway isn't set for the words.

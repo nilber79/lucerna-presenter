@@ -591,6 +591,18 @@ impl OperatorWindow {
                                 }
                             }))
                         })
+                        .when(
+                            !playlists && !is_web(path) && crate::run_list::can_be_a_row(path),
+                            |d| {
+                                let path = path.clone();
+                                d.on_mouse_down(
+                                    gpui::MouseButton::Right,
+                                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                        this.media_file_menu(&path, e.position, cx)
+                                    }),
+                                )
+                            },
+                        )
                         .tooltip(move |_, cx| crate::present::tooltip_view(full.clone(), cx))
                         .on_drag(drag, |drag, _, _, cx| {
                             let name = file_name(&drag.path);

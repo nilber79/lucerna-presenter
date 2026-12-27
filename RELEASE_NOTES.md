@@ -10,19 +10,16 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **Still actively developed.** New versions come out often, and some basic features may still move or change. Go through a rehearsal with a new version before you use it in a service. Your songs and runs of show open in newer versions.
 
-**New in 0.2.9**
+**New in 0.2.10**
 
-- Find a song online: Library, New. 258 hymns in the public domain come with Lucerna, and press Enter to look for other songs on the internet. Showing those in public needs a license, such as your church's CCLI license.
-- 4K video on Windows stays on the graphics card on its way to the screen, for 4K at 60 frames a second. It is new, so try it on your computer before a service. The switch "4K video" on the Outputs page turns it off.
-- Web pages on outputs and SongSelect Lyric Videos on macOS. They are new there too, and need macOS 13 or newer.
-- Text on slides can have a shadow.
-- Clocks have formats: 12 or 24 hours, with or without seconds, the day or the date.
-- Double-click a built-in layout to change it, without making a copy first. "Put the original back" undoes that.
-- The list of what a text box shows has two levels, so it stays short with many text boxes.
-- Guides belong to the slide, layout or template you drag them out on.
-- Scroll bars in the designer when you are zoomed in or something lies outside the slide.
-- One New button in Library for presentations, songs and imports, and a tooltip that says what the lightning mark on a slide does.
-- Fixed: the media time left, and the bullet that was missing on a new line of a list.
+- The tools for designing slides, templates, layouts and overlays are in tabs beside the name: Home, Insert, Slide, Animations, Format and View. Position, size and rotation are there too.
+- Cut, copy and paste in the toolbar, for words and for anything on a slide. Paste as plain text takes on the look of the box you paste into.
+- Type { in a text box to pick a variable from a list.
+- While you type, you see all your words, also what doesn't fit into the box.
+- Fold away the left side of Prepare for more room.
+- Add a video or picture from your media to a run of show: click + and choose Media, or right-click the file in Media.
+- F9 shows how a video plays in Lucerna's own window too, with a button to copy the numbers.
+- "Put the original back" is always in the menu of a layout that comes with Lucerna.
 
 **New since 0.1.0**
 
@@ -38,9 +35,12 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Give a slide things to do when it comes on: right-click it in Present and choose Add a step.
 - The right side of Present is narrower: its tabs are icons, and only the open one shows its name.
 - If Lucerna ever closes by itself, it starts again with what was on the screens.
+- Find a song online: Library, New. 258 hymns in the public domain come with Lucerna, and press Enter to look for other songs on the internet. Showing those in public needs a license, such as your church's CCLI license.
 
 *Designing slides*
 
+- Text can have a shadow, and clocks have formats.
+- Double-click a built-in layout to change it, without making a copy first.
 - A toolbar with the usual formatting in groups, rulers and guides that things snap to, and places and sizes in pixels.
 - Lists with sub-bullets, and columns: press Tab between a date, a time and an event.
 - A text box can show a variable, such as the speaker's name or the time left of a video, and anything can show only when something is true.
@@ -56,6 +56,8 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 *Outputs and equipment*
 
+- 4K video on Windows stays on the graphics card on its way to the screen, for 4K at 60 frames a second. The switch "4K video" on the Outputs page turns it off.
+- Web pages on outputs and SongSelect Lyric Videos work on macOS 13 and newer too.
 - Outputs and looks show all their settings in one row for each output.
 - Lock the outputs, and keep the mouse off displays with an output that is on (Windows and macOS).
 - Displays keep their names and outputs when Windows numbers them differently.

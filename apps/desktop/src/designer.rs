@@ -1208,7 +1208,7 @@ impl OperatorWindow {
                 .text_box_names(cx)
                 .into_iter()
                 .map(|n| (only_words(&n), make(Some(TextPick::Named(n)))));
-            std::iter::once(("All words on the slide".into(), make(None)))
+            std::iter::once(("All the words".into(), make(None)))
                 .chain(named)
                 .collect()
         };
@@ -1313,8 +1313,11 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        let list = self.dropdown(id, now, 168.0, choices, cx);
-        Some(if matches!(kind, Shows::LiveWords | Shows::NextWords) {
+        let informed = matches!(kind, Shows::LiveWords | Shows::NextWords);
+        // The information icon takes some of the line.
+        let width = if informed { 142.0 } else { 168.0 };
+        let list = self.dropdown(id, now, width, choices, cx);
+        Some(if informed {
             info_line(
                 label,
                 "A slide can have several text boxes: a verse and its reference, or a title and \
