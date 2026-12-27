@@ -377,6 +377,14 @@ impl OperatorWindow {
                 "Type a town, then press Enter",
                 cx,
             )))
+            .when(
+                now.place.is_empty() && self.ui.weather.typed.is_empty(),
+                |d| {
+                    d.child(detail(
+                        "Type a town, then press Enter. Add the state if there are many.",
+                    ))
+                },
+            )
             .children(self.ui.weather.note.clone().map(detail))
             .when(!self.ui.weather.found.is_empty(), |d| d.child(list))
             .when(!now.place.is_empty(), |d| {

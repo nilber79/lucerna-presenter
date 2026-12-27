@@ -18,7 +18,11 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - While you type, you see all your words, also what doesn't fit into the box.
 - Fold away the left side of Prepare for more room.
 - Add a video or picture from your media to a run of show: click + and choose Media, or right-click the file in Media.
-- Songs found online: a chorus that comes back with a few other words is called a chorus too.
+- Misspelled words are underlined while you type. Right-click one for other spellings, or to add it to your dictionary. Turn it off in View, Spelling.
+- Tables and charts on slides: type the cells, paste them from a spreadsheet, or have them follow a CSV file or a Google sheet.
+- The weather on slides: pick a town once, and {Temperature}, {Weather} and more follow it.
+- Sync between computers: pick the same folder on each (in OneDrive, Google Drive or Dropbox, on your network or on a USB stick), in Setup, Files. Your runs of show, songs, presentations, templates and layouts then stay the same everywhere.
+- Songs found online: Lucerna uses the pauses between lines to find the parts, and says so when it assigned verses and choruses itself. A chorus that comes back with a few other words is called a chorus too.
 - F9 shows how a video plays in Lucerna's own window too, with a button to copy the numbers.
 - "Put the original back" is always in the menu of a layout that comes with Lucerna.
 

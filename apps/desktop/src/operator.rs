@@ -333,6 +333,7 @@ impl OperatorWindow {
             cx.observe(&usage, |_, _, cx| cx.notify()),
             cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
+        Self::start_syncing(cx);
         let ticker = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(PREVIEW_INTERVAL).await;

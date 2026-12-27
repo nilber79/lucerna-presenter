@@ -111,6 +111,7 @@ jobs:
           Copy-Item THIRD_PARTY.md package/licenses/
           Copy-Item apps/desktop/assets/fonts/OFL.txt package/licenses/Inter.txt
           Copy-Item apps/desktop/assets/icons/LICENSE.txt package/licenses/Lucide.txt
+          Copy-Item apps/desktop/assets/dictionaries/LICENSE.txt "package/licenses/SCOWL dictionary.txt"
           python scripts/collect-licenses.py x86_64-pc-windows-msvc package/licenses/rust-libraries.txt
           if ($LASTEXITCODE -ne 0) { throw "Could not collect the Rust licenses" }
           $gst = Get-ChildItem $env:GSTREAMER_ROOT -Recurse -Directory -Filter licenses | Select-Object -First 1

@@ -144,6 +144,8 @@ pub struct Settings {
     /// Where runs of show and the library are kept; `None` is the usual
     /// folder in Documents.
     pub files_folder: Option<PathBuf>,
+    /// The folder other computers sync with too; `None` is no syncing.
+    pub sync_folder: Option<PathBuf>,
 }
 
 /// The keys that do one thing.
@@ -759,6 +761,7 @@ impl Default for Settings {
             tvs: Vec::new(),
             tv_groups: Vec::new(),
             files_folder: None,
+            sync_folder: None,
         }
     }
 }

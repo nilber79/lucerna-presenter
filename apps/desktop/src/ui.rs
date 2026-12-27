@@ -270,6 +270,8 @@ pub(crate) struct UiState {
     pub(crate) keys_note: Option<String>,
     /// The files being copied to another folder, or what came of it.
     pub(crate) files_work: Option<crate::files_page::Work>,
+    /// How syncing with other computers goes.
+    pub(crate) sync: crate::sync_part::SyncState,
     /// How far back the usage page looks, and whether at more than songs.
     pub(crate) usage_back: crate::usage::Back,
     pub(crate) usage_all: bool,

@@ -51,6 +51,7 @@ cp LICENSE "$licenses/copyright"
 cp THIRD_PARTY.md "$licenses/"
 cp apps/desktop/assets/fonts/OFL.txt "$licenses/Inter.txt"
 cp apps/desktop/assets/icons/LICENSE.txt "$licenses/Lucide.txt"
+cp apps/desktop/assets/dictionaries/LICENSE.txt "$licenses/SCOWL dictionary.txt"
 cp scripts/licenses/*.txt "$licenses/"
 python3 scripts/collect-licenses.py x86_64-unknown-linux-gnu "$licenses/rust-libraries.txt"
 if [ -n "${CEF_PATH:-}" ]; then

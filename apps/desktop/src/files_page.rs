@@ -273,6 +273,7 @@ impl OperatorWindow {
                     ),
             )
             .children(note)
+            .child(self.sync_section(cx))
     }
 }
 

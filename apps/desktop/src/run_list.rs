@@ -99,7 +99,7 @@ impl OperatorWindow {
             ItemKind::Action(id) => {
                 let sequences = self.sequences.read(cx);
                 match sequences.list().iter().find(|s| s.id == id) {
-                    None => "Action was deleted".into(),
+                    None => "This action isn\u{2019}t on this computer".into(),
                     Some(s) => match sequences.run_of(id) {
                         Some(_) => "Action, running".into(),
                         None if s.steps.len() == 1 => format!("Action, 1 step{reach}"),
