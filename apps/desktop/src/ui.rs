@@ -56,6 +56,10 @@ pub(crate) enum Popover {
     Equipment,
     /// The code for phones to scan: the remote, or else the stage screen.
     Code(bool),
+    /// The cells of the selected table or chart.
+    Cells,
+    /// The place whose weather slides show.
+    Weather,
 }
 
 /// The tabs at the bottom right of Present.
@@ -94,6 +98,12 @@ pub(crate) enum Field {
     ReplaceWords,
     /// What a QR code opens, in the designer.
     QrText,
+    /// A cell of a table or chart, by its row and column, and the web
+    /// address the cells come from.
+    Cell(usize, usize),
+    SheetAddress,
+    /// The place to show the weather of.
+    WeatherPlace,
     MessageName(u32),
     MessageText(u32),
     OverlayName(u32),
@@ -247,6 +257,8 @@ pub(crate) struct UiState {
     pub(crate) find_song: crate::find_song::FindSong,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
+    /// What the box for the weather shows.
+    pub(crate) weather: crate::weather::WeatherBox,
     /// The result Enter takes in the search box, and the media files to
     /// search, read when it opens.
     pub(crate) search_at: usize,
@@ -755,6 +767,8 @@ impl OperatorWindow {
             Popover::Import => self.import_popover(cx),
             Popover::FindSong(_) => self.find_song_popover(cx),
             Popover::Search => self.search_popover(cx),
+            Popover::Cells => self.cells_popover(cx),
+            Popover::Weather => self.weather_popover(cx),
         };
         Some(
             div()
@@ -1178,7 +1192,7 @@ impl OperatorWindow {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        let bare = matches!(field, Field::Number(_));
+        let bare = matches!(field, Field::Number(_) | Field::Cell(..));
         self.ui.field = Some(field);
         self.field_editor.update(cx, |e, cx| {
             e.bare = bare;

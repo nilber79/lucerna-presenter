@@ -53,6 +53,11 @@ pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>)
                 text.set_text("");
                 text.style.remove_panel();
             }
+            if let crate::ElementKind::Data(data) = &mut element.kind {
+                for cell in data.rows.iter_mut().flatten() {
+                    *cell = fill(cell, variables);
+                }
+            }
             if let Some(text) = element.text_box_mut() {
                 let had_words = !text.text().trim().is_empty();
                 for run in &mut text.runs {

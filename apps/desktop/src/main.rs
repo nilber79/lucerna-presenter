@@ -15,6 +15,7 @@ mod clipboard;
 mod commands_page;
 mod companion_part;
 mod crash;
+mod data_page;
 mod demo;
 mod design_pages;
 mod designer;
@@ -68,6 +69,7 @@ mod search;
 mod sequences;
 mod session;
 mod settings;
+mod sheets;
 mod shell;
 mod shortcuts;
 mod sign_in;
@@ -92,6 +94,7 @@ mod variable_list;
 mod variables;
 mod video;
 mod watchdog;
+mod weather;
 mod web_check;
 mod web_pages;
 
@@ -174,6 +177,8 @@ fn main() -> std::process::ExitCode {
             let media = cx.new(|cx| Media::new(live.clone(), settings.clone(), cx));
             picture_watch::start(document.clone(), live.clone(), cx);
             variables::load(&live, &settings, cx);
+            sheets::start(cx);
+            weather::follow(&live, &settings, cx);
             let timers = cx.new(|cx| timers::Timers::new(settings.clone(), cx));
             let outputs = cx.new(|cx| {
                 Outputs::new(

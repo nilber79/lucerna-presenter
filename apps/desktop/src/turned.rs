@@ -358,6 +358,20 @@ pub fn shape_svg(shape: &Shape, w: f32, h: f32, slide_h: f32) -> String {
                 );
             }
         }
+        ShapeKind::Slice(from, to) => {
+            let points: Vec<String> = lucerna_core::slice_points(from, to, w, h)
+                .into_iter()
+                .map(|(x, y)| format!("{x},{y}"))
+                .collect();
+            if let Some(fill) = shape.fill {
+                let _ = write!(
+                    out,
+                    "<polygon points=\"{}\"{}/>",
+                    points.join(" "),
+                    paint_attribute("fill", fill)
+                );
+            }
+        }
         ShapeKind::Line => {
             let color = shape.border.or(shape.fill).unwrap_or(Color::WHITE);
             let (x, y, across, down) = if w >= h {

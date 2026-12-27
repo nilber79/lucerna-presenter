@@ -32,6 +32,10 @@ pub fn sample(name: &str) -> String {
     match name {
         "Media length" | "Music length" => "4:30".into(),
         "Media time left" | "Music time left" => "1:15".into(),
+        "Weather" => "Partly cloudy".into(),
+        "Temperature" => "72\u{b0}".into(),
+        "Weather high" => "78\u{b0}".into(),
+        "Weather low" => "61\u{b0}".into(),
         name => name.to_string(),
     }
 }
@@ -137,7 +141,8 @@ pub fn own(settings: &Settings) -> Vec<(String, String)> {
         .collect();
     let line = "Title, artist and album in one line".into();
     all.insert(3, (MUSIC_CREDITS.into(), line));
-    all.extend(PLACES.map(|(name, about)| (name.to_string(), about.to_string())));
+    let more = PLACES.into_iter().chain(crate::weather::NAMES);
+    all.extend(more.map(|(name, about)| (name.to_string(), about.to_string())));
     all
 }
 

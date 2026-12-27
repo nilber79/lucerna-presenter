@@ -367,6 +367,8 @@ pub(crate) enum HexTarget {
     ShapeInside,
     ShapeEdge,
     Slide,
+    /// The heading of a table, or the first color of a chart.
+    Data,
     /// The two ends of the slide's blend.
     BlendFrom,
     BlendTo,
@@ -1118,6 +1120,11 @@ impl OperatorWindow {
         let Some(element) = slide.elements.get(index) else {
             return;
         };
+        if let ElementKind::Data(_) = element.kind {
+            self.ui.popover = Some(crate::ui::Popover::Cells);
+            cx.notify();
+            return;
+        }
         // A box that shows something else has no words of its own.
         let Some(words) = element.words().filter(|_| element.source.is_none()) else {
             return;
@@ -1251,6 +1258,9 @@ impl OperatorWindow {
         self.commit_typing(cx);
         let Some(range) = chosen else {
             self.edit_picked(cx, |e| {
+                if let ElementKind::Data(d) = &mut e.kind {
+                    whole(&mut d.style);
+                }
                 if let ElementKind::Text(t) = &mut e.kind {
                     whole(&mut t.style);
                     let style = t.style.clone();
@@ -1307,6 +1317,11 @@ impl OperatorWindow {
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),
             HexTarget::Shadow => self.edit_text(cx, |t| t.style.shadow = color),
+            HexTarget::Data => {
+                if let Some(c) = color {
+                    self.edit_data(cx, |d| d.color = c);
+                }
+            }
             HexTarget::ShapeInside => self.edit_shape(cx, |s| s.fill = color),
             HexTarget::ShapeEdge => self.edit_shape(cx, |s| s.border = color),
             HexTarget::Slide => {

@@ -1104,6 +1104,13 @@ impl OperatorWindow {
                     self.edit_picture(cx, |p| p.path = lucerna_core::qr_address(&text));
                 }
             }
+            Field::Cell(row, column) => self.cell_typed(row, column, &text, cx),
+            Field::SheetAddress => {
+                if text.starts_with("http") {
+                    self.follow_sheet(text, cx);
+                }
+            }
+            Field::WeatherPlace => self.find_weather_place(text, cx),
             Field::MessageText(id) => self.change_message(id, |m| m.text = text, cx),
             Field::NewWebPage => self.add_web_page(&text, cx),
             Field::WebPageName(address) => self.name_web_page(&address, text, cx),

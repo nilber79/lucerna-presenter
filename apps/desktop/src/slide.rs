@@ -185,6 +185,12 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         }
         _ => element,
     };
+    if let ElementKind::Data(data) = &element.kind {
+        let rows = crate::sheets::rows(data);
+        let parts = data.parts(&rows, element.bounds, element.turn, width / height);
+        let parts = parts.iter().map(|p| draw_as(p, width, height, moving));
+        return div().absolute().size_full().children(parts);
+    }
     let b = element.bounds;
     let frame = div()
         .absolute()
@@ -243,6 +249,8 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         ElementKind::Shape(shape) => {
             draw_shape(frame, shape, b.width * width, b.height * height, height)
         }
+        // Drawn above, part by part.
+        ElementKind::Data(_) => frame,
     }
 }
 
@@ -360,14 +368,24 @@ fn draw_shape(frame: Div, shape: &Shape, w: f32, h: f32, slide_h: f32) -> Div {
             };
             frame.child(line)
         }
-        ShapeKind::Ellipse => {
+        ShapeKind::Ellipse | ShapeKind::Slice(..) => {
+            let kind = shape.kind;
             let fill = shape.fill;
             let border = shape.border;
             frame.child(
                 gpui::canvas(
                     |_, _, _| {},
                     move |bounds, (), window: &mut Window, _: &mut App| {
-                        let points = ellipse_points(bounds);
+                        let points = match kind {
+                            ShapeKind::Slice(from, to) => {
+                                let (w, h) = (bounds.size.width, bounds.size.height);
+                                lucerna_core::slice_points(from, to, w.into(), h.into())
+                                    .into_iter()
+                                    .map(|(x, y)| bounds.origin + point(px(x), px(y)))
+                                    .collect()
+                            }
+                            _ => ellipse_points(bounds),
+                        };
                         if let Some(fill) = fill {
                             let mut path = PathBuilder::fill();
                             path.add_polygon(&points, true);

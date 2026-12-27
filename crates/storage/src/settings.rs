@@ -118,6 +118,8 @@ pub struct Settings {
     pub prepare_left_hidden: bool,
     /// Words that are spelled wrong aren't marked.
     pub no_spell_check: bool,
+    /// Where the weather variables are for.
+    pub weather: WeatherSetting,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
@@ -733,6 +735,7 @@ impl Default for Settings {
             places_in_percent: false,
             prepare_left_hidden: false,
             no_spell_check: false,
+            weather: WeatherSetting::default(),
             scripture: ScriptureSetting::default(),
             variables: Vec::new(),
             song_fields: Vec::new(),
@@ -925,6 +928,20 @@ impl Settings {
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT_LIMIT);
     }
+}
+
+/// The place whose weather slides can show.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WeatherSetting {
+    /// Its name; empty is no place, and then nothing is asked.
+    pub place: String,
+    /// Where it is, in degrees.
+    pub latitude: f64,
+    /// Where it is, in degrees.
+    pub longitude: f64,
+    /// Degrees Celsius instead of Fahrenheit.
+    pub celsius: bool,
 }
 
 /// How Bible passages are shown.

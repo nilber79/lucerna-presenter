@@ -10,6 +10,7 @@
 //! - [`song`]: songs, which make slides from words and an arrangement.
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
+pub mod data;
 pub mod design;
 pub mod engine;
 pub mod find;
@@ -22,9 +23,11 @@ pub mod song;
 pub mod template;
 pub mod timer;
 
+pub use data::{DataBox, DataLook, cells_from_text};
 pub use design::{
     Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, SHADOW,
     SOFT_BREAK, Scroll, Shape, ShapeKind, TextBox, TextStyle, VAlign, qr_address, qr_text,
+    slice_points,
 };
 pub use engine::{
     Aside, Command, Cursor, Engine, EngineError, Event, Held, Kept, LiveSnapshot, Overlay,

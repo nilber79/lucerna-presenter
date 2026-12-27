@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::{
     design::TextBox,
-    model::{Element, Item},
+    model::{Element, ElementKind, Item},
 };
 
 /// Words to look for.
@@ -170,6 +170,11 @@ impl Find {
                 for element in &mut slide.elements {
                     if let Some(text) = element.text_box_mut() {
                         in_box(text);
+                    }
+                    if let ElementKind::Data(data) = &mut element.kind {
+                        for cell in data.rows.iter_mut().flatten() {
+                            *cell = self.replaced(cell, with);
+                        }
                     }
                 }
             }

@@ -6,8 +6,8 @@
 
 use gpui::{Context, Div, MouseButton, Stateful, div, prelude::*, px};
 use lucerna_core::{
-    BoxContent, Element, ElementKind, HAlign, ListKind, Rect, RunFormat, ShapeKind, Slide, TextBox,
-    VAlign,
+    BoxContent, DataLook, Element, ElementKind, HAlign, ListKind, Rect, RunFormat, ShapeKind,
+    Slide, TextBox, VAlign,
 };
 
 use crate::{
@@ -270,8 +270,13 @@ impl OperatorWindow {
 
     fn font_tools(&self, selected: Option<&Element>, cx: &mut Context<Self>) -> Div {
         let text = selected.and_then(Element::text_box);
-        let has_text = text.is_some();
-        let look = text.map(|t| self.chosen_look(t, cx)).unwrap_or_default();
+        let is_box = text.is_some();
+        let table = selected.and_then(crate::data_page::words_look);
+        let has_text = is_box || table.is_some();
+        let look = match table {
+            Some(look) => look.clone(),
+            None => text.map(|t| self.chosen_look(t, cx)).unwrap_or_default(),
+        };
         let style = text.map(|t| t.style.clone()).unwrap_or_default();
         let formatted =
             text.is_some_and(|t| t.runs.iter().any(|r| r.format != RunFormat::default()));
@@ -329,7 +334,7 @@ impl OperatorWindow {
                     "text-outline",
                     (HexTarget::Outline, style.outline),
                     ("Text outline", Some("letter-outline")),
-                    has_text,
+                    is_box,
                     style.outline.map(|_| self.outline_width(&style, cx)),
                     cx,
                 ))
@@ -337,8 +342,8 @@ impl OperatorWindow {
                     "text-shadow",
                     (HexTarget::Shadow, style.shadow),
                     ("Text shadow", Some("letter-shadow")),
-                    has_text,
-                    has_text.then(|| self.shadow_choices(&style, cx)),
+                    is_box,
+                    is_box.then(|| self.shadow_choices(&style, cx)),
                     cx,
                 ))
                 .child(
@@ -576,6 +581,11 @@ impl OperatorWindow {
                 }))
             })
             .collect();
+        let charts = crate::data_page::CHARTS
+            .map(|(look, _, name)| {
+                choice(name, move |this: &mut Self, _, cx| this.add_data(look, cx))
+            })
+            .into();
         let shape = |id: &'static str,
                      icon_name: &'static str,
                      name: &'static str,
@@ -651,6 +661,26 @@ impl OperatorWindow {
                     .child(
                         add_tool("add-qr", "qr-code", "QR code", false).on_click(
                             cx.listener(|this, _, window, cx| this.add_qr_code(window, cx)),
+                        ),
+                    ),
+            ),
+            tall(
+                "Data",
+                div()
+                    .child(
+                        add_tool("add-table", "table", "Table", false).on_click(
+                            cx.listener(|this, _, _, cx| this.add_data(DataLook::Table, cx)),
+                        ),
+                    )
+                    .child(self.menu_under(
+                        "insert-chart",
+                        add_tool("add-chart", "chart-column", "Chart", false),
+                        charts,
+                        cx,
+                    ))
+                    .child(
+                        add_tool("add-weather", "cloud-sun", "Weather", false).on_click(
+                            cx.listener(|this, _, window, cx| this.open_weather(window, cx)),
                         ),
                     ),
             ),

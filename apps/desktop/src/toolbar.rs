@@ -309,7 +309,7 @@ impl OperatorWindow {
                 Some(p.corner_radius),
                 None,
             ),
-            None => (None, None, 0.0, None, None, None),
+            Some(ElementKind::Data(_)) | None => (None, None, 0.0, None, None, None),
         };
         let some = selected.is_some();
         let is_text = matches!(selected.map(|e| &e.kind), Some(ElementKind::Text(_)));
@@ -327,7 +327,7 @@ impl OperatorWindow {
                         this.edit_selected(cx, |e| match &mut e.kind {
                             ElementKind::Text(t) => t.style.border_width = to,
                             ElementKind::Shape(s) => s.border_width = to,
-                            ElementKind::Picture(_) => {}
+                            ElementKind::Picture(_) | ElementKind::Data(_) => {}
                         })
                     },
                 ),
@@ -355,6 +355,7 @@ impl OperatorWindow {
                                 }
                                 ElementKind::Shape(s) => s.opacity = unit(to),
                                 ElementKind::Picture(p) => p.opacity = unit(to),
+                                ElementKind::Data(_) => {}
                             })
                         },
                     ),
@@ -383,6 +384,7 @@ impl OperatorWindow {
                                 ElementKind::Text(t) => t.style.corner_radius = to,
                                 ElementKind::Shape(s) => s.corner_radius = to,
                                 ElementKind::Picture(p) => p.corner_radius = to,
+                                ElementKind::Data(_) => {}
                             })
                         },
                     ),
@@ -640,7 +642,11 @@ impl OperatorWindow {
     fn look_now(&self, cx: &gpui::App) -> Option<TextStyle> {
         let at = self.design.as_ref()?.selected?;
         let slide = self.typed_slide(cx)?;
-        Some(self.chosen_look(slide.elements.get(at)?.text_box()?, cx))
+        let element = slide.elements.get(at)?;
+        if let Some(look) = crate::data_page::words_look(element) {
+            return Some(look.clone());
+        }
+        Some(self.chosen_look(element.text_box()?, cx))
     }
 
     pub(crate) fn toggle_bold(&mut self, cx: &mut Context<Self>) {

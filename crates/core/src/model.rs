@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use crate::data::DataBox;
 use crate::design::{Fill, Picture, PictureFit, Shape, TextBox};
 use crate::layout::{BoxContent, Condition};
 use crate::sequence::Step;
@@ -62,6 +63,16 @@ impl Rect {
         width: 1.0,
         height: 1.0,
     };
+
+    /// The box at these places.
+    pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
 
     /// The upright box around this one when it is turned by `degrees`
     /// about its middle, on a slide `aspect` times as wide as it is high.
@@ -180,6 +191,8 @@ pub enum ElementKind {
     Picture(Picture),
     /// A rectangle, ellipse or line.
     Shape(Shape),
+    /// A table or a chart.
+    Data(DataBox),
 }
 
 impl Element {
@@ -251,6 +264,7 @@ impl Element {
     pub fn words(&self) -> Option<String> {
         match &self.kind {
             ElementKind::Text(text) => Some(text.text()),
+            ElementKind::Data(data) => Some(data.text()),
             _ => None,
         }
     }

@@ -2,9 +2,9 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    BoxContent, ClockFormat, Color, Condition, Element, ElementKind, Entrance, EntranceKind, Fill,
-    HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot,
-    Test, TextBox, TextPick, TextStyle, VAlign,
+    BoxContent, ClockFormat, Color, Condition, DataBox, DataLook, Element, ElementKind, Entrance,
+    EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape,
+    ShapeKind, Slot, Test, TextBox, TextPick, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -283,7 +283,34 @@ pub enum KindData {
         #[serde(default = "one")]
         opacity: f32,
     },
+    /// A table or chart.
+    Data {
+        /// `table`, `columns`, `bars`, `line` or `pie`.
+        look: String,
+        /// The cells, row by row.
+        rows: Vec<Vec<String>>,
+        /// The file or web address they come from.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        file: String,
+        /// The first row names the columns.
+        heading: bool,
+        /// Charts say the numbers too.
+        numbers: bool,
+        /// The look of the words.
+        style: Box<TextStyleData>,
+        /// The color of the heading and the first numbers.
+        color: String,
+    },
 }
+
+/// The names of the looks of tables and charts.
+const LOOKS: [(DataLook, &str); 5] = [
+    (DataLook::Table, "table"),
+    (DataLook::Columns, "columns"),
+    (DataLook::Bars, "bars"),
+    (DataLook::Line, "line"),
+    (DataLook::Pie, "pie"),
+];
 
 /// A rectangle in slide coordinates, 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -659,7 +686,7 @@ impl ElementData {
                 shape: match s.kind {
                     ShapeKind::Rectangle => ShapeData::Rectangle,
                     ShapeKind::RoundedRectangle => ShapeData::RoundedRectangle,
-                    ShapeKind::Ellipse => ShapeData::Ellipse,
+                    ShapeKind::Ellipse | ShapeKind::Slice(..) => ShapeData::Ellipse,
                     ShapeKind::Line => ShapeData::Line,
                 },
                 fill: s.fill.map(Color::to_hex),
@@ -667,6 +694,22 @@ impl ElementData {
                 border_width: s.border_width,
                 corner_radius: s.corner_radius,
                 opacity: s.opacity,
+            },
+            ElementKind::Data(d) => KindData::Data {
+                look: LOOKS
+                    .iter()
+                    .find(|(look, _)| *look == d.look)
+                    .map_or("table", |(_, name)| name)
+                    .to_string(),
+                rows: d.rows.clone(),
+                file: match d.file.as_str() {
+                    "" => String::new(),
+                    file => media_path(file),
+                },
+                heading: d.heading,
+                numbers: d.numbers,
+                style: Box::new(TextStyleData::from(&d.style)),
+                color: d.color.to_hex(),
             },
         };
         ElementData {
@@ -738,6 +781,29 @@ impl ElementData {
                 border_width,
                 corner_radius,
                 opacity: opacity.clamp(0.0, 1.0),
+            }),
+            KindData::Data {
+                look,
+                rows,
+                file,
+                heading,
+                numbers,
+                style,
+                color,
+            } => ElementKind::Data(DataBox {
+                file: match file.as_str() {
+                    "" => file,
+                    file => media_path(file),
+                },
+                look: LOOKS
+                    .iter()
+                    .find(|(_, name)| *name == look)
+                    .map_or(DataLook::Table, |(look, _)| *look),
+                rows,
+                heading,
+                numbers,
+                style: (*style).into(),
+                color: Color::from_hex(&color).unwrap_or(DataBox::default().color),
             }),
         };
         let mut element = Element {
@@ -839,6 +905,14 @@ mod tests {
         });
         let elements = vec![
             Element::new(ElementKind::Text(words), Rect::FULL),
+            Element::new(
+                ElementKind::Data(DataBox {
+                    look: DataLook::Pie,
+                    file: "https://example.com/a.csv".into(),
+                    ..DataBox::default()
+                }),
+                Rect::FULL,
+            ),
             Element::new(ElementKind::Picture(picture), Rect::FULL),
             shape,
         ];

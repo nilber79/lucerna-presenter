@@ -13,6 +13,7 @@ use lucerna_core::{
 };
 
 use crate::{
+    data_page::look_of,
     document::Bench,
     guides::{FULL, RULER},
     icons::icon,
@@ -91,7 +92,7 @@ pub(crate) fn key(name: &str) -> String {
     }
 }
 
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     std::path::Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -758,6 +759,10 @@ impl OperatorWindow {
         } else {
             match one {
                 Some(e) if e.locked => "This layer is locked. Unlock it in the list to move it.",
+                Some(e) if matches!(e.kind, ElementKind::Data(_)) => {
+                    "Click it again to edit the cells, drag to move it. Its words get their font, size \
+                     and color in Home."
+                }
                 Some(e) if e.words().is_some() && e.source.is_none() => {
                     "The toolbar changes the whole text box. Click in it to type, drag to move it."
                 }
@@ -896,9 +901,13 @@ impl OperatorWindow {
                 ElementKind::Shape(shape) => match shape.kind {
                     ShapeKind::Rectangle => ("square", "Rectangle".to_string()),
                     ShapeKind::RoundedRectangle => ("square", "Rounded rectangle".to_string()),
-                    ShapeKind::Ellipse => ("circle", "Ellipse".to_string()),
+                    ShapeKind::Ellipse | ShapeKind::Slice(..) => ("circle", "Ellipse".to_string()),
                     ShapeKind::Line => ("slash", "Line".to_string()),
                 },
+                ElementKind::Data(data) => {
+                    let (icon, name) = look_of(data.look);
+                    (icon, name.to_string())
+                }
             };
             // The operator's own name goes first; the tooltip says what it is.
             let (name, full) = match e.name.as_str() {
@@ -1086,6 +1095,7 @@ impl OperatorWindow {
             ElementKind::Picture(p) if lucerna_core::qr_text(&p.path).is_some() => "QR code",
             ElementKind::Picture(_) => "Picture",
             ElementKind::Shape(_) => "Shape",
+            ElementKind::Data(data) => look_of(data.look).1,
         };
         let mut panel = part().child(
             div()
@@ -1141,6 +1151,7 @@ impl OperatorWindow {
             ElementKind::Picture(p) => self.picture_settings(panel, p, cx),
             // Its colors, lines and corners are in the toolbar.
             ElementKind::Shape(_) => panel,
+            ElementKind::Data(data) => self.data_settings(panel, data, cx),
         };
         panel
     }
@@ -1439,7 +1450,7 @@ impl OperatorWindow {
                 lucerna_core::MESSAGE,
             ],
             ElementKind::Picture(_) => &["Picture"],
-            ElementKind::Shape(_) => return None,
+            ElementKind::Shape(_) | ElementKind::Data(_) => return None,
         };
         let now = match &e.slot {
             Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),

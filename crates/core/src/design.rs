@@ -582,6 +582,23 @@ pub enum ShapeKind {
     Ellipse,
     /// A straight line across the box's longer side, through its middle.
     Line,
+    /// A slice of such an ellipse, from one place around it to another, in
+    /// ten-thousandths of the way around from the top. Only charts have them.
+    Slice(u16, u16),
+}
+
+/// The outline of a slice of an ellipse, `across` by `down` in size: its
+/// middle and points along its edge.
+pub fn slice_points(from: u16, to: u16, across: f32, down: f32) -> Vec<(f32, f32)> {
+    let (rx, ry) = (across / 2.0, down / 2.0);
+    let turn = |at: f32| at / 10_000.0 * std::f32::consts::TAU;
+    let (from, to) = (f32::from(from), f32::from(to));
+    let steps = ((to - from) / 100.0).ceil().max(1.0);
+    let edge = (0..=steps as u32).map(|n| {
+        let at = turn(from + (to - from) * n as f32 / steps);
+        (rx + rx * at.sin(), ry - ry * at.cos())
+    });
+    std::iter::once((rx, ry)).chain(edge).collect()
 }
 
 /// A shape on a slide, mostly for color bands and boxes behind words.
