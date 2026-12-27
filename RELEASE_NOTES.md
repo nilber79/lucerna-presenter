@@ -18,6 +18,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - While you type, you see all your words, also what doesn't fit into the box.
 - Fold away the left side of Prepare for more room.
 - Add a video or picture from your media to a run of show: click + and choose Media, or right-click the file in Media.
+- Songs found online: a chorus that comes back with a few other words is called a chorus too.
 - F9 shows how a video plays in Lucerna's own window too, with a button to copy the numbers.
 - "Put the original back" is always in the menu of a layout that comes with Lucerna.
 

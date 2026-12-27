@@ -166,7 +166,32 @@ pub fn from_lrclib(answer: &str) -> Option<Vec<Found>> {
     Some(found)
 }
 
-/// Copied words as a song: what comes again is the chorus.
+/// Whether two parts are the same but for a few words, such as a chorus that
+/// ends differently the last time: three of four words are the same, in the
+/// same order.
+fn nearly(a: &str, b: &str) -> bool {
+    let (a, b) = (bare(a), bare(b));
+    let a: Vec<&str> = a.split_whitespace().collect();
+    let b: Vec<&str> = b.split_whitespace().collect();
+    // The longest run of words both have, with others between them.
+    let mut row = vec![0; b.len() + 1];
+    for word in &a {
+        let mut before = 0;
+        for (at, other) in b.iter().enumerate() {
+            let above = row[at + 1];
+            row[at + 1] = if word == other {
+                before + 1
+            } else {
+                above.max(row[at])
+            };
+            before = above;
+        }
+    }
+    row[b.len()] * 4 >= a.len().max(b.len()) * 3
+}
+
+/// Copied words as a song: what comes again is the chorus. One that comes
+/// again with a few other words keeps them, as a chorus of its own.
 fn in_parts(words: &str) -> Option<Song> {
     let words = words.replace("\r\n", "\n").replace('\u{266a}', "");
     let blocks: Vec<String> = words
@@ -190,7 +215,7 @@ fn in_parts(words: &str) -> Option<Song> {
             order.push(at);
             continue;
         }
-        let name = if blocks.iter().filter(|b| same(b)).count() > 1 {
+        let name = if blocks.iter().filter(|b| nearly(b, block)).count() > 1 {
             choruses += 1;
             match choruses {
                 1 => "Chorus".to_string(),
@@ -263,5 +288,18 @@ mod tests {
         assert_eq!(names, ["Verse 1", "Chorus", "Verse 2"]);
         assert_eq!(found[0].song.arrangement, [0, 1, 2, 1]);
         assert!(from_lrclib("<html>").is_none());
+    }
+
+    #[test]
+    fn a_chorus_with_other_words_at_the_end_is_a_chorus_too() {
+        let song = in_parts(
+            "The first verse of it\n\nWe made this up to try it here today\n\n\
+             Another verse that is new\n\nWe made this up to try it here again",
+        )
+        .unwrap();
+        let names: Vec<&str> = song.parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Verse 1", "Chorus", "Verse 2", "Chorus 2"]);
+        assert!(song.parts[3].text.ends_with("again"));
+        assert_eq!(song.arrangement, [0, 1, 2, 3]);
     }
 }
