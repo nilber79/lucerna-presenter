@@ -12,6 +12,8 @@ on:
 env:
   # The oldest macOS the app is for.
   MACOSX_DEPLOYMENT_TARGET: "12.0"
+  # Chromium (CEF), as in windows.yml.
+  CEF_PATH: ${{ github.workspace }}-cef
 
 jobs:
   # For Macs with Apple's own processors (M1 and newer).
@@ -27,6 +29,10 @@ jobs:
     runs-on: ${{ matrix.mac }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CEF_PATH }}
+          key: cef-158.1.1-${{ runner.os }}
       - name: Version
         id: version
         shell: bash
@@ -42,6 +48,8 @@ jobs:
         with:
           shared-key: ${{ matrix.mac }}-both
           cache-on-failure: true
+      - name: Ninja, to build Chromium's wrapper
+        run: command -v ninja || brew install ninja
       - name: Format
         if: ${{ github.ref_type == 'tag' }}
         run: cargo fmt --all --check
@@ -51,7 +59,7 @@ jobs:
       - name: Test
         run: cargo test --workspace
       - name: Build
-        run: cargo build --release -p lucerna-desktop
+        run: cargo build --release -p lucerna-desktop -p lucerna-web-helper
       - name: Package
         run: scripts/macos/package.sh "${{ steps.version.outputs.version }}" target/release installer
       - name: Try the disk image

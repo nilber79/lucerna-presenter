@@ -1,0 +1,18 @@
+[package]
+name = "lucerna-web-helper"
+description = "The program Chromium runs its helper processes with on macOS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["web"]
+web = ["dep:cef"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cef = { version = "=158.1.1", optional = true }
+
+[lints]
+workspace = true

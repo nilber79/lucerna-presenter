@@ -24,10 +24,7 @@ pub use card::CardPixels;
 mod gst;
 #[cfg(feature = "gstreamer")]
 mod live;
-#[cfg_attr(
-    not(all(feature = "web", not(target_os = "macos"))),
-    allow(dead_code, reason = "only pages use it")
-)]
+#[cfg_attr(not(feature = "web"), allow(dead_code, reason = "only pages use it"))]
 mod lyric;
 #[cfg(feature = "gstreamer")]
 pub use live::{CAMERA, ScreenArea, cameras};
@@ -44,7 +41,7 @@ pub use audio::{MAX_VOLUME, output_devices};
 mod thumbnail;
 #[cfg(feature = "gstreamer")]
 pub use thumbnail::{SoundTags, Thumbnail, length, tags as sound_tags, thumbnail};
-#[cfg(all(feature = "web", not(target_os = "macos")))]
+#[cfg(feature = "web")]
 pub mod web;
 
 /// One of the computer's audio outputs.
@@ -225,28 +222,28 @@ pub fn open_screen(area: ScreenArea) -> Result<Box<dyn Player>, OpenError> {
 /// Loads the lyric videos among `coming`, so each starts at once, and
 /// closes others that aren't on the screens. Call it on the main thread.
 pub fn keep_ready(coming: &[MediaRef], route: &AudioRoute) {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     web::keep_ready(coming, route);
-    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    #[cfg(not(feature = "web"))]
     let _ = (coming, route);
 }
 
 /// Whether this build can show web pages.
-pub const WEB: bool = cfg!(all(feature = "web", not(target_os = "macos")));
+pub const WEB: bool = cfg!(feature = "web");
 
 /// Opens a browser window to sign in to SongSelect. Call it on the main
 /// thread.
 pub fn sign_in() -> Result<(), OpenError> {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     return web::sign_in();
-    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    #[cfg(not(feature = "web"))]
     Err(OpenError("this build has no web pages".into()))
 }
 
 /// SongSelect's page, to use inside Lucerna: sign in, or make setlists.
 /// Dropping it closes the page.
 pub struct SignInPage {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     page: web::browse::SignInPage,
 }
 
@@ -291,9 +288,9 @@ impl SignInPage {
     /// Opens the page at this size, for a screen with this many pixels to a
     /// unit. Call it on the main thread.
     pub fn open(size: (u32, u32), scale: f32) -> Result<Self, OpenError> {
-        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        #[cfg(feature = "web")]
         return web::browse::SignInPage::open(size, scale).map(|page| Self { page });
-        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        #[cfg(not(feature = "web"))]
         {
             let _ = (size, scale);
             Err(OpenError("this build has no web pages".into()))
@@ -302,17 +299,17 @@ impl SignInPage {
 
     /// How the page looks now, once it has been drawn.
     pub fn frame(&self) -> Option<std::sync::Arc<VideoFrame>> {
-        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        #[cfg(feature = "web")]
         return self.page.frame();
-        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        #[cfg(not(feature = "web"))]
         None
     }
 
     /// Passes on what the operator did.
     pub fn send(&self, input: PageInput) {
-        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        #[cfg(feature = "web")]
         self.page.send(input);
-        #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+        #[cfg(not(feature = "web"))]
         drop(input);
     }
 }
@@ -320,24 +317,24 @@ impl SignInPage {
 /// Whether the operator is signed in to SongSelect, as far as its pages
 /// have shown.
 pub fn account() -> Account {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     return web::account();
-    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    #[cfg(not(feature = "web"))]
     Account::Unknown
 }
 
 /// Looks whether the operator is signed in to SongSelect; [`account`] has
 /// the answer some seconds later. Call it on the main thread.
 pub fn check_account() {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     web::check_account();
 }
 
 /// A lyric video's own name, once its page has said it.
 pub fn lyric_video_name(address: &str) -> Option<String> {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     return web::lyric_video_name(address);
-    #[cfg(not(all(feature = "web", not(target_os = "macos"))))]
+    #[cfg(not(feature = "web"))]
     {
         let _ = address;
         None
@@ -365,7 +362,7 @@ pub fn keep_on_card(on: bool) {
 /// Opens `media` and starts playing it: web pages through Chromium,
 /// anything else through GStreamer.
 pub fn open(media: &MediaRef, route: &AudioRoute) -> Result<Box<dyn Player>, OpenError> {
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     if web::is_web(media) {
         return web::WebPage::open(media, route).map(|p| Box::new(p) as Box<dyn Player>);
     }

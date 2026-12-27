@@ -442,7 +442,7 @@ pub(crate) fn restart_clock(pipeline: &gst::Element) {
 
 /// Plays sound that arrives as raw samples, such as a web page's sound
 /// from Chromium, to the chosen device.
-#[cfg(all(feature = "web", not(target_os = "macos")))]
+#[cfg(feature = "web")]
 pub(crate) struct PacketPlayer {
     pipeline: gst::Pipeline,
     src: gstreamer_app::AppSrc,
@@ -452,7 +452,7 @@ pub(crate) struct PacketPlayer {
     bus_thread: Option<std::thread::JoinHandle<()>>,
 }
 
-#[cfg(all(feature = "web", not(target_os = "macos")))]
+#[cfg(feature = "web")]
 impl PacketPlayer {
     /// Starts a stream of `channels` channels at `rate` samples a second.
     pub fn start(
@@ -579,7 +579,7 @@ impl PacketPlayer {
     }
 }
 
-#[cfg(all(feature = "web", not(target_os = "macos")))]
+#[cfg(feature = "web")]
 impl Drop for PacketPlayer {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);

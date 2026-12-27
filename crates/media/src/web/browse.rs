@@ -82,21 +82,13 @@ fn pass_on(browser: &Browser, input: &PageInput) {
         }
         PageInput::Text(text) => {
             for unit in text.encode_utf16() {
-                host.send_key_event(Some(&KeyEvent {
-                    type_: KeyEventType::CHAR,
-                    windows_key_code: unit.into(),
-                    character: unit,
-                    unmodified_character: unit,
-                    ..Default::default()
-                }));
+                host.send_key_event(Some(&key_event(KeyEventType::CHAR, unit, unit)));
             }
         }
         PageInput::Key { code, shift } => {
             let event = |type_| KeyEvent {
-                type_,
-                windows_key_code: *code as _,
                 modifiers: if *shift { SHIFT_HELD } else { 0 },
-                ..Default::default()
+                ..key_event(type_, *code, 0)
             };
             host.send_key_event(Some(&event(KeyEventType::RAWKEYDOWN)));
             // Forms are sent by the character of Enter, not by its key.

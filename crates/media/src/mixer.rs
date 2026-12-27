@@ -711,7 +711,7 @@ impl Trim {
 
 /// One source's way into the mixer. Dropping it takes it out.
 #[cfg_attr(
-    not(all(feature = "web", not(target_os = "macos"))),
+    not(feature = "web"),
     allow(dead_code, reason = "channels are only checked for web page sound")
 )]
 pub(crate) struct MixerInput {
@@ -724,7 +724,7 @@ pub(crate) struct MixerInput {
 }
 
 #[cfg_attr(
-    not(all(feature = "web", not(target_os = "macos"))),
+    not(feature = "web"),
     allow(dead_code, reason = "planar packets come only from web pages")
 )]
 impl MixerInput {

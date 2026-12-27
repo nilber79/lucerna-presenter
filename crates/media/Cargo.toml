@@ -11,14 +11,15 @@ publish.workspace = true
 default = ["gstreamer"]
 # Plays files, cameras and screens (ADR-0005). Needs GStreamer 1.20+ at build and run time.
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
-# Web pages through Chromium (CEF) offscreen rendering. Windows and Linux
-# only for now (see src/web.rs). Adds about 200-300 MB of runtime files.
+# Web pages through Chromium (CEF) offscreen rendering. Adds about 200-300 MB
+# of runtime files.
 # Needs GStreamer too: page sound plays through it to the chosen device.
-web = ["dep:cef", "gstreamer"]
+web = ["dep:cef", "dep:objc2", "dep:objc2-core-foundation", "gstreamer"]
 
 [dependencies]
 lucerna-core = { path = "../core" }
 serde_json = "1"
+cef = { version = "=158.1.1", optional = true }
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
@@ -32,8 +33,10 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
 ] }
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-cef = { version = "=158.1.1", optional = true }
+# Chromium's place in the app's event loop (src/web/mac.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-core-foundation = { version = "0.3", features = ["CFDate", "CFRunLoop"], optional = true }
 
 # Chromium runs helper processes by starting the test program again, so
 # this test has its own main instead of the standard test runner.

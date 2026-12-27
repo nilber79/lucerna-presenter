@@ -51,4 +51,21 @@ again="$(pgrep -f "$place/Lucerna Presenter.app/Contents/MacOS/lucerna" | wc -l 
 echo "After a crash, $again of its processes run"
 pkill -f "$place/Lucerna Presenter.app/Contents/MacOS/lucerna" || true
 if [ "$again" -lt 2 ]; then echo "It didn't start again after a crash" >&2; exit 1; fi
+
+# A web page, in the finished app.
+LUCERNA_CHECK_WEB=1 "$place/Lucerna Presenter.app/Contents/MacOS/lucerna" > web.log 2>&1 &
+app=$!
+sleep 15
+ps -axo pid,ppid,command | grep "Lucerna Helper" | grep -v grep | cut -c1-200 || true
+for _ in $(seq 30); do kill -0 $app 2> /dev/null || break; sleep 3; done
+code=0
+if kill -0 $app 2> /dev/null; then echo "The web page check hangs" >&2; kill -9 $app; code=1
+else wait $app || code=$?; fi
+cat web.log
+if [ $code != 0 ]; then
+  tail -n 60 ~/Library/Logs/lucerna_debug.log 2> /dev/null || true
+  find ~/Library/Logs/DiagnosticReports -name '*ucerna*' -exec head -c 5000 {} \; 2> /dev/null || true
+  echo "No web page in the finished app" >&2
+  exit 1
+fi
 echo "Started from the disk image without trouble."

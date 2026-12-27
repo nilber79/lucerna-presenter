@@ -154,7 +154,8 @@ static WATCHER: Mutex<Option<ChildStdin>> = Mutex::new(None);
 
 /// Starts the watcher, where that is up to the app. Call it first thing.
 pub fn begin() {
-    if !app_comes_first() || !watching() {
+    let check = std::env::var_os("LUCERNA_CHECK_WEB").is_some();
+    if !app_comes_first() || !watching() || check {
         return;
     }
     let watcher = std::env::current_exe().and_then(|exe| {

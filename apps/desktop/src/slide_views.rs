@@ -271,7 +271,9 @@ impl OperatorWindow {
             };
             let card = match view.as_str() {
                 "list" => self.list_row(s, n, label, state, zoom, cx),
-                "lyrics" => self.lyrics_card(s, n, label, state, zoom, column(300.0), cx),
+                "lyrics" => self
+                    .lyrics_card(s, n, label, state, zoom, cx)
+                    .w(px(column(300.0))),
                 _ => self.grid_card(s, n, label, state, column(250.0), cx),
             };
             all = all.child(self.slide_works(card, cursor, cx));
@@ -439,7 +441,6 @@ impl OperatorWindow {
         label: String,
         state: State,
         zoom: f32,
-        width: f32,
         cx: &Context<Self>,
     ) -> Div {
         let text = words(s);
@@ -449,7 +450,6 @@ impl OperatorWindow {
             theme::part_color(&label)
         };
         div()
-            .w(px(width))
             .flex()
             .flex_none()
             .flex_col()

@@ -684,7 +684,7 @@ impl Media {
 
     /// Shows a web address behind every slide, like an opened video. Text
     /// that isn't a web address is reported, not opened.
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     pub fn show_web_address(&mut self, text: &str, cx: &mut Context<Self>) {
         let address = if text.contains("://") {
             text.to_string()

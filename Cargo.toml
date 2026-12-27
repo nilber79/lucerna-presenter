@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/storage", "crates/media", "crates/remote", "crates/import", "crates/bible", "crates/control", "apps/desktop"]
+members = ["crates/core", "crates/storage", "crates/media", "crates/remote", "crates/import", "crates/bible", "crates/control", "apps/desktop", "apps/web-helper"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.8"
+version = "0.2.9"
 edition = "2024"
 rust-version = "1.100"
 publish = false

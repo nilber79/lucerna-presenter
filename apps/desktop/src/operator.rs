@@ -438,7 +438,7 @@ impl OperatorWindow {
                 move |cx| open_video(media.clone(), cx)
             },
         ));
-        #[cfg(all(feature = "web", not(target_os = "macos")))]
+        #[cfg(feature = "web")]
         {
             buttons = buttons.child(action_button(
                 "web-from-clipboard",

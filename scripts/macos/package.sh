@@ -24,6 +24,39 @@ find "$contents/MacOS" "$contents/PlugIns" "$contents/Frameworks" -type f | whil
   if [ "$(lipo -archs "$file" | wc -w)" -gt 1 ]; then lipo "$file" -thin "$arch" -output "$file"; fi
 done
 
+# Chromium (CEF), and the small apps it runs its helper processes in: one
+# program under the names it looks for.
+frameworks="$contents/Frameworks"
+cef="$(find "${CEF_PATH:-$build/build}" -type d -name 'Chromium Embedded Framework.framework' -print -quit)"
+[ -n "$cef" ] || { echo "Chromium is missing from the build" >&2; exit 1; }
+cp -R "$cef" "$frameworks/"
+for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
+  name="Lucerna Helper$kind"
+  helper="$frameworks/$name.app/Contents"
+  mkdir -p "$helper/MacOS"
+  cp "$build/lucerna-web-helper" "$helper/MacOS/$name"
+  cat > "$helper/Info.plist" <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>$name</string>
+  <key>CFBundleIdentifier</key><string>io.github.nilber79.lucerna-presenter.helper$(echo "$kind" | tr -d ' ()' | tr '[:upper:]' '[:lower:]' | sed 's/^./.&/')</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET:-12.0}</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+END
+  plutil -lint "$helper/Info.plist"
+done
+echo "Chromium runs on macOS from:"
+vtool -show-build "$frameworks/$(basename "$cef")/Chromium Embedded Framework" | grep -E "minos|sdk"
+
 icons="$work/lucerna.iconset"
 mkdir "$icons"
 for size in 16 32 128 256 512; do
@@ -67,11 +100,18 @@ python3 scripts/collect-licenses.py "$(rustc -vV | sed -n 's/^host: //p')" "$lic
 gst="$(find "$GSTREAMER_ROOT/share" -type d -name licenses -print -quit)"
 if [ -n "$gst" ]; then cp -R "$gst" "$licenses/gstreamer"
 else echo "::warning::GStreamer brought no license files"; fi
+for name in LICENSE.txt CREDITS.html; do
+  text="$(find "$(dirname "$(dirname "$cef")")" -maxdepth 2 -name "$name" -print -quit)"
+  if [ -n "$text" ]; then cp "$text" "$licenses/Chromium-$name"
+  else echo "::warning::Chromium brought no $name"; fi
+done
 
 # Signed without a certificate, from the inside out: Apple's own processors
 # run nothing unsigned, and all of the above changed the files.
 find "$contents/Frameworks" "$contents/PlugIns" -name '*.dylib' -exec codesign --force --sign - {} +
 codesign --force --sign - "$contents/MacOS/gst-plugin-scanner"
+codesign --force --sign - "$frameworks/Chromium Embedded Framework.framework"
+for helper in "$frameworks/Lucerna Helper"*.app; do codesign --force --sign - "$helper"; done
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 

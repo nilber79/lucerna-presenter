@@ -88,6 +88,7 @@ mod usage;
 mod variables;
 mod video;
 mod watchdog;
+mod web_check;
 mod web_pages;
 
 use gpui::{
@@ -134,7 +135,7 @@ fn main() -> std::process::ExitCode {
     platform_windows::mark_running();
     // Chromium starts its helper processes by running this program again;
     // they must do their work and exit before any of the app starts.
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     if let Some(code) = lucerna_media::web::run_helper_process() {
         std::process::exit(code);
     }
@@ -145,7 +146,7 @@ fn main() -> std::process::ExitCode {
     }
     watchdog::begin();
     crash::keep_reports();
-    #[cfg(all(feature = "web", not(target_os = "macos")))]
+    #[cfg(feature = "web")]
     lucerna_media::web::set_profile_folder(folders::web_profile());
     gpui_platform::application()
         .with_assets(icons::Assets)
@@ -240,6 +241,7 @@ fn main() -> std::process::ExitCode {
                 });
             }
             session::keep(parts, cx).detach();
+            web_check::run_if_asked(cx);
 
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
             let options = WindowOptions {

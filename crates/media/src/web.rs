@@ -4,11 +4,13 @@
 //! which become [`VideoFrame`]s like any video, so a page shows wherever a
 //! video can. CEF runs its own UI thread (`multi_threaded_message_loop`),
 //! so nothing here depends on the app's event loop. That mode doesn't exist
-//! on macOS, which is why this module is left out there for now.
+//! on macOS, where CEF works on the main thread between the app's own
+//! events (the `mac` module).
 //!
 //! CEF starts helper processes (renderer, GPU, network) by running this
 //! same program again with a `--type` switch. The app's `main` must call
-//! [`run_helper_process`] before anything else and exit with its code.
+//! [`run_helper_process`] before anything else and exit with its code. The
+//! macOS app has a program of its own for them (`apps/web-helper`).
 
 #![allow(unsafe_code)]
 
@@ -31,6 +33,8 @@ use crate::{
 };
 
 pub(crate) mod browse;
+#[cfg(target_os = "macos")]
+mod mac;
 
 /// The size pages are laid out and drawn at, in pixels.
 pub const PAGE_SIZE: (u32, u32) = (1920, 1080);
@@ -48,6 +52,10 @@ pub fn is_web(media: &MediaRef) -> bool {
 /// Runs a CEF helper process if this process is one, returning its exit
 /// code. Returns `None` in the app's own process.
 pub fn run_helper_process() -> Option<i32> {
+    #[cfg(target_os = "macos")]
+    if !std::env::args().any(|arg| arg.starts_with("--type=")) || !mac::load() {
+        return None;
+    }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();
     let switch = CefString::from("type");
@@ -74,22 +82,56 @@ pub fn set_profile_folder(folder: std::path::PathBuf) {
     PROFILE.set(folder).ok();
 }
 
+/// Lets the pages go on for this long, in a program without an event loop
+/// (the test). Call it on the main thread.
+pub fn wait(time: Duration) {
+    #[cfg(target_os = "macos")]
+    mac::run_loop(time);
+    #[cfg(not(target_os = "macos"))]
+    std::thread::sleep(time);
+}
+
 /// Starts CEF once, on the first page. Must run on the app's main thread.
 fn start() -> Result<(), OpenError> {
     static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
     STARTED
         .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            {
+                if !mac::load() {
+                    return Err("Chromium (CEF) could not be loaded".into());
+                }
+                mac::get_application_ready();
+            }
             let args = Args::new();
             let profile = PROFILE.get();
             let cache = profile
                 .cloned()
                 .unwrap_or_else(|| std::env::temp_dir().join("lucerna-web-cache"));
-            let runtime = runtime_dir();
+            #[cfg(target_os = "macos")]
+            let places = {
+                let framework = mac::framework().unwrap_or_default();
+                let helper = mac::helper(&framework);
+                Settings {
+                    framework_dir_path: framework.to_string_lossy().as_ref().into(),
+                    browser_subprocess_path: helper.to_string_lossy().as_ref().into(),
+                    external_message_pump: 1,
+                    ..Default::default()
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let places = {
+                let runtime = runtime_dir();
+                let locales = runtime.join("locales");
+                Settings {
+                    resources_dir_path: runtime.to_string_lossy().as_ref().into(),
+                    locales_dir_path: locales.to_string_lossy().as_ref().into(),
+                    multi_threaded_message_loop: 1,
+                    ..Default::default()
+                }
+            };
             let settings = Settings {
-                resources_dir_path: runtime.to_string_lossy().as_ref().into(),
-                locales_dir_path: runtime.join("locales").to_string_lossy().as_ref().into(),
                 windowless_rendering_enabled: 1,
-                multi_threaded_message_loop: 1,
                 no_sandbox: 1,
                 root_cache_path: cache.to_string_lossy().as_ref().into(),
                 cache_path: profile
@@ -99,7 +141,7 @@ fn start() -> Result<(), OpenError> {
                     .into(),
                 persist_session_cookies: profile.is_some().into(),
                 log_severity: LogSeverity::ERROR,
-                ..Default::default()
+                ..places
             };
             let mut app = AppBuilder::build();
             let ok = initialize(
@@ -109,6 +151,8 @@ fn start() -> Result<(), OpenError> {
                 std::ptr::null_mut(),
             );
             if ok == 1 {
+                #[cfg(target_os = "macos")]
+                mac::start_turns();
                 Ok(())
             } else {
                 Err("Chromium (CEF) failed to start".into())
@@ -121,6 +165,7 @@ fn start() -> Result<(), OpenError> {
 /// The folder with Chromium's runtime files (`icudtl.dat`, `.pak` files,
 /// `locales`): the app's own folder, or its parent for test programs, which
 /// Cargo puts one folder down.
+#[cfg(not(target_os = "macos"))]
 fn runtime_dir() -> std::path::PathBuf {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -184,8 +229,15 @@ impl Shared {
         self.closed.store(true, Ordering::SeqCst);
         let browser = locked(&self.browser).take();
         let watching = self.lyric.as_ref().and_then(|l| locked(&l.watching).take());
-        if let Some(host) = browser.and_then(|b| b.0.host()) {
-            host.close_browser(1);
+        if let Some(browser) = browser {
+            // Never from inside the caller: its answers use our locks.
+            let browser = Mutex::new(Some(browser));
+            on_ui(move || {
+                let browser = locked(&browser).take();
+                if let Some(host) = browser.and_then(|b| b.0.host()) {
+                    host.close_browser(1);
+                }
+            });
         }
         if let Some(watching) = watching {
             let watching = Mutex::new(Some(watching));
@@ -200,8 +252,7 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// CEF objects are reference counted with thread-safe counts. The calls
-/// made through this are `close_browser`, which may be made on any thread,
-/// and others from tasks on CEF's own UI thread (see [`on_ui`]).
+/// made through this are from tasks on CEF's own UI thread (see [`on_ui`]).
 struct SendBrowser(Browser);
 // SAFETY: see above.
 unsafe impl Send for SendBrowser {}
@@ -757,19 +808,34 @@ fn press_key(browser: &Browser, key: char) {
         return;
     };
     host.set_focus(1);
-    let code = key.to_ascii_uppercase() as i32;
+    let code = key.to_ascii_uppercase() as u16;
     for (type_, code) in [
         (KeyEventType::RAWKEYDOWN, code),
-        (KeyEventType::CHAR, key as i32),
+        (KeyEventType::CHAR, key as u16),
         (KeyEventType::KEYUP, code),
     ] {
-        host.send_key_event(Some(&KeyEvent {
-            type_,
-            windows_key_code: code,
-            character: key as u16,
-            unmodified_character: key as u16,
-            ..Default::default()
-        }));
+        host.send_key_event(Some(&key_event(type_, code, key as u16)));
+    }
+}
+
+/// A key by its Windows key code (for a character: the character), with the
+/// character it types.
+fn key_event(type_: KeyEventType, code: u16, typed: u16) -> KeyEvent {
+    // macOS makes its own event of it, from its own code for the key.
+    #[cfg(target_os = "macos")]
+    let (native_key_code, typed) = match mac::key(code) {
+        Some((native, own)) if type_ != KeyEventType::CHAR => (native, own),
+        _ => (0, typed),
+    };
+    #[cfg(not(target_os = "macos"))]
+    let native_key_code = 0;
+    KeyEvent {
+        type_,
+        windows_key_code: code.into(),
+        native_key_code,
+        character: typed,
+        unmodified_character: typed,
+        ..Default::default()
     }
 }
 
@@ -784,6 +850,10 @@ wrap_app! {
     }
 
     impl App {
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            turns()
+        }
+
         fn on_before_command_line_processing(
             &self,
             _process_type: Option<&CefStringUtf16>,
@@ -797,10 +867,23 @@ wrap_app! {
                 Some(&"autoplay-policy".into()),
                 Some(&"no-user-gesture-required".into()),
             );
+            // Or macOS asks for the password of the keychain, and again
+            // after every update. The profile folder is the user's own.
+            #[cfg(target_os = "macos")]
+            command_line.append_switch(Some(&"use-mock-keychain".into()));
             command_line.append_switch(Some(&"noerrdialogs".into()));
             command_line.append_switch(Some(&"hide-crash-restore-bubble".into()));
         }
     }
+}
+
+/// Tells when Chromium wants a turn on the app's event loop, where it
+/// doesn't have its own.
+fn turns() -> Option<BrowserProcessHandler> {
+    #[cfg(target_os = "macos")]
+    return Some(mac::Turns::new(()));
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 impl AppBuilder {

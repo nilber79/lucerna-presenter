@@ -10,7 +10,7 @@ It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](htt
 | --- | --- |
 | Windows 10 and 11 | Installer (`-setup.exe`) |
 | Ubuntu 24.04, Debian 13 and newer | Package (`.deb`) |
-| macOS 12 and newer, Apple processors | Disk image (`.dmg`). Web pages on outputs and SongSelect Lyric Videos don't work on macOS yet. |
+| macOS 12 and newer, Apple processors | Disk image (`.dmg`) |
 
 Windows has been used and tested the most. The downloads aren't signed yet, so Windows and macOS may warn about an unknown publisher; the [release notes](https://github.com/nilber79/lucerna-presenter/releases/latest) say what to do then.
 
@@ -21,7 +21,7 @@ Windows has been used and tested the most. The downloads aren't signed yet, so W
 - **Run of show.** Songs, presentations, playlists, headings and actions in one list. Click a slide to show it.
 - **Outputs.** Any number of screens, each with its own layout: the slides, a stage screen with the current and next words, a clock, a timer, or a layout you design. Looks switch every output at once.
 - **Slides.** A slide editor with text, pictures, shapes, templates, alignment, layers and entrances.
-- **Songs.** Parts, arrangements, credits and lines per slide, made from words you type or paste.
+- **Songs.** Parts, arrangements, credits and lines per slide, made from words you type, paste or find online. 258 hymns in the public domain come with it.
 - **Media.** Video, pictures, music, cameras, screen capture, web pages and playlists, with a sound mixer that sends to any device.
 - **Scripture, if you want it.** Get a free translation or add your own file, type a reference and show it.
 - **Overlays and messages.** Logos, lower thirds and running credits over any screen; notes to the stage alone.

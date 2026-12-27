@@ -4,10 +4,8 @@
 //! Chromium starts helper processes by running this program again, so it
 //! has its own `main` (`harness = false` in Cargo.toml).
 
-#[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 
-#[cfg(not(target_os = "macos"))]
 fn main() {
     use lucerna_core::MediaRef;
     use lucerna_media::{AudioOutput, AudioRoute, PlayerState, open, web};
@@ -36,7 +34,7 @@ fn main() {
             panic!("page failed: {message}");
         }
         assert!(Instant::now() < deadline, "no page frames after 60 seconds");
-        std::thread::sleep(Duration::from_millis(50));
+        web::wait(Duration::from_millis(50));
     };
     assert_eq!((frame.width, frame.height), web::PAGE_SIZE);
     // Bottom-right pixel is page background: rgb(245,166,35) as BGRA.
@@ -56,9 +54,8 @@ fn main() {
 /// A page that answers the keys of CCLI's player and shows its icons, but
 /// has no video: it must go full screen and play when it goes live, stop
 /// when it is taken off, and play again.
-#[cfg(not(target_os = "macos"))]
 fn lyric_video() {
-    use lucerna_media::{AudioOutput, AudioRoute, Player, PlayerState, web::WebPage};
+    use lucerna_media::{AudioOutput, AudioRoute, Player, PlayerState, web, web::WebPage};
 
     // The first pixel says whether this Chromium plays H.264: green or red.
     let html = r#"<!doctype html><body style="margin:0;background:black">
@@ -82,7 +79,7 @@ addEventListener('keydown', (e) => {
         let deadline = Instant::now() + Duration::from_secs(20);
         while page.state() != PlayerState::Playing || page.latest_frame().is_none() {
             assert!(Instant::now() < deadline, "{what}: {:?}", page.state());
-            std::thread::sleep(Duration::from_millis(50));
+            web::wait(Duration::from_millis(50));
         }
     };
     let page = WebPage::open_lyric_video(&url, 0, &route).expect("the page opens");
@@ -96,17 +93,12 @@ addEventListener('keydown', (e) => {
     let h264 = bgra[1] > 200;
     println!("lyric video test: H.264 in web pages: {h264}");
     page.pause();
-    std::thread::sleep(Duration::from_secs(2));
+    web::wait(Duration::from_secs(2));
     assert_eq!(page.state(), PlayerState::Paused);
     drop(page);
-    std::thread::sleep(Duration::from_secs(6));
+    web::wait(Duration::from_secs(6));
     let page = WebPage::open_lyric_video(&url, 0, &route).expect("the page is still there");
     plays(&page, "second time");
     std::fs::remove_file(&file).ok();
     println!("lyric video test: ok");
-}
-
-#[cfg(target_os = "macos")]
-fn main() {
-    println!("web pages are not built on macOS yet");
 }

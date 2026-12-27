@@ -7,7 +7,7 @@ In this repository:
 | [Inter](https://rsms.me/inter/) typeface | SIL Open Font License 1.1 | `apps/desktop/assets/fonts/OFL.txt` |
 | [Lucide](https://lucide.dev/) icons | ISC | `apps/desktop/assets/icons/LICENSE.txt` |
 
-Used by the built app and shipped with it, except that on Linux GStreamer comes from the system, and that the macOS app has no Chromium yet:
+Used by the built app and shipped with it, except that on Linux GStreamer comes from the system:
 
 | What | License |
 | --- | --- |
