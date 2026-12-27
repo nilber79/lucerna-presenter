@@ -1,11 +1,13 @@
 //! The designer's rulers and guides: lines dragged out of the rulers that
-//! things snap to. They are the same on every slide, template and layout,
-//! and only the operator sees them.
+//! things snap to. Each slide has its own, and those of its template. Only
+//! the operator sees them.
 
 use gpui::{
     Bounds, Context, Div, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Stateful, TextAlign, TextRun, Window, div, fill, point, prelude::*, px, size,
 };
+
+use lucerna_core::Guide;
 
 use crate::{
     operator::OperatorWindow,
@@ -68,39 +70,38 @@ fn whole(at: f32, upright: bool) -> f32 {
     (at * full).round() / full
 }
 
+/// Puts a guide on a slide, unless there is one already.
+fn add(guides: &mut Vec<Guide>, upright: bool, at: f32) {
+    if !guides.iter().any(|g| (g.upright, g.at) == (upright, at)) {
+        guides.push(Guide {
+            upright,
+            at,
+            design: false,
+        });
+    }
+}
+
 impl OperatorWindow {
-    /// The guides there are, unless they are hidden.
-    pub(crate) fn guides(&self, cx: &gpui::App) -> Vec<(bool, f32)> {
-        let settings = self.settings.read(cx).get();
-        if settings.hide_rulers {
+    /// The guides of the slide being designed, unless they are hidden.
+    pub(crate) fn guides(&self, cx: &gpui::App) -> Vec<Guide> {
+        if self.settings.read(cx).get().hide_rulers {
             return Vec::new();
         }
-        settings.guides.clone()
+        self.design_slide(cx).map_or_else(Vec::new, |s| s.guides)
     }
 
-    fn change_guides(
-        &mut self,
-        cx: &mut Context<Self>,
-        change: impl FnOnce(&mut Vec<(bool, f32)>),
-    ) {
-        self.settings.update(cx, |s, cx| {
-            s.update(
-                |s| {
-                    change(&mut s.guides);
-                    s.hide_rulers = false;
-                },
-                cx,
-            )
-        });
+    fn change_guides(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Vec<Guide>)) {
+        if self.settings.read(cx).get().hide_rulers {
+            self.toggle_rulers(cx);
+        }
+        self.design_edit(cx, |slide, _| change(&mut slide.guides));
         cx.notify();
     }
 
     /// Puts a guide in the middle of the slide.
     pub(crate) fn add_middle_guide(&mut self, upright: bool, cx: &mut Context<Self>) {
         self.change_guides(cx, |guides| {
-            if !guides.contains(&(upright, 0.5)) {
-                guides.push((upright, 0.5));
-            }
+            add(guides, upright, 0.5);
         });
     }
 
@@ -158,7 +159,7 @@ impl OperatorWindow {
         let taken = self
             .guides(cx)
             .iter()
-            .position(|(upright, place)| *upright == top && (place - here).abs() * long <= CLOSE);
+            .position(|g| g.upright == top && (g.at - here).abs() * long <= CLOSE);
         match taken {
             Some(index) => self.start_guide(Some(index), top, at, cx),
             None => self.start_guide(None, !top, at, cx),
@@ -213,8 +214,8 @@ impl OperatorWindow {
             if let Some(from) = drag.from.filter(|from| *from < guides.len()) {
                 guides.remove(from);
             }
-            if kept && !guides.contains(&(drag.upright, drag.at)) {
-                guides.push((drag.upright, drag.at));
+            if kept {
+                add(guides, drag.upright, drag.at);
             }
         });
     }
@@ -257,8 +258,8 @@ impl OperatorWindow {
         let marks: Vec<f32> = self
             .guides(cx)
             .into_iter()
-            .filter(|(upright, _)| *upright == top)
-            .map(|(_, at)| at)
+            .filter(|g| g.upright == top)
+            .map(|g| g.at)
             .collect();
         // One of the two follows the drag, wherever the pointer is.
         let follows = top && self.ui.guide_drag.is_some();
@@ -352,7 +353,7 @@ impl OperatorWindow {
         self.guides(cx)
             .into_iter()
             .enumerate()
-            .map(|(index, (upright, at))| {
+            .map(|(index, Guide { upright, at, .. })| {
                 let grip = div()
                     .id(ElementId::Name(format!("guide-{index}").into()))
                     .absolute();
@@ -410,7 +411,7 @@ impl OperatorWindow {
             .into_iter()
             .enumerate()
             .filter(|(index, _)| drag.and_then(|d| d.from) != Some(*index))
-            .map(|(_, (upright, at))| line(upright, at))
+            .map(|(_, g)| line(g.upright, g.at))
             .collect();
         if let Some(drag) = drag.filter(GuideDrag::stays) {
             let full = if drag.upright { FULL.0 } else { FULL.1 };

@@ -24,6 +24,76 @@ pub enum TextPick {
     Named(String),
 }
 
+/// How a clock tells the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClockFormat {
+    /// 10:30:15
+    #[default]
+    Seconds,
+    /// 10:30
+    Short,
+    /// 10:30:15 AM
+    SecondsAmPm,
+    /// 10:30 AM
+    ShortAmPm,
+    /// 22:30:15
+    Seconds24,
+    /// 22:30
+    Short24,
+    /// Sunday, December 27
+    Day,
+    /// December 27, 2026
+    Date,
+}
+
+impl ClockFormat {
+    /// Every format, in the order to offer them.
+    pub const ALL: [ClockFormat; 8] = [
+        ClockFormat::Short,
+        ClockFormat::Seconds,
+        ClockFormat::ShortAmPm,
+        ClockFormat::SecondsAmPm,
+        ClockFormat::Short24,
+        ClockFormat::Seconds24,
+        ClockFormat::Day,
+        ClockFormat::Date,
+    ];
+
+    /// How it is written in files and for browsers.
+    pub fn key(self) -> &'static str {
+        match self {
+            ClockFormat::Seconds => "seconds",
+            ClockFormat::Short => "short",
+            ClockFormat::SecondsAmPm => "seconds_am_pm",
+            ClockFormat::ShortAmPm => "short_am_pm",
+            ClockFormat::Seconds24 => "seconds_24",
+            ClockFormat::Short24 => "short_24",
+            ClockFormat::Day => "day",
+            ClockFormat::Date => "date",
+        }
+    }
+
+    /// The format with this key; the usual one if there is none.
+    pub fn from_key(key: &str) -> Self {
+        let mut all = Self::ALL.into_iter();
+        all.find(|f| f.key() == key).unwrap_or_default()
+    }
+
+    /// The format as a pattern for `strftime`.
+    pub fn pattern(self) -> &'static str {
+        match self {
+            ClockFormat::Seconds => "%-I:%M:%S",
+            ClockFormat::Short => "%-I:%M",
+            ClockFormat::SecondsAmPm => "%-I:%M:%S %p",
+            ClockFormat::ShortAmPm => "%-I:%M %p",
+            ClockFormat::Seconds24 => "%H:%M:%S",
+            ClockFormat::Short24 => "%H:%M",
+            ClockFormat::Day => "%A, %B %-d",
+            ClockFormat::Date => "%B %-d, %Y",
+        }
+    }
+}
+
 /// What one box of a layout shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoxContent {
@@ -48,8 +118,8 @@ pub enum BoxContent {
     },
     /// The live slide's stage notes.
     Notes,
-    /// The time of day.
-    Clock,
+    /// The time of day, or the date. Boxes of a slide can show it too.
+    Clock(ClockFormat),
     /// The name of the live item and which slide of it is showing.
     ItemName,
     /// Whether the audience sees the slide, nothing, or black.
@@ -65,8 +135,8 @@ pub enum BoxContent {
     Message,
     /// What another output (by id) shows.
     OutputCopy(u32),
-    /// The value of the variable with this name. The one kind that boxes of
-    /// a slide can show too.
+    /// The value of the variable with this name. Boxes of a slide can show
+    /// it too.
     Variable(String),
 }
 
@@ -205,26 +275,31 @@ impl Layout {
             return design.clone();
         }
         let mut slide = Slide::text(1, "");
-        slide.fill = Some(Fill::Color(Color::rgb(7, 22, 41)));
+        slide.fill = Some(Fill::Color(if self.id == DEFAULT_LAYOUT {
+            Color::BLACK
+        } else {
+            Color::rgb(7, 22, 41)
+        }));
         slide.elements = self
             .boxes
             .iter()
-            .filter(|b| b.content != BoxContent::ScreenTimers)
             .map(|b| {
                 let mut element = Element::text("", b.bounds);
                 let words = match &b.content {
                     BoxContent::CurrentText { .. } => (0.12, Color::WHITE, true),
                     BoxContent::NextText { .. } => (0.07, Color::rgb(159, 178, 200), true),
                     BoxContent::Notes => (0.05, Color::rgb(255, 209, 122), false),
-                    BoxContent::Clock | BoxContent::Timers if b.bounds.height > 0.2 => {
+                    BoxContent::Clock(_) | BoxContent::Timers if b.bounds.height > 0.2 => {
                         (0.3, Color::WHITE, true)
                     }
-                    BoxContent::Clock | BoxContent::Timers => (0.06, Color::WHITE, true),
+                    BoxContent::Clock(_) | BoxContent::Timers | BoxContent::ScreenTimers => {
+                        (0.06, Color::WHITE, true)
+                    }
                     _ => (0.045, Color::rgb(159, 178, 200), false),
                 };
                 if let Some(text) = element.text_box_mut() {
                     (text.style.size, text.style.color, text.style.bold) = words;
-                    if matches!(b.content, BoxContent::Clock) && b.bounds.height < 0.2 {
+                    if matches!(b.content, BoxContent::Clock(_)) && b.bounds.height < 0.2 {
                         text.style.align = HAlign::Right;
                     }
                     if matches!(
@@ -292,7 +367,7 @@ pub fn builtin_layouts() -> Vec<Layout> {
             vec![
                 at(0.03, 0.03, 0.4, 0.07, ItemName),
                 at(0.45, 0.03, 0.27, 0.07, Timers),
-                at(0.74, 0.03, 0.23, 0.07, Clock),
+                at(0.74, 0.03, 0.23, 0.07, Clock(ClockFormat::Seconds)),
                 at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: None }),
                 at(0.03, 0.67, 0.94, 0.3, NextText { text_box: None }),
             ],
@@ -305,7 +380,7 @@ pub fn builtin_layouts() -> Vec<Layout> {
             vec![
                 at(0.03, 0.03, 0.4, 0.06, AudienceStatus),
                 at(0.45, 0.03, 0.27, 0.06, Timers),
-                at(0.74, 0.03, 0.23, 0.06, Clock),
+                at(0.74, 0.03, 0.23, 0.06, Clock(ClockFormat::Seconds)),
                 at(0.03, 0.12, 0.6, 0.55, CurrentSlide),
                 at(0.66, 0.12, 0.31, 0.3, NextSlide),
                 at(0.03, 0.71, 0.94, 0.26, Notes),
@@ -317,7 +392,7 @@ pub fn builtin_layouts() -> Vec<Layout> {
             "Running timers, large, with the clock. For a countdown on a \
                       lobby screen or a confidence monitor.",
             vec![
-                at(0.74, 0.03, 0.23, 0.08, Clock),
+                at(0.74, 0.03, 0.23, 0.08, Clock(ClockFormat::Seconds)),
                 at(0.05, 0.15, 0.9, 0.75, Timers),
             ],
         ),
@@ -325,7 +400,7 @@ pub fn builtin_layouts() -> Vec<Layout> {
             "clock",
             "Clock",
             "Only the time of day, large.",
-            vec![at(0.05, 0.3, 0.9, 0.4, Clock)],
+            vec![at(0.05, 0.3, 0.9, 0.4, Clock(ClockFormat::Seconds))],
         ),
     ]
 }
@@ -357,7 +432,9 @@ pub fn slide_text(slide: &Slide, text_box: Option<&TextPick>) -> String {
     let mut boxes = slide
         .elements
         .iter()
-        .filter(|e| !e.hidden && e.text_box().is_some());
+        .filter(|e| !e.hidden && e.text_box().is_some())
+        // The time isn't part of what a slide says.
+        .filter(|e| !matches!(e.source, Some(BoxContent::Clock(_))));
     let one = match text_box {
         Some(TextPick::Nth(index)) => boxes.nth(*index),
         Some(TextPick::Named(name)) => boxes.find(|e| e.label() == Some(name)),
@@ -429,7 +506,7 @@ impl BoxContent {
             BoxContent::Slide
             | BoxContent::CurrentSlide
             | BoxContent::NextSlide
-            | BoxContent::Clock
+            | BoxContent::Clock(_)
             | BoxContent::Timers
             | BoxContent::ScreenTimers
             | BoxContent::Timer(_)
@@ -456,6 +533,7 @@ mod tests {
             fill: None,
             template: None,
             cue: Default::default(),
+            guides: Vec::new(),
         }
     }
 
@@ -516,7 +594,7 @@ mod tests {
             BoxContent::ItemName.text(&snapshot).unwrap(),
             "Song \u{00b7} 1 of 2"
         );
-        assert_eq!(BoxContent::Clock.text(&snapshot), None);
+        assert_eq!(BoxContent::Clock(ClockFormat::Short).text(&snapshot), None);
     }
 
     #[test]

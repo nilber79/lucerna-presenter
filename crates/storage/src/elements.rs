@@ -2,9 +2,9 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    BoxContent, Color, Condition, Element, ElementKind, Entrance, EntranceKind, Fill, HAlign,
-    ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, Test,
-    TextBox, TextPick, TextStyle, VAlign,
+    BoxContent, ClockFormat, Color, Condition, Element, ElementKind, Entrance, EntranceKind, Fill,
+    HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot,
+    Test, TextBox, TextPick, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -146,7 +146,7 @@ pub struct SourceData {
     /// The text box, timer or output it names, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub which: Option<u32>,
-    /// The text box or variable it names, if any.
+    /// The text box, variable or clock format it names, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
@@ -165,6 +165,9 @@ impl SourceData {
                 text_box: Some(TextPick::Named(name)),
             }
             | BoxContent::Variable(name) => Some(name.clone()),
+            BoxContent::Clock(format) if *format != ClockFormat::default() => {
+                Some(format.key().to_string())
+            }
             _ => None,
         };
         let (kind, which) = match content {
@@ -174,7 +177,7 @@ impl SourceData {
             BoxContent::CurrentText { text_box } => ("current_text", nth(text_box)),
             BoxContent::NextText { text_box } => ("next_text", nth(text_box)),
             BoxContent::Notes => ("notes", None),
-            BoxContent::Clock => ("clock", None),
+            BoxContent::Clock(_) => ("clock", None),
             BoxContent::ItemName => ("item_name", None),
             BoxContent::AudienceStatus => ("audience_status", None),
             BoxContent::Timers => ("timers", None),
@@ -204,7 +207,7 @@ impl SourceData {
             "current_text" => BoxContent::CurrentText { text_box },
             "next_text" => BoxContent::NextText { text_box },
             "notes" => BoxContent::Notes,
-            "clock" => BoxContent::Clock,
+            "clock" => BoxContent::Clock(ClockFormat::from_key(self.name.as_deref().unwrap_or(""))),
             "item_name" => BoxContent::ItemName,
             "audience_status" => BoxContent::AudienceStatus,
             "timers" => BoxContent::Timers,

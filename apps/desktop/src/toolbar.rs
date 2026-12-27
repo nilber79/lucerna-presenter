@@ -631,7 +631,7 @@ impl OperatorWindow {
                     .child(self.dropdown(
                         "design-zoom",
                         zoom.map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
-                        76.0,
+                        88.0,
                         zooms,
                         cx,
                     ))

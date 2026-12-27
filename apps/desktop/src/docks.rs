@@ -13,6 +13,9 @@ use crate::{operator::OperatorWindow, theme};
 /// The room kept for the middle of the window.
 const MIDDLE: f32 = 350.0;
 
+/// How wide the edge is that a dock is resized by.
+pub(crate) const GRIP: f32 = 5.0;
+
 /// A dock that can be resized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Dock {
@@ -101,7 +104,7 @@ impl OperatorWindow {
         let me = cx.entity().downgrade();
         div()
             .id(ElementId::Name(format!("dock-edge-{dock:?}").into()))
-            .w(px(5.0))
+            .w(px(GRIP))
             .h_full()
             .flex_none()
             .cursor_col_resize()

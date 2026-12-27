@@ -405,9 +405,7 @@ impl Outputs {
     /// Whether an output shows a layout that was changed since.
     pub fn layouts_waiting(&self, cx: &App) -> bool {
         let on = self.layouts_on(cx);
-        crate::layouts::waiting(cx)
-            .iter()
-            .any(|name| on.contains(&format!("{}{name}", lucerna_core::CUSTOM)))
+        crate::layouts::waiting(cx).iter().any(|id| on.contains(id))
     }
 
     /// Sets the id of an output's layout, for one that got another name.

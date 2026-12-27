@@ -110,9 +110,6 @@ pub struct Settings {
     /// Designs shown over the slides or the stage; each is a file in the
     /// library with the same name.
     pub overlays: Vec<OverlaySetting>,
-    /// The designer's guides: whether each goes down the slide rather than
-    /// across it, and where, as a share of the slide.
-    pub guides: Vec<(bool, f32)>,
     /// The designer shows no rulers and guides.
     pub hide_rulers: bool,
     /// Places and sizes in the designer are in percent, not pixels.
@@ -728,7 +725,6 @@ impl Default for Settings {
             sequences: Vec::new(),
             events: Vec::new(),
             renamed_layouts: Vec::new(),
-            guides: Vec::new(),
             hide_rulers: false,
             places_in_percent: false,
             scripture: ScriptureSetting::default(),

@@ -2,9 +2,9 @@
 //! changing one needs a migration (see `migrate.rs`).
 
 use lucerna_core::{
-    AtEnd, Credits, Cue, Fill, Item, ItemId, ItemKind, MediaRef, NamedArrangement, PartExtra,
-    PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId, Song,
-    SongDetails, SongPart, Step, Template,
+    AtEnd, Credits, Cue, Fill, Guide, Item, ItemId, ItemKind, MediaRef, NamedArrangement,
+    PartExtra, PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId,
+    Song, SongDetails, SongPart, Step, Template,
 };
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +172,9 @@ pub struct ExtraData {
     /// Its words, where some look different from the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<RunData>,
+    /// Its own guides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<GuideData>,
 }
 
 /// An item as stored.
@@ -271,6 +274,42 @@ pub struct SlideData {
     /// What happens when it goes on screen (version 3).
     #[serde(default, skip_serializing_if = "CueData::is_empty")]
     pub cue: CueData,
+    /// The designer's guides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<GuideData>,
+}
+
+/// A guide of the designer as stored.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct GuideData {
+    /// Whether it goes down the slide rather than across.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upright: bool,
+    /// Its place, as a share of the slide.
+    pub at: f32,
+    /// Whether it came with the template.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub design: bool,
+}
+
+impl From<Guide> for GuideData {
+    fn from(g: Guide) -> Self {
+        GuideData {
+            upright: g.upright,
+            at: g.at,
+            design: g.design,
+        }
+    }
+}
+
+impl From<GuideData> for Guide {
+    fn from(g: GuideData) -> Self {
+        Guide {
+            upright: g.upright,
+            at: g.at.clamp(0.0, 1.0),
+            design: g.design,
+        }
+    }
 }
 
 /// A template as stored, in a song or in its own file.
@@ -301,6 +340,7 @@ impl SlideData {
             fill: slide.fill.as_ref().map(FillData::from),
             template: slide.template.clone(),
             cue: CueData::from_core(&slide.cue, media_path),
+            guides: slide.guides.iter().map(|g| (*g).into()).collect(),
         }
     }
 
@@ -318,6 +358,7 @@ impl SlideData {
             fill: self.fill.map(Fill::from),
             template: self.template,
             cue: self.cue.into_core(media_path),
+            guides: self.guides.into_iter().map(Guide::from).collect(),
         }
     }
 }
@@ -488,6 +529,7 @@ impl ItemData {
                         notes: e.notes.clone(),
                         cue: CueData::from_core(&e.cue, media_path),
                         words: e.words.iter().map(RunData::from_core).collect(),
+                        guides: e.guides.iter().map(|g| (*g).into()).collect(),
                     })
                     .collect(),
             }),
@@ -561,6 +603,7 @@ impl ItemData {
                         notes: e.notes,
                         cue: e.cue.into_core(media_path),
                         words: e.words.into_iter().map(RunData::into_core).collect(),
+                        guides: e.guides.into_iter().map(Guide::from).collect(),
                     })
                     .collect();
                 out

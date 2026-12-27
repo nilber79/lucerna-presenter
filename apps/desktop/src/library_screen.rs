@@ -1180,31 +1180,24 @@ impl OperatorWindow {
                                 this.toggle_popover(crate::ui::Popover::Tags, cx)
                             })),
                         )
-                        .child(
-                            push_button("lib-import", Some("import"), "Import", false)
-                                .on_click(cx.listener(|this, _, _, cx| this.open_import(cx))),
-                        )
-                        .child(
-                            push_button("lib-new-pres", Some("plus"), "Presentation", false)
-                                .tooltip(|_, cx| {
-                                    crate::present::tooltip_view(
-                                        "Make a new presentation".into(),
-                                        cx,
-                                    )
-                                })
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.new_library_item(false, cx)),
-                                ),
-                        )
-                        .child(
-                            push_button("lib-new-song", Some("plus"), "Song", true)
-                                .tooltip(|_, cx| {
-                                    crate::present::tooltip_view("Make a new song".into(), cx)
-                                })
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.new_library_item(true, cx)),
-                                ),
-                        ),
+                        .child(self.menu_button(
+                            "lib-new",
+                            "New",
+                            112.0,
+                            true,
+                            vec![
+                                choice("Presentation", |this: &mut Self, _, cx| {
+                                    this.new_library_item(false, cx)
+                                }),
+                                choice("Song", |this: &mut Self, _, cx| {
+                                    this.new_library_item(true, cx)
+                                }),
+                                choice("Import\u{2026}", |this: &mut Self, _, cx| {
+                                    this.open_import(cx)
+                                }),
+                            ],
+                            cx,
+                        )),
                     )
                     .child(pills)
                     .child(list),

@@ -480,6 +480,7 @@ mod tests {
             fill: None,
             template: None,
             cue: Default::default(),
+            guides: Vec::new(),
         };
         let mut engine = Engine::new();
         engine

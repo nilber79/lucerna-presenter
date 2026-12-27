@@ -3,7 +3,7 @@
 //! and take everything else (places, looks, colors, decorations) from the
 //! template, so changing the template changes them all.
 
-use crate::model::{Element, ElementKind, Slide};
+use crate::model::{Element, ElementKind, Guide, Slide};
 
 /// What an element is to a template.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,6 +50,9 @@ impl Template {
                 e.slot = Some(Slot::Design);
             }
         }
+        for guide in &mut slide.guides {
+            guide.design = false;
+        }
         slide.template = None;
         Template {
             name: name.into(),
@@ -67,6 +70,22 @@ impl Template {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The template's guides and the slide's own.
+    fn guides_for(&self, slide: &Slide) -> Vec<Guide> {
+        let mut guides = self.slide.guides.clone();
+        for guide in &mut guides {
+            guide.design = true;
+        }
+        let own = slide.guides.iter().filter(|g| !g.design);
+        for guide in own {
+            let same = |g: &Guide| (g.upright, g.at) == (guide.upright, guide.at);
+            if !guides.iter().any(same) {
+                guides.push(*guide);
+            }
+        }
+        guides
     }
 
     /// `slide` redone in this design. Each placeholder keeps what the slide
@@ -166,6 +185,7 @@ impl Template {
             fill: self.slide.fill,
             template: Some(self.name.clone()),
             cue: slide.cue.clone(),
+            guides: self.guides_for(slide),
         }
     }
 }
@@ -283,6 +303,27 @@ mod tests {
         assert_eq!(again, twice);
     }
 
+    #[test]
+    fn guides_follow_the_template_and_the_slide_keeps_its_own() {
+        let guide = |at, design| Guide {
+            upright: true,
+            at,
+            design,
+        };
+        let mut t = template();
+        t.slide.guides = vec![guide(0.25, false)];
+        let mut slide = Slide::text(1, "Words");
+        slide.guides = vec![guide(0.5, false)];
+        let made = t.apply(&slide);
+        assert_eq!(made.guides, [guide(0.25, true), guide(0.5, false)]);
+        // Another place in the template moves it on the slide.
+        t.slide.guides = vec![guide(0.3, false)];
+        let made = t.apply(&made);
+        assert_eq!(made.guides, [guide(0.3, true), guide(0.5, false)]);
+        let plain = Template::from_slide("Plain", &made);
+        assert!(plain.slide.guides.iter().all(|g| !g.design));
+    }
+
     fn template() -> Template {
         let band = Element::new(
             ElementKind::Shape(Shape::filled(ShapeKind::Rectangle, Color::WHITE)),
@@ -300,6 +341,7 @@ mod tests {
             fill: Some(crate::design::Fill::Color(Color::BLACK)),
             template: None,
             cue: Default::default(),
+            guides: Vec::new(),
         };
         Template::from_slide("Announcement", &slide)
     }

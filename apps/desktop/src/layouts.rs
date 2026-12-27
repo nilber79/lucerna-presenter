@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui::{App, Global};
-use lucerna_core::{CUSTOM, Layout, Template};
+use lucerna_core::{CUSTOM, Layout, Slide, Template};
 use lucerna_storage::{StorageError, templates};
 
 use crate::folders;
@@ -60,34 +60,77 @@ pub fn custom(cx: &App) -> &[Template] {
     cx.try_global::<Custom>().map_or(&[], |c| &c.all)
 }
 
+/// The layout that comes with Lucerna under this name.
+fn builtin(name: &str) -> Option<Layout> {
+    let mut all = lucerna_core::builtin_layouts().into_iter();
+    all.find(|l| l.name == name)
+}
+
+/// The id of the layout with this name. One of Lucerna's keeps its id when
+/// the operator changes it, so everything that uses it follows.
+pub fn id_of(name: &str) -> String {
+    builtin(name).map_or_else(|| format!("{CUSTOM}{name}"), |l| l.id)
+}
+
+fn made(design: &Template) -> Layout {
+    let original = builtin(&design.name);
+    // Its first change: the outputs still show it exactly as it was.
+    if let Some(original) = original.as_ref().filter(|l| l.to_design() == design.slide) {
+        return original.clone();
+    }
+    let mut layout = Layout::custom(&design.name, &design.slide);
+    if let Some(original) = original {
+        layout.id = original.id;
+        layout.purpose = original.purpose;
+    }
+    layout
+}
+
+/// Whether this is one of Lucerna's layouts, changed by the operator.
+pub fn changed(name: &str, cx: &App) -> bool {
+    builtin(name).is_some() && custom(cx).iter().any(|t| t.name == name)
+}
+
+/// The design of the layout with this name.
+pub fn design(name: &str, cx: &App) -> Option<Template> {
+    let own = custom(cx).iter().find(|t| t.name == name).cloned();
+    own.or_else(|| {
+        Some(Template {
+            name: name.to_string(),
+            slide: builtin(name)?.to_design(),
+        })
+    })
+}
+
 fn kept(cx: &App) -> &[Template] {
     cx.try_global::<Custom>().map_or(&[], |c| &c.kept)
 }
 
-/// The names of the layouts that outputs show as they were before their
+/// The ids of the layouts that outputs show as they were before their
 /// last changes.
 pub fn waiting(cx: &App) -> Vec<String> {
-    kept(cx).iter().map(|t| t.name.clone()).collect()
+    kept(cx).iter().map(|t| id_of(&t.name)).collect()
 }
 
 /// Lets the outputs show the latest version of the layouts that `which`
 /// picks by id.
 pub fn show_latest(which: impl Fn(&str) -> bool, cx: &mut App) {
-    if kept(cx)
-        .iter()
-        .any(|t| which(&format!("{CUSTOM}{}", t.name)))
-    {
+    if kept(cx).iter().any(|t| which(&id_of(&t.name))) {
         cx.default_global::<Custom>()
             .kept
-            .retain(|t| !which(&format!("{CUSTOM}{}", t.name)));
+            .retain(|t| !which(&id_of(&t.name)));
     }
 }
 
 /// Renames a layout; what the outputs show of it stays.
 pub fn rename(from: &str, to: &str, cx: &mut App) -> Result<(), StorageError> {
-    let Some(mut layout) = custom(cx).iter().find(|t| t.name == from).cloned() else {
+    let Some(mut layout) = design(from, cx) else {
         return Ok(());
     };
+    // One of Lucerna's that wasn't changed yet has no file.
+    if !custom(cx).iter().any(|t| t.name == from) {
+        templates::save(&folder(), &layout)?;
+    }
     layout.name = to.to_string();
     templates::rename(&folder(), from, &layout)?;
     for kept in &mut cx.default_global::<Custom>().kept {
@@ -99,12 +142,17 @@ pub fn rename(from: &str, to: &str, cx: &mut App) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Every layout: Lucerna's, then the operator's.
+/// Every layout: Lucerna's, as the operator changed them, then the
+/// operator's.
 pub fn all(cx: &App) -> Vec<Layout> {
-    lucerna_core::builtin_layouts()
+    let own = custom(cx);
+    let mut all: Vec<Layout> = lucerna_core::builtin_layouts()
         .into_iter()
-        .chain(custom(cx).iter().map(|t| Layout::custom(&t.name, &t.slide)))
-        .collect()
+        .map(|l| own.iter().find(|t| t.name == l.name).map_or(l, made))
+        .collect();
+    let others = own.iter().filter(|t| builtin(&t.name).is_none());
+    all.extend(others.map(made));
+    all
 }
 
 /// Every layout as the outputs show it.
@@ -131,23 +179,24 @@ pub fn current_id(id: &str, renamed: &[(String, String)], cx: &App) -> String {
 /// The layout with this id, as the outputs show it; the slides layout if it
 /// is gone.
 pub fn find(id: &str, cx: &App) -> Layout {
-    id.strip_prefix(CUSTOM)
-        .and_then(|name| {
-            let mut found = kept(cx).iter().chain(custom(cx));
-            found.find(|t| t.name == name)
-        })
-        .map(|t| Layout::custom(&t.name, &t.slide))
-        .unwrap_or_else(|| lucerna_core::layout(id))
+    kept(cx)
+        .iter()
+        .chain(custom(cx))
+        .find(|t| id_of(&t.name) == id)
+        .map_or_else(|| lucerna_core::layout(id), made)
 }
 
 /// Saves a layout under its name. Outputs show it as it was until
 /// [`show_latest`].
 pub fn save(layout: &Template, cx: &mut App) -> Result<(), StorageError> {
+    let old = design(&layout.name, cx);
     templates::save(&folder(), layout)?;
-    let old = custom(cx).iter().find(|t| t.name == layout.name).cloned();
     let kept = &mut cx.default_global::<Custom>().kept;
     if let Some(old) = old
         && !kept.iter().any(|t| t.name == old.name)
+        // Guides never show.
+        && (Slide { guides: Vec::new(), ..old.slide.clone() })
+            != (Slide { guides: Vec::new(), ..layout.slide.clone() })
     {
         kept.push(old);
     }
@@ -156,7 +205,8 @@ pub fn save(layout: &Template, cx: &mut App) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Deletes a layout. Outputs that used it show the slides.
+/// Deletes a layout. Outputs that used it show the slides, or the original
+/// if it is one of Lucerna's.
 pub fn remove(name: &str, cx: &mut App) -> Result<(), StorageError> {
     templates::remove(&folder(), name)?;
     cx.default_global::<Custom>()

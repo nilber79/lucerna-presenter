@@ -7,9 +7,9 @@ use gpui::{
     Context, Div, ElementId, Render, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
 use lucerna_core::{
-    AtEnd, BoxContent, Color, Condition, Cursor, Element, ElementKind, Entrance, EntranceKind,
-    Fill, MediaRef, Picture, PictureFit, REFERENCE, Rect, Scroll, ShapeKind, Slide, Slot, Test,
-    TextBox, TextPick, TextStyle, WORDS,
+    AtEnd, BoxContent, ClockFormat, Color, Condition, Cursor, Element, ElementKind, Entrance,
+    EntranceKind, Fill, MediaRef, Picture, PictureFit, REFERENCE, Rect, Scroll, ShapeKind, Slide,
+    Slot, Test, TextBox, TextPick, TextStyle, WORDS,
 };
 
 use crate::{
@@ -108,6 +108,95 @@ fn background_name(path: &str) -> String {
     }
 }
 
+/// The kinds of things a box can show besides its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    LiveWords,
+    NextWords,
+    LiveSlide,
+    NextSlide,
+    Audience,
+    Notes,
+    ItemName,
+    AudienceStatus,
+    Clock,
+    Timers,
+    Timer,
+    Messages,
+    Output,
+    Variable,
+}
+
+impl Shows {
+    const ALL: [Shows; 14] = [
+        Shows::LiveWords,
+        Shows::NextWords,
+        Shows::LiveSlide,
+        Shows::NextSlide,
+        Shows::Audience,
+        Shows::Notes,
+        Shows::ItemName,
+        Shows::AudienceStatus,
+        Shows::Clock,
+        Shows::Timers,
+        Shows::Timer,
+        Shows::Messages,
+        Shows::Output,
+        Shows::Variable,
+    ];
+
+    fn of(source: &BoxContent) -> Self {
+        match source {
+            BoxContent::CurrentText { .. } => Shows::LiveWords,
+            BoxContent::NextText { .. } => Shows::NextWords,
+            BoxContent::CurrentSlide => Shows::LiveSlide,
+            BoxContent::NextSlide => Shows::NextSlide,
+            BoxContent::Slide => Shows::Audience,
+            BoxContent::Notes => Shows::Notes,
+            BoxContent::ItemName => Shows::ItemName,
+            BoxContent::AudienceStatus => Shows::AudienceStatus,
+            BoxContent::Clock(_) => Shows::Clock,
+            BoxContent::Timers | BoxContent::ScreenTimers => Shows::Timers,
+            BoxContent::Timer(_) => Shows::Timer,
+            BoxContent::Message => Shows::Messages,
+            BoxContent::OutputCopy(_) => Shows::Output,
+            BoxContent::Variable(_) => Shows::Variable,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Shows::LiveWords => "Live words",
+            Shows::NextWords => "Next words",
+            Shows::LiveSlide => "The live slide",
+            Shows::NextSlide => "The next slide",
+            Shows::Audience => "What the audience sees",
+            Shows::Notes => "Slide notes",
+            Shows::ItemName => "Name and slide number",
+            Shows::AudienceStatus => "Whether the screens are clear",
+            Shows::Clock => "Clock or date",
+            Shows::Timers => "Timers",
+            Shows::Timer => "One timer",
+            Shows::Messages => "Messages to this screen",
+            Shows::Output => "Another output",
+            Shows::Variable => "Variable",
+        }
+    }
+
+    /// What to call the list that tells several of a kind apart, if there
+    /// can be several.
+    fn which(self) -> Option<&'static str> {
+        match self {
+            Shows::LiveWords | Shows::NextWords => Some("Text box"),
+            Shows::Clock => Some("Format"),
+            Shows::Timers | Shows::Timer => Some("Which"),
+            Shows::Output => Some("Output"),
+            Shows::Variable => Some("Name"),
+            _ => None,
+        }
+    }
+}
+
 /// What a box of a stage layout shows, for the operator.
 fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::App) -> String {
     match source {
@@ -131,7 +220,8 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
             text_box: Some(TextPick::Named(name)),
         }) => format!("Next words: {}", placeholder_name(name)),
         Some(BoxContent::Notes) => "Slide notes".into(),
-        Some(BoxContent::Clock) => "Clock".into(),
+        Some(BoxContent::Clock(ClockFormat::Day | ClockFormat::Date)) => "Date".into(),
+        Some(BoxContent::Clock(_)) => "Clock".into(),
         Some(BoxContent::ItemName) => "Name and slide number".into(),
         Some(BoxContent::AudienceStatus) => "Whether the screens are clear".into(),
         Some(BoxContent::Timers) => "All running timers".into(),
@@ -270,6 +360,8 @@ impl OperatorWindow {
         } else {
             RULER
         };
+        // The edge that the list is dragged by.
+        let left = left + if one { 0.0 } else { crate::docks::GRIP };
         let taken = 52.0 + 52.0 + RIBBON + 30.0 + rulers + if one { 0.0 } else { STRIP + 48.0 };
         let room_w = f32::from(self.viewport.width) - left - PANEL - rulers - 64.0;
         let room_h = f32::from(self.viewport.height) - taken - 40.0;
@@ -277,6 +369,7 @@ impl OperatorWindow {
         let zoom = self.ui.design_zoom.unwrap_or(1.0);
         let canvas = size(fitting.width * zoom, fitting.height * zoom);
         let (around, at) = self.place_canvas(&slide, canvas, (room_w + 64.0, room_h + 40.0));
+        crate::scrollbar::bars_for("design-room", &self.ui.design_scroll, true);
         div()
             .flex_1()
             .min_h_0()
@@ -444,6 +537,7 @@ impl OperatorWindow {
         };
         let song = item.song.is_some();
         let thumb = size(px(STRIP * slide::ASPECT), px(STRIP));
+        crate::scrollbar::bars_for("slide-strip", &self.ui.strip_scroll, false);
         let mut row = div()
             .id("slide-strip")
             .flex_1()
@@ -516,7 +610,7 @@ impl OperatorWindow {
                                 slide::canvas_with_video(&s.elements, s.fill, backdrop, thumb)
                                     .rounded_sm()
                                     .child(
-                                        crate::slide_views::slide_marks(s)
+                                        self.slide_marks(s, cx)
                                             .absolute()
                                             .bottom(px(2.0))
                                             .right(px(2.0)),
@@ -1009,12 +1103,18 @@ impl OperatorWindow {
                 "Shows",
                 self.dropdown(
                     "box-source",
-                    source_name(e.source.as_ref(), self, cx),
+                    e.source
+                        .as_ref()
+                        .map_or("Your own words", |s| Shows::of(s).name()),
                     168.0,
                     self.source_choices(cx),
                     cx,
                 ),
             ));
+            if let Some(source) = &e.source {
+                let set = |e: &mut Element, source| e.set_source(Some(source));
+                panel = panel.children(self.which_line("box-which", source, set, cx));
+            }
         }
         if !layout && e.source.is_none() {
             panel = panel.children(self.placeholder_line(e, cx));
@@ -1157,64 +1257,131 @@ impl OperatorWindow {
         names
     }
 
-    /// What a box can show besides its own words. On a slide that is only a
-    /// variable.
-    fn sources(&self, cx: &gpui::App) -> Vec<BoxContent> {
-        let variables = self
-            .variable_names(cx)
-            .into_iter()
-            .map(BoxContent::Variable);
+    /// The kinds of things a box can show besides its own words.
+    fn source_kinds(&self, cx: &gpui::App) -> Vec<Shows> {
         if !self.designing_layout(cx) {
-            return variables.collect();
+            return vec![Shows::Clock, Shows::Variable];
         }
-        let mut sources = vec![
-            BoxContent::CurrentText { text_box: None },
-            BoxContent::NextText { text_box: None },
-            BoxContent::CurrentSlide,
-            BoxContent::NextSlide,
-            BoxContent::Slide,
-            BoxContent::Notes,
-            BoxContent::ItemName,
-            BoxContent::AudienceStatus,
-            BoxContent::Clock,
-            BoxContent::Timers,
-            BoxContent::Message,
-        ];
-        let timers = self.timers.read(cx).list();
-        sources.extend(timers.iter().map(|t| BoxContent::Timer(t.id)));
-        let outputs = self.outputs.read(cx).list();
-        sources.extend(outputs.iter().map(|o| BoxContent::OutputCopy(o.id)));
-        let names = self.text_box_names(cx);
-        let pick = |name: &String| Some(TextPick::Named(name.clone()));
-        sources.extend(
-            names
-                .iter()
-                .map(|n| BoxContent::CurrentText { text_box: pick(n) }),
-        );
-        sources.extend(
-            names
-                .iter()
-                .map(|n| BoxContent::NextText { text_box: pick(n) }),
-        );
-        sources.extend(variables);
-        sources
+        let mut kinds = Shows::ALL.to_vec();
+        kinds.retain(|kind| !self.sources_of(*kind, cx).is_empty());
+        kinds
     }
 
-    /// The choices for what a box shows.
+    /// The things of one kind that a box can show, with what tells them
+    /// apart.
+    fn sources_of(&self, kind: Shows, cx: &gpui::App) -> Vec<(String, BoxContent)> {
+        let one = |source| vec![(String::new(), source)];
+        let boxes = |make: fn(Option<TextPick>) -> BoxContent| {
+            let named = self.text_box_names(cx).into_iter().map(|n| {
+                let shown = placeholder_name(&n).to_string();
+                (shown, make(Some(TextPick::Named(n))))
+            });
+            std::iter::once(("All of them".into(), make(None)))
+                .chain(named)
+                .collect()
+        };
+        match kind {
+            Shows::LiveWords => boxes(|text_box| BoxContent::CurrentText { text_box }),
+            Shows::NextWords => boxes(|text_box| BoxContent::NextText { text_box }),
+            Shows::LiveSlide => one(BoxContent::CurrentSlide),
+            Shows::NextSlide => one(BoxContent::NextSlide),
+            Shows::Audience => one(BoxContent::Slide),
+            Shows::Notes => one(BoxContent::Notes),
+            Shows::ItemName => one(BoxContent::ItemName),
+            Shows::AudienceStatus => one(BoxContent::AudienceStatus),
+            Shows::Clock => ClockFormat::ALL
+                .into_iter()
+                .map(|f| (slide::clock(f), BoxContent::Clock(f)))
+                .collect(),
+            Shows::Timers => vec![
+                ("All that run".into(), BoxContent::Timers),
+                ("Those on screen".into(), BoxContent::ScreenTimers),
+            ],
+            Shows::Timer => {
+                let timers = self.timers.read(cx).list();
+                let timers = timers.iter();
+                timers
+                    .map(|t| (t.name.clone(), BoxContent::Timer(t.id)))
+                    .collect()
+            }
+            Shows::Messages => one(BoxContent::Message),
+            Shows::Output => {
+                let outputs = self.outputs.read(cx).list();
+                let outputs = outputs.iter();
+                outputs
+                    .map(|o| (o.name.clone(), BoxContent::OutputCopy(o.id)))
+                    .collect()
+            }
+            Shows::Variable => self
+                .variable_names(cx)
+                .into_iter()
+                .map(|n| (n.clone(), BoxContent::Variable(n)))
+                .collect(),
+        }
+    }
+
+    /// The choices for what a box shows, by kind.
     fn source_choices(&self, cx: &mut Context<Self>) -> Vec<Choice> {
-        std::iter::once(None)
-            .chain(self.sources(cx).into_iter().map(Some))
-            .map(|source| {
-                let name = match &source {
-                    Some(BoxContent::Variable(name)) => format!("Variable: {name}"),
-                    source => source_name(source.as_ref(), self, cx),
-                };
+        let mut choices = vec![choice("Your own words", |this: &mut Self, _, cx| {
+            this.edit_selected(cx, |e| e.set_source(None))
+        })];
+        for kind in self.source_kinds(cx) {
+            let Some((_, first)) = self.sources_of(kind, cx).into_iter().next() else {
+                continue;
+            };
+            choices.push(choice(kind.name(), move |this: &mut Self, _, cx| {
+                let first = first.clone();
+                this.edit_selected(cx, |e| {
+                    if e.source.as_ref().map(Shows::of) != Some(kind) {
+                        e.set_source(Some(first))
+                    }
+                })
+            }));
+        }
+        choices
+    }
+
+    /// The line that picks which one of its kind `source` is, for kinds
+    /// with more than one.
+    fn which_line(
+        &self,
+        id: &'static str,
+        source: &BoxContent,
+        set: impl Fn(&mut Element, BoxContent) + Copy + 'static,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let kind = Shows::of(source);
+        let label = kind.which()?;
+        let all = self.sources_of(kind, cx);
+        let now = all.iter().find(|(_, s)| s == source).map(|(n, _)| n);
+        let now = match (now, source) {
+            (Some(name), _) => name.clone(),
+            // One that no slide or template has now.
+            (
+                None,
+                BoxContent::CurrentText {
+                    text_box: Some(pick),
+                }
+                | BoxContent::NextText {
+                    text_box: Some(pick),
+                },
+            ) => match pick {
+                TextPick::Nth(at) => format!("Text box {}", at + 1),
+                TextPick::Named(name) => placeholder_name(name).to_string(),
+            },
+            (None, BoxContent::Variable(name)) => name.clone(),
+            _ => "It was deleted".into(),
+        };
+        let choices = all
+            .into_iter()
+            .map(|(name, source)| {
                 choice(name, move |this: &mut Self, _, cx| {
                     let source = source.clone();
-                    this.edit_selected(cx, |e| e.set_source(source))
+                    this.edit_selected(cx, |e| set(e, source))
                 })
             })
-            .collect()
+            .collect();
+        Some(line(label, self.dropdown(id, now, 168.0, choices, cx)))
     }
 
     /// When the element shows.
@@ -1233,15 +1400,18 @@ impl OperatorWindow {
                 set(Some(Condition::FILLED)),
             ));
         }
-        for of in self.sources(cx) {
-            // A picture of a slide or a screen has no words to go by.
-            if of.is_picture() || of == BoxContent::Clock {
+        for kind in self.source_kinds(cx) {
+            // Neither a picture of a slide nor the time is ever empty.
+            let first = self.sources_of(kind, cx).into_iter().next();
+            let Some((_, of)) = first.filter(|(_, of)| !of.is_picture()) else {
+                continue;
+            };
+            if kind == Shows::Clock {
                 continue;
             }
-            let name = format!("Depends on: {}", source_name(Some(&of), self, cx));
             let of = Some(of);
             choices.push(choice(
-                name,
+                format!("Depends on: {}", kind.name()),
                 set(Some(Condition {
                     of,
                     test: Test::Filled,
@@ -1251,7 +1421,7 @@ impl OperatorWindow {
         let now = match &e.show_when {
             None => "Always".to_string(),
             Some(Condition { of: None, .. }) => "When not empty".into(),
-            Some(Condition { of, .. }) => source_name(of.as_ref(), self, cx),
+            Some(Condition { of: Some(of), .. }) => Shows::of(of).name().into(),
         };
         panel = panel.child(info_line(
             "Visible",
@@ -1263,6 +1433,12 @@ impl OperatorWindow {
         let Some(Condition { of: Some(of), test }) = &e.show_when else {
             return panel;
         };
+        let which = |e: &mut Element, source| {
+            if let Some(condition) = &mut e.show_when {
+                condition.of = Some(source);
+            }
+        };
+        panel = panel.children(self.which_line("show-which", of, which, cx));
         let name = |test: &Test| match test {
             Test::Filled => "isn\u{2019}t empty",
             Test::Empty => "is empty",

@@ -766,6 +766,8 @@ fn keep(before: &LiveSnapshot, after: &LiveSnapshot) -> Option<Arc<Kept>> {
 fn kept(old: &Slide, new: &Slide) -> Option<Slide> {
     let mut old = old.clone();
     old.id = new.id;
+    // Guides never show.
+    old.guides = new.guides.clone();
     if let (Some(old), Some(new)) = (&mut old.background, &new.background)
         && old.path == new.path
     {

@@ -138,44 +138,58 @@ pub(crate) fn step_zoom(now: f32, by: f32, range: (f32, f32), turn: &mut f32) ->
     ZOOM_STEP.powf((at(now).round() + steps).clamp(at(range.0).ceil(), at(range.1).floor()))
 }
 
-/// What a slide has behind it and does by itself, as tags in the corner of
-/// its picture.
-pub(crate) fn slide_marks(slide: &Slide) -> Div {
-    let cue = &slide.cue;
-    let tag = |name: &'static str| {
-        media_tag()
-            .h(px(16.0))
-            .child(icon(name, 11.0, theme::ink()))
-    };
-    let mut marks = div().flex().flex_none().items_center().gap(px(3.0));
-    if let Some(ms) = cue.next_after_ms {
-        marks = marks.child(tag("timer").child(crate::present::seconds_text(ms)));
-    }
-    if !cue.steps.is_empty() {
-        let count = cue.steps.len();
-        marks = marks.child(tag("zap").when(count > 1, |d| d.child(count.to_string())));
-    }
-    if let Some(sound) = &cue.audio {
-        let name = crate::background_bar::media_name(sound);
-        marks = marks.child(
-            tag("music")
-                .id("sound-tag")
-                .tooltip(move |_, cx| tooltip_view(name.clone(), cx))
-                .when(cue.next_after_sound, |d| {
-                    d.child(icon("skip-forward", 11.0, theme::ink()))
-                }),
-        );
-    }
-    marks.children(slide.background.as_ref().map(|b| {
-        crate::operator::video_tag(&b.path)
-            .h(px(16.0))
-            .when(crate::slide_menu::next_at_end(b), |d| {
-                d.child(icon("skip-forward", 11.0, theme::ink()))
-            })
-    }))
-}
-
 impl OperatorWindow {
+    /// What a slide has behind it and does by itself, as tags in the corner of
+    /// its picture.
+    pub(crate) fn slide_marks(&self, slide: &Slide, cx: &Context<Self>) -> Div {
+        let cue = &slide.cue;
+        let tag = |name: &'static str| {
+            media_tag()
+                .h(px(16.0))
+                .child(icon(name, 11.0, theme::ink()))
+        };
+        let mut marks = div().flex().flex_none().items_center().gap(px(3.0));
+        if let Some(ms) = cue.next_after_ms {
+            marks = marks.child(
+                tag("timer")
+                    .id("timer-tag")
+                    .child(crate::present::seconds_text(ms))
+                    .tooltip(|_, cx| {
+                        tooltip_view("Goes to the next slide after this time".into(), cx)
+                    }),
+            );
+        }
+        if !cue.steps.is_empty() {
+            let count = cue.steps.len();
+            let told: Vec<String> = cue.steps.iter().map(|s| self.step_label(s, cx)).collect();
+            let told = told.join("\n");
+            marks = marks.child(
+                tag("zap")
+                    .id("steps-tag")
+                    .when(count > 1, |d| d.child(count.to_string()))
+                    .tooltip(move |_, cx| tooltip_view(told.clone(), cx)),
+            );
+        }
+        if let Some(sound) = &cue.audio {
+            let name = crate::background_bar::media_name(sound);
+            marks = marks.child(
+                tag("music")
+                    .id("sound-tag")
+                    .tooltip(move |_, cx| tooltip_view(name.clone(), cx))
+                    .when(cue.next_after_sound, |d| {
+                        d.child(icon("skip-forward", 11.0, theme::ink()))
+                    }),
+            );
+        }
+        marks.children(slide.background.as_ref().map(|b| {
+            crate::operator::video_tag(&b.path)
+                .h(px(16.0))
+                .when(crate::slide_menu::next_at_end(b), |d| {
+                    d.child(icon("skip-forward", 11.0, theme::ink()))
+                })
+        }))
+    }
+
     pub(crate) fn zoom_present(&mut self, by: Option<f32>, cx: &mut Context<Self>) {
         let was = self.settings.read(cx).get().present_zoom;
         let zoom = by.map_or(1.0, |by| step_zoom(was, by, ZOOM, &mut self.ui.zoom_turn));
@@ -257,7 +271,7 @@ impl OperatorWindow {
             };
             let card = match view.as_str() {
                 "list" => self.list_row(s, n, label, state, zoom, cx),
-                "lyrics" => self.lyrics_card(s, n, label, state, zoom, column(300.0)),
+                "lyrics" => self.lyrics_card(s, n, label, state, zoom, column(300.0), cx),
                 _ => self.grid_card(s, n, label, state, column(250.0), cx),
             };
             all = all.child(self.slide_works(card, cursor, cx));
@@ -355,9 +369,12 @@ impl OperatorWindow {
             .child(
                 slide::canvas_with_video(&s.elements, s.fill, backdrop, area)
                     .rounded_sm()
-                    .children(
-                        marks.then(|| slide_marks(s).absolute().bottom(px(4.0)).right(px(4.0))),
-                    ),
+                    .children(marks.then(|| {
+                        self.slide_marks(s, cx)
+                            .absolute()
+                            .bottom(px(4.0))
+                            .right(px(4.0))
+                    })),
             )
     }
 
@@ -412,7 +429,7 @@ impl OperatorWindow {
                             .map(|line| div().truncate().child(line.to_string())),
                     ),
             )
-            .child(slide_marks(s))
+            .child(self.slide_marks(s, cx))
     }
 
     fn lyrics_card(
@@ -423,6 +440,7 @@ impl OperatorWindow {
         state: State,
         zoom: f32,
         width: f32,
+        cx: &Context<Self>,
     ) -> Div {
         let text = words(s);
         let color = if label.is_empty() {
@@ -455,7 +473,7 @@ impl OperatorWindow {
                     .child(div().size(px(8.0)).flex_none().rounded_full().bg(color))
                     .child(format!("{}", n + 1))
                     .child(part_name(label, state))
-                    .child(slide_marks(s)),
+                    .child(self.slide_marks(s, cx)),
             )
             .child(if text.is_empty() {
                 detail("No words")

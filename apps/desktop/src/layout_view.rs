@@ -277,7 +277,7 @@ fn sample_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
 /// What a box shows as words.
 pub(crate) fn source_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
     match source {
-        BoxContent::Clock => jiff::Zoned::now().strftime("%-I:%M:%S").to_string(),
+        BoxContent::Clock(format) => slide::clock(*format),
         BoxContent::Timer(id) => inputs
             .timers
             .iter()
@@ -372,10 +372,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             let elements = pick.map(|s| s.elements).unwrap_or_default();
             slide::canvas(&elements, fill, slide::fit(area))
         }
-        BoxContent::Clock => {
-            let clock = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
-            words(&clock, area, screen, Style::Clock)
-        }
+        BoxContent::Clock(format) => words(&slide::clock(*format), area, screen, Style::Clock),
         BoxContent::CurrentText { .. } | BoxContent::Variable(_) => words(
             &content.text(snapshot).unwrap_or_default(),
             area,

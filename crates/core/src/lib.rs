@@ -32,12 +32,12 @@ pub use engine::{
 };
 pub use find::{Find, FoundLine};
 pub use layout::{
-    BoxContent, CUSTOM, Condition, DEFAULT_LAYOUT, Layout, LayoutBox, Test, TextPick,
+    BoxContent, CUSTOM, ClockFormat, Condition, DEFAULT_LAYOUT, Layout, LayoutBox, Test, TextPick,
     builtin_layouts, layout,
 };
 pub use model::{
-    AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Item, ItemId, ItemKind, MediaRef,
-    PictureFilter, Presentation, PresentationId, Reach, Rect, Slide, SlideId, is_live,
+    AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Guide, Item, ItemId, ItemKind,
+    MediaRef, PictureFilter, Presentation, PresentationId, Reach, Rect, Slide, SlideId, is_live,
 };
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};

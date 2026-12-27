@@ -69,7 +69,7 @@ fn source_words(
     late: &mut bool,
 ) -> Option<String> {
     Some(match source {
-        BoxContent::Clock => "clock".into(),
+        BoxContent::Clock(_) => "clock".into(),
         BoxContent::Timer(id) => timers
             .iter()
             .find(|t| t.id == *id)
@@ -118,7 +118,7 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
     let text = match source {
         None => fill(&element.words()?, &snapshot.variables),
         // The page keeps the time itself.
-        Some(BoxContent::Clock) => String::new(),
+        Some(BoxContent::Clock(_)) => String::new(),
         Some(source) => source_words(source, snapshot, timers, &mut late)?,
     };
     let slide = source.is_some_and(BoxContent::is_picture);
@@ -136,7 +136,7 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
     };
     let mut style = style;
     let from_elsewhere = source.is_some() || element.words().is_some_and(|w| !w.trim().is_empty());
-    if from_elsewhere && text.trim().is_empty() && !matches!(source, Some(BoxContent::Clock)) {
+    if from_elsewhere && text.trim().is_empty() && !matches!(source, Some(BoxContent::Clock(_))) {
         style.remove_panel();
     }
     let bounds = element.bounds;
@@ -147,7 +147,10 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
         "height": bounds.height,
         "turn": element.turn,
         "text": text,
-        "clock": matches!(source, Some(BoxContent::Clock)),
+        "clock": match source {
+            Some(BoxContent::Clock(format)) => Some(format.key()),
+            _ => None,
+        },
         "slide": slide,
         "late": late,
         "size": style.size,
@@ -198,7 +201,7 @@ mod tests {
         };
         let sent = layouts_json(&LiveSnapshot::default(), &extra);
         assert_eq!(sent.len(), 6);
-        assert_eq!(sent[4]["boxes"][0]["clock"], true);
+        assert_eq!(sent[4]["boxes"][0]["clock"], "seconds");
         assert_eq!(sent[5]["id"], "custom:Preacher");
         assert_eq!(sent[5]["boxes"][0]["text"], "-0:12");
         assert_eq!(sent[5]["boxes"][0]["late"], true);

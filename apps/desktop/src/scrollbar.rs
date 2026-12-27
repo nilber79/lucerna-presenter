@@ -8,8 +8,8 @@
 use std::{cell::Cell, cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{
-    Bounds, Div, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    ScrollHandle, Stateful, canvas, div, fill, point, prelude::*, px, size,
+    Along, Axis, Bounds, Div, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, ScrollHandle, Stateful, canvas, div, fill, point, prelude::*, px, size,
 };
 
 use crate::theme;
@@ -24,6 +24,8 @@ const SHORTEST: f32 = 28.0;
 #[derive(Clone)]
 struct Scroller {
     handle: ScrollHandle,
+    /// Whether it goes from side to side.
+    across: bool,
     /// Where the bar was grabbed: the mouse, and the offset then.
     grabbed: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// The picture it was last in.
@@ -50,6 +52,7 @@ fn scroller(id: String) -> Scroller {
     KNOWN.with_borrow_mut(|known| {
         let scroller = known.entry(id).or_insert_with(|| Scroller {
             handle: ScrollHandle::new(),
+            across: false,
             grabbed: Rc::default(),
             seen: 0,
         });
@@ -81,6 +84,20 @@ impl Scrolls for Stateful<Div> {
     }
 }
 
+/// Bars for a part of a page that keeps its own `handle`: at the bottom, and
+/// at the right too if it scrolls both ways.
+pub(crate) fn bars_for(id: &str, handle: &ScrollHandle, both: bool) {
+    let add = |id: String, across| {
+        let mut scroller = scroller(id);
+        (scroller.handle, scroller.across) = (handle.clone(), across);
+        PAGES.with_borrow_mut(|pages| pages.push(scroller));
+    };
+    add(format!("{id}-across"), true);
+    if both {
+        add(id.to_string(), false);
+    }
+}
+
 /// The bars of the pages, to lie over them.
 pub(crate) fn bars() -> Div {
     div()
@@ -91,7 +108,8 @@ pub(crate) fn bars() -> Div {
 
 /// Where the bar is in what scrolls: its top and its height.
 fn place(view: f32, more: f32, scrolled: f32) -> Option<(f32, f32)> {
-    if more < 1.0 || view < SHORTEST * 1.5 {
+    // A line or two at an edge isn't worth a bar.
+    if more < 4.0 || view < SHORTEST * 1.5 {
         return None;
     }
     let height = (view * view / (view + more)).max(SHORTEST);
@@ -102,21 +120,38 @@ fn place(view: f32, more: f32, scrolled: f32) -> Option<(f32, f32)> {
 /// Draws at the edge of what scrolls, wherever it is itself.
 fn bar(scroller: Scroller) -> impl IntoElement {
     let Scroller {
-        handle, grabbed, ..
+        handle,
+        across,
+        grabbed,
+        ..
     } = scroller;
+    let along = if across {
+        Axis::Horizontal
+    } else {
+        Axis::Vertical
+    };
     let look = handle.clone();
     canvas(
         move |_, window, _| {
             let view = look.bounds();
-            let (top, height) = place(
-                view.size.height.into(),
-                look.max_offset().y.abs().into(),
-                (-look.offset().y).into(),
+            // The corner belongs to the bar at the right.
+            let long = f32::from(view.size.along(along)) - if across { REACH } else { 0.0 };
+            let (at, long) = place(
+                long,
+                look.max_offset().along(along).abs().into(),
+                (-look.offset().along(along)).into(),
             )?;
-            let bar = Bounds::new(
-                point(view.right() - px(REACH), view.top() + px(top)),
-                size(px(REACH), px(height)),
-            );
+            let bar = if across {
+                Bounds::new(
+                    point(view.left() + px(at), view.bottom() - px(REACH)),
+                    size(px(long), px(REACH)),
+                )
+            } else {
+                Bounds::new(
+                    point(view.right() - px(REACH), view.top() + px(at)),
+                    size(px(REACH), px(long)),
+                )
+            };
             Some((bar, window.insert_hitbox(bar, HitboxBehavior::Normal)))
         },
         move |_, found, window, _| {
@@ -124,22 +159,36 @@ fn bar(scroller: Scroller) -> impl IntoElement {
                 return;
             };
             let on = grabbed.get().is_some() || hitbox.is_hovered(window);
-            let line = Bounds::new(
-                point(bar.right() - px(BAR + 2.0), bar.top() + px(2.0)),
-                size(px(BAR), bar.size.height - px(4.0)),
-            );
+            let line = if across {
+                Bounds::new(
+                    point(bar.left() + px(2.0), bar.bottom() - px(BAR + 2.0)),
+                    size(bar.size.width - px(4.0), px(BAR)),
+                )
+            } else {
+                Bounds::new(
+                    point(bar.right() - px(BAR + 2.0), bar.top() + px(2.0)),
+                    size(px(BAR), bar.size.height - px(4.0)),
+                )
+            };
             let color = if on {
                 theme::mist()
             } else {
                 theme::slate().opacity(0.7)
             };
+            // Seen over a bright slide too.
+            let round = line.dilate(px(1.0));
+            let dark = theme::midnight_navy().opacity(0.6);
+            window.paint_quad(fill(round, dark).corner_radii(px(BAR / 2.0 + 1.0)));
             window.paint_quad(fill(line, color).corner_radii(px(BAR / 2.0)));
 
             // Before anything under it gets the click.
             let (scroll, grab) = (handle.clone(), grabbed.clone());
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase.capture() && e.button == MouseButton::Left && hitbox.is_hovered(window) {
-                    grab.set(Some((e.position.y, scroll.offset().y)));
+                    grab.set(Some((
+                        e.position.along(along),
+                        scroll.offset().along(along),
+                    )));
                     window.prevent_default();
                     cx.stop_propagation();
                     window.refresh();
@@ -154,11 +203,12 @@ fn bar(scroller: Scroller) -> impl IntoElement {
                     grab.set(None);
                     return;
                 }
-                let more = scroll.max_offset().y.abs();
-                let free = scroll.bounds().size.height - bar.size.height;
+                let more = scroll.max_offset().along(along).abs();
+                let free = scroll.bounds().size.along(along) - bar.size.along(along);
                 if free > px(0.0) {
-                    let to = offset - (e.position.y - from) * (more / free);
-                    scroll.set_offset(point(scroll.offset().x, to.clamp(-more, px(0.0))));
+                    let to = offset - (e.position.along(along) - from) * (more / free);
+                    let to = to.clamp(-more, px(0.0));
+                    scroll.set_offset(scroll.offset().apply_along(along, |_| to));
                 }
                 cx.stop_propagation();
                 window.refresh();

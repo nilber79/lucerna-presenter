@@ -940,15 +940,15 @@ impl OperatorWindow {
         let first_move = !drag.moved;
         drag.moved = true;
         let (mut fx, mut fy) = (dx / width, dy / height);
-        // What it snaps to: the operator's guides, the slide's edges and
+        // What it snaps to: the slide's guides, the slide's edges and
         // middle, and the edges and middles of everything that isn't moving.
         let moving: Vec<usize> = std::iter::once(drag.element)
             .chain(drag.others.iter().map(|(i, _)| *i))
             .collect();
         let mut xs = vec![0.0, 0.5, 1.0];
         let mut ys = vec![0.0, 0.5, 1.0];
-        for (upright, at) in guides {
-            if upright { &mut xs } else { &mut ys }.push(at);
+        for guide in guides {
+            if guide.upright { &mut xs } else { &mut ys }.push(guide.at);
         }
         for (i, e) in slide.elements.iter().enumerate() {
             if !moving.contains(&i) && !e.hidden {

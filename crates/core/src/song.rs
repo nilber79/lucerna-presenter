@@ -7,7 +7,7 @@
 //! [`Song::slides`].
 
 use crate::design::{Run, RunFormat};
-use crate::model::{Cue, Element, MediaRef, Rect, Slide};
+use crate::model::{Cue, Element, Guide, MediaRef, Rect, Slide};
 use crate::template::{CREDITS, Slot, Template, WORDS, main_text};
 
 /// One named part of a song, such as "Verse 1" or "Chorus".
@@ -147,6 +147,8 @@ pub struct PartExtra {
     /// The slide's words where some look different from the rest, such as
     /// one in bold. Used while the words are still the same.
     pub words: Vec<Run>,
+    /// The slide's own guides for the designer.
+    pub guides: Vec<Guide>,
 }
 
 /// A song's words and arrangement.
@@ -250,8 +252,9 @@ impl Song {
             self.extras.len() - 1
         });
         change(&mut self.extras[slot]);
-        self.extras
-            .retain(|e| !e.notes.is_empty() || !e.cue.is_empty() || !e.words.is_empty());
+        self.extras.retain(|e| {
+            !e.notes.is_empty() || !e.cue.is_empty() || !e.words.is_empty() || !e.guides.is_empty()
+        });
     }
 
     /// Moves kept arrangements onto new parts by part name.
@@ -475,6 +478,7 @@ impl Song {
                 {
                     slide.stage_notes = extra.notes.clone();
                     slide.cue = extra.cue.clone();
+                    slide.guides.extend(&extra.guides);
                     if let Some(words) =
                         main_text(&slide).and_then(|i| slide.elements[i].text_box_mut())
                     {
@@ -551,6 +555,8 @@ impl Song {
         self.edit_extra(index, |extra| {
             extra.notes = slide.stage_notes.clone();
             extra.cue = slide.cue.clone();
+            extra.guides = slide.guides.clone();
+            extra.guides.retain(|g| !g.design);
             if let Some(now) = &now {
                 let plain = now.runs.iter().all(|r| r.format == RunFormat::default());
                 extra.words = if plain { Vec::new() } else { now.runs.clone() };
@@ -735,6 +741,8 @@ fn song_design(slide: &Slide) -> Slide {
     }
     out.stage_notes.clear();
     out.cue = Cue::default();
+    // Its own guides are only on this slide.
+    out.guides.retain(|g| g.design);
     out.template = None;
     out
 }

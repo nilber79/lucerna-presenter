@@ -18,8 +18,9 @@ use gpui::{
     linear_gradient, point, prelude::*, px, size,
 };
 use lucerna_core::{
-    Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFilter,
-    PictureFit, Run, SOFT_BREAK, Scroll, Shape, ShapeKind, TextBox, TextStyle, VAlign,
+    BoxContent, ClockFormat, Color, Element, ElementKind, EntranceKind, Fill, HAlign, ListKind,
+    Picture, PictureFilter, PictureFit, Run, SOFT_BREAK, Scroll, Shape, ShapeKind, TextBox,
+    TextStyle, VAlign,
 };
 
 use crate::theme;
@@ -165,7 +166,25 @@ pub fn draw_moving(element: &Element, width: f32, height: f32) -> Div {
     draw_as(element, width, height, true)
 }
 
+/// The time of day now, or the date.
+pub fn clock(format: ClockFormat) -> String {
+    let now = jiff::Zoned::now();
+    now.strftime(format.pattern()).to_string()
+}
+
 fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
+    let told;
+    let element = match element.source {
+        Some(BoxContent::Clock(format)) => {
+            let mut now = element.clone();
+            if let Some(text) = now.text_box_mut() {
+                text.set_text(&clock(format));
+            }
+            told = now;
+            &told
+        }
+        _ => element,
+    };
     let b = element.bounds;
     let frame = div()
         .absolute()

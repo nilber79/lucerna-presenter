@@ -95,8 +95,11 @@ impl OperatorWindow {
 
     fn delete_layout(&mut self, name: &str, cx: &mut Context<Self>) {
         let _ = crate::layouts::remove(name, cx);
-        let id = format!("{}{name}", lucerna_core::CUSTOM);
-        self.move_design_tags(&layout_key(&id), None, cx);
+        // One of Lucerna's is back as it was, with its tags.
+        let id = crate::layouts::id_of(name);
+        if !crate::layouts::all(cx).iter().any(|l| l.id == id) {
+            self.move_design_tags(&layout_key(&id), None, cx);
+        }
         self.ui.picked_name = None;
         cx.notify();
     }
@@ -149,7 +152,7 @@ impl OperatorWindow {
         let name = layout.name.clone();
         let (edit, copy) = (layout.clone(), layout.clone());
         let mut rows = vec![context_row("pencil", "Edit", move |this, _, cx| {
-            this.edit_any_layout(&edit, cx)
+            this.edit_layout(&edit.name, cx)
         })];
         if own {
             let rename = name.clone();
@@ -180,8 +183,14 @@ impl OperatorWindow {
         // The ones that come with Lucerna stay.
         if own {
             let delete = name.clone();
+            let back = crate::layouts::changed(&name, cx);
+            let (icon, label) = if back {
+                ("undo-2", "Put the original back")
+            } else {
+                ("trash-2", "Delete")
+            };
             rows.push(context_line());
-            rows.push(context_row("trash-2", "Delete", move |this, _, cx| {
+            rows.push(context_row(icon, label, move |this, _, cx| {
                 this.delete_layout(&delete, cx)
             }));
         }
@@ -280,11 +289,7 @@ impl OperatorWindow {
     }
 
     pub(crate) fn edit_layout(&mut self, name: &str, cx: &mut Context<Self>) {
-        let found = crate::layouts::custom(cx)
-            .iter()
-            .find(|t| t.name == name)
-            .cloned();
-        if let Some(layout) = found {
+        if let Some(layout) = crate::layouts::design(name, cx) {
             let item = Item::new(1, name, vec![layout.slide]);
             self.put_on_bench(item, Bench::Layout(name.to_string()), cx);
         }
@@ -672,27 +677,6 @@ impl OperatorWindow {
         )
     }
 
-    /// Opens a layout to change it. One that comes with Lucerna opens as
-    /// the operator's own version, which its outputs then show.
-    fn edit_any_layout(&mut self, layout: &Layout, cx: &mut Context<Self>) {
-        if layout.design.is_some() {
-            self.edit_layout(&layout.name, cx);
-            return;
-        }
-        self.copy_layout(layout, cx);
-        let Some(name) = self.ui.picked_name.clone() else {
-            return;
-        };
-        let mine = format!("{}{name}", lucerna_core::CUSTOM);
-        self.outputs.update(cx, |o, cx| {
-            for output in o.list() {
-                if output.layout == layout.id {
-                    o.set_layout(output.id, &mine, cx);
-                }
-            }
-        });
-    }
-
     /// Makes a layout of the operator's own from another one and opens it.
     pub(crate) fn copy_layout(&mut self, from: &Layout, cx: &mut Context<Self>) {
         let name = if from.design.is_some() {
@@ -756,7 +740,7 @@ impl OperatorWindow {
                     .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_name = Some(id.clone());
                         if e.click_count() >= 2 {
-                            this.edit_any_layout(&open, cx);
+                            this.edit_layout(&open.name, cx);
                         }
                         cx.notify();
                     }))
@@ -809,6 +793,7 @@ impl OperatorWindow {
 
     fn layout_side(&self, layout: Layout, cx: &mut Context<Self>) -> Stateful<Div> {
         let own = layout.design.is_some();
+        let back = crate::layouts::changed(&layout.name, cx);
         let name = layout.name.clone();
         let outputs = self.outputs.read(cx).list();
         let used: Vec<String> = outputs
@@ -837,26 +822,15 @@ impl OperatorWindow {
         };
         side("layout-side", 330.0)
             .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
-            .children((!own).then(|| detail(layout.purpose.clone())))
+            .children((!layout.purpose.is_empty()).then(|| detail(layout.purpose.clone())))
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("layout-edit", Some("pencil"), "Edit", true)
-                            .when(!own, |d| {
-                                d.tooltip(|_, cx| {
-                                    crate::present::tooltip_view(
-                                        "Opens your own version of it, and the outputs that use \
-                                         this layout change to yours. The original stays here."
-                                            .into(),
-                                        cx,
-                                    )
-                                })
-                            })
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.edit_any_layout(&edit, cx)),
-                            ),
+                        push_button("layout-edit", Some("pencil"), "Edit", true).on_click(
+                            cx.listener(move |this, _, _, cx| this.edit_layout(&edit.name, cx)),
+                        ),
                     )
                     .child(
                         push_button("layout-copy", Some("copy"), "Make a copy", false).on_click(
@@ -864,7 +838,12 @@ impl OperatorWindow {
                         ),
                     )
                     .children(own.then(|| {
-                        self.delete_button("layout-delete", "Delete it", cx, move |this, cx| {
+                        let label = if back {
+                            "Put the original back"
+                        } else {
+                            "Delete it"
+                        };
+                        self.delete_button("layout-delete", label, cx, move |this, cx| {
                             this.delete_layout(&delete, cx)
                         })
                     })),
@@ -901,11 +880,12 @@ impl OperatorWindow {
                 self.ui.picked_name.clone()
             }
             Bench::Layout(from) => {
-                let custom = lucerna_core::CUSTOM;
-                self.ui.picked_name = Some(format!("{custom}{from}"));
+                let id = crate::layouts::id_of(&from);
+                self.ui.picked_name = Some(id.clone());
                 self.rename_design(&Field::LayoutName(from), to, cx);
-                let id = self.ui.picked_name.as_deref();
-                id.and_then(|n| n.strip_prefix(custom)).map(str::to_string)
+                let id = self.ui.picked_name.clone().unwrap_or(id);
+                let all = crate::layouts::all(cx);
+                all.into_iter().find(|l| l.id == id).map(|l| l.name)
             }
             Bench::Overlay(from) => {
                 let id = self.overlay_named(&from, cx);
@@ -960,11 +940,11 @@ impl OperatorWindow {
             }
             Field::LayoutName(from) if from != to => {
                 let to = crate::layouts::free_name_for(from, to, cx);
-                let old_id = format!("{}{from}", lucerna_core::CUSTOM);
+                let old_id = crate::layouts::id_of(from);
                 if crate::layouts::rename(from, &to, cx).is_err() {
                     return;
                 }
-                let new_id = format!("{}{to}", lucerna_core::CUSTOM);
+                let new_id = crate::layouts::id_of(&to);
                 self.settings.update(cx, |s, cx| {
                     s.update(
                         |s| {

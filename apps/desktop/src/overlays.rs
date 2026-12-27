@@ -192,7 +192,9 @@ impl Start {
             }
             Start::Clock => {
                 let mut clock = text("", rect(0.76, 0.04, 0.2, 0.1), 0.06, HAlign::Right);
-                clock.source = Some(lucerna_core::BoxContent::Clock);
+                clock.source = Some(lucerna_core::BoxContent::Clock(
+                    lucerna_core::ClockFormat::ShortAmPm,
+                ));
                 vec![clock]
             }
         };

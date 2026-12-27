@@ -431,6 +431,20 @@ pub struct Slide {
     pub template: Option<String>,
     /// What happens by itself when the slide goes on screen.
     pub cue: Cue,
+    /// Lines that things snap to in the designer. They never show on an
+    /// output.
+    pub guides: Vec<Guide>,
+}
+
+/// A line across or down a slide, for lining things up in the designer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Guide {
+    /// Whether it goes down the slide rather than across.
+    pub upright: bool,
+    /// Its place, as a share of the slide's width or height.
+    pub at: f32,
+    /// Whether it came with the slide's template.
+    pub design: bool,
 }
 
 impl Slide {
@@ -444,6 +458,7 @@ impl Slide {
             fill: None,
             template: None,
             cue: Cue::default(),
+            guides: Vec::new(),
         }
     }
 

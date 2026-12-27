@@ -68,7 +68,17 @@ let chosen = new URLSearchParams(location.search).get("layout");
 if (chosen === null) { try { chosen = localStorage.getItem("stage-layout"); } catch (e) {} }
 chosen = chosen || "";
 let state = null;
-const time = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+// The time as Lucerna writes it, in one of its clock formats.
+function time(format) {
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  if (format === "day") return now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  if (format === "date") return now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const hours = now.getHours();
+  const hour = format.endsWith("24") ? two(hours) : String(hours % 12 || 12);
+  const seconds = format.startsWith("seconds") ? ":" + two(now.getSeconds()) : "";
+  return hour + ":" + two(now.getMinutes()) + seconds + (format.endsWith("am_pm") ? (hours < 12 ? " AM" : " PM") : "");
+}
 
 function choices(layouts) {
   const pick = $("pick");
@@ -93,8 +103,8 @@ function place(layout) {
     const words = document.createElement("span");
     el.appendChild(words);
     el.className = b.slide ? "slide" : "";
-    words.textContent = b.clock ? time() : b.text;
-    if (b.clock) { words.className = "clock"; words.style.whiteSpace = "nowrap"; }
+    words.textContent = b.clock ? time(b.clock) : b.text;
+    if (b.clock) { words.className = "clock"; words.dataset.format = b.clock; words.style.whiteSpace = "nowrap"; }
     Object.assign(el.style, {
       left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.width * 100 + "%", height: b.height * 100 + "%",
       color: b.late ? "#e85a5a" : b.color, fontWeight: b.bold ? 700 : 400, fontStyle: b.italic ? "italic" : "",
@@ -169,7 +179,7 @@ async function poll() {
     $("lost").textContent = "";
   } catch (e) { $("lost").textContent = "Lost connection to Lucerna"; }
 }
-function tick() { document.querySelectorAll("#layout .clock").forEach((c) => { c.textContent = time(); }); $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+function tick() { document.querySelectorAll("#layout .clock").forEach((c) => { c.textContent = time(c.dataset.format); }); $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
 window.addEventListener("resize", () => { version = -1; poll(); });
 tick(); setInterval(tick, 1000);
 poll(); setInterval(poll, 300);
