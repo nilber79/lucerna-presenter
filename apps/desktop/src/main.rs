@@ -78,6 +78,7 @@ mod slide_views;
 mod song_details;
 mod sound_pads;
 mod sound_screen;
+mod spelling;
 mod text_edit;
 mod theme;
 mod timers;
@@ -162,6 +163,7 @@ fn main() -> std::process::ExitCode {
 
             let settings = cx.new(|_| AppSettings::load());
             folders::keep_in(settings.read(cx).get().files_folder.clone());
+            spelling::turn(!settings.read(cx).get().no_spell_check);
             layouts::load(cx);
             overlays::load(&settings, cx);
             scripture::start(&settings, cx);

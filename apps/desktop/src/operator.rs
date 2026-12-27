@@ -171,7 +171,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 21],
+    _observers: [Subscription; 24],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -234,15 +234,20 @@ impl OperatorWindow {
         let focus = cx.focus_handle();
         let words_editor = cx.new(|cx| {
             TextEditor::multiline("", "Type or paste the words here", cx)
+                .spelled()
                 .return_focus_to(focus.clone())
         });
         let notes_editor = cx.new(|cx| {
             TextEditor::multiline("", "Only the stage sees these", cx)
+                .spelled()
                 .return_focus_to(focus.clone())
         });
         let media_library = cx.new(|_| MediaLibrary::new());
-        let design_words =
-            cx.new(|cx| TextEditor::multiline("", "Words", cx).return_focus_to(focus.clone()));
+        let design_words = cx.new(|cx| {
+            TextEditor::multiline("", "Words", cx)
+                .spelled()
+                .return_focus_to(focus.clone())
+        });
         let show_search = cx.new(|cx| {
             TextEditor::single_line("", "Search", cx)
                 .return_focus_to(focus.clone())
@@ -287,6 +292,15 @@ impl OperatorWindow {
                 if *event != crate::text_edit::EditorEvent::Changed {
                     this.commit_notes(cx);
                 }
+            }),
+            cx.subscribe(&design_words, |this, editor, event, cx| {
+                this.spelling_event(&editor, *event, cx)
+            }),
+            cx.subscribe(&words_editor, |this, editor, event, cx| {
+                this.spelling_event(&editor, *event, cx)
+            }),
+            cx.subscribe(&notes_editor, |this, editor, event, cx| {
+                this.spelling_event(&editor, *event, cx)
             }),
             cx.subscribe(&design_words, |this, _, event, cx| {
                 this.design_words_event(*event, cx)

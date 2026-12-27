@@ -1113,6 +1113,19 @@ impl OperatorWindow {
                         cx.notify();
                     })),
             );
+        let checks = !self.settings.read(cx).get().no_spell_check;
+        show = show.child(
+            add_tool("spell-check", "spell-check", "Spelling", checks)
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        "Underlines misspelled words while you type. Right-click one for other \
+                         spellings, or to add it to your dictionary."
+                            .into(),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.turn_spelling(!checks, cx))),
+        );
         if !self.designing_one(cx) {
             let hidden = self.settings.read(cx).get().prepare_left_hidden;
             show = show.child(

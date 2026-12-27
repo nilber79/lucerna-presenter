@@ -51,6 +51,9 @@ actions!(
     ]
 );
 
+/// How far down a row the mark under a wrong word is.
+const UNDER: f32 = 0.86;
+
 /// The most levels a list has under its first.
 const DEEPEST: usize = 8;
 
@@ -127,6 +130,9 @@ pub enum EditorEvent {
     Tab(bool),
     /// The box lost the keyboard, for whatever reason.
     Left,
+    /// A word that is spelled wrong was right-clicked: see
+    /// [`TextEditor::asked_about`].
+    Misspelled,
 }
 
 impl EditorEvent {
@@ -180,6 +186,12 @@ pub struct TextEditor {
     pub(crate) choosing: bool,
     /// Whether Enter leaves the keyboard here.
     stays: bool,
+    /// Whether words that are spelled wrong are marked.
+    spells: bool,
+    /// Those words, for the text and the dictionaries they were found with.
+    misspelled: (String, u64, Vec<Range<usize>>),
+    /// The word that was right-clicked, and where.
+    pub(crate) asked_about: Option<(Point<Pixels>, Range<usize>)>,
     _blur: Option<Subscription>,
 }
 
@@ -225,6 +237,9 @@ impl TextEditor {
             over_a_list: false,
             choosing: false,
             stays: false,
+            spells: false,
+            misspelled: Default::default(),
+            asked_about: None,
             _blur: None,
         }
     }
@@ -247,6 +262,29 @@ impl TextEditor {
     pub fn staying(mut self) -> Self {
         self.stays = true;
         self
+    }
+
+    /// Marks words that are spelled wrong.
+    pub fn spelled(mut self) -> Self {
+        self.spells = true;
+        self
+    }
+
+    /// Looks up the words again if they, or the dictionaries, changed.
+    fn check_spelling(&mut self) {
+        let now = crate::spelling::changes();
+        if self.spells && (self.misspelled.1 != now || self.misspelled.0 != self.content) {
+            let wrong = crate::spelling::wrong(&self.content);
+            self.misspelled = (self.content.clone(), now, wrong);
+        }
+    }
+
+    /// The marked words, without the one that is being typed.
+    fn marked_words(&self) -> Vec<Range<usize>> {
+        let at = self.selected_range.is_empty().then(|| self.cursor_offset());
+        let mut wrong = self.misspelled.2.clone();
+        wrong.retain(|r| Some(r.end) != at);
+        wrong
     }
 
     /// The text.
@@ -722,6 +760,21 @@ impl TextEditor {
         }
     }
 
+    /// Right-clicking a marked word asks the owner about it.
+    fn on_right_click(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let offset = self.offset_for_point(event.position);
+        let word = self
+            .misspelled
+            .2
+            .iter()
+            .find(|r| r.start <= offset && offset <= r.end);
+        if let Some(word) = word.filter(|_| self.misspelled.0 == self.content) {
+            self.asked_about = Some((event.position, word.clone()));
+            cx.stop_propagation();
+            cx.emit(EditorEvent::Misspelled);
+        }
+    }
+
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
         self.is_selecting = false;
     }
@@ -1045,9 +1098,8 @@ impl EntityInputHandler for TextEditor {
 }
 
 impl TextEditor {
-    /// The selection and the cursor on a slide.
-    fn slide_marks(&self, bounds: Bounds<Pixels>, line_height: Pixels) -> Prepaint {
-        let selected = &self.selected_range;
+    /// Where the words in `selected` are on a slide, row by row.
+    fn slide_spans(&self, selected: &Range<usize>, bounds: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
         let spot = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
         let mut selection = Vec::new();
         if !selected.is_empty() {
@@ -1073,6 +1125,19 @@ impl TextEditor {
                 ));
             }
         }
+        selection
+    }
+
+    /// The selection, the marked words and the cursor on a slide.
+    fn slide_marks(&self, bounds: Bounds<Pixels>, line_height: Pixels) -> Prepaint {
+        let selected = &self.selected_range;
+        let spot = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+        let selection = self.slide_spans(selected, bounds);
+        let wrong = self
+            .marked_words()
+            .iter()
+            .flat_map(|r| self.slide_spans(r, bounds))
+            .collect();
         let cursor = selected
             .is_empty()
             .then(|| self.slide_place(self.cursor_offset()))
@@ -1085,6 +1150,7 @@ impl TextEditor {
             origin: bounds.origin,
             lines: Vec::new(),
             selection,
+            wrong,
             cursor,
             line_height,
         }
@@ -1130,6 +1196,8 @@ struct Prepaint {
     origin: Point<Pixels>,
     lines: Vec<(usize, WrappedLine, Pixels)>,
     selection: Vec<Bounds<Pixels>>,
+    /// Words that are spelled wrong.
+    wrong: Vec<Bounds<Pixels>>,
     cursor: Option<Bounds<Pixels>>,
     line_height: Pixels,
 }
@@ -1253,6 +1321,7 @@ impl Element for TextElement {
             let at = self.editor.read(cx).cursor_offset();
             let rows = crate::slide::typing_rows(&text, at, bounds.size, slide_h, window);
             return self.editor.update(cx, |editor, _| {
+                editor.check_spelling();
                 editor.rows = rows;
                 editor.drawn = Some(Drawn {
                     bounds,
@@ -1294,7 +1363,8 @@ impl Element for TextElement {
         // first.
         let seen = bounds.size.width;
         let mut bounds = bounds;
-        let (selected, cursor_offset) = self.editor.update(cx, |editor, _| {
+        let (selected, cursor_offset, marked) = self.editor.update(cx, |editor, _| {
+            editor.check_spelling();
             let long = kept
                 .iter()
                 .map(|(_, line, _)| line.size(line_height).width)
@@ -1320,11 +1390,15 @@ impl Element for TextElement {
                     drawn.bounds = bounds;
                 }
             }
-            (editor.selected_range.clone(), editor.cursor_offset())
+            (
+                editor.selected_range.clone(),
+                editor.cursor_offset(),
+                editor.marked_words(),
+            )
         });
         let editor = self.editor.read(cx);
-        let mut selection = Vec::new();
-        if !selected.is_empty() {
+        let spans = |selected: &Range<usize>| {
+            let mut selection = Vec::new();
             for (start, line, top) in &lines {
                 let end = start + line.len();
                 let from = selected.start.max(*start);
@@ -1362,7 +1436,14 @@ impl Element for TextElement {
                     ));
                 }
             }
-        }
+            selection
+        };
+        let selection = if selected.is_empty() {
+            Vec::new()
+        } else {
+            spans(&selected)
+        };
+        let wrong = marked.iter().flat_map(&spans).collect();
         let cursor = if selected.is_empty() {
             let at = if empty {
                 Some(point(px(0.), px(0.)))
@@ -1377,6 +1458,7 @@ impl Element for TextElement {
             origin: bounds.origin,
             lines,
             selection,
+            wrong,
             cursor,
             line_height,
         }
@@ -1405,6 +1487,11 @@ impl Element for TextElement {
             for selection in prepaint.selection.drain(..) {
                 paint_turned(selection, middle, turn, shade, window);
             }
+            for mut word in prepaint.wrong.drain(..) {
+                word.origin.y += word.size.height * UNDER;
+                word.size.height = px(2.);
+                paint_turned(word, middle, turn, theme::alert(), window);
+            }
             if focus_handle.is_focused(window)
                 && let Some(cursor) = prepaint.cursor.take()
             {
@@ -1427,6 +1514,17 @@ impl Element for TextElement {
                     None,
                     window,
                     cx,
+                );
+            }
+            for word in prepaint.wrong.drain(..) {
+                window.paint_underline(
+                    word.origin + point(px(0.), word.size.height * UNDER),
+                    word.size.width,
+                    &gpui::UnderlineStyle {
+                        thickness: px(1.5),
+                        color: Some(theme::alert()),
+                        wavy: true,
+                    },
                 );
             }
             if focus_handle.is_focused(window)
@@ -1487,6 +1585,7 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_click))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))

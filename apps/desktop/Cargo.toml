@@ -47,6 +47,7 @@ anyhow = "1"
 async-channel = "2"
 # Grapheme boundaries for the text box cursor (also used by GPUI).
 unicode-segmentation = "1"
+spellbook = "0.4"
 # Same major version as GPUI uses, so its image types match.
 image = { version = "0.25", default-features = false }
 # The app's CPU use, for the measurement overlay.

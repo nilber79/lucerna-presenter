@@ -152,6 +152,9 @@ fn follow(settings: &Entity<AppSettings>, cx: &mut App) {
         })
         .collect();
     list.sort_by_key(|k| k.name.to_lowercase());
+    let bibles = list.iter().map(|k| file(&k.id)).collect();
+    cx.background_spawn(async move { crate::spelling::load(bibles) })
+        .detach();
     let state = cx.global_mut::<Scripture>();
     state.list = list;
     state.settings = setting;

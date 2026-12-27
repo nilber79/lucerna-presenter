@@ -33,7 +33,7 @@ icons! {
     "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
     "trash-2" "triangle-alert" "tv" "type" "underline" "undo-2" "ungroup" "upload" "variable"
     "clipboard-paste" "clipboard-type" "panel-left-close" "panel-left-open" "ruler"
-    "scissors" "sparkles" "bring-forward" "send-backward"
+    "scissors" "sparkles" "spell-check" "bring-forward" "send-backward"
     "corners" "fill" "format-clear" "guides" "indent-less" "indent-more" "letter-outline"
     "letter-shadow" "line-spacing" "text-larger" "text-smaller"
     "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap" "zoom-in" "zoom-out"

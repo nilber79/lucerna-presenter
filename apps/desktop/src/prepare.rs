@@ -142,7 +142,8 @@ impl OperatorWindow {
             | EditorEvent::Down
             | EditorEvent::Tab(_)
             | EditorEvent::Back
-            | EditorEvent::Forward => {}
+            | EditorEvent::Forward
+            | EditorEvent::Misspelled => {}
         }
         cx.notify();
     }
