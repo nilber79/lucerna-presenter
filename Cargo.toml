@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/core", "crates/storage", "crates/media", "crates/remote", "crates/import", "crates/bible", "crates/control", "apps/desktop"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.2.8"
@@ -17,3 +18,11 @@ missing_docs = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# GPUI with our own changes: pictures from outside it (video frames) drawn
+# straight from the graphics card. See vendor/README.md.
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
