@@ -30,7 +30,8 @@ while left:
 
 heads, texts, bare = [], {}, []
 for package in sorted((packages[i] for i in wanted), key=lambda p: (p["name"], p["version"])):
-    if package["source"] is None:
+    # Lucerna's own parts, but not the changed copies in vendor/.
+    if package["source"] is None and "vendor" not in pathlib.Path(package["manifest_path"]).parts:
         continue
     name = f"{package['name']} {package['version']}"
     link = package["repository"] or f"https://crates.io/crates/{package['name']}"

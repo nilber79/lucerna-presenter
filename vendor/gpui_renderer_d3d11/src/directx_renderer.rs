@@ -65,6 +65,7 @@ use windows::{
 
 use crate::FontRenderingParams;
 use crate::directx_atlas::DirectXAtlas;
+use crate::surfaces::{SurfaceInstance, SurfaceTextures};
 use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
 use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shader_bytes};
 
@@ -128,6 +129,8 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    surfaces: PipelineState<SurfaceInstance>,
+    surface_textures: SurfaceTextures,
 }
 
 struct DirectXGlobalElements {
@@ -486,7 +489,9 @@ impl D3D11Renderer {
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
                 }
-                PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                PrimitiveBatch::Surfaces(range) => {
+                    self.draw_surfaces(range.start, &scene.surfaces[range])
+                }
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }
@@ -755,6 +760,20 @@ impl D3D11Renderer {
             )?;
         }
 
+        let instances: Vec<_> = scene.surfaces.iter().map(SurfaceInstance::new).collect();
+        if !instances.is_empty() {
+            self.pipelines.surfaces.update_buffer(
+                &devices.device,
+                &devices.device_context,
+                &instances,
+            )?;
+        }
+        self.pipelines.surface_textures.prepare(
+            &devices.device,
+            &devices.device_context,
+            &scene.surfaces,
+        );
+
         Ok(())
     }
 
@@ -900,9 +919,28 @@ impl D3D11Renderer {
         )
     }
 
-    fn draw_surfaces(&mut self, surfaces: &[PaintSurface]) -> Result<()> {
-        if surfaces.is_empty() {
-            return Ok(());
+    fn draw_surfaces(&mut self, start: usize, surfaces: &[PaintSurface]) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        for (index, surface) in surfaces.iter().enumerate() {
+            let batch_params_buffer = self
+                .globals
+                .batch_params_buffer
+                .as_ref()
+                .context("batch params buffer missing")?;
+            self.pipelines.surface_textures.draw_with(
+                &devices.device_context,
+                surface,
+                |texture| {
+                    self.pipelines.surfaces.draw_range_with_texture(
+                        &devices.device_context,
+                        texture,
+                        batch_params_buffer,
+                        slice::from_ref(&self.globals.sampler),
+                        (start + index) as u32,
+                        1,
+                    )
+                },
+            )?;
         }
         Ok(())
     }
@@ -1062,6 +1100,13 @@ impl DirectXRenderPipelines {
             16,
             create_blend_state(device)?,
         )?;
+        let surfaces = PipelineState::new(
+            device,
+            "surface_pipeline",
+            ShaderModule::Surface,
+            4,
+            create_blend_state(device)?,
+        )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
 
         Ok(Self {
@@ -1075,6 +1120,8 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            surfaces,
+            surface_textures: SurfaceTextures::default(),
         })
     }
 }
@@ -1780,6 +1827,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        Surface,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1824,6 +1872,8 @@ pub(crate) mod shader_resources {
             (ShaderModule::PolychromeSprite, ShaderStage::Fragment) => {
                 compiled_shader!("polychrome_sprite_ps")
             }
+            (ShaderModule::Surface, ShaderStage::Vertex) => compiled_shader!("surface_vs"),
+            (ShaderModule::Surface, ShaderStage::Fragment) => compiled_shader!("surface_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(

@@ -40,8 +40,9 @@ fn main() {
     };
     assert_eq!((frame.width, frame.height), web::PAGE_SIZE);
     // Bottom-right pixel is page background: rgb(245,166,35) as BGRA.
-    let last = frame.bgra.len() - 4;
-    assert_eq!(&frame.bgra[last..], &[0x23, 0xA6, 0xF5, 0xFF]);
+    let (_, _, bgra) = frame.to_bgra(u32::MAX).expect("pixels");
+    let last = bgra.len() - 4;
+    assert_eq!(&bgra[last..last + 3], &[0x23, 0xA6, 0xF5]);
     assert_eq!(page.state(), PlayerState::Playing);
     println!("web page test: ok ({} frames)", page.stats().frames);
     drop(page);
@@ -91,7 +92,8 @@ addEventListener('keydown', (e) => {
     );
     plays(&page, "first time");
     let frame = page.latest_frame().expect("a picture");
-    let h264 = frame.bgra[1] > 200;
+    let (_, _, bgra) = frame.to_bgra(u32::MAX).expect("pixels");
+    let h264 = bgra[1] > 200;
     println!("lyric video test: H.264 in web pages: {h264}");
     page.pause();
     std::thread::sleep(Duration::from_secs(2));

@@ -34,6 +34,11 @@ pub fn filtered(width: u32, height: u32, bgra: &[u8], filter: &PictureFilter) ->
     (width, height, pixels)
 }
 
+/// The picture made smaller by a whole number when it is wider than `widest`.
+pub(crate) fn no_wider(width: u32, height: u32, bgra: &[u8], widest: u32) -> Pixels {
+    shrunk(width, height, bgra, width.div_ceil(widest.max(1)).max(1))
+}
+
 /// The picture with each `by` × `by` square averaged into one pixel.
 fn shrunk(width: u32, height: u32, bgra: &[u8], by: u32) -> Pixels {
     let (w, h) = ((width / by).max(1), (height / by).max(1));

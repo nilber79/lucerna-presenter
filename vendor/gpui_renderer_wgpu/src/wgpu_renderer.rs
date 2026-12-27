@@ -5,6 +5,7 @@ use gpui::{
     AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, ScaledPixels,
     Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
 };
+use crate::surfaces::SurfaceTextures;
 use gpui_util::collections::FxHashMap;
 use log::warn;
 #[cfg(not(target_family = "wasm"))]
@@ -79,7 +80,7 @@ struct DepthTexture {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct PodBounds {
+pub(crate) struct PodBounds {
     origin: [f32; 2],
     size: [f32; 2],
 }
@@ -95,9 +96,13 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct SurfaceParams {
-    bounds: PodBounds,
-    content_mask: PodBounds,
+pub(crate) struct SurfaceParams {
+    pub(crate) bounds: PodBounds,
+    pub(crate) content_mask: PodBounds,
+    pub(crate) to_rgb: [[f32; 4]; 3],
+    pub(crate) opacity: f32,
+    pub(crate) layout: u32,
+    pub(crate) pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -131,7 +136,6 @@ struct WgpuPipelines {
     mono_sprites: wgpu::RenderPipeline,
     subpixel_sprites: Option<wgpu::RenderPipeline>,
     poly_sprites: wgpu::RenderPipeline,
-    #[allow(dead_code)]
     surfaces: wgpu::RenderPipeline,
     premultiplied_alpha: bool,
 }
@@ -204,6 +208,7 @@ struct WgpuResources {
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
     instance_data: InstanceData,
+    surface_textures: SurfaceTextures,
 }
 
 struct CachedTextureBindGroup {
@@ -671,6 +676,16 @@ impl WgpuRendererCore {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -1288,6 +1303,7 @@ impl WgpuRendererCore {
                 globals_buffer,
                 globals_bind_group,
                 instance_data,
+                surface_textures: SurfaceTextures::default(),
             },
             atlas,
             gamma_offset,
@@ -1413,6 +1429,15 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&globals),
         );
         self.prepare_texture_bind_groups(scene);
+        let resources = &mut self.resources;
+        resources.surface_textures.prepare(
+            &resources.device,
+            &resources.queue,
+            &resources.bind_group_layouts.surfaces,
+            &resources.atlas_sampler,
+            self.max_texture_size,
+            &scene.surfaces,
+        );
         self.ensure_depth_texture(size);
         let depth_view = &self
             .depth_texture
@@ -1557,9 +1582,17 @@ impl WgpuRendererCore {
                             &mut pass,
                         )?;
                     }
-                    // Surfaces are macOS-only for video playback and are not
-                    // implemented by the WGPU renderer.
-                    PrimitiveBatch::Surfaces(_surfaces) => {}
+                    PrimitiveBatch::Surfaces(range) => {
+                        let resources = self.resources();
+                        pass.set_pipeline(&resources.pipelines.surfaces);
+                        for index in range {
+                            // `None` for one that can't be shown.
+                            if let Some(bindings) = resources.surface_textures.bindings(index) {
+                                pass.set_bind_group(1, bindings, &[]);
+                                pass.draw(0..4, 0..1);
+                            }
+                        }
+                    }
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                 }

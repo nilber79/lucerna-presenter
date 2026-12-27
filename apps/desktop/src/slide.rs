@@ -52,8 +52,10 @@ pub struct Backdrop {
 /// Where a backdrop's picture comes from.
 #[derive(Clone)]
 pub enum BackdropPicture {
-    /// The newest frame of a video or web page.
-    Frame(Arc<RenderImage>),
+    /// A frame of a video or web page.
+    Video(Arc<gpui::SurfaceFrame>),
+    /// A picture in memory, such as a still from a video.
+    Still(Arc<RenderImage>),
     /// A still image file.
     Image(std::path::PathBuf, PictureFilter),
 }
@@ -90,11 +92,27 @@ pub fn canvas_with_video(
         )),
     };
     base.children(backdrop.map(|backdrop| {
-        let source = match backdrop.picture {
-            BackdropPicture::Frame(frame) => ImageSource::Render(frame),
-            BackdropPicture::Image(path, filter) => {
-                crate::pictures::source(&path.to_string_lossy(), width, filter)
-            }
+        let picture = |source: ImageSource| {
+            img(source)
+                .absolute()
+                .w(px(width))
+                .h(px(height))
+                .object_fit(object_fit(backdrop.fit))
+                .into_any_element()
+        };
+        let picture = match backdrop.picture {
+            BackdropPicture::Video(frame) => gpui::surface(frame)
+                .absolute()
+                .w(px(width))
+                .h(px(height))
+                .object_fit(object_fit(backdrop.fit))
+                .into_any_element(),
+            BackdropPicture::Still(still) => picture(ImageSource::Render(still)),
+            BackdropPicture::Image(path, filter) => picture(crate::pictures::source(
+                &path.to_string_lossy(),
+                width,
+                filter,
+            )),
         };
         let shade = f32::from(backdrop.dim) / 100.0;
         div()
@@ -102,13 +120,7 @@ pub fn canvas_with_video(
             .top_0()
             .left_0()
             .size_full()
-            .child(
-                img(source)
-                    .absolute()
-                    .w(px(width))
-                    .h(px(height))
-                    .object_fit(object_fit(backdrop.fit)),
-            )
+            .child(picture)
             .children((backdrop.dim > 0).then(|| {
                 div()
                     .absolute()

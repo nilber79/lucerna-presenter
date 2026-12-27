@@ -816,7 +816,7 @@ impl OperatorWindow {
         let motion = output.filter(|_| shows_slides).and_then(|o| {
             let mut followers = self.previews.borrow_mut();
             let follower = followers.entry(o.id).or_default();
-            follower.follow(&snapshot, &backdrop, o.fade_ms, cx)
+            follower.follow(&snapshot, &backdrop, o.fade_ms)
         });
         if motion.is_some() || layout_view::scrolls(&layout, &snapshot, id) {
             self.previews_moving.set(true);

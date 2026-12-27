@@ -1,9 +1,7 @@
 //! Background video for the live slide.
 //!
 //! [`Media`] keeps one player for the live slide's background and turns its
-//! newest frame into a GPUI image once, for every window that draws it. Old
-//! images are freed as soon as a newer one exists, so long playback doesn't
-//! fill GPU memory (M3 proposal, "frame layer").
+//! newest frame into a GPUI surface once, for every window that draws it.
 //!
 //! It also keeps the numbers for the F9 measurement overlay.
 
@@ -14,8 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext as _, Context, Entity, RenderImage, Subscription, Task};
-use image::{Frame, RgbaImage};
+use gpui::{AppContext as _, Context, Entity, Subscription, SurfaceFrame, Task};
 use lucerna_core::{AtEnd, MediaRef};
 use lucerna_media::{
     AudioDevice, AudioOutput, AudioRoute, MIXES, Meter, MixOutput, Mixer, Player, PlayerState,
@@ -28,6 +25,7 @@ use crate::{
     live::Live,
     settings::AppSettings,
     slide::{Backdrop, BackdropPicture},
+    video::Stream,
 };
 
 /// The media layer's audio settings from the app settings.
@@ -53,6 +51,8 @@ pub struct Media {
     retry: Option<Instant>,
     /// When the lyric videos coming up were last looked for.
     readied: Option<Instant>,
+    /// Whether this computer couldn't show frames from the graphics card.
+    card_refused: bool,
     overlay: bool,
     measure: Measure,
     /// Device, volume and mute from the app settings.
@@ -201,8 +201,12 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(100);
 struct Current {
     media: MediaRef,
     player: Box<dyn Player>,
-    image: Option<Arc<RenderImage>>,
+    /// Its frames as GPUI draws them, and the newest.
+    stream: Stream,
+    image: Option<Arc<SurfaceFrame>>,
     sequence: Option<u64>,
+    /// When it was opened.
+    since: Instant,
     /// Whether its end was dealt with.
     ended: bool,
 }
@@ -217,10 +221,12 @@ impl Media {
             crate::web_pages::remember(&media.setup.web_pages);
             media.set_output(output, cx);
             media.apply_mixer_setup();
+            media.follow_card();
         });
         let output = audio_output(settings.read(cx));
         let setup = settings.read(cx).get().clone();
         crate::web_pages::remember(&setup.web_pages);
+        lucerna_media::keep_on_card(setup.video_on_card);
         // Outputs redraw every display frame only while video moves. Tell
         // them whenever that changes (a video starting, ending, pausing or
         // looping), or an output that stopped redrawing would freeze on its
@@ -233,6 +239,7 @@ impl Media {
                     media.tick_loop(cx);
                     media.tick_end(cx);
                     media.tick_live(cx);
+                    media.tick_card(cx);
                     media.tick_ready(cx);
                     let animating = media.animating();
                     if animating != was_animating {
@@ -262,6 +269,7 @@ impl Media {
             opening: None,
             retry: None,
             readied: None,
+            card_refused: false,
             overlay: false,
             measure: Measure::new(),
             mixer: match Mixer::start(&output) {
@@ -522,9 +530,7 @@ impl Media {
         {
             return;
         }
-        if let Some(image) = self.current.take().and_then(|old| old.image) {
-            cx.drop_image(image, None);
-        }
+        self.current = None;
         self.measure.reset();
         self.opening = None;
         self.retry = None;
@@ -539,8 +545,10 @@ impl Media {
                     self.current = Some(Current {
                         media,
                         player,
+                        stream: Stream::new(),
                         image: None,
                         sequence: None,
+                        since: Instant::now(),
                         ended: false,
                     });
                 }
@@ -592,8 +600,10 @@ impl Media {
                         this.current = Some(Current {
                             media,
                             player,
+                            stream: Stream::new(),
                             image: None,
                             sequence: None,
+                            since: Instant::now(),
                             ended: false,
                         });
                     }
@@ -625,9 +635,7 @@ impl Media {
                 "{}: {why}",
                 crate::background_bar::media_name(&current.media.path)
             ));
-            if let Some(image) = self.current.take().and_then(|old| old.image) {
-                cx.drop_image(image, None);
-            }
+            self.current = None;
             self.retry = Some(Instant::now() + LIVE_RETRY);
             cx.notify();
         }
@@ -758,7 +766,7 @@ impl Media {
             paused: None,
         });
         self.last_error = None;
-        self.restart_if_same(&item, cx);
+        self.restart_if_same(&item);
         self.set_background(Some(item), cx);
     }
 
@@ -794,19 +802,18 @@ impl Media {
         media_loop.item = next.clone();
         media_loop.since = Instant::now();
         media_loop.paused = None;
-        self.restart_if_same(&next, cx);
+        self.restart_if_same(&next);
         self.set_background(Some(next), cx);
     }
 
     /// The same video again (a playlist of one) must start from the top.
-    fn restart_if_same(&mut self, next: &MediaRef, cx: &mut Context<Self>) {
+    fn restart_if_same(&mut self, next: &MediaRef) {
         if self
             .current
             .as_ref()
             .is_some_and(|c| c.media.same_source(next))
-            && let Some(image) = self.current.take().and_then(|old| old.image)
         {
-            cx.drop_image(image, None);
+            self.current = None;
         }
     }
 
@@ -1036,7 +1043,7 @@ impl Media {
         let picture = if is_image(&background.path) {
             BackdropPicture::Image(background.path.into(), background.filter)
         } else {
-            BackdropPicture::Frame(self.frame(cx)?)
+            BackdropPicture::Video(self.frame()?)
         };
         Some(Backdrop {
             picture,
@@ -1045,9 +1052,8 @@ impl Media {
         })
     }
 
-    /// The newest frame as an image. Converts each frame once, however many
-    /// windows ask, and frees the image it replaces.
-    pub fn frame(&mut self, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+    /// The newest frame, the same one for every window that asks.
+    pub fn frame(&mut self) -> Option<Arc<SurfaceFrame>> {
         let current = self.current.as_mut()?;
         let Some(frame) = current.player.latest_frame() else {
             return current.image.clone();
@@ -1056,21 +1062,59 @@ impl Media {
             return current.image.clone();
         }
         let started = Instant::now();
-        let Some(buffer) = RgbaImage::from_raw(frame.width, frame.height, frame.bgra.clone())
-        else {
-            return current.image.clone();
-        };
-        let image = Arc::new(RenderImage::new([Frame::new(buffer)]));
+        let (sequence, ready_at) = (frame.sequence, frame.ready_at);
+        let image = current.stream.surface(frame, sequence);
         let skipped = current
             .sequence
-            .map_or(0, |last| frame.sequence.saturating_sub(last + 1));
+            .map_or(0, |last| sequence.saturating_sub(last + 1));
         self.measure
-            .new_frame(skipped, started.elapsed(), frame.ready_at.elapsed());
-        current.sequence = Some(frame.sequence);
-        if let Some(old) = current.image.replace(image.clone()) {
-            cx.drop_image(old, None);
-        }
+            .new_frame(skipped, started.elapsed(), ready_at.elapsed());
+        current.sequence = Some(sequence);
+        current.image = Some(image.clone());
         Some(image)
+    }
+
+    /// Uses the graphics card for the next videos, if the operator wants that
+    /// and this computer can.
+    fn follow_card(&self) {
+        lucerna_media::keep_on_card(self.setup.video_on_card && !self.card_refused);
+    }
+
+    /// Plays the video through memory instead when its frames can't go
+    /// straight from the graphics card to the screens on this computer.
+    fn tick_card(&mut self, cx: &mut Context<Self>) {
+        const PATIENCE: Duration = Duration::from_secs(4);
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
+        if !current.player.on_card() {
+            return;
+        }
+        let refused = current.image.as_ref().is_some_and(|i| i.has_failed());
+        let state = current.player.state();
+        let stuck = current.player.latest_frame().is_none()
+            && (matches!(state, PlayerState::Failed(_)) || current.since.elapsed() > PATIENCE);
+        if !refused && !stuck {
+            return;
+        }
+        let at = current.player.position();
+        let paused = state == PlayerState::Paused;
+        // A file that can't be played at all says nothing about the card.
+        self.card_refused |= refused;
+        lucerna_media::keep_on_card(false);
+        let media = current.media.clone();
+        self.current = None;
+        self.sync(cx);
+        self.follow_card();
+        if let Some(current) = self.current.as_ref().filter(|c| c.media == media) {
+            if let Some(at) = at.filter(|at| *at > Duration::from_secs(1)) {
+                current.player.seek(at);
+            }
+            if paused {
+                current.player.pause();
+            }
+        }
+        cx.notify();
     }
 
     /// Called by the audience output each time it draws, to measure how
@@ -1119,6 +1163,14 @@ impl Media {
             "Backend: {} · state {state:?} · video decoding {}",
             stats.backend,
             stats.hardware_decoding.as_deref().unwrap_or("unknown")
+        ));
+        lines.push(format!(
+            "Frames: {}",
+            if stats.on_card {
+                "stay on the graphics card"
+            } else {
+                "pass through memory"
+            }
         ));
         if let Some((w, h)) = stats.video_size {
             let fps = stats.file_fps.map_or("?".into(), |f| format!("{f:.2}"));

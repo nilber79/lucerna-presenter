@@ -6,10 +6,9 @@ use std::{sync::Arc, time::Duration};
 
 use gpui::{
     Context, FocusHandle, FontWeight, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, ScrollEvent, Task, Window,
-    canvas, div, img, prelude::*, px,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, ScrollEvent, SurfaceFrame, Task,
+    Window, canvas, div, prelude::*, px, surface,
 };
-use image::{Frame, RgbaImage};
 use lucerna_media::{Account, PageEdit, PageInput, SignInPage};
 
 use crate::{
@@ -17,6 +16,7 @@ use crate::{
     operator::OperatorWindow,
     text_edit, theme,
     ui::{detail, icon_button, push_button},
+    video::Stream,
     web_pages::LYRIC_VIDEOS,
 };
 
@@ -28,7 +28,8 @@ pub(crate) struct SignIn {
     page: SignInPage,
     size: (f32, f32),
     focus: FocusHandle,
-    image: Option<Arc<RenderImage>>,
+    stream: Stream,
+    image: Option<Arc<SurfaceFrame>>,
     sequence: Option<u64>,
     /// Where the page is in the window.
     origin: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
@@ -63,7 +64,7 @@ impl OperatorWindow {
                         return false;
                     };
                     let account = lucerna_media::account();
-                    if open.take_frame(cx) || before != Some(account) {
+                    if open.take_frame() || before != Some(account) {
                         before = Some(account);
                         cx.notify();
                     }
@@ -78,6 +79,7 @@ impl OperatorWindow {
             page,
             size,
             focus,
+            stream: Stream::new(),
             image: None,
             sequence: None,
             origin: Default::default(),
@@ -87,9 +89,7 @@ impl OperatorWindow {
     }
 
     pub(crate) fn close_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(old) = self.sign_in.take().and_then(|s| s.image) {
-            cx.drop_image(old, None);
-        }
+        self.sign_in = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -170,7 +170,7 @@ impl OperatorWindow {
                 .size_full(),
             )
             .child(match open.image.clone() {
-                Some(image) => img(image)
+                Some(image) => surface(image)
                     .size_full()
                     .object_fit(ObjectFit::Fill)
                     .into_any_element(),
@@ -249,7 +249,7 @@ impl OperatorWindow {
 
 impl SignIn {
     /// Takes the page's newest picture. It is only ever in memory.
-    fn take_frame(&mut self, cx: &mut Context<OperatorWindow>) -> bool {
+    fn take_frame(&mut self) -> bool {
         let Some(frame) = self
             .page
             .frame()
@@ -257,15 +257,9 @@ impl SignIn {
         else {
             return false;
         };
-        self.sequence = Some(frame.sequence);
-        let pixels = RgbaImage::from_raw(frame.width, frame.height, frame.bgra.clone());
-        let Some(pixels) = pixels else {
-            return false;
-        };
-        let image = Arc::new(RenderImage::new([Frame::new(pixels)]));
-        if let Some(old) = self.image.replace(image) {
-            cx.drop_image(old, None);
-        }
+        let sequence = frame.sequence;
+        self.sequence = Some(sequence);
+        self.image = Some(self.stream.surface(frame, sequence));
         true
     }
 

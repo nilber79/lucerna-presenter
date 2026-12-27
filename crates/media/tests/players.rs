@@ -39,14 +39,10 @@ fn a_clip_gives_opaque_frames_and_pauses() {
     });
     let frame = player.latest_frame().expect("a frame");
     assert_eq!((frame.width, frame.height), (160, 90));
-    assert_eq!(frame.bgra.len(), 160 * 90 * 4);
+    let (_, _, bgra) = frame.to_bgra(1920).expect("pixels");
+    assert_eq!(bgra.len(), 160 * 90 * 4);
     assert!(
-        frame
-            .bgra
-            .iter()
-            .skip(3)
-            .step_by(4)
-            .all(|&alpha| alpha == 255),
+        bgra.iter().skip(3).step_by(4).all(|&alpha| alpha == 255),
         "frames must be opaque"
     );
     wait_for(&*player, "Playing", |p| p.state() == PlayerState::Playing);

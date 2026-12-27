@@ -24,7 +24,7 @@ use cef::{args::Args, *};
 use lucerna_core::MediaRef;
 
 use crate::{
-    AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
+    AudioOutput, AudioRoute, FramePixels, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
     audio::PacketPlayer,
     lyric::{self, Account, Check, Driver, Goal, Page, Press},
     mixer::{MixerInput, SourceKind, Trim},
@@ -375,6 +375,7 @@ impl Player for WebPage {
             frames: self.shared.frames.load(Ordering::Relaxed),
             file_fps: Some(60.0),
             decoder_drops: None,
+            on_card: false,
             output_drops: None,
             last_frame_cost: Duration::from_micros(
                 self.shared.last_cost_micros.load(Ordering::Relaxed),
@@ -863,15 +864,11 @@ wrap_render_handler! {
             let mut bgra = std::mem::take(&mut *shared.spare.lock().unwrap_or_else(|e| e.into_inner()));
             bgra.clear();
             bgra.extend_from_slice(pixels);
-            // Offscreen pages can leave alpha at 0; outputs are opaque.
-            for pixel in bgra.as_chunks_mut::<4>().0 {
-                pixel[3] = 255;
-            }
             let sequence = shared.frames.fetch_add(1, Ordering::Relaxed) + 1;
             let frame = Arc::new(VideoFrame {
                 width: width as u32,
                 height: height as u32,
-                bgra,
+                pixels: FramePixels::Bgra(bgra),
                 sequence,
                 ready_at: Instant::now(),
             });
@@ -880,8 +877,10 @@ wrap_render_handler! {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .replace(frame);
-            if let Some(old) = old.and_then(|old| Arc::try_unwrap(old).ok()) {
-                *shared.spare.lock().unwrap_or_else(|e| e.into_inner()) = old.bgra;
+            if let Some(old) = old.and_then(|old| Arc::try_unwrap(old).ok())
+                && let FramePixels::Bgra(old) = old.pixels
+            {
+                *shared.spare.lock().unwrap_or_else(|e| e.into_inner()) = old;
             }
             shared
                 .last_cost_micros

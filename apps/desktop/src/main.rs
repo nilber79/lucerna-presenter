@@ -85,6 +85,7 @@ mod ui;
 mod updates;
 mod usage;
 mod variables;
+mod video;
 mod watchdog;
 mod web_pages;
 

@@ -11,7 +11,7 @@ Used by the built app and shipped with it, except that on Linux GStreamer comes 
 
 | What | License |
 | --- | --- |
-| [GPUI](https://github.com/zed-industries/gpui) | Apache License 2.0 |
+| [GPUI](https://github.com/zed-industries/gpui), with changes ([vendor](vendor/README.md)) | Apache License 2.0 |
 | [GStreamer](https://gstreamer.freedesktop.org/) and its plugins | LGPL 2.1 or later; some plugins GPL 2 or later |
 | [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) and Chromium | BSD 3-Clause, with the licenses of the parts Chromium contains |
 

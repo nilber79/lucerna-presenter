@@ -5,19 +5,21 @@
 //! frames. Backends sit behind Cargo features so a build carries only the
 //! native libraries it needs (TECHNICAL_PROPOSAL 3.1, ADR-0005).
 
-use std::{
-    fmt,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{fmt, sync::Arc, time::Duration};
 
 use lucerna_core::MediaRef;
 
 mod filter;
+mod frame;
 pub use filter::{Pixels, filtered};
+pub use frame::{Colors, FramePixels, Matrix, PlaneLayout, PlanePixels, Planes, VideoFrame};
 
 #[cfg(feature = "gstreamer")]
 mod audio;
+#[cfg(all(windows, feature = "gstreamer"))]
+mod card;
+#[cfg(all(windows, feature = "gstreamer"))]
+pub use card::CardPixels;
 #[cfg(feature = "gstreamer")]
 mod gst;
 #[cfg(feature = "gstreamer")]
@@ -44,33 +46,6 @@ mod thumbnail;
 pub use thumbnail::{SoundTags, Thumbnail, length, tags as sound_tags, thumbnail};
 #[cfg(all(feature = "web", not(target_os = "macos")))]
 pub mod web;
-
-/// One decoded video frame: tightly packed BGRA, 4 bytes per pixel, alpha
-/// always 255.
-pub struct VideoFrame {
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// Pixel data, `width * height * 4` bytes.
-    pub bgra: Vec<u8>,
-    /// Counts up by one for every frame the player produces, so a consumer
-    /// can tell how many it skipped.
-    pub sequence: u64,
-    /// When the backend finished making this frame, for measuring the time
-    /// from decode to screen.
-    pub ready_at: Instant,
-}
-
-impl fmt::Debug for VideoFrame {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("VideoFrame")
-            .field("width", &self.width)
-            .field("height", &self.height)
-            .field("sequence", &self.sequence)
-            .finish_non_exhaustive()
-    }
-}
 
 /// One of the computer's audio outputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +129,8 @@ pub struct PlayerStats {
     pub file_fps: Option<f64>,
     /// Frames the decoder dropped to keep up.
     pub decoder_drops: Option<i64>,
+    /// Whether its frames never leave the graphics card.
+    pub on_card: bool,
     /// Frames dropped between decoder and our renderer.
     pub output_drops: Option<i64>,
     /// How long converting the last frame to pixels took.
@@ -175,6 +152,10 @@ pub trait Player: Send {
     fn state(&self) -> PlayerState;
     /// The newest frame, if any. Cheap to call every display refresh.
     fn latest_frame(&self) -> Option<Arc<VideoFrame>>;
+    /// Whether its frames never leave the graphics card.
+    fn on_card(&self) -> bool {
+        false
+    }
     /// Numbers for the measurement overlay.
     fn stats(&self) -> PlayerStats;
     /// Applies a new device, volume or mute while playing (players that
@@ -361,6 +342,24 @@ pub fn lyric_video_name(address: &str) -> Option<String> {
         let _ = address;
         None
     }
+}
+
+/// Whether videos opened from now on stay on the graphics card from the
+/// decoder to the screen. Only Windows can do that so far; elsewhere this is
+/// always `false`.
+pub fn stays_on_card() -> bool {
+    #[cfg(all(windows, feature = "gstreamer"))]
+    return card::is_on();
+    #[cfg(not(all(windows, feature = "gstreamer")))]
+    false
+}
+
+/// Turns [`stays_on_card`] on or off, off when frames can't be shown that way.
+pub fn keep_on_card(on: bool) {
+    #[cfg(all(windows, feature = "gstreamer"))]
+    card::turn(on);
+    #[cfg(not(all(windows, feature = "gstreamer")))]
+    let _ = on;
 }
 
 /// Opens `media` and starts playing it: web pages through Chromium,

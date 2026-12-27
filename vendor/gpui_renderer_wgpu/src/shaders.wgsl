@@ -1465,19 +1465,21 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
 struct SurfaceParams {
     bounds: Bounds,
     content_mask: Bounds,
+    // One row for each of red, green and blue.
+    to_rgb: array<vec4<f32>, 3>,
+    opacity: f32,
+    // 0u is BGRA in t_y
+    // 1u is Y in t_y, U and V in t_cb_cr
+    // 2u is Y in t_y, U in t_cb_cr, V in t_cr
+    kind: u32,
+    pad: vec2<u32>,
 }
 
 @group(1) @binding(0) var<uniform> surface_locals: SurfaceParams;
 @group(1) @binding(1) var t_y: texture_2d<f32>;
 @group(1) @binding(2) var t_cb_cr: texture_2d<f32>;
 @group(1) @binding(3) var s_surface: sampler;
-
-const ycbcr_to_RGB = mat4x4<f32>(
-    vec4<f32>( 1.0000f,  1.0000f,  1.0000f, 0.0),
-    vec4<f32>( 0.0000f, -0.3441f,  1.7720f, 0.0),
-    vec4<f32>( 1.4020f, -0.7141f,  0.0000f, 0.0),
-    vec4<f32>(-0.7010f,  0.5291f, -0.8860f, 1.0),
-);
+@group(1) @binding(4) var t_cr: texture_2d<f32>;
 
 struct SurfaceVarying {
     @builtin(position) position: vec4<f32>,
@@ -1498,10 +1500,18 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
 
 @fragment
 fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
-    let y_cb_cr = vec4<f32>(
-        textureSampleLevel(t_y, s_surface, input.texture_position, 0.0).r,
-        textureSampleLevel(t_cb_cr, s_surface, input.texture_position, 0.0).rg,
-        1.0);
-
-    return ycbcr_to_RGB * y_cb_cr;
+    let first = textureSampleLevel(t_y, s_surface, input.texture_position, 0.0);
+    if (surface_locals.kind == 0u) {
+        return blend_color(vec4<f32>(first.rgb, 1.0), surface_locals.opacity);
+    }
+    var chroma = textureSampleLevel(t_cb_cr, s_surface, input.texture_position, 0.0).rg;
+    if (surface_locals.kind == 2u) {
+        chroma.g = textureSampleLevel(t_cr, s_surface, input.texture_position, 0.0).r;
+    }
+    let yuv = vec4<f32>(first.r, chroma, 1.0);
+    let color = vec3<f32>(
+        dot(surface_locals.to_rgb[0], yuv),
+        dot(surface_locals.to_rgb[1], yuv),
+        dot(surface_locals.to_rgb[2], yuv));
+    return blend_color(vec4<f32>(saturate(color), 1.0), surface_locals.opacity);
 }

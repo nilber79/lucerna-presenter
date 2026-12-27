@@ -268,6 +268,7 @@ impl OperatorWindow {
                                 .children(
                                     crate::pointer_guard::POSSIBLE.then(|| self.mouse_switch(cx)),
                                 )
+                                .children(cfg!(windows).then(|| self.card_switch(cx)))
                                 .child(
                                     push_button("add-output", Some("plus"), "Add output", false)
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -304,6 +305,28 @@ impl OperatorWindow {
                 "keep-mouse-off-about",
                 "While an output is on, the mouse stops at the edge of its display. \
                  The display with this window is always left free.",
+            ))
+    }
+
+    /// The switch for video straight from the graphics card.
+    fn card_switch(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().video_on_card;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                switch("video-on-card", "4K video", on).on_click(cx.listener(|this, _, _, cx| {
+                    this.settings.update(cx, |s, cx| {
+                        s.update(|s| s.video_on_card = !s.video_on_card, cx)
+                    });
+                })),
+            )
+            .child(crate::present::info(
+                "video-on-card-about",
+                "Sends video straight from the graphics card to the outputs, which 4K at \
+                 60 frames per second needs. Turn it off if video flickers or stays black. \
+                 It counts from the next video on.",
             ))
     }
 

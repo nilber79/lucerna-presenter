@@ -6,9 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{
-    App, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size,
-};
+use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size};
 use lucerna_core::{AudienceView, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
@@ -16,7 +14,7 @@ use crate::{
     live::Live,
     media::Media,
     outputs::{OutputId, Outputs},
-    slide::{Backdrop, BackdropPicture},
+    slide::Backdrop,
     theme,
     timers::Timers,
 };
@@ -128,7 +126,6 @@ impl Follower {
         snapshot: &Arc<LiveSnapshot>,
         backdrop: &Option<Backdrop>,
         fade: u32,
-        cx: &mut App,
     ) -> Option<Motion> {
         let fade = snapshot.fade_ms().unwrap_or(fade);
         let shown = Shown::of(snapshot);
@@ -140,7 +137,7 @@ impl Follower {
                 .filter(|e| !old.contains(e))
                 .filter_map(|e| e.entrance.map(|e| e.end()))
                 .fold(fade, u32::max);
-            self.stop_moving(backdrop, cx);
+            self.moving = None;
             if end > 0 {
                 self.moving = Some(Moving {
                     from: last.snapshot,
@@ -158,7 +155,7 @@ impl Follower {
         let moving = self.moving.as_ref()?;
         let elapsed = moving.since.elapsed().as_millis() as u32;
         if elapsed >= moving.end {
-            self.stop_moving(backdrop, cx);
+            self.moving = None;
             return None;
         }
         Some(Motion {
@@ -167,23 +164,6 @@ impl Follower {
             elapsed,
             fade,
         })
-    }
-
-    /// Ends the move and frees the old video's last picture, which
-    /// nothing else draws by now.
-    fn stop_moving(&mut self, now: &Option<Backdrop>, cx: &mut App) {
-        let Some(Backdrop {
-            picture: BackdropPicture::Frame(old),
-            ..
-        }) = self.moving.take().and_then(|m| m.backdrop)
-        else {
-            return;
-        };
-        let still_used = matches!(now, Some(Backdrop { picture: BackdropPicture::Frame(new), .. })
-            if Arc::ptr_eq(new, &old));
-        if !still_used {
-            cx.drop_image(old, None);
-        }
     }
 }
 
@@ -216,10 +196,7 @@ impl Render for OutputWindow {
             (backdrop, media.animating(), overlay)
         });
         let motion = shows_slides
-            .then(|| {
-                self.follower
-                    .follow(&snapshot, &backdrop, output.fade_ms, cx)
-            })
+            .then(|| self.follower.follow(&snapshot, &backdrop, output.fade_ms))
             .flatten();
         // Keep drawing every display refresh while video plays or a slide
         // comes in (also when

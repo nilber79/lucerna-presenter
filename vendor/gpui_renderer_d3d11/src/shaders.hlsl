@@ -1418,3 +1418,64 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     color.a *= input.opacity * saturate(0.5 - distance);
     return color;
 }
+
+/*
+**
+**              Surfaces
+**
+*/
+
+struct SurfaceInstance {
+    Bounds bounds;
+    Bounds content_mask;
+    // One row for each of red, green and blue.
+    float4 to_rgb[3];
+    float opacity;
+    // 0u is a BGRA texture in t0
+    // 1u is Y in t0, U and V in t4
+    // 2u is Y in t0, U in t4, V in t5
+    uint layout;
+    uint2 pad;
+};
+
+struct SurfaceFragmentInput {
+    float4 position: SV_Position;
+    float2 texture_position: POSITION;
+    nointerpolation uint surface_id: TEXCOORD0;
+};
+
+StructuredBuffer<SurfaceInstance> surfaces: register(t1);
+// Paths keep t2 and t3.
+Texture2D<float4> t_chroma: register(t4);
+Texture2D<float4> t_chroma_v: register(t5);
+
+SurfaceFragmentInput surface_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    uint surface_id = batch_start_index + instance_id;
+    SurfaceInstance surface = surfaces[surface_id];
+    ClippedVertex vertex = clip_to_mask(unit_vertex, surface.bounds, surface.content_mask);
+
+    SurfaceFragmentInput output;
+    output.position = to_device_position_impl(vertex.position);
+    output.texture_position = vertex.unit_vertex;
+    output.surface_id = surface_id;
+    return output;
+}
+
+float4 surface_fragment(SurfaceFragmentInput input): SV_Target {
+    SurfaceInstance surface = surfaces[input.surface_id];
+    float4 first = t_sprite.Sample(s_sprite, input.texture_position);
+    if (surface.layout == 0u) {
+        return float4(first.rgb, surface.opacity);
+    }
+    float2 chroma = t_chroma.Sample(s_sprite, input.texture_position).rg;
+    if (surface.layout == 2u) {
+        chroma.g = t_chroma_v.Sample(s_sprite, input.texture_position).r;
+    }
+    float4 yuv = float4(first.r, chroma, 1.0);
+    float3 color = float3(
+        dot(surface.to_rgb[0], yuv),
+        dot(surface.to_rgb[1], yuv),
+        dot(surface.to_rgb[2], yuv));
+    return float4(saturate(color), surface.opacity);
+}

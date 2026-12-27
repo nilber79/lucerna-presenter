@@ -53,6 +53,9 @@ pub struct Settings {
     pub outputs: Vec<OutputSetting>,
     /// Whether the mouse can't go to displays with an output that is on.
     pub keep_mouse_off: bool,
+    /// Whether video goes straight from the graphics card to the outputs,
+    /// where Lucerna can do that (Windows).
+    pub video_on_card: bool,
     /// Whether the operator can't change the outputs by accident.
     pub outputs_locked: bool,
     /// Whether media loops play their folder shuffled.
@@ -715,6 +718,7 @@ impl Default for Settings {
             loop_image_seconds: 8,
             check_updates: true,
             keep_mouse_off: true,
+            video_on_card: true,
             outputs_locked: false,
             remote_enabled: false,
             remote_port: 7380,

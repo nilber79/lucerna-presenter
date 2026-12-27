@@ -90,9 +90,10 @@ impl OperatorWindow {
         const WIDTH: f32 = 64.0;
         let path = std::path::PathBuf::from(&status.path);
         let web = file_icon(&status.path) == "globe";
-        let still = if lucerna_core::is_live(&status.path) {
-            self.media.update(cx, |m, cx| m.frame(cx))
-        } else if web {
+        let live = lucerna_core::is_live(&status.path)
+            .then(|| self.media.update(cx, |m, _| m.frame()))
+            .flatten();
+        let still = if live.is_some() || web {
             None
         } else {
             self.media_library
@@ -109,6 +110,12 @@ impl OperatorWindow {
             .items_center()
             .justify_center()
             .map(|d| match still {
+                _ if live.is_some() => d.children(live.map(|frame| {
+                    gpui::surface(frame)
+                        .w(px(WIDTH))
+                        .h(px(WIDTH * 9.0 / 16.0))
+                        .object_fit(ObjectFit::Cover)
+                })),
                 Some(image) => d.child(
                     img(image)
                         .w(px(WIDTH))

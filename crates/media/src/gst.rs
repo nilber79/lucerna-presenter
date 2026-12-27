@@ -1,5 +1,6 @@
 //! GStreamer backend: `playbin` decodes and plays the audio; its video goes
-//! to an `appsink` that hands us BGRA frames in memory.
+//! to an `appsink` that hands us frames in memory or, on Windows, into
+//! textures on the graphics card (`card.rs`).
 
 use std::{
     path::{Path, PathBuf},
@@ -18,7 +19,8 @@ use gstreamer_video::{self as gst_video, prelude::*};
 use lucerna_core::{MediaRef, PictureFilter};
 
 use crate::{
-    AudioOutput, AudioRoute, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
+    AudioOutput, AudioRoute, Colors, FramePixels, Matrix, OpenError, PlaneLayout, PlanePixels,
+    Player, PlayerState, PlayerStats, VideoFrame,
     audio::{DeviceSink, restart_clock},
     mixer::{self, Mixer, SourceKind, Trim},
 };
@@ -34,6 +36,14 @@ enum AudioPath {
     Silent,
 }
 
+/// A frame before any filter.
+#[derive(Clone)]
+enum Raw {
+    Sample(gst::Sample),
+    #[cfg(windows)]
+    Card(crate::CardPixels, (u32, u32)),
+}
+
 /// Everything the appsink callback, the bus thread and the player share.
 #[derive(Default)]
 struct Shared {
@@ -41,7 +51,9 @@ struct Shared {
     /// How frames shall look, and the last one as it came, to change it
     /// while paused.
     filter: Mutex<PictureFilter>,
-    raw: Mutex<Option<gst::Sample>>,
+    raw: Mutex<Option<Raw>>,
+    /// Whether its frames stay on the graphics card.
+    on_card: AtomicBool,
     state: Mutex<Option<PlayerState>>,
     frames: AtomicU64,
     last_cost_micros: AtomicU64,
@@ -71,7 +83,7 @@ pub struct GstPlayer {
     audio: AudioPath,
     /// Kept for tests that check how far video is held back.
     #[cfg_attr(not(test), allow(dead_code))]
-    video_sink: gst_app::AppSink,
+    video_sink: gst::Element,
     shared: Arc<Shared>,
     bus_thread: Option<JoinHandle<()>>,
 }
@@ -228,7 +240,7 @@ impl GstPlayer {
         };
         let shared = Arc::new(Shared::default());
         // Frames are shown when they come: waiting would only add delay.
-        let sink = frame_sink(&shared, false);
+        let sink = frame_sink(&shared, true);
         let pipeline = gst::Pipeline::new();
         // Many cameras send JPEGs; raw pictures pass straight through.
         let decode = make("decodebin")?;
@@ -260,7 +272,7 @@ impl GstPlayer {
         let player = Self {
             pipeline,
             audio: AudioPath::Silent,
-            video_sink: sink,
+            video_sink: sink.upcast(),
             shared,
             bus_thread: Some(bus_thread),
         };
@@ -293,7 +305,7 @@ impl GstPlayer {
         let uri = uri_for(&media.path)?;
         let shared = Arc::new(Shared::default());
         *lock(&shared.filter) = media.filter;
-        let sink = frame_sink(&shared, true);
+        let sink = file_sink(&shared);
 
         let pipeline = gst::ElementFactory::make("playbin")
             .property("uri", &uri)
@@ -365,26 +377,34 @@ fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Where a pipeline's video ends: each frame goes to `shared`. With `sync`
-/// it waits for its time, without it is shown as soon as it is there.
-fn frame_sink(shared: &Arc<Shared>, sync: bool) -> gst_app::AppSink {
+/// Where a pipeline's video ends: each frame goes to `shared`. `live`
+/// pictures are shown as soon as they are there and are copied, since a
+/// camera has only a few places for them; others wait for their time.
+fn frame_sink(shared: &Arc<Shared>, live: bool) -> gst_app::AppSink {
+    use gst_video::VideoFormat::{Bgra, Bgrx, I420, Nv12};
+    // Files are nearly all YUV; the graphics card turns it into RGB.
+    let formats = if live {
+        vec![Bgrx, Bgra, Nv12, I420]
+    } else {
+        vec![Nv12, I420]
+    };
     let sink = gst_app::AppSink::builder()
         .caps(
             &gst_video::VideoCapsBuilder::new()
-                .format(gst_video::VideoFormat::Bgrx)
+                .format_list(formats)
                 .build(),
         )
         // Keep only the newest frame; the app reads at display rate.
         .max_buffers(1)
         .drop(true)
-        .sync(sync)
+        .sync(!live)
         .build();
     let callback_shared = shared.clone();
     sink.set_callbacks(
         gst_app::AppSinkCallbacks::builder()
             .new_sample(move |sink| {
                 let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                publish(&callback_shared, &sample);
+                publish(&callback_shared, &sample, live);
                 Ok(gst::FlowSuccess::Ok)
             })
             .new_preroll(|_| Ok(gst::FlowSuccess::Ok))
@@ -393,57 +413,135 @@ fn frame_sink(shared: &Arc<Shared>, sync: bool) -> gst_app::AppSink {
     sink
 }
 
-/// Copies a sample into a tightly packed BGRA frame and publishes it.
-fn publish(shared: &Shared, sample: &gst::SampleRef) {
+/// Planes that lie in GStreamer's memory.
+struct Mapped(gst_video::VideoFrame<gst_video::video_frame::Readable>);
+
+impl crate::Planes for Mapped {
+    fn plane(&self, index: usize) -> (&[u8], usize) {
+        (
+            self.0.plane_data(index as u32).unwrap_or_default(),
+            self.0.plane_stride()[index] as usize,
+        )
+    }
+}
+
+/// The pixels of a sample, left where they are unless `copy`.
+fn pixels_of(buffer: gst::Buffer, info: &gst_video::VideoInfo, copy: bool) -> Option<PlanePixels> {
+    use gst_video::{VideoColorMatrix, VideoColorRange, VideoFormat};
+    let layout = match info.format() {
+        VideoFormat::Bgra | VideoFormat::Bgrx => PlaneLayout::Bgra,
+        VideoFormat::Nv12 => PlaneLayout::Nv12,
+        VideoFormat::I420 => PlaneLayout::I420,
+        _ => return None,
+    };
+    let colorimetry = info.colorimetry();
+    let colors = Colors {
+        matrix: match colorimetry.matrix() {
+            VideoColorMatrix::Bt709 => Matrix::Bt709,
+            VideoColorMatrix::Bt2020 => Matrix::Bt2020,
+            VideoColorMatrix::Bt601 => Matrix::Bt601,
+            // A file that doesn't say is taken for what its size suggests.
+            _ if info.height() > 576 => Matrix::Bt709,
+            _ => Matrix::Bt601,
+        },
+        full_range: colorimetry.range() == VideoColorRange::Range0_255,
+    };
+    let mapped = Mapped(gst_video::VideoFrame::from_buffer_readable(buffer, info).ok()?);
+    let planes: Box<dyn crate::Planes> = if copy {
+        Box::new(crate::frame::Copied(
+            (0..layout.count())
+                .map(|index| {
+                    let (bytes, stride) = crate::Planes::plane(&mapped, index);
+                    (bytes.to_vec(), stride)
+                })
+                .collect(),
+        ))
+    } else {
+        Box::new(mapped)
+    };
+    Some(PlanePixels {
+        layout,
+        colors,
+        planes,
+    })
+}
+
+/// The widest a picture with a filter gets: the filter works in memory.
+const FILTERED_WIDTH: u32 = 1920;
+
+/// Makes a sample the newest frame.
+fn publish(shared: &Shared, sample: &gst::SampleRef, copy: bool) {
     let started = Instant::now();
-    let (Some(buffer), Some(caps)) = (sample.buffer(), sample.caps()) else {
+    let (Some(buffer), Some(caps)) = (sample.buffer_owned(), sample.caps()) else {
         return;
     };
     let Ok(info) = gst_video::VideoInfo::from_caps(caps) else {
         return;
     };
-    let Ok(frame) = gst_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info) else {
+    let Some(pixels) = pixels_of(buffer, &info, copy) else {
         return;
     };
-    let (width, height) = (info.width(), info.height());
-    let row = width as usize * 4;
-    let stride = frame.plane_stride()[0] as usize;
-    let Ok(data) = frame.plane_data(0) else {
-        return;
-    };
-    let mut bgra = Vec::with_capacity(row * height as usize);
-    for line in data.chunks(stride).take(height as usize) {
-        bgra.extend_from_slice(&line[..row]);
-    }
-    // BGRx leaves the fourth byte undefined; make every pixel opaque.
-    for pixel in bgra.as_chunks_mut::<4>().0 {
-        pixel[3] = 255;
-    }
-    *lock(&shared.raw) = Some(sample.to_owned());
-    let filter = *lock(&shared.filter);
-    let size = (width, height);
-    let (width, height, bgra) = if filter.is_none() {
-        (width, height, bgra)
-    } else {
-        crate::filtered(width, height, &bgra, &filter)
-    };
+    *lock(&shared.raw) = Some(Raw::Sample(sample.to_owned()));
     let fps = info.fps();
-    let sequence = shared.frames.fetch_add(1, Ordering::Relaxed) + 1;
-    *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(VideoFrame {
-        width,
-        height,
-        bgra,
-        sequence,
-        ready_at: Instant::now(),
-    }));
-    *shared.size.lock().unwrap_or_else(|e| e.into_inner()) = Some(size);
-    if fps.denom() > 0 && fps.numer() > 0 {
-        *shared.fps.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(fps.numer() as f64 / fps.denom() as f64);
+    let fps = (fps.denom() > 0 && fps.numer() > 0)
+        .then(|| f64::from(fps.numer()) / f64::from(fps.denom()));
+    let size = (info.width(), info.height());
+    show(shared, FramePixels::Planes(pixels), size, fps, started);
+}
+
+/// Makes these pixels the newest frame, with the filter on them.
+fn show(
+    shared: &Shared,
+    pixels: FramePixels,
+    size: (u32, u32),
+    fps: Option<f64>,
+    started: Instant,
+) {
+    let filter = *lock(&shared.filter);
+    let mut frame = VideoFrame {
+        width: size.0,
+        height: size.1,
+        pixels,
+        sequence: 0,
+        ready_at: started,
+    };
+    if !filter.is_none()
+        && let Some((width, height, bgra)) = frame.to_bgra(FILTERED_WIDTH)
+    {
+        let (width, height, bgra) = crate::filtered(width, height, &bgra, &filter);
+        frame.width = width;
+        frame.height = height;
+        frame.pixels = FramePixels::Bgra(bgra);
+    }
+    frame.sequence = shared.frames.fetch_add(1, Ordering::Relaxed) + 1;
+    frame.ready_at = Instant::now();
+    *lock(&shared.latest) = Some(Arc::new(frame));
+    *lock(&shared.size) = Some(size);
+    if fps.is_some() {
+        *lock(&shared.fps) = fps;
     }
     shared
         .last_cost_micros
         .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+}
+
+/// Where a file's video ends: on the graphics card if this computer can,
+/// or else in memory.
+fn file_sink(shared: &Arc<Shared>) -> gst::Element {
+    #[cfg(windows)]
+    if crate::card::is_on() {
+        let to = shared.clone();
+        let sink = crate::card::sink(move |pixels, size, fps| {
+            let started = Instant::now();
+            *lock(&to.raw) = Some(Raw::Card(pixels.clone(), size));
+            show(&to, FramePixels::Card(pixels), size, fps, started);
+        });
+        if let Some(sink) = sink {
+            shared.on_card.store(true, Ordering::Relaxed);
+            return sink;
+        }
+    }
+    frame_sink(shared, false).upcast()
 }
 
 /// Sends the pictures `decode` makes to `next`. Screens on Windows come as
@@ -707,8 +805,17 @@ impl Player for GstPlayer {
         // Playing, the next frame shows it; paused, there is none.
         if self.shared.state() != PlayerState::Playing {
             let last = lock(&self.shared.raw).clone();
-            if let Some(last) = last {
-                publish(&self.shared, &last);
+            match last {
+                Some(Raw::Sample(last)) => publish(&self.shared, &last, true),
+                #[cfg(windows)]
+                Some(Raw::Card(last, size)) => show(
+                    &self.shared,
+                    FramePixels::Card(last),
+                    size,
+                    None,
+                    Instant::now(),
+                ),
+                None => {}
             }
         }
     }
@@ -734,12 +841,17 @@ impl Player for GstPlayer {
             .clone()
     }
 
+    fn on_card(&self) -> bool {
+        self.shared.on_card.load(Ordering::Relaxed)
+    }
+
     fn stats(&self) -> PlayerStats {
         PlayerStats {
             backend: "GStreamer",
             frames: self.shared.frames.load(Ordering::Relaxed),
             file_fps: *self.shared.fps.lock().unwrap_or_else(|e| e.into_inner()),
             decoder_drops: None,
+            on_card: self.shared.on_card.load(Ordering::Relaxed),
             output_drops: Some(self.shared.dropped.load(Ordering::Relaxed) as i64),
             last_frame_cost: Duration::from_micros(
                 self.shared.last_cost_micros.load(Ordering::Relaxed),
@@ -1052,6 +1164,34 @@ mod tests {
         };
         let player = GstPlayer::open_live(source.upcast(), None).expect("opens");
         wait("pictures", || frames(&player) > 3);
+    }
+
+    /// Frames that stay on the graphics card, as another device of the app
+    /// would read them. The clip's pixels must be the same either way.
+    #[cfg(windows)]
+    #[test]
+    fn frames_stay_on_the_graphics_card() {
+        init().expect("GStreamer starts");
+        let sink = |name| DeviceSink::for_test(fake_sink(name)).expect("sink");
+        let media = MediaRef::looping(CLIP);
+        let player =
+            GstPlayer::open_with(&media, &AudioOutput::default(), sink("card")).expect("opens");
+        assert!(player.stats().on_card, "this computer has a graphics card");
+        wait("frames on the card", || frames(&player) > 10);
+        let frame = player.latest_frame().expect("a frame");
+        assert!(matches!(frame.pixels, FramePixels::Card(_)));
+        let (width, height, bgra) = frame.to_bgra(u32::MAX).expect("the texture is read");
+        assert_eq!((width, height), (160, 90));
+        let bright = bgra.as_chunks::<4>().0.iter();
+        let bright = bright.filter(|p| p[..3].iter().any(|c| *c > 60)).count();
+        assert!(bright > 1000, "only {bright} pixels aren't dark");
+        player.set_filter(PictureFilter {
+            blur: 100,
+            ..PictureFilter::default()
+        });
+        wait("a blurred frame", || {
+            player.latest_frame().is_some_and(|f| f.width < 100)
+        });
     }
 
     /// A start and an end point play only that part, and the end is
