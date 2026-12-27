@@ -308,7 +308,8 @@ impl TextEditor {
         self.focus_handle.is_focused(window)
     }
 
-    fn cursor_offset(&self) -> usize {
+    /// Where in the words the cursor is, in bytes.
+    pub(crate) fn cursor_offset(&self) -> usize {
         if self.selection_reversed {
             self.selected_range.start
         } else {
@@ -1185,7 +1186,8 @@ impl Element for TextElement {
             } else {
                 Bounds::centered_at(bounds.center(), own)
             };
-            let rows = crate::slide::caret_rows(&text, bounds.size, slide_h, window);
+            let at = self.editor.read(cx).cursor_offset();
+            let rows = crate::slide::typing_rows(&text, at, bounds.size, slide_h, window);
             return self.editor.update(cx, |editor, _| {
                 editor.rows = rows;
                 editor.drawn = Some(Drawn {

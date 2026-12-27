@@ -321,7 +321,6 @@ impl OperatorWindow {
             };
             tool(id, icon_name, tip, false, typing)
         };
-        let shadow = has_text && style.shadow;
         let formatted = selected
             .and_then(Element::text_box)
             .is_some_and(|t| t.runs.iter().any(|r| r.format != RunFormat::default()));
@@ -464,20 +463,14 @@ impl OperatorWindow {
                         style.outline.map(|_| self.outline_width(&style, cx)),
                         cx,
                     ))
-                    .child(
-                        tool(
-                            "text-shadow",
-                            "letter-shadow",
-                            "Text shadow",
-                            shadow,
-                            has_text,
-                        )
-                        .when(has_text, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| {
-                                this.edit_text(cx, |t| t.style.shadow = !t.style.shadow)
-                            }))
-                        }),
-                    )
+                    .child(self.color_tool(
+                        "text-shadow",
+                        (HexTarget::Shadow, style.shadow),
+                        ("Text shadow", Some("letter-shadow")),
+                        has_text,
+                        has_text.then(|| self.shadow_choices(&style, cx)),
+                        cx,
+                    ))
                     .child(
                         tool(
                             "text-plain",
@@ -728,6 +721,32 @@ impl OperatorWindow {
                 },
             ),
         )
+    }
+
+    /// How far the shadow is from the words.
+    fn shadow_choices(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(line(
+                "Distance",
+                self.stepper(
+                    "shadow-distance",
+                    (style.shadow_distance * 100.0, 1.0),
+                    format!("{:.0}%", style.shadow_distance * 100.0),
+                    cx,
+                    |this, to, cx| {
+                        this.edit_text(cx, |t| {
+                            t.style.shadow_distance = (to / 100.0).clamp(0.01, 0.5);
+                            t.style.shadow.get_or_insert(lucerna_core::SHADOW);
+                        })
+                    },
+                ),
+            ))
+            .child(detail(
+                "A black shadow can\u{2019}t be seen on a black slide. Pick another color there.",
+            ))
     }
 
     fn spacing_menu(&self, style: &TextStyle, cx: &mut Context<Self>) -> AnyElement {
@@ -1395,6 +1414,7 @@ impl OperatorWindow {
                 | HexTarget::BoxFill
                 | HexTarget::BoxBorder
                 | HexTarget::Outline
+                | HexTarget::Shadow
         );
         let content = div()
             .flex()

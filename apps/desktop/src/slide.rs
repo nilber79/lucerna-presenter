@@ -506,8 +506,54 @@ pub struct CaretRow {
     pub stops: Vec<(usize, f32)>,
 }
 
+/// A list as it looks while its words are typed: the empty line with the
+/// cursor (at byte `at`) has its bullet already. Outputs show none before
+/// there are words. `None` when nothing is different.
+pub fn with_marker(text: &TextBox, at: usize) -> Option<TextBox> {
+    let words = text.text();
+    let at = at.min(words.len());
+    if text.style.list == ListKind::None || !words.is_char_boundary(at) {
+        return None;
+    }
+    let start = words[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = words[at..].find('\n').map_or(words.len(), |i| at + i);
+    let empty = words[start..end].bytes().all(|b| b == b'\t');
+    empty.then(|| {
+        let mut out = text.clone();
+        // A space is enough to make it a line with words.
+        out.set_text(&format!("{} {}", &words[..end], &words[end..]));
+        out
+    })
+}
+
+/// The rows of a text box while its words are typed, with the cursor at
+/// `at`.
+pub fn typing_rows(
+    text: &TextBox,
+    at: usize,
+    box_size: Size<Pixels>,
+    slide_h: f32,
+    window: &mut Window,
+) -> Vec<CaretRow> {
+    let Some(shown) = with_marker(text, at) else {
+        return caret_rows(text, box_size, slide_h, window);
+    };
+    let end = text.text()[at..]
+        .find('\n')
+        .map_or(text.text().len(), |i| at + i);
+    let mut rows = caret_rows(&shown, box_size, slide_h, window);
+    for row in &mut rows {
+        // The space isn't among the words.
+        row.stops.retain(|(i, _)| *i != end + 1);
+        for (i, _) in &mut row.stops {
+            *i -= usize::from(*i > end);
+        }
+    }
+    rows
+}
+
 /// The rows of a text box as [`draw`] shows them, for typing in place.
-pub fn caret_rows(
+fn caret_rows(
     text: &TextBox,
     box_size: Size<Pixels>,
     slide_h: f32,
@@ -659,16 +705,10 @@ fn paint_text(
         origin: point(left, px(y)),
         size: size(px(width), px(room)),
     };
-    if style.shadow {
-        let shade = Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 170,
-        };
+    if let Some(shade) = style.shadow {
         let dark = line_runs(text, Some(shade));
         let shadow = shape_lines(&dark, scale, slide_h, width, style, window);
-        let offset = style.size * slide_h * scale * style.line_spacing * 0.05;
+        let offset = style.size * slide_h * scale * style.shadow_distance;
         paint_rows(
             &shadow,
             point(left + px(offset), px(top + offset)),
@@ -804,14 +844,8 @@ fn words_svg(
     let laid = lay_out(&text, room, slide_h, window);
     let (from_x, from_y) = (f32::from(at.x), f32::from(at.y));
     let mut words = String::new();
-    if text.style.shadow {
-        let by = text.style.size * slide_h * laid.scale * text.style.line_spacing * 0.05;
-        let shade = Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 170,
-        };
+    if let Some(shade) = text.style.shadow {
+        let by = text.style.size * slide_h * laid.scale * text.style.shadow_distance;
         let shift = (from_x + by, from_y + by);
         rows_svg(
             &laid,
@@ -1568,6 +1602,20 @@ mod tests {
         // Without a list, tabs stay for columns.
         text.style.list = ListKind::None;
         assert_eq!(line_runs(&text, None)[1].text, "\tInside");
+    }
+
+    #[test]
+    fn an_empty_line_of_a_list_has_its_bullet_while_typing() {
+        let mut text = TextBox::plain("Youth\u{2028}Room 4\n\t\nEnd");
+        assert!(with_marker(&text, 0).is_none());
+        text.style.list = ListKind::Bullets;
+        let at = text.text().find("\n\t").unwrap() + 2;
+        assert!(line_runs(&text, None)[1].text.is_empty());
+        let shown = with_marker(&text, at).unwrap();
+        let lines = line_runs(&shown, None);
+        assert_eq!((lines[1].text.as_str(), lines[1].level), ("\u{2013}   ", 1));
+        assert_eq!(lines[2].text, "\u{2022}  End");
+        assert!(with_marker(&text, 2).is_none());
     }
 
     #[test]

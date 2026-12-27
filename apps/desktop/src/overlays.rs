@@ -215,7 +215,7 @@ fn text(words: &str, bounds: Rect, size: f32, align: HAlign) -> Element {
     if let Some(t) = element.text_box_mut() {
         t.style.size = size;
         t.style.align = align;
-        t.style.shadow = true;
+        t.style.shadow = Some(lucerna_core::SHADOW);
     }
     element
 }

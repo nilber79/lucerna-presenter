@@ -330,6 +330,8 @@ pub(crate) enum HexTarget {
     BoxBorder,
     /// The line around its letters.
     Outline,
+    /// The shadow under the words.
+    Shadow,
     Words,
     ShapeInside,
     ShapeEdge,
@@ -1263,6 +1265,7 @@ impl OperatorWindow {
             }),
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),
+            HexTarget::Shadow => self.edit_text(cx, |t| t.style.shadow = color),
             HexTarget::ShapeInside => self.edit_shape(cx, |s| s.fill = color),
             HexTarget::ShapeEdge => self.edit_shape(cx, |s| s.border = color),
             HexTarget::Slide => {
@@ -1716,6 +1719,15 @@ impl OperatorWindow {
                 }
             }
         }
+        // Painted with the bullet of the empty line that is being typed.
+        let typed = design.editing_words.and_then(|index| {
+            let at = self.design_words.read(cx).cursor_offset();
+            let mut typed = s.clone();
+            let text = typed.elements.get_mut(index)?.text_box_mut()?;
+            *text = slide::with_marker(text, at)?;
+            Some(typed)
+        });
+        let s = typed.as_ref().unwrap_or(s);
         let picture = if self.designing_overlay(cx) {
             self.overlay_picture(s, width, cx)
         } else if self.designing_layout(cx) {

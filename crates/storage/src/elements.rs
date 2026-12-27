@@ -381,6 +381,11 @@ pub struct TextStyleData {
     pub tabs: Vec<f32>,
     /// Shadow under the words.
     pub shadow: bool,
+    /// Its color; without one it is dark.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow_color: Option<String>,
+    /// How far it lies from them, as a share of the words' size.
+    pub shadow_distance: f32,
     /// Smaller words when they don't fit.
     pub shrink_to_fit: bool,
     /// How the words move on their own: "left" or "up"; empty is not.
@@ -536,7 +541,12 @@ impl From<&TextStyle> for TextStyleData {
             }
             .into(),
             tabs: s.tabs.clone(),
-            shadow: s.shadow,
+            shadow: s.shadow.is_some(),
+            shadow_color: s
+                .shadow
+                .filter(|c| *c != lucerna_core::SHADOW)
+                .map(Color::to_hex),
+            shadow_distance: s.shadow_distance,
             shrink_to_fit: s.shrink_to_fit,
             scroll: match s.scroll {
                 None => "",
@@ -594,7 +604,11 @@ impl From<TextStyleData> for TextStyle {
                 .into_iter()
                 .filter(|t| (0.0..=1.0).contains(t))
                 .collect(),
-            shadow: s.shadow,
+            shadow: s.shadow.then(|| {
+                let color = s.shadow_color.as_deref().and_then(Color::from_hex);
+                color.unwrap_or(lucerna_core::SHADOW)
+            }),
+            shadow_distance: s.shadow_distance.clamp(0.0, 0.5),
             shrink_to_fit: s.shrink_to_fit,
             scroll: match s.scroll.as_str() {
                 "up" | "left" if s.scroll_speed > 0.0 => Some(Scroll {

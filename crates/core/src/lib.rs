@@ -23,7 +23,7 @@ pub mod template;
 pub mod timer;
 
 pub use design::{
-    Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat,
+    Color, DEFAULT_TEXT_SIZE, Fill, HAlign, ListKind, Picture, PictureFit, Run, RunFormat, SHADOW,
     SOFT_BREAK, Scroll, Shape, ShapeKind, TextBox, TextStyle, VAlign, qr_address, qr_text,
 };
 pub use engine::{

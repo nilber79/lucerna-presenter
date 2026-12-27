@@ -37,13 +37,14 @@ pub fn sample(name: &str) -> String {
 }
 
 /// The two times as shown: whole seconds, the time left rounded up so that
-/// it reaches 0:00 at the very end. A video that loops has no time left.
-fn times(at: Option<Duration>, length: Option<Duration>, loops: bool) -> [String; 2] {
+/// it reaches 0:00 at the very end. One that loops counts to the end of
+/// each round.
+fn times(at: Option<Duration>, length: Option<Duration>) -> [String; 2] {
     let clock = crate::background_bar::clock;
     let Some(length) = length.filter(|l| !l.is_zero()) else {
         return Default::default();
     };
-    let left = at.filter(|_| !loops).map(|at| {
+    let left = at.map(|at| {
         let left = length.saturating_sub(at).as_millis() as u64;
         clock(Duration::from_secs(left.div_ceil(1000)))
     });
@@ -90,11 +91,10 @@ pub fn follow_times(
                 let part = background.map_or((0, 0), |m| (m.start_ms, m.end_ms));
                 let [length, left] = video.map_or_else(Default::default, |v| {
                     let (at, length) = playing_part(v.at, v.length, part);
-                    times(at, length, v.looping)
+                    times(at, length)
                 });
-                let [song_length, song_left] = song.map_or_else(Default::default, |s| {
-                    times(Some(s.at), Some(s.length), false)
-                });
+                let [song_length, song_left] =
+                    song.map_or_else(Default::default, |s| times(Some(s.at), Some(s.length)));
                 let now = [length, left, song_length, song_left];
                 let variables = &live.read(cx).snapshot().variables;
                 let changed: Vec<_> = PLACES
@@ -323,10 +323,10 @@ mod tests {
     #[test]
     fn time_left_reaches_zero_at_the_end() {
         let s = |s: f64| Some(Duration::from_secs_f64(s));
-        assert_eq!(times(s(0.0), s(90.4), false), ["1:30", "1:31"]);
-        assert_eq!(times(s(89.5), s(90.4), false), ["1:30", "0:01"]);
-        assert_eq!(times(s(90.4), s(90.4), false), ["1:30", "0:00"]);
-        assert_eq!(times(s(3.0), s(10.0), true), ["0:10", ""]);
-        assert_eq!(times(s(3.0), None, false), ["", ""]);
+        assert_eq!(times(s(0.0), s(90.4)), ["1:30", "1:31"]);
+        assert_eq!(times(s(89.5), s(90.4)), ["1:30", "0:01"]);
+        assert_eq!(times(s(90.4), s(90.4)), ["1:30", "0:00"]);
+        assert_eq!(times(s(3.0), s(10.0)), ["0:10", "0:07"]);
+        assert_eq!(times(s(3.0), None), ["", ""]);
     }
 }

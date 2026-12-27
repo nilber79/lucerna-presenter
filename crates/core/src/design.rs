@@ -104,6 +104,17 @@ pub const SOFT_BREAK: char = '\u{2028}';
 /// The size words have when nothing else says: 7.5 % of the slide's height.
 pub const DEFAULT_TEXT_SIZE: f32 = 0.075;
 
+/// The shadow words have until another color is chosen.
+pub const SHADOW: Color = Color {
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 170,
+};
+
+/// How far a shadow lies from its words until that is changed.
+pub const SHADOW_DISTANCE: f32 = 0.06;
+
 /// How a whole text box looks. Parts of the words can differ through
 /// [`RunFormat`].
 #[derive(Debug, Clone, PartialEq)]
@@ -132,8 +143,10 @@ pub struct TextStyle {
     /// Where tabs go, as shares of the width words have in the box. Empty
     /// lines the columns up by what is in them.
     pub tabs: Vec<f32>,
-    /// A soft dark shadow under the words, so they read over pictures.
-    pub shadow: bool,
+    /// A shadow under the words, so they read over pictures.
+    pub shadow: Option<Color>,
+    /// How far it lies from them, as a share of the words' size.
+    pub shadow_distance: f32,
     /// Make the words smaller when they don't fit the box.
     pub shrink_to_fit: bool,
     /// Words that move on their own.
@@ -198,7 +211,8 @@ impl Default for TextStyle {
             line_spacing: 1.25,
             list: ListKind::None,
             tabs: Vec::new(),
-            shadow: false,
+            shadow: None,
+            shadow_distance: SHADOW_DISTANCE,
             shrink_to_fit: true,
             scroll: None,
             outline: None,

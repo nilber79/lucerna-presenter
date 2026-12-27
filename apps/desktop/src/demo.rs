@@ -181,7 +181,7 @@ fn designed_slides(id: u64) -> Item {
     title.format_range(8, 12, |f| f.color = Some(gold));
     title.style.align = HAlign::Left;
     title.style.size = 0.11;
-    title.style.shadow = true;
+    title.style.shadow = Some(lucerna_core::SHADOW);
     let mut list = TextBox::plain(
         "Coffee in the lobby\nChildren's check-in opens at 9:45\nLunch after the service",
     );
