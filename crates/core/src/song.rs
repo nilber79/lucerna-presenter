@@ -174,6 +174,9 @@ pub struct Song {
     pub arrangements: Vec<NamedArrangement>,
     /// Notes and cues on single slides.
     pub extras: Vec<PartExtra>,
+    /// The lyricsfile (YAML) the song came from, as it was, or empty. It has
+    /// the time each line is sung; the words may have changed since.
+    pub lyricsfile: String,
 }
 
 impl Song {
@@ -195,6 +198,7 @@ impl Song {
             details: SongDetails::default(),
             arrangements: Vec::new(),
             extras: Vec::new(),
+            lyricsfile: String::new(),
         }
     }
 

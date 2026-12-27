@@ -17,6 +17,6 @@ Used by the built app and shipped with it, except that on Linux GStreamer comes 
 
 Fetched only when you ask for one, in Library, Bibles: translations in the public domain from [Open Bibles](https://github.com/seven1m/open-bibles).
 
-The hymns in Library, New, "Find a song online": words in the public domain from the [Open Hymnal Project](https://github.com/mzealey/openhymnal). Its search on the internet asks [LRCLIB](https://lrclib.net), which gets the words you type and nothing else, and only when you press Enter or "Search the web".
+The hymns in Library, New, "Find a song online": words in the public domain from the [Open Hymnal Project](https://github.com/mzealey/openhymnal). Its search on the internet asks [LRCLIB](https://lrclib.net), which gets the words you type and nothing else, and only when you press Enter or "Search the web". Lucerna reads LRCLIB's [lyricsfile](https://github.com/tranxuanthang/lyricsfile) format (YAML) for the words and the time of each line, and keeps that file with the song. The format has no field for verses and choruses: Lucerna uses the labels people typed into the words, and otherwise works the parts out from what repeats and where the singing pauses.
 
 The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3. Every download has their texts in it: in the `licenses` folder on Windows, in `/usr/share/doc/lucerna-presenter` on Linux, and in the app's `Contents/Resources/licenses` on macOS.

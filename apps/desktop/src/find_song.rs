@@ -259,6 +259,12 @@ impl OperatorWindow {
                     "Typed in by listeners, so read it through. Showing it in public needs a \
                      license, such as your church\u{2019}s CCLI license.",
                 ));
+                if found.guessed {
+                    words = words.child(detail(
+                        "Verses and choruses weren\u{2019}t marked in these words. Lucerna \
+                         assigned them automatically, so check the parts and their order too.",
+                    ));
+                }
             }
             for part in &found.song.parts {
                 words = words.child(

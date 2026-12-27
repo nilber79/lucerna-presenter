@@ -1737,6 +1737,7 @@ fn copy_words(from: &Item, to: &mut Item) {
             to_song.template = from_song.template.clone();
             to_song.credits_template = from_song.credits_template.clone();
             to_song.extras = from_song.extras.clone();
+            to_song.lyricsfile = from_song.lyricsfile.clone();
             to.rebuild();
         }
         (None, None) => to.set_slides_text(&from.slides_text()),

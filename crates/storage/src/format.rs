@@ -236,6 +236,9 @@ pub struct SongData {
     /// Notes and cues (version 3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras: Vec<ExtraData>,
+    /// The lyricsfile the song came from, with the times of its lines.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lyricsfile: String,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -486,6 +489,7 @@ impl ItemData {
                     })
                     .collect(),
                 arrangement: song.arrangement.clone(),
+                lyricsfile: song.lyricsfile.clone(),
                 lines_per_slide: song.lines_per_slide,
                 background: song
                     .background
@@ -571,6 +575,7 @@ impl ItemData {
                 )
                 .with_arrangement(song.arrangement);
                 out.set_lines_per_slide(song.lines_per_slide);
+                out.lyricsfile = song.lyricsfile;
                 out.background = song.background.map(|m| media_ref(m, media_path));
                 out.template = song.template.map(|t| t.into_core(media_path));
                 out.credits_template = song.credits_template.map(|t| t.into_core(media_path));

@@ -7,6 +7,7 @@
 use std::sync::OnceLock;
 
 use lucerna_core::{Item, Song, SongPart};
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Where a song was found.
@@ -29,6 +30,9 @@ pub struct Found {
     pub source: Source,
     /// Its words, in parts.
     pub song: Song,
+    /// Nobody said which part is a verse or the chorus: Lucerna worked it
+    /// out.
+    pub guessed: bool,
 }
 
 impl Found {
@@ -101,6 +105,7 @@ fn all() -> &'static [Hymn] {
                         title,
                         by: text("words"),
                         source: Source::Hymns,
+                        guessed: false,
                         song: Song::new(parts).with_arrangement(order),
                     },
                 }
@@ -136,6 +141,78 @@ pub fn hymns(typed: &str) -> Vec<&'static Found> {
     found.into_iter().map(|(_, h)| &h.found).collect()
 }
 
+/// What Lucerna reads of a lyricsfile, LRCLIB's format: a YAML document with
+/// the words as plain text, and each line with the time it is sung.
+/// <https://github.com/tranxuanthang/lyricsfile>
+#[derive(Default, Deserialize)]
+struct Lyricsfile {
+    version: String,
+    plain: Option<String>,
+    lines: Option<Vec<TimedLine>>,
+}
+
+#[derive(Default, Deserialize)]
+struct TimedLine {
+    #[serde(default)]
+    text: String,
+    start_ms: i64,
+}
+
+impl Lyricsfile {
+    fn read(text: &str) -> Option<Lyricsfile> {
+        serde_saphyr::from_str::<Lyricsfile>(text)
+            .ok()
+            .filter(|f| f.version == "1.0")
+    }
+}
+
+/// How much longer than usual the wait before a line is when a part starts
+/// with it.
+const PAUSE: f64 = 1.75;
+
+/// Words without a blank line between them, split where the singing pauses.
+/// The words stay as they are when they are split already or the lines with
+/// times are others.
+fn split_at_pauses(words: &str, timed: &[TimedLine]) -> String {
+    let lines: Vec<&str> = words.trim().lines().map(str::trim).collect();
+    let sung: Vec<(i64, &TimedLine)> = timed
+        .iter()
+        .scan(None, |before: &mut Option<i64>, line| {
+            let waited = before.map_or(0, |b| line.start_ms - b);
+            // A line without words is a pause that was marked.
+            if line.text.trim().is_empty() {
+                *before = Some(i64::MIN / 2);
+            } else {
+                *before = Some(line.start_ms);
+            }
+            Some((waited, line))
+        })
+        .filter(|(_, line)| !line.text.trim().is_empty())
+        .collect();
+    let same = lines.len() == sung.len()
+        && lines
+            .iter()
+            .zip(&sung)
+            .all(|(line, (_, timed))| bare(line) == bare(&timed.text));
+    if !same || lines.len() < 6 {
+        return words.to_string();
+    }
+    let mut waits: Vec<i64> = sung.iter().skip(1).map(|(waited, _)| *waited).collect();
+    waits.sort_unstable();
+    let usual = waits[waits.len() / 2].max(1) as f64;
+    let mut out = String::new();
+    for (line, (waited, _)) in lines.iter().zip(&sung) {
+        if !out.is_empty() {
+            out.push('\n');
+            if *waited as f64 >= usual * PAUSE {
+                out.push('\n');
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 /// Where to ask LRCLIB for songs with these words in their title, artist or
 /// album. It is open to every program and needs no account.
 pub const LRCLIB: &str = "https://lrclib.net/api/search";
@@ -148,19 +225,33 @@ pub fn from_lrclib(answer: &str) -> Option<Vec<Found>> {
     let mut found = Vec::new();
     for one in read.as_array()? {
         let text = |key: &str| one[key].as_str().unwrap_or_default().trim().to_string();
-        let words = text("plainLyrics");
+        let kept = text("lyricsfile");
+        let file = Lyricsfile::read(&kept);
+        let mut words = text("plainLyrics");
+        if let Some(file) = &file {
+            if let Some(plain) = file.plain.as_deref().map(str::trim)
+                && !plain.is_empty()
+            {
+                words = plain.to_string();
+            }
+            words = split_at_pauses(&words, file.lines.as_deref().unwrap_or_default());
+        }
         let title = text("trackName");
         if title.is_empty() || words.is_empty() || !seen.insert(bare(&words)) {
             continue;
         }
-        let Some(song) = in_parts(&words) else {
+        let Some((mut song, guessed)) = in_parts(&words) else {
             continue;
         };
+        if file.is_some() {
+            song.lyricsfile = kept;
+        }
         found.push(Found {
             title,
             by: text("artistName"),
             source: Source::Lrclib,
             song,
+            guessed,
         });
     }
     Some(found)
@@ -191,8 +282,9 @@ fn nearly(a: &str, b: &str) -> bool {
 }
 
 /// Copied words as a song: what comes again is the chorus. One that comes
-/// again with a few other words keeps them, as a chorus of its own.
-fn in_parts(words: &str) -> Option<Song> {
+/// again with a few other words keeps them, as a chorus of its own. Also says
+/// whether the names of the parts are guessed.
+fn in_parts(words: &str) -> Option<(Song, bool)> {
     let words = words.replace("\r\n", "\n").replace('\u{266a}', "");
     let blocks: Vec<String> = words
         .split("\n\n")
@@ -204,7 +296,7 @@ fn in_parts(words: &str) -> Option<Song> {
         .collect();
     // Some have the names of the parts already.
     if blocks.iter().any(|b| b.starts_with('[')) {
-        return Song::from_text(&words).map(|parsed| parsed.song);
+        return Song::from_text(&words).map(|parsed| (parsed.song, false));
     }
     let mut parts: Vec<SongPart> = Vec::new();
     let mut order = Vec::new();
@@ -228,7 +320,7 @@ fn in_parts(words: &str) -> Option<Song> {
         order.push(parts.len());
         parts.push(SongPart::new(name, block.clone()));
     }
-    (!parts.is_empty()).then(|| Song::new(parts).with_arrangement(order))
+    (!parts.is_empty()).then(|| (Song::new(parts).with_arrangement(order), true))
 }
 
 #[cfg(test)]
@@ -291,8 +383,48 @@ mod tests {
     }
 
     #[test]
+    fn a_lyricsfile_splits_the_words_and_stays_with_the_song() {
+        let file = |plain: &str| {
+            let times = [0, 3000, 6000, 9000, 20000, 23000, 26000, 29000];
+            let words = [
+                "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+            ];
+            let lines: String = words
+                .iter()
+                .zip(times)
+                .map(|(w, t)| format!("  - text: '{w}'\n    start_ms: {t}\n"))
+                .collect();
+            format!(
+                "version: '1.0'\nmetadata:\n  title: Made Up\n  artist: Nobody\n\
+                 lines:\n{lines}plain: |\n{plain}"
+            )
+        };
+        let ask = |file: &str| {
+            let answer = serde_json::json!([{
+                "trackName": "Made Up", "artistName": "Nobody",
+                "plainLyrics": "One", "lyricsfile": file,
+            }]);
+            from_lrclib(&answer.to_string()).unwrap().remove(0)
+        };
+        let plain = "  One\n  Two\n  Three\n  Four\n  Five\n  Six\n  Seven\n  Eight\n";
+        let found = ask(&file(plain));
+        assert!(found.guessed);
+        assert_eq!(found.song.parts.len(), 2);
+        assert_eq!(found.song.parts[1].text, "Five\nSix\nSeven\nEight");
+        assert!(found.song.lyricsfile.contains("start_ms: 20000"));
+        // Names that somebody typed are used as they are.
+        let named = ask(&file("  [Verse 1]\n  One\n\n  [Bridge]\n  Two\n"));
+        assert!(!named.guessed);
+        assert_eq!(named.song.parts[1].name, "Bridge");
+        // A file that can't be read leaves the plain words.
+        let broken = ask("version: '9'\nlines: 3");
+        assert_eq!(broken.song.parts[0].text, "One");
+        assert_eq!(broken.song.lyricsfile, "");
+    }
+
+    #[test]
     fn a_chorus_with_other_words_at_the_end_is_a_chorus_too() {
-        let song = in_parts(
+        let (song, _) = in_parts(
             "The first verse of it\n\nWe made this up to try it here today\n\n\
              Another verse that is new\n\nWe made this up to try it here again",
         )
