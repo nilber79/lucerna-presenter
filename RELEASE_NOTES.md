@@ -14,7 +14,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 - Find a song online: Library, New. 258 hymns in the public domain come with Lucerna, and press Enter to look for other songs on the internet. Showing those in public needs a license, such as your church's CCLI license.
 - 4K video on Windows stays on the graphics card on its way to the screen, for 4K at 60 frames a second. It is new, so try it on your computer before a service. The switch "4K video" on the Outputs page turns it off.
-- Web pages on outputs and SongSelect Lyric Videos on macOS. They are new there too.
+- Web pages on outputs and SongSelect Lyric Videos on macOS. They are new there too, and need macOS 13 or newer.
 - Text on slides can have a shadow.
 - Clocks have formats: 12 or 24 hours, with or without seconds, the day or the date.
 - Double-click a built-in layout to change it, without making a copy first. "Put the original back" undoes that.
