@@ -652,7 +652,10 @@ impl Render for OperatorWindow {
             // Escape closes what is open, wherever the keyboard is.
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape"
-                    && (this.ui.popover.take().is_some() || this.ui.scripture.take().is_some())
+                    && (this.ui.context.take().is_some()
+                        || this.ui.slide_menu.take().is_some()
+                        || this.ui.popover.take().is_some()
+                        || this.ui.scripture.take().is_some())
                 {
                     cx.stop_propagation();
                     cx.notify();

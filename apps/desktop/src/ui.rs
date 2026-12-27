@@ -806,9 +806,21 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
         delete: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
+        self.sure_button(id, ("trash-2", tip, "Delete?"), cx, delete)
+    }
+
+    /// An icon that asks once before it does something: its picture, what
+    /// it does, and the question.
+    pub(crate) fn sure_button(
+        &self,
+        id: impl Into<String>,
+        (icon, tip, question): (&'static str, &'static str, &'static str),
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
         let id: String = id.into();
         if self.ui.sure.as_ref() == Some(&id) {
-            return push_button(format!("{id}-sure"), None, "Delete?", false)
+            return push_button(format!("{id}-sure"), None, question, false)
                 .border_color(theme::alert())
                 .text_color(theme::alert())
                 .tooltip(move |_, cx| tooltip_view(tip.into(), cx))
@@ -819,11 +831,11 @@ impl OperatorWindow {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.ui.sure = None;
-                    delete(this, cx);
+                    act(this, cx);
                     cx.notify();
                 }));
         }
-        icon_button(id.clone(), "trash-2", tip, false, true).on_click(cx.listener(
+        icon_button(id.clone(), icon, tip, false, true).on_click(cx.listener(
             move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.ui.sure = Some(id.clone());

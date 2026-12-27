@@ -161,7 +161,11 @@ impl OperatorWindow {
         }
         if !cue.steps.is_empty() {
             let count = cue.steps.len();
-            let told: Vec<String> = cue.steps.iter().map(|s| self.step_label(s, cx)).collect();
+            let told: Vec<String> = cue
+                .steps
+                .iter()
+                .map(|s| self.slide_step_label(s, cx))
+                .collect();
             let told = told.join("\n");
             marks = marks.child(
                 tag("zap")

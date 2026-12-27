@@ -348,6 +348,14 @@ impl OperatorWindow {
         crate::layouts::find(&crate::layouts::current_id(id, renamed, cx), cx).name
     }
 
+    /// What a slide's own step does: clearing leaves the slide itself up.
+    pub(crate) fn slide_step_label(&self, step: &Step, cx: &Context<Self>) -> String {
+        match step {
+            Step::ClearAll => ELSE.into(),
+            step => self.step_label(step, cx),
+        }
+    }
+
     /// What a step does, in words.
     pub(crate) fn step_label(&self, step: &Step, cx: &Context<Self>) -> String {
         let name = self.name_of(step, cx).unwrap_or_default();
@@ -468,10 +476,7 @@ impl OperatorWindow {
     pub(crate) fn slide_steps(&self, home: Home, steps: &[Step], cx: &mut Context<Self>) -> Div {
         let mut all = div().flex().flex_col().gap_1().min_w_0();
         for (index, step) in steps.iter().enumerate() {
-            let label = match step {
-                Step::ClearAll => ELSE.into(),
-                step => self.step_label(step, cx),
-            };
+            let label = self.slide_step_label(step, cx);
             let controls = self.step_controls(home, index, step, cx);
             let plain = !has_controls(step);
             all = all.child(

@@ -838,12 +838,12 @@ impl OperatorWindow {
                         ),
                     )
                     .children(own.then(|| {
-                        let label = if back {
-                            "Put the original back"
+                        let looks = if back {
+                            ("undo-2", "Put the original back", "Put it back?")
                         } else {
-                            "Delete it"
+                            ("trash-2", "Delete it", "Delete?")
                         };
-                        self.delete_button("layout-delete", label, cx, move |this, cx| {
+                        self.sure_button("layout-delete", looks, cx, move |this, cx| {
                             this.delete_layout(&delete, cx)
                         })
                     })),
