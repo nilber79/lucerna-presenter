@@ -14,8 +14,13 @@ use lucerna_core::{
 };
 
 use crate::{
-    document::Document, guides::FULL, operator::OperatorWindow, slide, text_edit::EditorEvent,
+    document::Document,
+    guides::FULL,
+    operator::OperatorWindow,
+    slide,
+    text_edit::{self, EditorEvent},
     theme,
+    variable_list::VariableList,
 };
 
 /// The key context while a slide is being designed.
@@ -50,6 +55,8 @@ actions!(
         Redo,
         /// Select nothing.
         Deselect,
+        /// Take what is selected away, to paste it elsewhere.
+        CutElements,
         /// Copy what is selected, to paste on this or another slide.
         CopyElements,
         /// Paste what was copied.
@@ -65,16 +72,34 @@ actions!(
     ]
 );
 
+/// What other programs get of copied things: their words, or what they are
+/// when they have none.
+pub(crate) fn words_of(elements: &[Element]) -> String {
+    let words: Vec<String> = elements
+        .iter()
+        .filter_map(Element::words)
+        .filter(|w| !w.trim().is_empty())
+        .collect();
+    if !words.is_empty() {
+        return words.join("\n");
+    }
+    match elements {
+        [_] => "1 thing from a slide".into(),
+        many => format!("{} things from a slide", many.len()),
+    }
+}
+
 /// Binds the editor's keys. Call after the show keys, so these win while
 /// a slide is being designed.
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     #[cfg(target_os = "macos")]
-    let (undo, redo, redo2, dup, copy, paste, all, bold, italic, underline) = (
+    let (undo, redo, redo2, dup, cut, copy, paste, all, bold, italic, underline) = (
         "cmd-z",
         "cmd-shift-z",
         "cmd-y",
         "cmd-d",
+        "cmd-x",
         "cmd-c",
         "cmd-v",
         "cmd-a",
@@ -83,11 +108,12 @@ pub fn bind_keys(cx: &mut App) {
         "cmd-u",
     );
     #[cfg(not(target_os = "macos"))]
-    let (undo, redo, redo2, dup, copy, paste, all, bold, italic, underline) = (
+    let (undo, redo, redo2, dup, cut, copy, paste, all, bold, italic, underline) = (
         "ctrl-z",
         "ctrl-shift-z",
         "ctrl-y",
         "ctrl-d",
+        "ctrl-x",
         "ctrl-c",
         "ctrl-v",
         "ctrl-a",
@@ -111,6 +137,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(redo, Redo, ctx),
         KeyBinding::new(redo2, Redo, ctx),
         KeyBinding::new(dup, DuplicateElement, ctx),
+        KeyBinding::new(cut, CutElements, ctx),
         KeyBinding::new(copy, CopyElements, ctx),
         KeyBinding::new(paste, PasteElements, ctx),
         KeyBinding::new(all, SelectAll, ctx),
@@ -319,6 +346,10 @@ pub(crate) struct Design {
     /// Words chosen in a text box (element, bytes): word settings change
     /// only them until "Whole box".
     pub(crate) chosen: Option<(usize, std::ops::Range<usize>)>,
+    /// The list of variables that a typed brace opened.
+    pub(crate) variables: Option<VariableList>,
+    /// How long the words being typed were before the last change.
+    pub(crate) typed_long: usize,
 }
 
 /// What a typed color code changes.
@@ -354,6 +385,8 @@ impl Design {
             canvas: Rc::default(),
             editing_words: None,
             chosen: None,
+            variables: None,
+            typed_long: 0,
         }
     }
 
@@ -561,20 +594,13 @@ impl OperatorWindow {
         });
     }
 
-    fn copy_elements(&mut self, cx: &mut Context<Self>) {
-        let picked = self.picked(cx);
-        if let Some(slide) = self.design_slide(cx)
-            && !picked.is_empty()
-        {
-            self.design_clipboard = picked.iter().map(|i| slide.elements[*i].clone()).collect();
-        }
-    }
-
-    fn paste_elements(&mut self, cx: &mut Context<Self>) {
-        if self.design_clipboard.is_empty() {
-            return;
-        }
-        let copied = self.design_clipboard.clone();
+    /// Puts copies of `copied` on the slide, selects them and returns them
+    /// as they are there.
+    pub(crate) fn paste_elements(
+        &mut self,
+        copied: Vec<Element>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Element> {
         let mut added = Vec::new();
         self.design_edit(cx, |slide, _| {
             // Pasted on top of the same things, they shift so both show.
@@ -598,18 +624,17 @@ impl OperatorWindow {
                 added.push(slide.elements.len() - 1);
             }
         });
-        // Keep the copies copied, so a second paste shifts again.
-        if let Some(slide) = self.design_slide(cx) {
-            self.design_clipboard = added
-                .iter()
-                .filter_map(|i| slide.elements.get(*i).cloned())
-                .collect();
-        }
+        let slide = self.design_slide(cx);
+        let pasted = added
+            .iter()
+            .filter_map(|i| slide.as_ref()?.elements.get(*i).cloned())
+            .collect();
         if let Some(design) = self.design.as_mut() {
             design.selected = added.first().copied();
             design.also = added;
         }
         cx.notify();
+        pasted
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
@@ -1104,6 +1129,8 @@ impl OperatorWindow {
         design.also.clear();
         design.chosen = None;
         design.editing_words = Some(index);
+        design.variables = None;
+        design.typed_long = words.len();
         self.design_words.update(cx, |e, cx| {
             e.set_text(&words, cx);
             e.begin_at(click, cx);
@@ -1150,6 +1177,14 @@ impl OperatorWindow {
         let Some(index) = self.design.as_ref().and_then(|d| d.editing_words) else {
             return;
         };
+        let handled = self.variable_list_event(event, cx);
+        let long = self.design_words.read(cx).text().len();
+        if let Some(design) = self.design.as_mut() {
+            design.typed_long = long;
+        }
+        if handled {
+            return;
+        }
         if matches!(event, EditorEvent::Done | EditorEvent::Left) {
             self.commit_typing(cx);
             let range = self.design_words.read(cx).selection();
@@ -1181,6 +1216,12 @@ impl OperatorWindow {
             }
             t.set_text(&words);
         });
+    }
+
+    /// The words selected in the text box that is being typed in.
+    pub(crate) fn typed_choice(&self, cx: &App) -> Option<std::ops::Range<usize>> {
+        let range = self.design_words.read(cx).selection();
+        (!range.is_empty()).then_some(range)
     }
 
     /// The words chosen in the selected text box, if any: the live
@@ -1313,8 +1354,21 @@ impl OperatorWindow {
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo_redo(false, cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo_redo(true, cx)))
             .on_action(cx.listener(|this, _: &Deselect, _, cx| this.select(None, cx)))
-            .on_action(cx.listener(|this, _: &CopyElements, _, cx| this.copy_elements(cx)))
-            .on_action(cx.listener(|this, _: &PasteElements, _, cx| this.paste_elements(cx)))
+            .on_action(cx.listener(|this, _: &CutElements, _, cx| this.copy_design(true, cx)))
+            .on_action(cx.listener(|this, _: &CopyElements, _, cx| this.copy_design(false, cx)))
+            .on_action(cx.listener(|this, _: &PasteElements, window, cx| {
+                this.paste_design(false, window, cx)
+            }))
+            // The text box whose words are typed on the slide hands these
+            // on, because words are copied with their look.
+            .on_action(cx.listener(|this, _: &text_edit::Cut, _, cx| this.copy_design(true, cx)))
+            .on_action(cx.listener(|this, _: &text_edit::Copy, _, cx| this.copy_design(false, cx)))
+            .on_action(cx.listener(|this, _: &text_edit::Paste, window, cx| {
+                this.paste_design(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &text_edit::PastePlain, window, cx| {
+                this.paste_design(true, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &Bold, _, cx| this.toggle_bold(cx)))
             .on_action(cx.listener(|this, _: &Italic, _, cx| this.toggle_italic(cx)))
@@ -1728,6 +1782,20 @@ impl OperatorWindow {
             Some(typed)
         });
         let s = typed.as_ref().unwrap_or(s);
+        // The box being typed in shows all its words just as they are typed,
+        // also those that don't fit in it, and variables by their names.
+        let (raw, without) = match design
+            .editing_words
+            .and_then(|i| Some((i, s.elements.get(i)?)))
+        {
+            Some((index, element)) => {
+                let mut without = s.clone();
+                without.elements[index].hidden = true;
+                (Some(slide::draw(element, width, height)), Some(without))
+            }
+            None => (None, None),
+        };
+        let s = without.as_ref().unwrap_or(s);
         let picture = if self.designing_overlay(cx) {
             self.overlay_picture(s, width, cx)
         } else if self.designing_layout(cx) {
@@ -1785,6 +1853,7 @@ impl OperatorWindow {
             )
             .child(beside)
             .child(picture)
+            .children(raw)
             .child(overlay)
     }
 

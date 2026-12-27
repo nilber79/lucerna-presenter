@@ -181,6 +181,18 @@ impl OperatorWindow {
         if self.designing_one(cx) {
             return row.child(self.editor(cx));
         }
+        // Folded away it leaves the room to the slide. With nothing open
+        // there is only the list to choose from.
+        let nothing = self
+            .work()
+            .read(cx)
+            .presentation()
+            .items
+            .get(self.work_item())
+            .is_none();
+        if self.settings.read(cx).get().prepare_left_hidden && !nothing {
+            return row.child(self.editor(cx));
+        }
         row.child(self.prepare_left(cx))
             .child(self.dock_edge(Dock::PrepareLeft, cx))
             .child(self.editor(cx))
@@ -754,7 +766,14 @@ impl OperatorWindow {
                     )
                     .child(self.field(Field::DesignName, name, "Name", cx)),
                 )
-                .child(detail(about))
+                .child(
+                    div()
+                        .id("design-about")
+                        .flex_none()
+                        .tooltip(move |_, cx| crate::present::tooltip_view(about.into(), cx))
+                        .child(crate::icons::icon("info", 16.0, theme::mist())),
+                )
+                .child(self.ribbon_tabs(cx))
                 .child(div().flex_1())
                 .child(
                     push_button("design-done", Some("check"), "Done", true).on_click(cx.listener(
@@ -770,50 +789,85 @@ impl OperatorWindow {
         let index = self.work_item();
         let kept = bench.is_some() || self.work().read(cx).in_library(index);
         let slides = item.kind == ItemKind::Slides;
-        let header = header
-            .child(
-                title(
-                    div()
-                        .min_w_0()
-                        .max_w(px(320.0))
-                        .flex()
-                        // Room to type in, whatever the name is now.
-                        .when(self.ui.field == Some(Field::ItemName), |d| d.w(px(320.0))),
+        let folded = self.settings.read(cx).get().prepare_left_hidden;
+        let header =
+            header
+                .px_3()
+                .gap_2()
+                .child(
+                    icon_button(
+                        "fold-left",
+                        if folded {
+                            "panel-left-open"
+                        } else {
+                            "panel-left-close"
+                        },
+                        if folded {
+                            "Show the left bar"
+                        } else {
+                            "Hide the left bar, for a larger slide"
+                        },
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.fold_prepare_left(cx))),
                 )
-                .child(self.field(Field::ItemName, &item.name, "Name", cx)),
-            )
-            .children(slides.then(|| {
-                div()
-                    .min_w_0()
-                    .max_w(px(220.0))
-                    .flex()
-                    .when(self.ui.field == Some(Field::ItemTags), |d| d.w(px(220.0)))
-                    .text_size(px(13.0))
-                    .text_color(theme::mist())
-                    .child(self.field(Field::ItemTags, &item.tags.join(", "), "Add tags", cx))
-            }))
-            .children((slides && !kept).then(|| {
-                icon_button(
-                    "keep-in-library",
-                    "save",
-                    "Only in this run of show. Click to keep it in the library too.",
-                    false,
-                    true,
+                .child(
+                    title(
+                        div()
+                            .min_w(px(96.0))
+                            .max_w(px(320.0))
+                            .flex()
+                            // Room to type in, whatever the name is now.
+                            .when(self.ui.field == Some(Field::ItemName), |d| d.w(px(320.0))),
+                    )
+                    .child(self.field(Field::ItemName, &item.name, "Name", cx)),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.document
-                        .update(cx, |d, cx| d.save_to_library(index, cx))
+                .children(slides.then(|| {
+                    let tags = item.tags.join(", ");
+                    if self.ui.field == Some(Field::ItemTags) {
+                        return div()
+                            .w(px(180.0))
+                            .flex_none()
+                            .text_size(px(13.0))
+                            .child(self.field(Field::ItemTags, &tags, "Add tags", cx));
+                    }
+                    let tip = if tags.is_empty() {
+                        "Add tags".to_string()
+                    } else {
+                        format!("Tags: {tags}")
+                    };
+                    div().flex_none().child(
+                        icon_button("item-tags", "tag", tip, false, true).on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.edit_field(Field::ItemTags, &tags, window, cx)
+                            },
+                        )),
+                    )
                 }))
-            }))
-            .child(div().flex_1());
+                .children((slides && !kept).then(|| {
+                    icon_button(
+                        "keep-in-library",
+                        "save",
+                        "Only in this run of show. Click to keep it in the library too.",
+                        false,
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.document
+                            .update(cx, |d, cx| d.save_to_library(index, cx))
+                    }))
+                }));
         if !slides {
             return header;
         }
         let words = self.words_mode;
         header
+            .children((!words).then(|| self.ribbon_tabs(cx)))
+            .child(div().flex_1())
             .child(
                 tab_row()
-                    .w(px(170.0))
+                    .w(px(140.0))
                     .child(
                         tab("mode-design", None, "Design", !words).on_click(cx.listener(
                             |this, _, _, cx| {
@@ -833,7 +887,10 @@ impl OperatorWindow {
                         )),
                     ),
             )
-            .child(self.template_picker(item, cx))
+            // Its room goes to the tags while they are typed.
+            .children(
+                (self.ui.field != Some(Field::ItemTags)).then(|| self.template_picker(item, cx)),
+            )
     }
 
     /// The design the song or slide is made in, and what can be done with
@@ -902,9 +959,12 @@ impl OperatorWindow {
             "Save this look as a new template",
             |this: &mut Self, _, cx| this.save_as_template(cx),
         ));
-        choices.push(choice("Choose from pictures", |this: &mut Self, _, _| {
+        choices.push(choice("Choose from pictures", |this: &mut Self, _, cx| {
             this.left_tab = LeftTab::Templates;
             this.library_tag = None;
+            if this.settings.read(cx).get().prepare_left_hidden {
+                this.fold_prepare_left(cx);
+            }
         }));
         choices.push(choice("See all templates", |this: &mut Self, _, cx| {
             this.go_to(crate::library_screen::Section::Templates, cx)
@@ -913,7 +973,7 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .gap_2()
-            .child(self.dropdown("template", shown, 172.0, choices, cx))
+            .child(self.dropdown("template", shown, 140.0, choices, cx))
             .child(crate::present::info(
                 "template-info",
                 "A template is how the words of a slide look. What you design here is what the \

@@ -104,6 +104,18 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Makes one of Lucerna's layouts what it was before the operator
+    /// changed it.
+    fn put_layout_back(&mut self, name: &str, cx: &mut Context<Self>) {
+        let said = if crate::layouts::changed(name, cx) {
+            self.delete_layout(name, cx);
+            format!("\u{201c}{name}\u{201d} is the original again.")
+        } else {
+            format!("\u{201c}{name}\u{201d} is the original. It hasn\u{2019}t been changed.")
+        };
+        self.document.update(cx, |d, cx| d.tell(said, cx));
+    }
+
     /// The right-click menu of a template on its page.
     fn template_menu(
         &mut self,
@@ -180,20 +192,19 @@ impl OperatorWindow {
                 move |this, _, cx| this.change_outputs(cx, |o, cx| o.set_layout(to, &id, cx)),
             ));
         }
-        // The ones that come with Lucerna stay.
-        if own {
-            let delete = name.clone();
-            let back = crate::layouts::changed(&name, cx);
-            let (icon, label) = if back {
-                ("undo-2", "Put the original back")
-            } else {
-                ("trash-2", "Delete")
-            };
-            rows.push(context_line());
-            rows.push(context_row(icon, label, move |this, _, cx| {
+        // The ones that come with Lucerna stay; they can only go back to
+        // how they were.
+        let delete = name.clone();
+        rows.push(context_line());
+        rows.push(if crate::layouts::is_builtin(&name) {
+            context_row("undo-2", "Put the original back", move |this, _, cx| {
+                this.put_layout_back(&delete, cx)
+            })
+        } else {
+            context_row("trash-2", "Delete", move |this, _, cx| {
                 this.delete_layout(&delete, cx)
-            }));
-        }
+            })
+        });
         self.open_context(at, name, rows, cx);
     }
 
@@ -823,9 +834,13 @@ impl OperatorWindow {
         side("layout-side", 330.0)
             .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
             .children((!layout.purpose.is_empty()).then(|| detail(layout.purpose.clone())))
+            .children(back.then(|| {
+                detail("You changed this layout. Right-click it to put the original back.")
+            }))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         push_button("layout-edit", Some("pencil"), "Edit", true).on_click(
@@ -837,7 +852,7 @@ impl OperatorWindow {
                             cx.listener(move |this, _, _, cx| this.copy_layout(&copy, cx)),
                         ),
                     )
-                    .children(own.then(|| {
+                    .children((own || back).then(|| {
                         let looks = if back {
                             ("undo-2", "Put the original back", "Put it back?")
                         } else {

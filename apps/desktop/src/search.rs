@@ -52,6 +52,14 @@ impl OperatorWindow {
             return;
         }
         self.ui.search_at = 0;
+        self.read_media_names(cx);
+        self.show_search.update(cx, |e, cx| e.set_text("", cx));
+        let handle = self.show_search.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+
+    /// Reads which files are in the folders of Library, Media.
+    pub(crate) fn read_media_names(&mut self, cx: &mut Context<Self>) {
         self.ui.search_media = self
             .settings
             .read(cx)
@@ -60,9 +68,6 @@ impl OperatorWindow {
             .iter()
             .flat_map(|f| crate::media_library::list_media(f))
             .collect();
-        self.show_search.update(cx, |e, cx| e.set_text("", cx));
-        let handle = self.show_search.read(cx).focus_handle(cx);
-        window.focus(&handle, cx);
     }
 
     /// Everything that fits what is typed.

@@ -191,6 +191,8 @@ pub(crate) struct UiState {
     /// How much larger than fitting the window the slide being designed
     /// is; `None` fits. And where its room and the strip are scrolled to.
     pub(crate) design_zoom: Option<f32>,
+    /// The open tab of the designer's ribbon.
+    pub(crate) ribbon: crate::ribbon::RibbonTab,
     /// The part of a zoom step the wheel has turned so far.
     pub(crate) zoom_turn: f32,
     pub(crate) design_scroll: gpui::ScrollHandle,
@@ -607,6 +609,9 @@ pub(crate) fn menu_row(
 impl OperatorWindow {
     /// Opens `popover`, or closes it if it is open.
     pub(crate) fn toggle_popover(&mut self, popover: Popover, cx: &mut Context<Self>) {
+        if popover == Popover::AddRow {
+            self.read_media_names(cx);
+        }
         self.ui.popover = if self.ui.popover.as_ref() == Some(&popover) {
             None
         } else {

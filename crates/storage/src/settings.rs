@@ -114,6 +114,8 @@ pub struct Settings {
     pub hide_rulers: bool,
     /// Places and sizes in the designer are in percent, not pixels.
     pub places_in_percent: bool,
+    /// Prepare's left bar is folded away.
+    pub prepare_left_hidden: bool,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
@@ -727,6 +729,7 @@ impl Default for Settings {
             renamed_layouts: Vec::new(),
             hide_rulers: false,
             places_in_percent: false,
+            prepare_left_hidden: false,
             scripture: ScriptureSetting::default(),
             variables: Vec::new(),
             song_fields: Vec::new(),

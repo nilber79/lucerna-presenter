@@ -86,9 +86,18 @@ fn made(design: &Template) -> Layout {
     layout
 }
 
+/// Whether this is one of the layouts that come with Lucerna.
+pub fn is_builtin(name: &str) -> bool {
+    builtin(name).is_some()
+}
+
 /// Whether this is one of Lucerna's layouts, changed by the operator.
 pub fn changed(name: &str, cx: &App) -> bool {
-    builtin(name).is_some() && custom(cx).iter().any(|t| t.name == name)
+    let Some(original) = builtin(name).map(|l| l.to_design()) else {
+        return false;
+    };
+    let mut own = custom(cx).iter();
+    own.any(|t| t.name == name && t.slide != original)
 }
 
 /// The design of the layout with this name.

@@ -618,6 +618,15 @@ impl OperatorWindow {
                                 }),
                             )
                         })
+                        .when(!is_web(path) && crate::run_list::can_be_a_row(path), |d| {
+                            let path = path.clone();
+                            d.on_mouse_down(
+                                gpui::MouseButton::Right,
+                                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                    this.media_file_menu(&path, e.position, cx)
+                                }),
+                            )
+                        })
                 }
             });
         }
@@ -1075,6 +1084,29 @@ impl OperatorWindow {
                     .child(heading("Playback tests"))
                     .child(self.video(cx))
             }))
+    }
+
+    /// Selects a file's card and opens its right-click menu.
+    fn media_file_menu(
+        &mut self,
+        path: &std::path::Path,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let (picked, add) = (path.to_path_buf(), path.to_path_buf());
+        self.media_library.update(cx, |l, cx| {
+            l.selected = Some(picked);
+            cx.notify();
+        });
+        let rows = vec![context_row(
+            "plus",
+            "Add to run of show",
+            move |this, _, cx| {
+                let after = this.after_selected(cx);
+                this.add_media_row(&add, after, cx)
+            },
+        )];
+        self.open_context(at, file_name(path), rows, cx);
     }
 
     /// Selects a web page's card and opens its right-click menu.

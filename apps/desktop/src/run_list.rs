@@ -8,6 +8,7 @@ use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Reach, Song, SongP
 use crate::{
     icons::icon,
     library_screen::Section,
+    media_library::MediaDrag,
     operator::{OperatorWindow, Screen},
     present::tooltip_view,
     scrollbar::Scrolls,
@@ -23,6 +24,8 @@ use crate::{
 pub(crate) enum AddKind {
     #[default]
     Library,
+    /// The videos and pictures in the folders of Library, Media.
+    Media,
     Actions,
     Playlists,
 }
@@ -31,6 +34,8 @@ pub(crate) enum AddKind {
 enum AddChoice {
     /// A song or presentation of the library.
     Entry(std::path::PathBuf),
+    /// A video or picture, where it is.
+    Media(std::path::PathBuf),
     /// An action or a playlist, with its name.
     Row(String, ItemKind),
 }
@@ -140,6 +145,10 @@ impl OperatorWindow {
                 }))
                 .on_drop(cx.listener(move |this, drag: &LibraryDrag, _, cx| {
                     this.add_library_row(&drag.path, end.checked_sub(1), cx)
+                }))
+                .drag_over::<MediaDrag>(|s, _, _, _| s.bg(theme::line()))
+                .on_drop(cx.listener(move |this, drag: &MediaDrag, _, cx| {
+                    this.add_media_row(&drag.path, end.checked_sub(1), cx)
                 })),
         )
     }
@@ -239,6 +248,10 @@ impl OperatorWindow {
             )
             .on_drop(cx.listener(move |this, drag: &LibraryDrag, _, cx| {
                 this.add_library_row(&drag.path, Some(index), cx)
+            }))
+            .drag_over::<MediaDrag>(|s, _, _, _| s.border_color(theme::preview_blue()))
+            .on_drop(cx.listener(move |this, drag: &MediaDrag, _, cx| {
+                this.add_media_row(&drag.path, Some(index), cx)
             }));
         let remove = preparing.then(|| {
             div()
@@ -530,6 +543,27 @@ impl OperatorWindow {
         at
     }
 
+    /// Adds a video or picture as a row below `after`.
+    pub(crate) fn add_media_row(
+        &mut self,
+        path: &std::path::Path,
+        after: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = crate::background_bar::media_name(&path.to_string_lossy());
+        let said = if can_be_a_row(path) {
+            let item = video_item(path);
+            self.document
+                .update(cx, |d, cx| d.add_item(after, item, cx));
+            format!("Added \u{201c}{name}\u{201d} to the run of show.")
+        } else {
+            "A sound can\u{2019}t be a row of its own. Drop it on a slide, or make a playlist."
+                .to_string()
+        };
+        self.document.update(cx, |d, cx| d.tell(said, cx));
+        cx.notify();
+    }
+
     pub(crate) fn after_selected(&self, cx: &Context<Self>) -> Option<usize> {
         (!self.document.read(cx).presentation().items.is_empty()).then_some(self.selected_item)
     }
@@ -601,6 +635,16 @@ impl OperatorWindow {
                     })
                     .collect()
             }
+            AddKind::Media => {
+                let files = self.ui.search_media.iter();
+                files
+                    .filter(|p| can_be_a_row(p))
+                    .map(|p| (p, crate::background_bar::media_name(&p.to_string_lossy())))
+                    .filter(|(_, name)| named(name))
+                    .take(200)
+                    .map(|(p, name)| (media_icon(p), name, AddChoice::Media(p.clone())))
+                    .collect()
+            }
             AddKind::Actions => {
                 let list = self.sequences.read(cx).list();
                 list.iter()
@@ -626,6 +670,9 @@ impl OperatorWindow {
                 let after = self.after_selected(cx);
                 self.ui.popover = None;
                 self.add_library_row(path, after, cx);
+            }
+            AddChoice::Media(path) => {
+                self.add_row(video_item(path), cx);
             }
             AddChoice::Row(name, kind) => {
                 self.add_row(Item::row(0, name.clone(), *kind), cx);
@@ -663,6 +710,7 @@ impl OperatorWindow {
                 detail(match kind {
                     _ if !query.trim().is_empty() => "Nothing matches.",
                     AddKind::Library => "The library is empty.",
+                    AddKind::Media => "No videos or pictures yet. Add a folder in Library, Media.",
                     AddKind::Actions => "No actions yet. Make them in Setup, Actions.",
                     AddKind::Playlists => "No playlists yet. Make them in Library, Playlists.",
                 })
@@ -673,6 +721,7 @@ impl OperatorWindow {
         let mut tabs = tab_row();
         for (which, picture, name) in [
             (AddKind::Library, "folder-open", "Library"),
+            (AddKind::Media, "video", "Media"),
             (AddKind::Actions, "zap", "Actions"),
             (AddKind::Playlists, "list-video", "Playlists"),
         ] {
@@ -696,7 +745,7 @@ impl OperatorWindow {
         float()
             .top(px(96.0))
             .left(px((left - 60.0).max(20.0)))
-            .w(px(340.0))
+            .w(px(400.0))
             .p_2()
             .flex()
             .flex_col()
@@ -720,7 +769,7 @@ impl OperatorWindow {
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(false, cx))),
             )
             .child(
-                menu_row("add-video", "video", "Video file\u{2026}")
+                menu_row("add-video", "video", "Video from another folder\u{2026}")
                     .on_click(cx.listener(|this, _, _, cx| this.add_video_row(cx))),
             )
             .child(
@@ -753,7 +802,21 @@ impl OperatorWindow {
     }
 }
 
-/// A row that is one video, played once.
+/// Whether a file can be a row of its own: videos and pictures can.
+pub(crate) fn can_be_a_row(path: &std::path::Path) -> bool {
+    !crate::music::is_audio(&path.to_string_lossy())
+}
+
+fn media_icon(path: &std::path::Path) -> &'static str {
+    if crate::media::is_image(&path.to_string_lossy()) {
+        "image"
+    } else {
+        "video"
+    }
+}
+
+/// A row that is one video, played once, or one picture. The file stays
+/// where it is.
 pub(crate) fn video_item(path: &std::path::Path) -> Item {
     let name = path
         .file_stem()

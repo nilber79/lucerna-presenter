@@ -1,25 +1,20 @@
-//! The designer's toolbar: what formats and places things, in groups like
-//! other editors have them. Songs, presentations, templates, overlays and
-//! layouts all use it.
+//! The pieces of the designer's ribbon: its buttons, menus and colors. What
+//! is on which tab is in `ribbon.rs`.
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, SharedString, Stateful, div,
-    prelude::*, px,
+    AnyElement, Context, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px,
 };
-use lucerna_core::{
-    BoxContent, Color, Element, ElementKind, HAlign, ListKind, Rect, RunFormat, Shape, ShapeKind,
-    Slide, TextBox, TextStyle, VAlign,
-};
+use lucerna_core::{Color, Element, ElementKind, Rect, Shape, ShapeKind, TextStyle};
 
 use crate::{
-    designer::{key, line, pct, rgb, unit},
+    designer::{line, pct, rgb, unit},
     guides::FULL,
     icons::icon,
     operator::OperatorWindow,
     present::tooltip_view,
     scrollbar::Scrolls,
     slide,
-    slide_editor::{Align, HexTarget, align, space_evenly},
+    slide_editor::HexTarget,
     theme,
     ui::{Choice, Field, choice, detail, icon_button},
 };
@@ -91,7 +86,7 @@ pub(crate) fn tool(
 }
 
 /// A [`tool`] that opens a menu, which its arrow says.
-fn menu_tool(
+pub(crate) fn menu_tool(
     id: &'static str,
     name: &'static str,
     tip: &'static str,
@@ -114,7 +109,7 @@ fn menu_tool(
 }
 
 /// Tools that belong together: two rows with the group's name under them.
-fn tools(name: &'static str, first: Div, second: Div) -> Div {
+pub(crate) fn tools(name: &'static str, first: Div, second: Div) -> Div {
     div()
         .flex()
         .flex_col()
@@ -126,7 +121,7 @@ fn tools(name: &'static str, first: Div, second: Div) -> Div {
         .child(named(name))
 }
 
-fn named(name: &'static str) -> Div {
+pub(crate) fn named(name: &'static str) -> Div {
     div()
         .h(px(12.0))
         .text_size(px(10.0))
@@ -148,7 +143,7 @@ fn next_size(size: f32, larger: bool) -> f32 {
 }
 
 /// A line between groups of tools.
-fn divider() -> Div {
+pub(crate) fn divider() -> Div {
     div()
         .w(px(1.0))
         .h(px(70.0))
@@ -157,8 +152,13 @@ fn divider() -> Div {
         .bg(theme::line_strong())
 }
 
-/// A tool that adds something: an icon over its name.
-fn add_tool(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
+/// A larger tool: an icon over its name, marked when it is `on`.
+pub(crate) fn add_tool(
+    id: &'static str,
+    icon_name: &'static str,
+    label: &'static str,
+    on: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -171,522 +171,21 @@ fn add_tool(id: &'static str, icon_name: &'static str, label: &'static str) -> S
         .rounded_md()
         .cursor_pointer()
         .text_size(px(11.0))
+        .when(on, |d| d.bg(theme::selected()))
         .hover(|s| s.bg(theme::line()))
         .child(icon(icon_name, 18.0, theme::soft_white()))
         .child(label)
 }
 
 impl OperatorWindow {
-    // The toolbar.
-
-    pub(crate) fn ribbon(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
-        let design = self.design.as_ref().expect("open");
-        let selected = design.selected.and_then(|i| s.elements.get(i));
-        let text = selected.and_then(Element::text_box).cloned();
-        let has_text = text.is_some();
-        let look = text
-            .as_ref()
-            .map(|t| self.chosen_look(t, cx))
-            .unwrap_or_default();
-        let style = text.map(|t| t.style).unwrap_or_default();
-        let picked = self.picked(cx);
-        let some = !picked.is_empty();
-        let groups: Vec<_> = picked.iter().map(|i| s.elements[*i].group).collect();
-        let grouped =
-            groups.first().is_some_and(Option::is_some) && groups.iter().all(|g| *g == groups[0]);
-        let flag = |id: &'static str,
-                    icon_name: &'static str,
-                    tip: String,
-                    on: bool,
-                    run: fn(&mut Self, &mut Context<Self>),
-                    cx: &mut Context<Self>| {
-            tool(id, icon_name, tip, on && has_text, has_text).when(has_text, |d| {
-                d.on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
-            })
-        };
-        let bold = flag(
-            "text-bold",
-            "bold",
-            format!("Bold ({})", key("B")),
-            look.bold,
-            Self::toggle_bold,
-            cx,
-        );
-        let italic = flag(
-            "text-italic",
-            "italic",
-            format!("Italic ({})", key("I")),
-            look.italic,
-            Self::toggle_italic,
-            cx,
-        );
-        let underline = flag(
-            "text-underline",
-            "underline",
-            format!("Underline ({})", key("U")),
-            look.underline,
-            Self::toggle_underline,
-            cx,
-        );
-        let open = |id: &str| self.ui.menu.as_deref() == Some(id);
-        let mut across = div();
-        for (at, name, tip) in [
-            (HAlign::Left, "align-left", "Align left"),
-            (HAlign::Center, "align-center", "Center"),
-            (HAlign::Right, "align-right", "Align right"),
-        ] {
-            let on = has_text && style.align == at;
-            across =
-                across.child(tool(format!("text-{name}"), name, tip, on, has_text).when(
-                    has_text,
-                    |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.edit_text(cx, |t| t.style.align = at)
-                        }))
-                    },
-                ));
-        }
-        let up_down = [
-            (VAlign::Top, "Top of its box"),
-            (VAlign::Middle, "Middle of its box"),
-            (VAlign::Bottom, "Bottom of its box"),
-        ]
-        .into_iter()
-        .filter(|_| has_text)
-        .map(|(at, name)| {
-            choice(name, move |this: &mut Self, _, cx| {
-                this.edit_text(cx, |t| t.style.valign = at)
-            })
-        })
-        .collect();
-        let lists = [
-            (ListKind::None, "No list"),
-            (ListKind::Bullets, "Bullets"),
-            (ListKind::Numbers, "Numbers"),
-        ]
-        .into_iter()
-        .filter(|_| has_text)
-        .map(|(kind, name)| {
-            choice(name, move |this: &mut Self, _, cx| {
-                this.edit_text(cx, |t| t.style.list = kind)
-            })
-        })
-        .collect();
-        let arrange = self.arrange_menu(picked.len(), grouped, cx);
-        let turns = [
-            ("Right 90\u{00b0}", Some(90.0)),
-            ("Left 90\u{00b0}", Some(-90.0)),
-            ("Right 15\u{00b0}", Some(15.0)),
-            ("Left 15\u{00b0}", Some(-15.0)),
-            ("Upright", None),
-        ]
-        .into_iter()
-        .map(|(name, by)| choice(name, move |this: &mut Self, _, cx| this.turn_picked(by, cx)))
-        .collect();
-        let live_picture = picked.iter().any(|i| {
-            let source = s.elements[*i].source.as_ref();
-            source.is_some_and(BoxContent::is_picture)
-        });
-        let zoom = self.ui.design_zoom;
-        let zooms = std::iter::once(choice("Fit", |this: &mut Self, _, cx| {
-            this.zoom_design(None, cx)
-        }))
-        .chain(std::iter::once(choice(
-            "Fit with everything beside the slide",
-            |this: &mut Self, _, cx| this.zoom_to_all(cx),
-        )))
-        .chain([0.5_f32, 0.75, 1.5, 2.0, 3.0, 4.0].map(|to| {
-            choice(
-                format!("{:.0}%", to * 100.0),
-                move |this: &mut Self, _, cx| this.zoom_design_to(to, cx),
-            )
-        }))
-        .collect();
-        let shapes = [
-            (ShapeKind::Rectangle, "Rectangle"),
-            (ShapeKind::RoundedRectangle, "Rounded rectangle"),
-            (ShapeKind::Ellipse, "Ellipse"),
-            (ShapeKind::Line, "Line"),
-        ]
-        .into_iter()
-        .map(|(kind, name)| choice(name, move |this: &mut Self, _, cx| this.add_shape(kind, cx)))
-        .collect();
-        // Sub-bullets are for the lines being typed or selected.
-        let typing = design.editing_words.is_some();
-        let level = |id: &'static str, icon_name: &'static str, tip: &'static str| {
-            let tip = if typing {
-                tip
-            } else {
-                "Click into the words first, then make a line a sub-bullet or take it back"
-            };
-            tool(id, icon_name, tip, false, typing)
-        };
-        let formatted = selected
-            .and_then(Element::text_box)
-            .is_some_and(|t| t.runs.iter().any(|r| r.format != RunFormat::default()));
-        let show_rulers = !self.settings.read(cx).get().hide_rulers;
-        let guide_menu = vec![
-            choice(
-                if show_rulers {
-                    "Hide rulers and guides"
-                } else {
-                    "Show rulers and guides"
-                },
-                |this: &mut Self, _, cx| this.toggle_rulers(cx),
-            ),
-            choice("Guide down the middle", |this: &mut Self, _, cx| {
-                this.add_middle_guide(true, cx)
-            }),
-            choice("Guide across the middle", |this: &mut Self, _, cx| {
-                this.add_middle_guide(false, cx)
-            }),
-            choice("Remove all guides", |this: &mut Self, _, cx| {
-                this.clear_guides(cx)
-            }),
-        ];
-        let snapping = !self.no_snapping;
-        div()
-            .flex()
-            .flex_none()
-            .min_h(px(RIBBON))
-            .flex_wrap()
-            .items_center()
-            .px_3()
-            .py_1()
-            .bg(theme::deep_navy())
-            .border_b_1()
-            .border_color(theme::line())
-            // Tools don't take the keyboard from words being typed.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(tools(
-                "Undo",
-                div().child(
-                    tool(
-                        "undo",
-                        "undo-2",
-                        format!("Undo ({})", key("Z")),
-                        false,
-                        !design.undo.is_empty(),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
-                ),
-                div().child(
-                    tool(
-                        "redo",
-                        "redo-2",
-                        format!("Redo ({})", key("Y")),
-                        false,
-                        !design.redo.is_empty(),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
-                ),
-            ))
-            .child(divider())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .flex()
-                            .h(px(66.0))
-                            .items_center()
-                            .child(add_tool("add-text", "type", "Text").on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.commit_typing(cx);
-                                    this.add_element(
-                                        ElementKind::Text(TextBox::plain("New words")),
-                                        Rect {
-                                            x: 0.2,
-                                            y: 0.4,
-                                            width: 0.6,
-                                            height: 0.2,
-                                        },
-                                        cx,
-                                    );
-                                    if let Some(at) = this.design.as_ref().and_then(|d| d.selected)
-                                    {
-                                        this.edit_words(at, None, window, cx);
-                                    }
-                                },
-                            )))
-                            .child(self.menu_under(
-                                "pictures",
-                                add_tool("add-picture", "image", "Picture"),
-                                vec![
-                                    choice("Picture file\u{2026}", |this: &mut Self, _, cx| {
-                                        this.add_picture(cx)
-                                    }),
-                                    choice("QR code", |this: &mut Self, window, cx| {
-                                        this.add_qr_code(window, cx)
-                                    }),
-                                ],
-                                cx,
-                            ))
-                            .child(self.menu_under(
-                                "shapes",
-                                add_tool("add-shape", "square", "Shape"),
-                                shapes,
-                                cx,
-                            )),
-                    )
-                    .child(named("Add")),
-            )
-            .child(divider())
-            .child(tools(
-                "Text",
-                div()
-                    .child(self.font_menu(&look, has_text, cx))
-                    .child(self.size_menu(&look, has_text, cx))
-                    .child(self.size_step("text-larger", true, &look, has_text, cx))
-                    .child(self.size_step("text-smaller", false, &look, has_text, cx)),
-                div()
-                    .child(bold)
-                    .child(italic)
-                    .child(underline)
-                    .child(self.color_tool(
-                        "words-color",
-                        (HexTarget::Words, has_text.then_some(look.color)),
-                        ("Text color", None),
-                        has_text,
-                        None,
-                        cx,
-                    ))
-                    .child(self.color_tool(
-                        "text-outline",
-                        (HexTarget::Outline, style.outline),
-                        ("Text outline", Some("letter-outline")),
-                        has_text,
-                        style.outline.map(|_| self.outline_width(&style, cx)),
-                        cx,
-                    ))
-                    .child(self.color_tool(
-                        "text-shadow",
-                        (HexTarget::Shadow, style.shadow),
-                        ("Text shadow", Some("letter-shadow")),
-                        has_text,
-                        has_text.then(|| self.shadow_choices(&style, cx)),
-                        cx,
-                    ))
-                    .child(
-                        tool(
-                            "text-plain",
-                            "format-clear",
-                            "Clear formatting: words with a font, size or color of their own get \
-                             the look of the rest of the box",
-                            false,
-                            formatted,
-                        )
-                        .when(formatted, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| {
-                                this.edit_text(cx, |t| {
-                                    for run in &mut t.runs {
-                                        run.format = RunFormat::default();
-                                    }
-                                    t.tidy();
-                                })
-                            }))
-                        }),
-                    ),
-            ))
-            .child(divider())
-            .child(tools(
-                "Paragraph",
-                div()
-                    .child(self.menu_under(
-                        "text-list",
-                        menu_tool(
-                            "text-list-button",
-                            if style.list == ListKind::Numbers {
-                                "list-ordered"
-                            } else {
-                                "list"
-                            },
-                            "Bullets or numbers. Tab makes a sub-bullet, Ctrl+Enter a new line \
-                             without one",
-                            (has_text && style.list != ListKind::None, open("text-list")),
-                            has_text,
-                        ),
-                        lists,
-                        cx,
-                    ))
-                    .child(
-                        level("text-level-less", "indent-less", "One level up (Shift+Tab)")
-                            .when(typing, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.indent(false, cx)))
-                            }),
-                    )
-                    .child(
-                        level("text-level-more", "indent-more", "Sub-bullet (Tab)")
-                            .when(typing, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.indent(true, cx)))
-                            }),
-                    ),
-                across
-                    .child(self.menu_under(
-                        "text-valign",
-                        menu_tool(
-                            "text-valign-button",
-                            match style.valign {
-                                VAlign::Top => "align-start-horizontal",
-                                VAlign::Middle => "align-center-horizontal",
-                                VAlign::Bottom => "align-end-horizontal",
-                            },
-                            "Top, middle or bottom of its box",
-                            (false, open("text-valign")),
-                            has_text,
-                        ),
-                        up_down,
-                        cx,
-                    ))
-                    .child(self.drop_under(
-                        "line-spacing",
-                        menu_tool(
-                            "line-spacing-button",
-                            "line-spacing",
-                            "Line spacing",
-                            (false, open("line-spacing")),
-                            has_text,
-                        ),
-                        has_text,
-                        self.spacing_menu(&style, cx),
-                        cx,
-                    )),
-            ))
-            .child(divider())
-            .child(self.box_tools(selected, cx))
-            .child(divider())
-            .child(tools(
-                "Arrange",
-                div()
-                    .child(self.drop_under(
-                        "arrange",
-                        menu_tool(
-                            "arrange-button",
-                            "layers",
-                            "Arrange: align, distribute, order and group",
-                            (false, open("arrange")),
-                            some,
-                        ),
-                        some,
-                        arrange,
-                        cx,
-                    ))
-                    .child(
-                        tool("front", "bring-to-front", "Bring to front", false, some).when(
-                            some,
-                            |d| {
-                                d.on_click(
-                                    cx.listener(|this, _, _, cx| this.restack(None, true, cx)),
-                                )
-                            },
-                        ),
-                    ),
-                div()
-                    .child(self.menu_under(
-                        "rotate",
-                        menu_tool(
-                            "rotate-button",
-                            "rotate-cw",
-                            if live_picture {
-                                "A box with the live screen in it can't be rotated"
-                            } else {
-                                "Rotate"
-                            },
-                            (false, open("rotate")),
-                            some && !live_picture,
-                        ),
-                        if some && !live_picture {
-                            turns
-                        } else {
-                            Vec::new()
-                        },
-                        cx,
-                    ))
-                    .child(
-                        tool("back", "send-to-back", "Send to back", false, some).when(some, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx)))
-                        }),
-                    ),
-            ))
-            .child(div().flex_1())
-            .child(tools(
-                "View",
-                div()
-                    .child(
-                        tool(
-                            "zoom-out",
-                            "zoom-out",
-                            "Zoom out (Ctrl and the wheel)",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.zoom_design(Some(1.0 / crate::slide_views::ZOOM_STEP), cx)
-                        })),
-                    )
-                    .child(self.dropdown(
-                        "design-zoom",
-                        zoom.map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0)),
-                        88.0,
-                        zooms,
-                        cx,
-                    ))
-                    .child(
-                        tool(
-                            "zoom-in",
-                            "zoom-in",
-                            "Zoom in (Ctrl and the wheel)",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.zoom_design(Some(crate::slide_views::ZOOM_STEP), cx)
-                        })),
-                    ),
-                div()
-                    .justify_end()
-                    .child(self.menu_under(
-                        "guides",
-                        menu_tool(
-                            "guides-button",
-                            "guides",
-                            "Rulers and guides. Drag a guide out of the ruler at the top or left.",
-                            (show_rulers, open("guides")),
-                            true,
-                        ),
-                        guide_menu,
-                        cx,
-                    ))
-                    .child(
-                        tool(
-                            "snapping",
-                            "magnet",
-                            "Snapping: things stick to guides, to the slide's middle and edges \
-                             and to each other while you drag. Hold Alt to do the opposite for \
-                             one drag.",
-                            snapping,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.no_snapping = !this.no_snapping;
-                            cx.notify();
-                        })),
-                    ),
-            ))
-    }
-
     /// Makes the lines being typed sub-bullets, or takes that back.
-    fn indent(&mut self, deeper: bool, cx: &mut Context<Self>) {
+    pub(crate) fn indent(&mut self, deeper: bool, cx: &mut Context<Self>) {
         self.design_words
             .update(cx, |e, cx| e.change_level(deeper, cx));
     }
 
     /// A button for the next text size up or down.
-    fn size_step(
+    pub(crate) fn size_step(
         &self,
         id: &'static str,
         larger: bool,
@@ -706,7 +205,7 @@ impl OperatorWindow {
     }
 
     /// The line around the letters, under its colors.
-    fn outline_width(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn outline_width(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
         line(
             "Width",
             self.stepper(
@@ -724,7 +223,7 @@ impl OperatorWindow {
     }
 
     /// How far the shadow is from the words.
-    fn shadow_choices(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn shadow_choices(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
@@ -749,7 +248,7 @@ impl OperatorWindow {
             ))
     }
 
-    fn spacing_menu(&self, style: &TextStyle, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn spacing_menu(&self, style: &TextStyle, cx: &mut Context<Self>) -> AnyElement {
         let mut offers = div().flex().gap_1();
         for spacing in [0.9_f32, 1.0, 1.25, 1.5, 2.0] {
             let on = (style.line_spacing - spacing).abs() < 0.001;
@@ -784,7 +283,7 @@ impl OperatorWindow {
 
     /// Colors, lines and corners of what is selected: a text box's own box,
     /// a shape or a picture.
-    fn box_tools(&self, selected: Option<&Element>, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn box_tools(&self, selected: Option<&Element>, cx: &mut Context<Self>) -> Div {
         let (fill, border, width, see, corners, padding) = match selected.map(|e| &e.kind) {
             Some(ElementKind::Text(t)) => (
                 Some((HexTarget::BoxFill, t.style.fill)),
@@ -941,102 +440,8 @@ impl OperatorWindow {
         )
     }
 
-    /// Everything that places the `count` selected things: to the slide or
-    /// each other, in front of or behind, and as a group.
-    fn arrange_menu(&self, count: usize, grouped: bool, cx: &mut Context<Self>) -> AnyElement {
-        let mut edges = div().flex();
-        for (how, name, tip) in [
-            (Align::Left, "align-start-vertical", "Left edges"),
-            (Align::Center, "align-center-vertical", "Centers"),
-            (Align::Right, "align-end-vertical", "Right edges"),
-            (Align::Top, "align-start-horizontal", "Top edges"),
-            (Align::Middle, "align-center-horizontal", "Middles"),
-            (Align::Bottom, "align-end-horizontal", "Bottom edges"),
-        ] {
-            edges = edges.child(
-                tool(format!("arrange-{name}"), name, tip, false, true).on_click(
-                    cx.listener(move |this, _, _, cx| this.arrange(cx, |rects| align(rects, how))),
-                ),
-            );
-        }
-        let mut spread = div().flex();
-        for (across, name, tip) in [
-            (true, "align-horizontal-space-around", "Horizontally"),
-            (false, "align-vertical-space-around", "Vertically"),
-        ] {
-            let can = count >= 3;
-            let tip = if can {
-                tip
-            } else {
-                "Select three or more things first (Shift+click)"
-            };
-            spread = spread.child(tool(format!("arrange-{name}"), name, tip, false, can).when(
-                can,
-                |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.arrange(cx, |rects| space_evenly(rects, across))
-                    }))
-                },
-            ));
-        }
-        let order = div()
-            .flex()
-            .child(
-                tool("to-front", "bring-to-front", "Bring to front", false, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, true, cx))),
-            )
-            .child(
-                tool("to-back", "send-to-back", "Send to back", false, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.restack(None, false, cx))),
-            );
-        let group = if grouped {
-            tool("ungroup", "ungroup", "Ungroup", true, true)
-                .on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
-        } else {
-            let can = count >= 2;
-            tool(
-                "group",
-                "group",
-                if can {
-                    "Group"
-                } else {
-                    "Select two or more things first (Shift+click)"
-                },
-                false,
-                can,
-            )
-            .when(can, |d| {
-                d.on_click(cx.listener(|this, _, _, cx| this.group_picked(cx)))
-            })
-        };
-        let part =
-            |name: &'static str, tools: Div| div().child(detail(name)).child(tools.mt(px(2.0)));
-        div()
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(part(
-                if count > 1 {
-                    "Align to each other"
-                } else {
-                    "Align to the slide"
-                },
-                edges,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .gap_4()
-                    .child(part("Distribute", spread))
-                    .child(part("Order", order))
-                    .child(part("Group", div().flex().child(group))),
-            )
-            .into_any_element()
-    }
-
     /// A button that opens a list under it.
-    fn menu_under(
+    pub(crate) fn menu_under(
         &self,
         id: &'static str,
         button: Stateful<Div>,
@@ -1071,7 +476,7 @@ impl OperatorWindow {
     }
 
     /// A button that opens `content` under it.
-    fn drop_under(
+    pub(crate) fn drop_under(
         &self,
         id: &'static str,
         button: Stateful<Div>,
@@ -1109,7 +514,7 @@ impl OperatorWindow {
         holder
     }
 
-    fn font_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn font_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
         const APP_FONT: &str = "Inter";
         let shown = look.font.clone().unwrap_or_else(|| APP_FONT.into());
         if !usable {
@@ -1141,7 +546,7 @@ impl OperatorWindow {
     }
 
     /// The text size: a click on the number types one, the arrow has a list.
-    fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn size_menu(&self, look: &TextStyle, usable: bool, cx: &mut Context<Self>) -> Div {
         const ID: &str = "text-size";
         let shown = if usable {
             format!("{:.0}", look.size * FULL.1)
@@ -1253,7 +658,7 @@ impl OperatorWindow {
         self.format_words(cx, |s| s.underline = on, |f, _| f.underline = Some(on));
     }
 
-    fn add_shape(&mut self, kind: ShapeKind, cx: &mut Context<Self>) {
+    pub(crate) fn add_shape(&mut self, kind: ShapeKind, cx: &mut Context<Self>) {
         self.commit_typing(cx);
         let (bounds, color) = if kind == ShapeKind::Line {
             (
@@ -1281,7 +686,7 @@ impl OperatorWindow {
 
     /// A tool with a color: its icon (or the letter A) over a bar in that
     /// color, with the colors to choose from under it and `more` below them.
-    fn color_tool(
+    pub(crate) fn color_tool(
         &self,
         id: &'static str,
         (target, current): (HexTarget, Option<Color>),

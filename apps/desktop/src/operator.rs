@@ -115,7 +115,7 @@ pub struct OperatorWindow {
     /// The box for typing a text box's words on the slide editor's canvas.
     pub(crate) design_words: Entity<TextEditor>,
     /// Slide elements copied in the slide editor.
-    pub(crate) design_clipboard: Vec<lucerna_core::Element>,
+    pub(crate) copied: crate::clipboard::Copied,
     /// The fonts this computer has, once the font list was opened.
     pub(crate) font_names: Vec<String>,
     /// The window's size when last drawn, for sizing the slide editor.
@@ -373,7 +373,7 @@ impl OperatorWindow {
             design: None,
             design_words,
             font_names: Vec::new(),
-            design_clipboard: Vec::new(),
+            copied: Default::default(),
             dock_drag: None,
             viewport: gpui::size(gpui::px(1280.0), gpui::px(800.0)),
             media,
@@ -528,6 +528,56 @@ impl OperatorWindow {
             }));
         }
         col
+    }
+
+    /// How videos play now, over this window while F9 is on: the outputs
+    /// may keep the mouse away.
+    fn numbers_layer(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.media.read(cx).overlay() {
+            return None;
+        }
+        let lines = self.media.update(cx, |m, _| m.measurements());
+        let text = lines.join("\n");
+        let close = self.media.clone();
+        Some(
+            crate::ui::float()
+                .bottom(px(44.0))
+                .right(px(12.0))
+                .w(px(430.0))
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .occlude()
+                .child(crate::ui::heading("How the video plays (F9)"))
+                .children(
+                    lines
+                        .into_iter()
+                        .map(|line| div().text_size(px(12.0)).child(line)),
+                )
+                .child(
+                    div()
+                        .pt_2()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            crate::ui::push_button("numbers-copy", Some("copy"), "Copy", true)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        text.clone(),
+                                    ));
+                                    this.document.update(cx, |d, cx| {
+                                        d.tell("Copied. Paste it where you need it.".into(), cx)
+                                    });
+                                })),
+                        )
+                        .child(
+                            crate::ui::push_button("numbers-close", None, "Close", false).on_click(
+                                move |_, _, cx| close.update(cx, |m, cx| m.toggle_overlay(cx)),
+                            ),
+                        ),
+                ),
+        )
     }
 
     /// Applies `change` to the app settings when clicked.
@@ -697,6 +747,7 @@ impl Render for OperatorWindow {
             .child(crate::scrollbar::bars())
             .children(self.ui.scripture.map(|_| self.scripture_popover(cx)))
             .children(self.popover_layer(cx))
+            .children(self.numbers_layer(cx))
             .children(self.context_layer(cx))
             .children(self.slide_menu_layer(cx))
             .children(self.sign_in_layer(cx))

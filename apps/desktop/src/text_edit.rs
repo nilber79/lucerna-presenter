@@ -44,6 +44,7 @@ actions!(
         NextField,
         PreviousField,
         Paste,
+        PastePlain,
         Copy,
         Cut,
         Done,
@@ -62,9 +63,9 @@ pub const CONTEXT: &str = "TextEditor";
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     #[cfg(target_os = "macos")]
-    let (all, paste, copy, cut) = ("cmd-a", "cmd-v", "cmd-c", "cmd-x");
+    let (all, paste, plain, copy, cut) = ("cmd-a", "cmd-v", "cmd-shift-v", "cmd-c", "cmd-x");
     #[cfg(not(target_os = "macos"))]
-    let (all, paste, copy, cut) = ("ctrl-a", "ctrl-v", "ctrl-c", "ctrl-x");
+    let (all, paste, plain, copy, cut) = ("ctrl-a", "ctrl-v", "ctrl-shift-v", "ctrl-c", "ctrl-x");
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
@@ -88,6 +89,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, ctx),
         KeyBinding::new(all, SelectAll, ctx),
         KeyBinding::new(paste, Paste, ctx),
+        KeyBinding::new(plain, PastePlain, ctx),
+        KeyBinding::new(plain, PastePlain, Some(crate::slide_editor::CONTEXT)),
         KeyBinding::new(copy, Copy, ctx),
         KeyBinding::new(cut, Cut, ctx),
         // Typed as text here, not show keys.
@@ -172,6 +175,9 @@ pub struct TextEditor {
     /// Where the keyboard goes on Escape.
     return_focus: Option<FocusHandle>,
     over_a_list: bool,
+    /// Whether a list of things to put in is open: the arrows, Enter, Tab
+    /// and Escape are for that then.
+    pub(crate) choosing: bool,
     /// Whether Enter leaves the keyboard here.
     stays: bool,
     _blur: Option<Subscription>,
@@ -217,6 +223,7 @@ impl TextEditor {
             first_click: None,
             return_focus: None,
             over_a_list: false,
+            choosing: false,
             stays: false,
             _blur: None,
         }
@@ -295,6 +302,33 @@ impl TextEditor {
         };
         self.selection_reversed = false;
         cx.notify();
+    }
+
+    /// Types `text` over what is selected.
+    pub(crate) fn type_in(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.type_over(self.selected_range.clone(), text, cx);
+    }
+
+    /// Types `text` over the words in `range`.
+    pub(crate) fn type_over(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        self.replace(range, text);
+        self.marked_range = None;
+        cx.emit(EditorEvent::Changed);
+        cx.notify();
+    }
+
+    /// Where the letter at `offset` was last drawn on the slide, in the
+    /// window: the lower left corner of its row.
+    pub(crate) fn seen_at(&self, offset: usize) -> Option<Point<Pixels>> {
+        let drawn = self.drawn.as_ref()?;
+        let (row, x) = self.slide_place(offset)?;
+        let row = &self.rows[row];
+        let at = drawn.bounds.origin + point(px(x), px(row.top + row.height));
+        Some(if self.turned.0 == 0.0 {
+            at
+        } else {
+            turned_about(drawn.bounds.center(), at, self.turned.0)
+        })
     }
 
     /// The selected bytes of [`TextEditor::text`]; empty when only the
@@ -408,7 +442,7 @@ impl TextEditor {
     }
 
     fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
-        if self.over_a_list {
+        if self.over_a_list || self.choosing {
             return cx.emit(EditorEvent::Up);
         }
         let target = self.vertical(-1);
@@ -416,7 +450,7 @@ impl TextEditor {
     }
 
     fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
-        if self.over_a_list {
+        if self.over_a_list || self.choosing {
             return cx.emit(EditorEvent::Down);
         }
         let target = self.vertical(1);
@@ -544,6 +578,9 @@ impl TextEditor {
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        if self.choosing {
+            return cx.emit(EditorEvent::Entered);
+        }
         if self.in_list() && self.selected_range.is_empty() {
             let at = self.cursor_offset();
             let (start, level) = self.level_at(at);
@@ -566,6 +603,9 @@ impl TextEditor {
     }
 
     fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {
+        if self.choosing {
+            return cx.emit(EditorEvent::Entered);
+        }
         if self.on_slide.is_some() {
             let Range { start, end } = self.selected_range.clone();
             let (line, level) = self.level_at(start);
@@ -590,6 +630,9 @@ impl TextEditor {
     }
 
     fn done(&mut self, _: &Done, window: &mut Window, cx: &mut Context<Self>) {
+        if self.choosing {
+            return cx.emit(EditorEvent::Back);
+        }
         self.finish(window, cx);
     }
 
@@ -601,6 +644,21 @@ impl TextEditor {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            // The designer pastes words with their look.
+            return cx.propagate();
+        }
+        self.paste_text(window, cx);
+    }
+
+    fn paste_plain(&mut self, _: &PastePlain, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            return cx.propagate();
+        }
+        self.paste_text(window, cx);
+    }
+
+    fn paste_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             let text = clean(&text, self.multiline);
             self.replace_text_in_range(None, &text, window, cx);
@@ -608,6 +666,9 @@ impl TextEditor {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            return cx.propagate();
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -616,6 +677,9 @@ impl TextEditor {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_slide.is_some() {
+            return cx.propagate();
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -1419,6 +1483,7 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::next_field))
             .on_action(cx.listener(Self::previous_field))
             .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::paste_plain))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))

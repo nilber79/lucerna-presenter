@@ -1184,6 +1184,10 @@ impl Media {
             m.draws.len()
         ));
         lines.push(format!(
+            "Longest wait between two frames: {:.0} ms last second",
+            ms(m.longest_wait())
+        ));
+        lines.push(format!(
             "Frames skipped by us: {} last second, {} since start",
             m.skipped_recent(),
             m.skipped_total
@@ -1272,6 +1276,14 @@ impl Measure {
         self.last_convert = convert;
         self.last_latency = latency;
         self.prune();
+    }
+
+    /// The longest time between two new frames in the last second. At 60
+    /// frames a second even motion stays near 17 ms.
+    fn longest_wait(&self) -> Duration {
+        let next = self.frames.iter().skip(1);
+        let waits = self.frames.iter().zip(next).map(|(a, b)| b.0 - a.0);
+        waits.max().unwrap_or_default()
     }
 
     fn audience_drew(&mut self) {
