@@ -481,17 +481,18 @@ impl OperatorWindow {
     /// A button that opens `content` under it.
     pub(crate) fn drop_under(
         &self,
-        id: &'static str,
+        id: impl Into<SharedString>,
         button: Stateful<Div>,
         usable: bool,
         content: AnyElement,
         cx: &mut Context<Self>,
     ) -> Div {
-        let open = usable && self.ui.menu.as_deref() == Some(id);
+        let id: SharedString = id.into();
+        let open = usable && self.ui.menu.as_deref() == Some(&*id);
         let button = button.when(usable, |d| {
             d.on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.toggle_menu(id, cx);
+                this.toggle_menu(&id, cx);
             }))
         });
         let mut holder = div().relative().flex().flex_col().flex_none().child(button);
@@ -739,13 +740,13 @@ impl OperatorWindow {
                     None => d.border_1().border_color(theme::slate()),
                 }
             }));
-        self.color_drop(id, target, current, button, usable, more, cx)
+        self.color_drop(id.into(), target, current, button, usable, more, cx)
     }
 
     /// A button showing a color, with the colors to choose from under it.
     pub(crate) fn color_button(
         &self,
-        id: &'static str,
+        id: impl Into<SharedString>,
         target: HexTarget,
         current: Option<Color>,
         cx: &mut Context<Self>,
@@ -754,8 +755,9 @@ impl OperatorWindow {
             a: 0,
             ..Color::BLACK
         });
+        let id: SharedString = id.into();
         let button = div()
-            .id(id)
+            .id(ElementId::Name(id.clone()))
             .h(px(30.0))
             .w(px(120.0))
             .px_2()
@@ -787,7 +789,7 @@ impl OperatorWindow {
     #[allow(clippy::too_many_arguments)]
     fn color_drop(
         &self,
-        id: &'static str,
+        id: SharedString,
         target: HexTarget,
         current: Option<Color>,
         button: Stateful<Div>,

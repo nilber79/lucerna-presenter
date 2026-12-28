@@ -107,6 +107,8 @@ pub enum Step {
     /// Put a TV or projector (by id, or [`ALL_TVS`]) on an HDMI input, from
     /// 1.
     TvInput(u32, u8),
+    /// Bring the lights to a scene (by id, or [`crate::lights::ALL_OFF`]).
+    Lights(u32),
     /// Run another action (by id).
     RunAction(u32),
     /// Set a variable (name, value).

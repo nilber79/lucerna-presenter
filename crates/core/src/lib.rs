@@ -16,6 +16,7 @@ pub mod effects;
 pub mod engine;
 pub mod find;
 pub mod layout;
+pub mod lights;
 pub mod model;
 pub mod names;
 pub mod plan;

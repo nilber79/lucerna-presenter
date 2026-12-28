@@ -541,8 +541,10 @@ impl OperatorWindow {
                     .child(self.step_controls(Home::Event(id), index, &step, cx)),
             );
         }
+        let lights = self.settings.read(cx).get().lights.on;
         let adds = event_steps()
             .into_iter()
+            .filter(|(_, step)| lights || !matches!(step, lucerna_core::Step::Lights(_)))
             .map(|(name, step)| {
                 choice(name, move |this: &mut Self, _, cx| {
                     let step = this.with_first_choice(step.clone(), cx);

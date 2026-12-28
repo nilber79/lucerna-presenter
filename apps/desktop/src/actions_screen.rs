@@ -3,7 +3,9 @@
 
 use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
-use lucerna_core::{ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, may_run_alone};
+use lucerna_core::{
+    ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, lights::ALL_OFF, may_run_alone,
+};
 
 use crate::{
     arrange::Arranged,
@@ -174,6 +176,7 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
                 offer(t("Send a command"), "send", Step::SendCommand(0)),
                 offer(t("Turn a TV on or off"), "tv", Step::TvOn(0, true)),
                 offer(t("Set a TV\u{2019}s input"), "tv", Step::TvInput(0, 1)),
+                offer(t("Change the lights"), "lightbulb", Step::Lights(0)),
             ],
         ),
         (
@@ -214,9 +217,13 @@ pub(crate) fn step_icon(step: &Step) -> &'static str {
 fn catalog_for(
     settings: &lucerna_storage::settings::Settings,
 ) -> impl Iterator<Item = (&'static str, Vec<Offer>)> {
-    let metronome = settings.metronome.on;
+    let (metronome, lights) = (settings.metronome.on, settings.lights.on);
     catalog().into_iter().map(move |(group, mut offers)| {
-        offers.retain(|o| metronome || !matches!(o.step, Step::Metronome(_)));
+        offers.retain(|o| match o.step {
+            Step::Metronome(_) => metronome,
+            Step::Lights(_) => lights,
+            _ => true,
+        });
         (group, offers)
     })
 }
@@ -303,6 +310,7 @@ pub(crate) fn event_steps() -> Vec<(&'static str, Step)> {
         (t("Turn a TV on or off"), Step::TvOn(0, true)),
         (t("Set a TV\u{2019}s input"), Step::TvInput(0, 1)),
         (t("Send a command"), Step::SendCommand(0)),
+        (t("Change the lights"), Step::Lights(0)),
         (t("Fade out the music"), Step::StopMusic),
         (t("Clear everything"), Step::ClearAll),
     ]
@@ -355,6 +363,13 @@ impl OperatorWindow {
                     .iter()
                     .find(|c| c.id == *id)
                     .map(|c| c.name.clone()),
+                Step::Lights(ALL_OFF) => Some(t("All lights off").into()),
+                Step::Lights(id) => settings
+                    .lights
+                    .scenes
+                    .iter()
+                    .find(|s| s.id == *id)
+                    .map(|s| s.name.clone()),
                 Step::TvOn(ALL_TVS, _) | Step::TvInput(ALL_TVS, _) => Some(t("all TVs").into()),
                 Step::TvOn(id, _) | Step::TvInput(id, _) => settings
                     .tvs
@@ -460,6 +475,7 @@ impl OperatorWindow {
             ),
             Step::UseLook(_) => tf("Change to the look {name}", &[&name]),
             Step::SendCommand(_) => tf("Send {name}", &[&name]),
+            Step::Lights(_) => tf("Change the lights to {name}", &[&name]),
             Step::TvOn(_, true) => tf("Turn {name} on", &[&name]),
             Step::TvOn(_, false) => tf("Turn {name} off", &[&name]),
             Step::TvInput(_, hdmi) => tf("Put {name} on HDMI {hdmi}", &[&name, &hdmi]),
@@ -791,6 +807,13 @@ impl OperatorWindow {
                 .commands
                 .iter()
                 .map(|c| pick(c.name.clone(), Step::SendCommand(c.id)))
+                .collect(),
+            Step::Lights(_) => settings
+                .lights
+                .scenes
+                .iter()
+                .map(|s| pick(s.name.clone(), Step::Lights(s.id)))
+                .chain([pick(t("All lights off").into(), Step::Lights(ALL_OFF))])
                 .collect(),
             Step::TvOn(..) | Step::TvInput(..) => {
                 let step = |id: u32| match step {
@@ -1211,6 +1234,9 @@ impl OperatorWindow {
             }
             Step::SendCommand(0) => {
                 Step::SendCommand(settings.commands.first().map_or(0, |c| c.id))
+            }
+            Step::Lights(0) => {
+                Step::Lights(settings.lights.scenes.first().map_or(ALL_OFF, |s| s.id))
             }
             Step::TvOn(0, on) => Step::TvOn(settings.tvs.first().map_or(0, |t| t.id), on),
             Step::TvInput(0, hdmi) => Step::TvInput(settings.tvs.first().map_or(0, |t| t.id), hdmi),

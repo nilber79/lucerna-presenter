@@ -283,6 +283,23 @@ impl OperatorWindow {
                     )
                 }),
         );
+        let scenes = settings.lights.on.then_some(&settings.lights.scenes);
+        out.extend(
+            scenes
+                .into_iter()
+                .flatten()
+                .filter(|s| fits(&s.name))
+                .take(EACH)
+                .map(|s| {
+                    step(
+                        t("Lights"),
+                        "lightbulb",
+                        s.name.clone(),
+                        t("Go"),
+                        Step::Lights(s.id),
+                    )
+                }),
+        );
         out.extend(
             settings
                 .looks

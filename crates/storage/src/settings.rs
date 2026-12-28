@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use lucerna_core::effects::Effects;
+use lucerna_core::{
+    effects::Effects,
+    lights::{Light, LightScene},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{StorageError, write};
@@ -115,6 +118,8 @@ pub struct Settings {
     pub planning_center: bool,
     /// Whether strips and mixes have effects.
     pub effects: bool,
+    /// Stage lights over DMX.
+    pub lights: LightsSetting,
     /// The timecode slides and actions can follow.
     pub timecode: TimecodeSetting,
     /// Tags of templates and layouts, by what they are and their name
@@ -803,6 +808,22 @@ pub struct DisplaySetting {
     pub name: String,
 }
 
+/// Stage lights over DMX.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LightsSetting {
+    /// Whether they are used at all.
+    pub on: bool,
+    /// Whether they are sent as Art-Net instead of sACN.
+    pub art_net: bool,
+    /// The address of the node or program. Empty for everyone who listens.
+    pub address: String,
+    /// The lights.
+    pub lights: Vec<Light>,
+    /// Their scenes.
+    pub scenes: Vec<LightScene>,
+}
+
 /// Where a timecode comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1049,6 +1070,7 @@ impl Default for Settings {
             decklink: false,
             planning_center: false,
             effects: false,
+            lights: LightsSetting::default(),
             timecode: TimecodeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),

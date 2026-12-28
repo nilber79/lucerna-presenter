@@ -163,6 +163,10 @@ pub(crate) enum Field {
     SlideTimeNew(u64, usize),
     /// The timecode an item begins at.
     ItemTimecode(u64),
+    LightName(u32),
+    LightSceneName(u32),
+    /// Where the lights are sent to.
+    LightsAddress,
     /// The timecode that runs an action, by its place among what runs it.
     TriggerTimecode(u32, usize),
     /// A slice of an output, by the output and its place there.
@@ -265,6 +269,8 @@ pub(crate) struct UiState {
     /// What came of a new PIN.
     pub(crate) pin_note: Option<String>,
     pub picked_id: Option<u32>,
+    /// The light or scene on the lights' page.
+    pub picked_light: Option<crate::lights::Picked>,
     /// The TVs picked together with Ctrl or Shift.
     pub(crate) picked_tvs: Vec<u32>,
     pub picked_name: Option<String>,

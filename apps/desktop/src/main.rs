@@ -46,6 +46,7 @@ mod layout_view;
 mod layouts;
 mod library_lists;
 mod library_screen;
+mod lights;
 mod live;
 mod looks_page;
 mod marks;
@@ -229,6 +230,7 @@ fn main() -> std::process::ExitCode {
                 equipment::Equipment::new(live.clone(), settings.clone(), document.clone(), cx)
             });
             let timecode = cx.new(|cx| timecode::TimecodeClock::new(settings.clone(), cx));
+            let lights = cx.new(|cx| lights::Lights::new(settings.clone(), cx));
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -242,6 +244,7 @@ fn main() -> std::process::ExitCode {
                         document: document.clone(),
                         equipment: equipment.clone(),
                         timecode: timecode.clone(),
+                        lights: lights.clone(),
                     },
                     cx,
                 )
@@ -346,6 +349,7 @@ fn main() -> std::process::ExitCode {
                             metronome,
                             timing,
                             timecode,
+                            lights,
                             usage,
                             updates,
                         },

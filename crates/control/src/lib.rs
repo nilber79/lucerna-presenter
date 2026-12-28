@@ -5,6 +5,7 @@
 //! thread that draws. Problems come back as words for the operator.
 
 mod companion;
+pub mod dmx;
 mod midi;
 mod midi_in;
 mod obs;

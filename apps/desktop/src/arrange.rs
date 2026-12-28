@@ -18,6 +18,8 @@ pub(crate) enum Arranged {
     Overlays,
     Commands,
     Tvs,
+    Lights,
+    Scenes,
 }
 
 /// A row being dragged to a new place.
@@ -95,6 +97,12 @@ impl OperatorWindow {
             }),
             Arranged::Commands => self.settings.update(cx, |s, cx| {
                 s.update(|s| reorder(&mut s.commands, from, to), cx)
+            }),
+            Arranged::Lights => self.settings.update(cx, |s, cx| {
+                s.update(|s| reorder(&mut s.lights.lights, from, to), cx)
+            }),
+            Arranged::Scenes => self.settings.update(cx, |s, cx| {
+                s.update(|s| reorder(&mut s.lights.scenes, from, to), cx)
             }),
             Arranged::Tvs => self
                 .settings

@@ -783,7 +783,9 @@ impl OperatorWindow {
             })
             .collect();
         if rows.is_empty() && hidden == 0 {
-            return list.child(detail(t("No actions yet.")).py_2());
+            return list
+                .child(detail(t("No actions yet.")).py_2())
+                .children(self.scene_rows(cx));
         }
         for (id, name, state, running, held, index) in rows {
             let row = side_row(name.clone(), state, running, false)
@@ -817,6 +819,7 @@ impl OperatorWindow {
             list = list.child(self.arranged(Arranged::Actions, index, &name, row, cx));
         }
         list.children(hidden_note(hidden))
+            .children(self.scene_rows(cx))
     }
 
     /// A small copy of what `output` shows, drawn from its layout at the
@@ -885,6 +888,7 @@ pub(crate) fn side_row(name: String, state: String, lit: bool, late: bool) -> Di
         .items_center()
         .gap_1()
         .py_1()
+        .min_h(px(50.0))
         .border_b_1()
         .border_color(theme::line())
         .child(
@@ -892,7 +896,7 @@ pub(crate) fn side_row(name: String, state: String, lit: bool, late: bool) -> Di
                 .flex_1()
                 .min_w_0()
                 .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
-                .child(
+                .children((!state.is_empty()).then(|| {
                     div()
                         .truncate()
                         .text_size(px(12.0))
@@ -903,8 +907,8 @@ pub(crate) fn side_row(name: String, state: String, lit: bool, late: bool) -> Di
                         } else {
                             theme::mist()
                         })
-                        .child(state),
-                ),
+                        .child(state)
+                })),
         )
 }
 

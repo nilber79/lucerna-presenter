@@ -381,6 +381,8 @@ pub(crate) enum HexTarget {
     CellFill,
     /// The lines around them.
     CellLine,
+    /// A stage light in a scene, by the scene and the light.
+    Light(u32, u32),
     /// The two ends of the slide's blend.
     BlendFrom,
     BlendTo,
@@ -1381,6 +1383,7 @@ impl OperatorWindow {
                     ..c
                 });
             }),
+            HexTarget::Light(scene, light) => self.light_color((scene, light), color, cx),
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),
             HexTarget::Shadow => self.edit_text(cx, |t| t.style.shadow = color),

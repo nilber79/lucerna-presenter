@@ -19,6 +19,7 @@ pub(crate) use lucerna_storage::steps::{to_step, to_step_setting};
 use crate::{
     document::Document,
     equipment::Equipment,
+    lights::Lights,
     live::Live,
     media::Media,
     metronome::Metronome,
@@ -44,6 +45,7 @@ pub struct Doers {
     pub document: Entity<Document>,
     pub equipment: Entity<Equipment>,
     pub timecode: Entity<TimecodeClock>,
+    pub lights: Entity<Lights>,
 }
 
 /// An action or a playlist in the run of show, as a place to be at.
@@ -65,6 +67,7 @@ pub struct Sequences {
     metronome: Entity<Metronome>,
     outputs: Entity<Outputs>,
     document: Entity<Document>,
+    lights: Entity<Lights>,
     equipment: Entity<Equipment>,
     list: Vec<Sequence>,
     runs: HashMap<u32, SequenceRun>,
@@ -110,6 +113,7 @@ impl Sequences {
             document,
             equipment,
             timecode,
+            lights,
         } = parts;
         cx.subscribe(&timecode, |this, _, passed, cx| {
             this.at_timecode(*passed, cx)
@@ -150,6 +154,7 @@ impl Sequences {
             metronome,
             outputs,
             document,
+            lights,
             equipment,
             list,
             runs: HashMap::new(),
@@ -679,6 +684,9 @@ impl Sequences {
             Step::TvInput(id, hdmi) => {
                 return self.equipment.update(cx, |e, cx| e.set_input(id, hdmi, cx));
             }
+            Step::Lights(id) => {
+                return self.lights.update(cx, |l, cx| l.go(id, cx));
+            }
             Step::Metronome(on) => {
                 return self.metronome.update(cx, |m, cx| m.run(on, cx));
             }
@@ -1082,6 +1090,7 @@ mod tests {
                 Step::OutputOn(2, true),
                 Step::SetLayout(2, "custom:Band".into()),
                 Step::SendCommand(5),
+                Step::Lights(3),
                 Step::TvOn(lucerna_core::ALL_TVS, true),
                 Step::TvInput(2, 3),
             ],

@@ -43,6 +43,8 @@ pub(crate) enum Section {
     Actions,
     Variables,
     Commands,
+    /// Stage lights and their scenes.
+    Lights,
     Usage,
     Shortcuts,
     /// Light or dark.
@@ -101,6 +103,7 @@ const SETUP: Groups = &[
             Section::Actions,
             Section::Variables,
             Section::Commands,
+            Section::Lights,
         ],
     ),
     (
@@ -159,6 +162,7 @@ impl Section {
             Section::Actions => t("Actions"),
             Section::Variables => t("Variables"),
             Section::Commands => t("Commands"),
+            Section::Lights => t("Lights"),
             Section::Usage => t("Song usage"),
             Section::Shortcuts => t("Shortcuts"),
             Section::Appearance => t("Appearance"),
@@ -191,6 +195,7 @@ impl Section {
             Section::Actions => "zap",
             Section::Variables => "variable",
             Section::Commands => "send",
+            Section::Lights => "lightbulb",
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
             Section::Appearance => "sun",
@@ -434,6 +439,7 @@ impl OperatorWindow {
             Section::Actions => self.actions_section(cx).into_any_element(),
             Section::Variables => self.variables_section(cx).into_any_element(),
             Section::Commands => self.commands_section(cx).into_any_element(),
+            Section::Lights => self.lights_section(cx).into_any_element(),
             Section::Files => self.files_section(cx).into_any_element(),
             Section::Appearance => {
                 self.read_fonts(cx);
@@ -478,8 +484,9 @@ impl OperatorWindow {
             .iter()
             .flat_map(|(name, list)| list.iter().enumerate().map(move |(n, s)| (name, n, *s)));
         let full = self.full_access(cx);
+        let has_lights = self.settings.read(cx).get().lights.on;
         for (heading, n, section) in sections {
-            if section == Section::Profiles && !full {
+            if section == Section::Profiles && !full || section == Section::Lights && !has_lights {
                 continue;
             }
             if n == 0 {
@@ -548,6 +555,7 @@ impl OperatorWindow {
             Section::Actions => self.sequences.read(cx).list().len(),
             Section::Variables => settings.variables.len(),
             Section::Commands => settings.commands.len(),
+            Section::Lights => settings.lights.scenes.len(),
             Section::Outputs => self.outputs.read(cx).list().len(),
             Section::SavedLooks => settings.looks.len(),
             Section::Tvs => settings.tvs.len(),
