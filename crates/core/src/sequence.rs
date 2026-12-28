@@ -76,6 +76,8 @@ pub enum Step {
     SetFader(String, i32),
     /// Start the metronome, or stop it.
     Metronome(bool),
+    /// Start the live captions, or stop them.
+    Captions(bool),
     /// Mute a strip, or unmute it.
     Mute(String, bool),
     /// Start a timer (by id) from the beginning.

@@ -229,6 +229,97 @@ fn copy(mut from: impl Read, to: &Path, progress: &Progress) -> Result<u64, Stri
     Ok(size)
 }
 
+/// Reads a download, and knows what it was at the end.
+struct Checked<'a, R> {
+    from: R,
+    sum: Sha256,
+    progress: &'a Progress,
+}
+
+impl<R: Read> Read for Checked<'_, R> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        if self.progress.is_stopped() {
+            return Err(std::io::Error::other("stopped"));
+        }
+        let read = self.from.read(to)?;
+        self.sum.update(&to[..read]);
+        self.progress.done.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+}
+
+/// Downloads the `.tar.bz2` at `address` and puts the files that `wanted`
+/// says yes to in `folder`, without the folders they are in there. An error
+/// means that `folder` can't be used: only at the end it is known whether
+/// the download has this `sum`.
+pub(crate) fn unpack(
+    address: &str,
+    sum: &str,
+    folder: &Path,
+    progress: &Progress,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    let mut answer = agent(None)
+        .get(address)
+        .header("User-Agent", "Lucerna-Presenter")
+        .call()
+        .map_err(|e| said(&e, address, false))?;
+    let mut checked = Checked {
+        from: answer.body_mut().as_reader(),
+        sum: Sha256::new(),
+        progress,
+    };
+    let broken = |e: std::io::Error| {
+        if progress.is_stopped() {
+            return t("Stopped.").to_string();
+        }
+        eprintln!("{address}: {e}");
+        t("The download broke off. Try again.").to_string()
+    };
+    let mut archive = tar::Archive::new(bzip2::read::MultiBzDecoder::new(&mut checked));
+    // Some libraries have a second name.
+    let mut names = Vec::new();
+    for file in archive.entries().map_err(broken)? {
+        let mut file = file.map_err(broken)?;
+        let path = file.path().map_err(broken)?.into_owned();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !wanted(name) {
+            continue;
+        }
+        let kind = file.header().entry_type();
+        if kind.is_symlink() || kind.is_hard_link() {
+            let whose = file.link_name().map_err(broken)?;
+            if let Some(whose) = whose.as_deref().and_then(Path::file_name) {
+                names.push((folder.join(name), folder.join(whose)));
+            }
+            continue;
+        }
+        if !kind.is_file() {
+            continue;
+        }
+        let written = |e: std::io::Error| match progress.is_stopped() {
+            true => t("Stopped.").to_string(),
+            false => tf("Could not write the file: {e}", &[&e]),
+        };
+        let mut to = std::fs::File::create(folder.join(name)).map_err(written)?;
+        std::io::copy(&mut file, &mut to).map_err(written)?;
+        to.sync_all().map_err(written)?;
+    }
+    drop(archive);
+    for (name, whose) in names {
+        if whose.is_file() && !name.exists() {
+            std::fs::copy(whose, name).map_err(broken)?;
+        }
+    }
+    std::io::copy(&mut checked, &mut std::io::sink()).map_err(broken)?;
+    if format!("{:x}", checked.sum.finalize()) != sum {
+        return Err(t("The download isn\u{2019}t what it should be. Try again later.").into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +359,46 @@ mod tests {
                 .unwrap_err()
                 .contains("doesn\u{2019}t have this")
         );
+    }
+
+    #[test]
+    fn an_archive_is_unpacked_and_checked() {
+        let mut archive = tar::Builder::new(bzip2::write::BzEncoder::new(
+            Vec::new(),
+            bzip2::Compression::fast(),
+        ));
+        for (name, text) in [("v1/lib/a.so", "library"), ("v1/readme", "words")] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            archive
+                .append_data(&mut header, name, text.as_bytes())
+                .unwrap();
+        }
+        let packed = archive.into_inner().unwrap().finish().unwrap();
+        let sum = format!("{:x}", Sha256::digest(&packed));
+        let mut answer = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            packed.len()
+        )
+        .into_bytes();
+        answer.extend(packed);
+        let answer: &'static [u8] = answer.leak();
+
+        let folder = tempfile::tempdir().unwrap();
+        let progress = Progress::default();
+        let wanted = |name: &str| name.ends_with(".so");
+        unpack(&serve(answer), &sum, folder.path(), &progress, wanted).unwrap();
+        assert_eq!(
+            std::fs::read(folder.path().join("a.so")).unwrap(),
+            b"library"
+        );
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        let other = "0".repeat(64);
+        assert!(unpack(&serve(answer), &other, folder.path(), &progress, wanted).is_err());
+        let half = &answer[..answer.len() - 9];
+        assert!(unpack(&serve(half), &sum, folder.path(), &progress, wanted).is_err());
     }
 
     #[test]

@@ -4,6 +4,8 @@
 
 use std::collections::VecDeque;
 
+use crate::{Color, Element, ElementKind, HAlign, Rect, Shape, ShapeKind, Slide};
+
 /// How many finished lines are kept: more than any screen shows.
 const KEPT: usize = 12;
 
@@ -78,6 +80,89 @@ impl Captions {
     }
 }
 
+/// How captions look.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaptionLook {
+    /// The size of the letters, as a share of the picture's height.
+    pub size: f32,
+    /// At the top of the picture instead of the bottom.
+    pub top: bool,
+}
+
+/// What a line of captions usually holds at most, on TV too.
+const LINE: f32 = 42.0;
+/// The widest letters get on average, as a share of their size.
+const LETTER: f32 = 0.56;
+/// The widest the lines get, as a share of the picture's width.
+const WIDEST: f32 = 0.88;
+const LINE_HEIGHT: f32 = 1.25;
+
+impl CaptionLook {
+    /// How wide a letter is, as a share of the picture's width.
+    fn letter(&self) -> f32 {
+        // Slides are 16 to 9.
+        self.size.max(0.01) * LETTER * 9.0 / 16.0
+    }
+
+    /// How many characters go in a line.
+    pub fn width(&self) -> usize {
+        (WIDEST / self.letter()).min(LINE) as usize
+    }
+
+    /// The lines on a dark box, so they can be read over anything. They
+    /// begin at the left, so words that are there don't move when more come.
+    pub fn slide(&self, lines: &[&str]) -> Slide {
+        let mut slide = Slide::text(1, "");
+        slide.elements.clear();
+        if lines.is_empty() {
+            return slide;
+        }
+        let high = self.size * LINE_HEIGHT * lines.len() as f32;
+        let wide = self.width() as f32 * self.letter();
+        let (beside, above) = (self.size * 0.4, self.size * 0.3);
+        let words = Rect {
+            x: (1.0 - wide) / 2.0,
+            y: if self.top {
+                0.05 + above
+            } else {
+                0.95 - above - high
+            },
+            width: wide,
+            height: high,
+        };
+        slide.elements.push(Element::new(
+            ElementKind::Shape(Shape {
+                corner_radius: 0.01,
+                ..Shape::filled(
+                    ShapeKind::RoundedRectangle,
+                    Color {
+                        r: 0,
+                        g: 0,
+                        b: 0,
+                        a: 215,
+                    },
+                )
+            }),
+            Rect {
+                x: words.x - beside,
+                y: words.y - above,
+                width: words.width + 2.0 * beside,
+                height: words.height + 2.0 * above,
+            },
+        ));
+        let mut text = Element::text(lines.join("\n"), words);
+        if let Some(text) = text.text_box_mut() {
+            text.style.size = self.size;
+            text.style.color = Color::WHITE;
+            text.style.align = HAlign::Left;
+            text.style.padding = 0.0;
+            text.style.line_spacing = LINE_HEIGHT;
+        }
+        slide.elements.push(text);
+        slide
+    }
+}
+
 /// Where the first line of `text` ends, if there is more than fits in it.
 fn full_line(text: &str, width: usize) -> Option<usize> {
     let (over, _) = text.char_indices().nth(width)?;
@@ -148,5 +233,21 @@ mod tests {
         let mut c = Captions::default();
         c.hear("ññññññññññ", 4, 0);
         assert_eq!(c.lines(5, 5000, 0), ["ññññ", "ññññ", "ññ"]);
+    }
+
+    #[test]
+    fn large_letters_make_shorter_lines_that_fit() {
+        let look = |size| CaptionLook { size, top: false };
+        assert_eq!(look(0.05).width(), 42);
+        assert!(look(0.09).width() < 35);
+        for size in [0.03, 0.05, 0.12] {
+            let slide = look(size).slide(&["One", "Two"]);
+            assert_eq!(slide.elements.len(), 2);
+            for e in &slide.elements {
+                assert!(e.bounds.x >= 0.0 && e.bounds.x + e.bounds.width <= 1.0);
+                assert!(e.bounds.y >= 0.0 && e.bounds.y + e.bounds.height <= 1.0);
+            }
+        }
+        assert!(look(0.05).slide(&[]).elements.is_empty());
     }
 }

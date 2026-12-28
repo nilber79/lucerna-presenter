@@ -6,6 +6,8 @@ Lucerna Presenter is a program that runs on your own computer. There is no Lucer
 
 Your runs of show, songs, slides, media, settings, profiles and the record of which songs were used are files on your computer. The names and PINs of profiles stay there too. If you move Lucerna's folder to a cloud drive, the rules of that cloud drive apply to it.
 
+Live captions are worked out on your computer. What the microphone hears isn't sent anywhere, and neither the sound nor the text is kept.
+
 If Lucerna closes unexpectedly, it writes a report about it to a file on your computer. The report isn't sent anywhere.
 
 ## What goes over the internet
@@ -22,6 +24,7 @@ Lucerna talks to other services only for the features below. Like any website, e
 | Weather | Open-Meteo | The place you picked |
 | Web pages, YouTube, Vimeo, Canva and Google Slides you put on a slide | The website itself | What a browser sends |
 | SongSelect Lyric Videos | CCLI | You sign in on their own page |
+| The speech recognition for live captions, once, when you click Download | GitHub (the sherpa-onnx project) | Nothing besides the question |
 | Planning Center | Planning Center | See below |
 
 Phones, stage screens, TVs and other equipment that you connect talk to Lucerna directly, over the network in your building.

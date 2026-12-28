@@ -190,6 +190,8 @@ pub enum OverlayKind {
     /// A question from the people in the room, or a poll. See
     /// [`crate::audience`].
     Audience,
+    /// What is being said. See [`crate::captions`].
+    Captions,
 }
 
 /// Which screens an overlay is on.

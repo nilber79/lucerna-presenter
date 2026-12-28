@@ -87,7 +87,7 @@ fn find(
             Some((shown, found.hide_after))
         }
         // They come from the audience; see `audience.rs`.
-        OverlayKind::Audience => None,
+        OverlayKind::Audience | OverlayKind::Captions => None,
     }
 }
 
@@ -212,7 +212,9 @@ pub fn show(
     let Some((shown, stays)) = find(settings, kind, id, cx) else {
         return Some(match kind {
             OverlayKind::Message => t("That message was deleted").into(),
-            OverlayKind::Design | OverlayKind::Audience => t("That overlay was deleted").into(),
+            OverlayKind::Design | OverlayKind::Audience | OverlayKind::Captions => {
+                t("That overlay was deleted").into()
+            }
         });
     };
     live.update(cx, |l, cx| l.apply(Command::ShowOverlay(shown), cx));

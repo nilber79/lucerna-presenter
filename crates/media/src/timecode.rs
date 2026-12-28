@@ -1,45 +1,14 @@
 //! Listens for LTC, a timecode that comes as sound, on an audio input.
 
 use std::{
-    sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use gstreamer as gst;
-use gstreamer::prelude::*;
-use gstreamer_app as gst_app;
 use lucerna_core::{Timecode, timecode::LtcReader};
 
-use crate::{AudioDevice, OpenError};
-
-/// How long to wait before an input is tried again.
-const AGAIN: Duration = Duration::from_secs(5);
-
-/// The computer's audio inputs. Asking takes a moment: call it off the UI
-/// thread.
-pub fn sound_inputs() -> Result<Vec<AudioDevice>, OpenError> {
-    let inputs = devices()?;
-    Ok(inputs.iter().map(crate::audio::describe).collect())
-}
-
-fn devices() -> Result<Vec<gst::Device>, OpenError> {
-    crate::gst::init()?;
-    let mut devices = crate::gst::devices("Audio/Source")
-        .ok_or_else(|| OpenError("could not list the audio inputs".into()))?;
-    // What the computer plays itself is listed too on some systems.
-    devices.retain(|d| {
-        let plays = |p: gst::Structure| {
-            p.get::<bool>("wasapi2.device.loopback").unwrap_or(false)
-                || p.get::<String>("device.class")
-                    .is_ok_and(|c| c == "monitor")
-        };
-        !d.device_class().contains("Monitor") && !d.properties().is_some_and(plays)
-    });
-    Ok(devices)
-}
+use crate::sound_in::{Input, Listener, any_sound};
 
 /// What came of listening.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,126 +21,33 @@ pub enum Heard {
 
 /// Listens to an audio input, on all its channels, until it is dropped.
 pub struct TimecodeListener {
-    over: Arc<AtomicBool>,
+    _listener: Listener,
 }
 
 impl TimecodeListener {
     /// Listens to the input with this id, and looks for it again while it
     /// isn't there.
     pub fn start(input: String, tell: impl Fn(Heard) + Send + Sync + 'static) -> Self {
-        let find = move || {
-            devices()?
-                .iter()
-                .find(|d| crate::audio::device_id(d) == input)
-                .ok_or_else(|| OpenError("This input isn\u{2019}t connected".into()))?
-                .create_element(None)
-                .map_err(|e| OpenError(e.to_string()))
-        };
-        Self::listen(find, tell)
-    }
-
-    fn listen(
-        source: impl Fn() -> Result<gst::Element, OpenError> + Send + 'static,
-        tell: impl Fn(Heard) + Send + Sync + 'static,
-    ) -> Self {
-        let over = Arc::new(AtomicBool::new(false));
-        let (ends, tell) = (over.clone(), Arc::new(tell));
-        std::thread::spawn(move || {
-            let ended = || ends.load(Ordering::Relaxed);
-            while !ended() {
-                let problem = source()
-                    .and_then(|source| run(source, tell.clone(), &ended))
-                    .err();
-                if ended() {
-                    return;
-                }
-                if let Some(OpenError(problem)) = problem {
-                    tell(Heard::Problem(Some(problem)));
-                }
-                let again = Instant::now() + AGAIN;
-                while !ended() && Instant::now() < again {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-            }
-        });
-        Self { over }
-    }
-}
-
-impl Drop for TimecodeListener {
-    fn drop(&mut self) {
-        self.over.store(true, Ordering::Relaxed);
-    }
-}
-
-/// Listens until `ended`, or until the input fails.
-fn run(
-    source: gst::Element,
-    tell: Arc<impl Fn(Heard) + Send + Sync + 'static>,
-    ended: &impl Fn() -> bool,
-) -> Result<(), OpenError> {
-    let wrong = |e: gst::glib::BoolError| OpenError(e.to_string());
-    // Small steps: a code is only as fresh as the sound it came with.
-    if source.has_property_with_type("latency-time", i64::static_type()) {
-        source.set_property("latency-time", 10_000i64);
-    }
-    let pipeline = gst::Pipeline::new();
-    let convert = gst::ElementFactory::make("audioconvert")
-        .build()
-        .map_err(wrong)?;
-    let caps = gst::Caps::builder("audio/x-raw")
-        .field("format", "F32LE")
-        .field("layout", "interleaved")
-        .build();
-    let sink = gst_app::AppSink::builder().caps(&caps).sync(false).build();
-    let readers: Mutex<Vec<LtcReader>> = Mutex::new(Vec::new());
-    let works = AtomicBool::new(false);
-    sink.set_callbacks(
-        gst_app::AppSinkCallbacks::builder()
-            .new_sample(move |sink| {
-                let now = Instant::now();
-                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                if !works.swap(true, Ordering::Relaxed) {
-                    tell(Heard::Problem(None));
-                }
-                let mut readers = readers.lock().unwrap_or_else(PoisonError::into_inner);
-                for (code, ago) in read(&sample, &mut readers) {
-                    let at = now.checked_sub(ago).unwrap_or(now);
-                    tell(Heard::Code(code, at));
-                }
-                Ok(gst::FlowSuccess::Ok)
-            })
-            .build(),
-    );
-    let sink = sink.upcast::<gst::Element>();
-    pipeline
-        .add_many([&source, &convert, &sink])
-        .map_err(wrong)?;
-    gst::Element::link_many([&source, &convert, &sink]).map_err(wrong)?;
-    let bus = pipeline
-        .bus()
-        .ok_or_else(|| OpenError("the input has no bus".into()))?;
-    let failed = |said: &gst::Message| match said.view() {
-        gst::MessageView::Error(e) => OpenError(e.error().to_string()),
-        _ => OpenError("The input stopped".into()),
-    };
-    let kinds = [gst::MessageType::Error, gst::MessageType::Eos];
-    let mut result = Ok(());
-    if pipeline.set_state(gst::State::Playing).is_err() {
-        let said = bus.timed_pop_filtered(gst::ClockTime::ZERO, &kinds);
-        result = Err(
-            said.map_or(OpenError("The input can\u{2019}t be opened".into()), |m| {
-                failed(&m)
-            }),
-        );
-    }
-    while result.is_ok() && !ended() {
-        if let Some(said) = bus.timed_pop_filtered(gst::ClockTime::from_mseconds(100), &kinds) {
-            result = Err(failed(&said));
+        Self {
+            _listener: Listener::start(input, any_sound, hears(tell)),
         }
     }
-    let _ = pipeline.set_state(gst::State::Null);
-    result
+}
+
+/// Tells the codes there are in the sound.
+fn hears(tell: impl Fn(Heard) + Send + Sync + 'static) -> impl Fn(Input) + Send + Sync + 'static {
+    let readers: Mutex<Vec<LtcReader>> = Mutex::new(Vec::new());
+    move |input| match input {
+        Input::Problem(problem) => tell(Heard::Problem(problem)),
+        Input::Sound(sample) => {
+            let now = Instant::now();
+            let mut readers = readers.lock().unwrap_or_else(PoisonError::into_inner);
+            for (code, ago) in read(sample, &mut readers) {
+                let at = now.checked_sub(ago).unwrap_or(now);
+                tell(Heard::Code(code, at));
+            }
+        }
+    }
 }
 
 /// The codes in a stretch of sound, with how long before its end each was.
@@ -210,6 +86,8 @@ fn read(sample: &gst::Sample, readers: &mut Vec<LtcReader>) -> Vec<(Timecode, Du
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gstreamer::prelude::*;
+    use gstreamer_app as gst_app;
     use lucerna_core::timecode::ltc_sound;
     use std::sync::mpsc;
 
@@ -242,9 +120,13 @@ mod tests {
             Ok(source.upcast())
         };
         let (tell, told) = mpsc::channel();
-        let listener = TimecodeListener::listen(source, move |heard| {
-            let _ = tell.send(heard);
-        });
+        let listener = Listener::listen(
+            source,
+            any_sound,
+            hears(move |heard| {
+                let _ = tell.send(heard);
+            }),
+        );
         let next = || told.recv_timeout(Duration::from_secs(10)).expect("heard");
         assert_eq!(next(), Heard::Problem(None));
         let codes: Vec<u32> = (0..40)

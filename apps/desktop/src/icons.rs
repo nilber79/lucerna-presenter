@@ -26,7 +26,7 @@ icons! {
     "ellipsis" "eraser" "external-link" "eye" "eye-off" "file-text" "folder" "folder-open" "git-branch" "globe"
     "grip-vertical" "group" "heading" "headphones" "highlighter" "history" "image" "import" "info"
     "italic" "keyboard" "layers" "layout-dashboard" "layout-grid" "list" "list-ordered"
-    "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "minus"
+    "list-video" "lock" "lock-open" "magnet" "maximize" "message-square" "mic" "captions" "minus"
     "monitor" "monitor-off" "music" "palette" "pause" "pencil" "play" "plus" "pointer"
     "presentation" "signature" "qr-code" "redo-2" "refresh-cw" "repeat" "rotate-ccw" "rotate-cw" "save" "search" "send" "send-to-back"
     "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"

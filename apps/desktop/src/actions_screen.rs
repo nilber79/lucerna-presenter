@@ -178,6 +178,11 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
                 offer(t("Turn a TV on or off"), "tv", Step::TvOn(0, true)),
                 offer(t("Set a TV\u{2019}s input"), "tv", Step::TvInput(0, 1)),
                 offer(t("Change the lights"), "lightbulb", Step::Lights(0)),
+                offer(
+                    t("Start or stop live captions"),
+                    "captions",
+                    Step::Captions(true),
+                ),
                 offer(t("Open a poll"), "messages-square", Step::Poll(0)),
             ],
         ),
@@ -220,12 +225,13 @@ fn catalog_for(
     settings: &lucerna_storage::settings::Settings,
 ) -> impl Iterator<Item = (&'static str, Vec<Offer>)> {
     let (metronome, lights) = (settings.metronome.on, settings.lights.on);
-    let audience = settings.audience.on;
+    let (audience, captions) = (settings.audience.on, settings.captions.on);
     catalog().into_iter().map(move |(group, mut offers)| {
         offers.retain(|o| match o.step {
             Step::Metronome(_) => metronome,
             Step::Lights(_) => lights,
             Step::Poll(_) => audience,
+            Step::Captions(_) => captions,
             _ => true,
         });
         (group, offers)
@@ -464,6 +470,8 @@ impl OperatorWindow {
                 tf("Turn {} all the way down", &[&strip_name(strip)])
             }
             Step::SetFader(strip, db) => tf("Set {} to {db} dB", &[&strip_name(strip), &db]),
+            Step::Captions(true) => t("Start live captions").into(),
+            Step::Captions(false) => t("Stop live captions").into(),
             Step::Metronome(true) => t("Start the metronome").into(),
             Step::Metronome(false) => t("Stop the metronome").into(),
             Step::Mute(strip, true) => tf("Mute {}", &[&strip_name(strip)]),
@@ -927,6 +935,7 @@ impl OperatorWindow {
         }
         let toggled = match step {
             Step::Black(on) => Some((*on, Step::Black(!on))),
+            Step::Captions(on) => Some((*on, Step::Captions(!on))),
             Step::Metronome(on) => Some((*on, Step::Metronome(!on))),
             Step::Mute(s, on) => Some((*on, Step::Mute(s.clone(), !on))),
             Step::TimerOnScreen(t, on) => Some((*on, Step::TimerOnScreen(*t, !on))),

@@ -18,6 +18,7 @@ pub(crate) use lucerna_storage::steps::{to_step, to_step_setting};
 
 use crate::{
     audience::Audience,
+    captions::LiveCaptions,
     document::Document,
     equipment::Equipment,
     lights::Lights,
@@ -48,6 +49,7 @@ pub struct Doers {
     pub timecode: Entity<TimecodeClock>,
     pub lights: Entity<Lights>,
     pub audience: Entity<Audience>,
+    pub captions: Entity<LiveCaptions>,
 }
 
 /// An action or a playlist in the run of show, as a place to be at.
@@ -71,6 +73,7 @@ pub struct Sequences {
     document: Entity<Document>,
     lights: Entity<Lights>,
     audience: Entity<Audience>,
+    captions: Entity<LiveCaptions>,
     equipment: Entity<Equipment>,
     list: Vec<Sequence>,
     runs: HashMap<u32, SequenceRun>,
@@ -118,6 +121,7 @@ impl Sequences {
             timecode,
             lights,
             audience,
+            captions,
         } = parts;
         cx.subscribe(&timecode, |this, _, passed, cx| {
             this.at_timecode(*passed, cx)
@@ -160,6 +164,7 @@ impl Sequences {
             document,
             lights,
             audience,
+            captions,
             equipment,
             list,
             runs: HashMap::new(),
@@ -696,6 +701,16 @@ impl Sequences {
             Step::Poll(id) => {
                 return self.audience.update(cx, |a, cx| a.go(id, cx));
             }
+            Step::Captions(on) => {
+                return self.captions.update(cx, |c, cx| {
+                    if on {
+                        c.start(true, cx)
+                    } else {
+                        c.stop(cx);
+                        None
+                    }
+                });
+            }
             Step::Metronome(on) => {
                 return self.metronome.update(cx, |m, cx| m.run(on, cx));
             }
@@ -1095,6 +1110,7 @@ mod tests {
                 Step::SetFader("music".into(), -20),
                 Step::Mute("main".into(), true),
                 Step::Metronome(true),
+                Step::Captions(true),
                 Step::PlayPlaylist(3),
                 Step::OutputOn(2, true),
                 Step::SetLayout(2, "custom:Band".into()),

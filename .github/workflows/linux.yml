@@ -44,6 +44,11 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test, with a virtual display for Chromium
         run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace
+      # What Lucerna downloads for live captions, tried on this system. A
+      # download can fail for a moment, so it holds nothing up: read the log.
+      - name: Live captions with their real download
+        continue-on-error: true
+        run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test -p lucerna-desktop the_real_files_work_here -- --ignored --nocapture
 
   # On the oldest Ubuntu that has what Lucerna needs, so the package works on
   # that one and on newer ones.

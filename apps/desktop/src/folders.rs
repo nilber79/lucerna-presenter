@@ -52,6 +52,12 @@ pub fn audience_file() -> PathBuf {
     app_data().join("audience.json")
 }
 
+/// The speech recognition for captions, once it was downloaded.
+pub fn speech() -> PathBuf {
+    // The number goes up when another version of the files is needed.
+    app_data().join("speech-1")
+}
+
 /// An update on its way.
 pub fn updates() -> PathBuf {
     app_data().join("updates")

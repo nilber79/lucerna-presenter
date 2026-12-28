@@ -48,11 +48,12 @@ impl OperatorWindow {
                         }
                     }
                     OverlayKind::Audience => change(&mut s.audience.place, &mut 0, &mut false),
+                    OverlayKind::Captions => change(&mut s.captions.place, &mut 0, &mut false),
                 },
                 cx,
             )
         });
-        if kind != OverlayKind::Audience {
+        if matches!(kind, OverlayKind::Message | OverlayKind::Design) {
             messages::refresh(&self.live, &self.settings, kind, id, cx);
         }
         cx.notify();
@@ -249,6 +250,7 @@ impl OperatorWindow {
         if all.is_empty() {
             return list
                 .child(detail(t("No messages yet.")).py_2())
+                .children(self.captions_row(cx))
                 .children(self.audience_rows(cx));
         }
         let hidden = all.iter().filter(|m| m.hidden).count();
@@ -262,6 +264,7 @@ impl OperatorWindow {
             list = list.child(self.arranged(Arranged::Messages, index, &m.name, row, cx));
         }
         list.children(hidden_note(hidden))
+            .children(self.captions_row(cx))
             .children(self.audience_rows(cx))
     }
 

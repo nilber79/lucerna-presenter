@@ -4007,6 +4007,7 @@ version = "0.2.12"
 dependencies = [
  "anyhow",
  "async-channel",
+ "bzip2",
  "core-graphics",
  "dirs",
  "flate2",
@@ -4031,6 +4032,7 @@ dependencies = [
  "spellbook",
  "sys-locale",
  "sysinfo 0.40.5",
+ "tar",
  "tempfile",
  "ttf-parser",
  "unicode-segmentation",

@@ -46,6 +46,12 @@ fn texts(at: usize) -> &'static Texts {
     ALL[at].get_or_init(|| serde_json::from_str(LANGUAGES[at].file).unwrap_or_default())
 }
 
+/// The first two letters of the computer's language, such as "en".
+pub fn of_computer() -> Option<String> {
+    let system = sys_locale::get_locale()?;
+    Some(system.split(['-', '_']).next()?.to_lowercase())
+}
+
 /// Shows the interface in the language with this code, or without one in
 /// the computer's, where Lucerna has it.
 pub fn choose(code: Option<&str>) {

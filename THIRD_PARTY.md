@@ -22,6 +22,8 @@ The hymns in Library, New, "Find a song online": words in the public domain from
 
 The American English dictionary for spell check: made from [SCOWL](https://github.com/en-wl/wordlist) for Hunspell, with its license in `apps/desktop/assets/dictionaries/LICENSE.txt`.
 
+The speech recognition for live captions, downloaded only when you ask for it in Setup, Add-ons: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), and NVIDIA's speech model [Nemotron 3.5 ASR streaming 0.6b](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) (OpenMDW License 1.1), as sherpa-onnx converted it.
+
 The weather on slides comes from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). It is asked only once you pick a place, and gets that place and nothing else.
 
 The Rust libraries Lucerna uses are listed in `Cargo.lock`; each carries its own license, and all of them can be combined with the GPL version 3. Every download has their texts in it: in the `licenses` folder on Windows, in `/usr/share/doc/lucerna-presenter` on Linux, and in the app's `Contents/Resources/licenses` on macOS.

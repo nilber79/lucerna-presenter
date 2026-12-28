@@ -528,6 +528,17 @@ impl OperatorWindow {
                     })
                 },
             ))
+            // Only while there are any: most never use them.
+            .children(has(OverlayKind::Captions).then(|| {
+                clear_button(
+                    "clear-captions",
+                    "captions",
+                    t("Stop the live captions"),
+                    true,
+                    cx,
+                    |this, cx| this.captions.update(cx, |c, cx| c.stop(cx)),
+                )
+            }))
             .child(clear_button(
                 "clear-overlays",
                 "layers",

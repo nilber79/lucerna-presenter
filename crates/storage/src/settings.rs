@@ -127,6 +127,8 @@ pub struct Settings {
     pub audience: AudienceSetting,
     /// Snow, confetti and so on, for slides and overlays.
     pub visual_effects: bool,
+    /// What is being said, as text on the screens.
+    pub captions: CaptionsSetting,
     /// The timecode slides and actions can follow.
     pub timecode: TimecodeSetting,
     /// Tags of templates and layouts, by what they are and their name
@@ -878,6 +880,43 @@ pub struct ChordsSetting {
     pub color: Option<String>,
 }
 
+/// Captions of what is being said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptionsSetting {
+    /// Whether they are used at all.
+    pub on: bool,
+    /// The audio input they listen to, by the media layer's id.
+    pub input: Option<String>,
+    /// That input's name as last seen.
+    pub input_name: Option<String>,
+    /// The language that is spoken, such as "en". `None` is Lucerna's own.
+    pub language: Option<String>,
+    /// Which screens show them.
+    pub place: PlaceSetting,
+    /// How many lines there are at most.
+    pub lines: u8,
+    /// The size of the letters, in percent of the picture's height.
+    pub size: f32,
+    /// At the top of the picture instead of the bottom.
+    pub top: bool,
+}
+
+impl Default for CaptionsSetting {
+    fn default() -> Self {
+        Self {
+            on: false,
+            input: None,
+            input_name: None,
+            language: None,
+            place: PlaceSetting::Audience,
+            lines: 2,
+            size: 5.0,
+            top: false,
+        }
+    }
+}
+
 /// Where a timecode comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1128,6 +1167,7 @@ impl Default for Settings {
             lights: LightsSetting::default(),
             audience: AudienceSetting::default(),
             visual_effects: false,
+            captions: CaptionsSetting::default(),
             timecode: TimecodeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),

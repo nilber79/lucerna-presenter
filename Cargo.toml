@@ -26,3 +26,10 @@ gpui = { path = "vendor/gpui" }
 gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+
+# Unpacking the speech model takes minutes without this.
+[profile.dev.package]
+libbz2-rs-sys = { opt-level = 3 }
+bzip2 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+tar = { opt-level = 3 }

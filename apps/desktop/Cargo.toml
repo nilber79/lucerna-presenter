@@ -33,6 +33,9 @@ qrcodegen = "1.8"
 # Letters and their widths for PDF files (MIT/Apache-2.0).
 ttf-parser = "0.25"
 flate2 = "1"
+# The speech recognition for captions comes as .tar.bz2 (MIT/Apache-2.0).
+bzip2 = "0.6"
+tar = { version = "0.4", default-features = false }
 # Standard folders (Documents, app data) on each system.
 dirs = "6"
 # Pinned exactly: GPUI is pre-1.0 and can break between releases (ADR-0002).

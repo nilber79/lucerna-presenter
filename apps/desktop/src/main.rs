@@ -15,6 +15,7 @@ mod background_bar;
 mod bar_plan;
 mod calendar;
 mod calendar_page;
+mod captions;
 mod chord_view;
 mod chords_part;
 mod clipboard;
@@ -239,6 +240,8 @@ fn main() -> std::process::ExitCode {
             let lights = cx.new(|cx| lights::Lights::new(settings.clone(), cx));
             let audience =
                 cx.new(|cx| audience::Audience::new(live.clone(), settings.clone(), cx));
+            let captions =
+                cx.new(|cx| captions::LiveCaptions::new(live.clone(), settings.clone(), cx));
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -254,6 +257,7 @@ fn main() -> std::process::ExitCode {
                         timecode: timecode.clone(),
                         lights: lights.clone(),
                         audience: audience.clone(),
+                        captions: captions.clone(),
                     },
                     cx,
                 )
@@ -360,6 +364,7 @@ fn main() -> std::process::ExitCode {
                             timecode,
                             lights,
                             audience,
+                            captions,
                             usage,
                             updates,
                         },

@@ -95,6 +95,7 @@ pub struct OperatorWindow {
     pub(crate) timecode: Entity<crate::timecode::TimecodeClock>,
     pub(crate) lights: Entity<crate::lights::Lights>,
     pub(crate) audience: Entity<crate::audience::Audience>,
+    pub(crate) captions: Entity<crate::captions::LiveCaptions>,
     /// What was shown when.
     pub(crate) usage: Entity<crate::usage::Usage>,
     pub(crate) updates: Entity<crate::updates::Updates>,
@@ -189,7 +190,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 31],
+    _observers: [Subscription; 32],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -226,6 +227,7 @@ pub struct Parts {
     pub timecode: Entity<crate::timecode::TimecodeClock>,
     pub lights: Entity<crate::lights::Lights>,
     pub audience: Entity<crate::audience::Audience>,
+    pub captions: Entity<crate::captions::LiveCaptions>,
     /// Commands, TVs and projectors.
     pub equipment: Entity<crate::equipment::Equipment>,
     /// The usage log.
@@ -258,6 +260,7 @@ impl OperatorWindow {
             timecode,
             lights,
             audience,
+            captions,
             usage,
             updates,
         } = parts;
@@ -371,6 +374,7 @@ impl OperatorWindow {
             cx.observe(&timecode, |_, _, cx| cx.notify()),
             cx.observe(&lights, |_, _, cx| cx.notify()),
             cx.observe(&audience, |_, _, cx| cx.notify()),
+            cx.observe(&captions, |_, _, cx| cx.notify()),
             cx.observe(&equipment, |this, _, cx| {
                 this.take_companion_values(cx);
                 cx.notify()
@@ -439,6 +443,7 @@ impl OperatorWindow {
             timecode,
             lights,
             audience,
+            captions,
             usage,
             updates,
             bench,

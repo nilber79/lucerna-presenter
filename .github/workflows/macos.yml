@@ -58,6 +58,11 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      # What Lucerna downloads for live captions, tried on this system. A
+      # download can fail for a moment, so it holds nothing up: read the log.
+      - name: Live captions with their real download
+        continue-on-error: true
+        run: cargo test -p lucerna-desktop the_real_files_work_here -- --ignored --nocapture
       - name: Build
         run: cargo build --release -p lucerna-desktop -p lucerna-web-helper
       - name: Package

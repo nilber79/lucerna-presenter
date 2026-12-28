@@ -10,8 +10,8 @@ use lucerna_core::{
     timecode::{Passed, Passing},
 };
 use lucerna_media::{
-    AudioDevice,
-    timecode::{Heard, TimecodeListener, sound_inputs},
+    AudioDevice, sound_inputs,
+    timecode::{Heard, TimecodeListener},
 };
 use lucerna_storage::settings::TimecodeSetting;
 
