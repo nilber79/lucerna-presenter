@@ -15,7 +15,7 @@ use crate::{
     media::Media,
     outputs::{OutputId, Outputs},
     slide::Backdrop,
-    theme,
+    theme::output as theme,
     timers::Timers,
 };
 

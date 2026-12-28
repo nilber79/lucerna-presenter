@@ -112,6 +112,8 @@ pub struct Settings {
     pub overlays: Vec<OverlaySetting>,
     /// The designer shows no rulers and guides.
     pub hide_rulers: bool,
+    /// Light or dark.
+    pub theme: ThemeSetting,
     /// Places and sizes in the designer are in percent, not pixels.
     pub places_in_percent: bool,
     /// Prepare's left bar is folded away.
@@ -515,6 +517,19 @@ pub struct TvGroupSetting {
     pub tvs: Vec<u32>,
 }
 
+/// The colors of the operator's window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeSetting {
+    /// Light words on dark.
+    #[default]
+    Dark,
+    /// Dark words on light.
+    Light,
+    /// What the system's settings say.
+    System,
+}
+
 /// Which screens a message or overlay is on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -734,6 +749,7 @@ impl Default for Settings {
             events: Vec::new(),
             renamed_layouts: Vec::new(),
             hide_rulers: false,
+            theme: ThemeSetting::Dark,
             places_in_percent: false,
             prepare_left_hidden: false,
             no_spell_check: false,

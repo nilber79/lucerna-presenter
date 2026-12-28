@@ -125,7 +125,8 @@ pub struct OperatorWindow {
     pub(crate) media: Entity<Media>,
     pub(crate) document: Entity<Document>,
     pub(crate) settings: Entity<AppSettings>,
-    pub(crate) logo: Arc<Image>,
+    /// The symbol, for the dark theme and for the light one.
+    pub(crate) logo: [Arc<Image>; 2],
     /// Focus for the window's root, so the file shortcuts (Ctrl+S and so
     /// on) reach this view. Main focuses it when the window opens.
     pub focus: FocusHandle,
@@ -171,7 +172,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 24],
+    _observers: [Subscription; 25],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -269,6 +270,8 @@ impl OperatorWindow {
             cx.new(|cx| TextEditor::single_line("", "", cx).return_focus_to(focus.clone()));
         let bench = cx.new(|cx| Document::for_bench(settings.clone(), cx));
         let observers = [
+            // "Same as the computer" follows it.
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
             cx.observe(&live, |_, _, cx| cx.notify()),
             cx.observe(&outputs, |this, _, cx| {
                 this.guard_mouse(cx);
@@ -414,10 +417,11 @@ impl OperatorWindow {
             words_pending: false,
             _ticker: ticker,
             _clock: clock,
-            logo: Arc::new(Image::from_bytes(
-                ImageFormat::Svg,
+            logo: [
                 include_bytes!("../assets/lucerna-symbol.svg").to_vec(),
-            )),
+                include_bytes!("../assets/lucerna-symbol-light.svg").to_vec(),
+            ]
+            .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Svg, bytes))),
             focus,
             _observers: observers,
         }
@@ -662,6 +666,7 @@ impl Render for OperatorWindow {
             self.document.read(cx).display_name()
         ));
         self.viewport = window.viewport_size();
+        self.follow_theme(window, cx);
         self.follow_live(cx);
         self.previews_moving.set(false);
         self.ui.fields.borrow_mut().clear();
@@ -687,7 +692,7 @@ impl Render for OperatorWindow {
                 Screen::Present => self.present(cx).into_any_element(),
                 Screen::Prepare => self.prepare(cx).into_any_element(),
                 Screen::Library | Screen::Setup | Screen::Outputs => {
-                    self.library_screen(cx).into_any_element()
+                    self.library_screen(window, cx).into_any_element()
                 }
                 Screen::Sound => self.sound_screen(cx).into_any_element(),
             }

@@ -7,6 +7,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions_screen;
+mod appearance;
 mod arrange;
 mod background_bar;
 mod calendar;

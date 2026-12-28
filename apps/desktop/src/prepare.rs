@@ -794,7 +794,7 @@ impl OperatorWindow {
         let header =
             header
                 .px_3()
-                .gap_2()
+                .gap_1()
                 .child(
                     icon_button(
                         "fold-left",
@@ -816,7 +816,7 @@ impl OperatorWindow {
                 .child(
                     title(
                         div()
-                            .min_w(px(96.0))
+                            .min_w(px(56.0))
                             .max_w(px(320.0))
                             .flex()
                             // Room to type in, whatever the name is now.

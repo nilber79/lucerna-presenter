@@ -4,7 +4,7 @@ members = ["crates/core", "crates/storage", "crates/media", "crates/remote", "cr
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.10"
+version = "0.2.11"
 edition = "2024"
 rust-version = "1.100"
 publish = false

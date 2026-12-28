@@ -8,7 +8,7 @@ use lucerna_core::{
     TextPick,
 };
 
-use crate::{slide, slide::Backdrop, theme, timers::TimerView};
+use crate::{slide, slide::Backdrop, theme::output as theme, timers::TimerView};
 
 /// What a layout needs beyond the snapshot: the background picture for
 /// slide boxes, already worked out by the media layer.

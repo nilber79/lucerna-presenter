@@ -44,6 +44,8 @@ pub(crate) enum Section {
     Commands,
     Usage,
     Shortcuts,
+    /// Light or dark.
+    Appearance,
     Files,
     /// The displays and what Lucerna sends to each.
     Outputs,
@@ -94,7 +96,10 @@ const SETUP: Groups = &[
             Section::Commands,
         ],
     ),
-    ("Lucerna", &[Section::Shortcuts, Section::Files]),
+    (
+        "Lucerna",
+        &[Section::Appearance, Section::Shortcuts, Section::Files],
+    ),
 ];
 
 const OUTPUTS: Groups = &[
@@ -138,6 +143,7 @@ impl Section {
             Section::Commands => "Commands",
             Section::Usage => "Song usage",
             Section::Shortcuts => "Shortcuts",
+            Section::Appearance => "Appearance",
             Section::Files => "Files",
             Section::Outputs => "Outputs",
             Section::SavedLooks => "Looks",
@@ -166,6 +172,7 @@ impl Section {
             Section::Commands => "send",
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
+            Section::Appearance => "sun",
             Section::Files => "folder",
             Section::Outputs => "monitor",
             Section::SavedLooks => "layers",
@@ -379,7 +386,7 @@ impl OperatorWindow {
         }
     }
 
-    pub(crate) fn library_screen(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn library_screen(&mut self, window: &gpui::Window, cx: &mut Context<Self>) -> Div {
         match self.screen {
             Screen::Setup => self.ui.sections.1 = Some(self.ui.section),
             Screen::Outputs => self.ui.sections.2 = Some(self.ui.section),
@@ -404,6 +411,7 @@ impl OperatorWindow {
             Section::Variables => self.variables_section(cx).into_any_element(),
             Section::Commands => self.commands_section(cx).into_any_element(),
             Section::Files => self.files_section(cx).into_any_element(),
+            Section::Appearance => self.appearance_section(window, cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
             Section::Outputs => self.outputs_section(cx).into_any_element(),
@@ -487,6 +495,7 @@ impl OperatorWindow {
             | Section::Replace
             | Section::Usage
             | Section::Shortcuts
+            | Section::Appearance
             | Section::Files
             | Section::Browsers => {
                 return None;

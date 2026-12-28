@@ -521,7 +521,7 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(img(self.logo.clone()).size(px(28.0))),
+                    .child(img(self.logo[usize::from(theme::is_light())].clone()).size(px(28.0))),
             )
             .child(name_button)
             .child(tabs)
