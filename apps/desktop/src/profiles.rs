@@ -118,7 +118,8 @@ impl OperatorWindow {
             | Popover::Import
             | Popover::FindSong(_)
             | Popover::FindMedia
-            | Popover::Export => (
+            | Popover::Export
+            | Popover::Planning => (
                 Right::Slides,
                 t("This profile can\u{2019}t change the run of show."),
             ),

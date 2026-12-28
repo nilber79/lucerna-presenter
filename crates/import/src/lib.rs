@@ -23,6 +23,7 @@ mod databases;
 pub mod decks;
 mod freeshow;
 pub mod online;
+pub mod planning;
 mod powerpoint;
 mod propresenter;
 mod rtf;

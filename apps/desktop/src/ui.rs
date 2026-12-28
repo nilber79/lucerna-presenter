@@ -53,6 +53,8 @@ pub(crate) enum Popover {
     FindMedia,
     /// Exporting a run of show, or opening an exported one.
     Export,
+    /// A plan from Planning Center, as a new run of show or to update one.
+    Planning,
     /// Finding anything.
     Search,
     /// The outputs, when the top bar has no room for them.
@@ -310,6 +312,8 @@ pub(crate) struct UiState {
     pub(crate) files_work: Option<crate::files_page::Work>,
     /// What the box for exporting a run of show has.
     pub(crate) export: crate::export::ExportBox,
+    /// What the box for Planning Center has.
+    pub(crate) planning: crate::planning_box::PlanningBox,
     /// How far back the usage page looks, and whether at more than songs.
     pub(crate) usage_back: crate::usage::Back,
     pub(crate) usage_all: bool,
@@ -834,6 +838,7 @@ impl OperatorWindow {
             Popover::FindSong(_) => self.find_song_popover(cx),
             Popover::FindMedia => self.find_media_popover(cx),
             Popover::Export => self.export_popover(cx),
+            Popover::Planning => self.planning_popover(cx),
             Popover::Search => self.search_popover(cx),
             Popover::Cells => self.cells_popover(cx),
             Popover::Weather => self.weather_popover(cx),

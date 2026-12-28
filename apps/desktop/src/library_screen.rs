@@ -600,7 +600,16 @@ impl OperatorWindow {
         .child(
             push_button("shows-new", Some("plus"), t("New run of show"), true)
                 .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
-        );
+        )
+        .children(self.has_planning(cx).then(|| {
+            push_button(
+                "shows-planning",
+                Some("download"),
+                t("From Planning Center\u{2026}"),
+                false,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.open_planning(cx)))
+        }));
         let mut found: Vec<ShowEntry> = all
             .into_iter()
             .filter(|s| s.matches(&query))

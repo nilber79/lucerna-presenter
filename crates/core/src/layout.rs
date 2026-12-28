@@ -577,6 +577,7 @@ mod tests {
             items: vec![item],
             date: None,
             tags: Vec::new(),
+            plan: None,
         };
         let mut engine = Engine::new();
         engine.apply(Command::Load(presentation)).unwrap();

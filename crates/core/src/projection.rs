@@ -412,6 +412,7 @@ mod fill_tests {
                 items: vec![Item::new(1, "Welcome", vec![slide])],
                 date: None,
                 tags: Vec::new(),
+                plan: None,
             }))
             .unwrap();
         engine.apply(Command::GoLive(None)).unwrap();

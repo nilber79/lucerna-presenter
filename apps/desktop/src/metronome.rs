@@ -494,8 +494,9 @@ impl OperatorWindow {
     }
 
     /// The page in Setup with what can be turned on besides.
-    pub(crate) fn add_ons_section(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    pub(crate) fn add_ons_section(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let on = self.settings.read(cx).get().metronome.on;
+        let planning = self.planning_card(cx);
         listing("add-ons")
             .child(page(
                 t("Add-ons"),
@@ -532,6 +533,7 @@ impl OperatorWindow {
                         ),
                     ),
             )
+            .children(planning)
     }
 }
 

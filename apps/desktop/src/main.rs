@@ -64,6 +64,8 @@ mod paper;
 mod pdf;
 mod picture_watch;
 mod pictures;
+mod planning;
+mod planning_box;
 #[cfg(windows)]
 mod platform_windows;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]

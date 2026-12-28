@@ -71,6 +71,10 @@ Before a build on GitHub, run `scripts/before-build.sh`. It updates Rust, says w
 
 Open an issue. Please report a security problem privately, with "Report a vulnerability" on the repository's Security tab.
 
+## Privacy
+
+No account, no tracking. [PRIVACY.md](PRIVACY.md) says what stays on your computer and which features use the internet.
+
 ## License
 
 Copyright © 2026 The Lucerna Presenter contributors.

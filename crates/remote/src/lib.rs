@@ -490,6 +490,7 @@ mod tests {
                 items: vec![Item::new(1, "Song", vec![slide(1, "One"), slide(2, "Two")])],
                 date: None,
                 tags: Vec::new(),
+                plan: None,
             }))
             .unwrap();
         engine.apply(Command::GoLive(None)).unwrap();

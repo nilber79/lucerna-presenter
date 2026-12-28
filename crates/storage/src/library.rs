@@ -183,7 +183,10 @@ pub fn save(folder: &Path, item: &Item) -> Result<PathBuf, StorageError> {
         n += 1;
     }
     let path = folder.join(&name);
-    write_file(&path, folder, item)?;
+    // What it is in a plan belongs to the run of show.
+    let mut item = item.clone();
+    item.planned = None;
+    write_file(&path, folder, &item)?;
     if let Some(old) = old
         && !file_is(&old.path, &name)
     {

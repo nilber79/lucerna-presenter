@@ -3,8 +3,8 @@
 
 use lucerna_core::{
     AtEnd, Credits, Cue, Fill, Guide, Item, ItemId, ItemKind, Mark, MediaRef, NamedArrangement,
-    PartExtra, PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId,
-    Song, SongDetails, SongPart, Step, Template, Timing,
+    PartExtra, PictureFilter, PictureFit, PlanLink, Planned, Presentation, PresentationId, Reach,
+    Slide, SlideId, Song, SongDetails, SongPart, Step, Template, Timing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,25 @@ pub struct PresentationData {
     /// Words for finding it again (version 3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// The plan it was made from: its service type and its own id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<[String; 2]>,
+}
+
+/// The entry of a plan a row was made from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedData {
+    /// Its id in the plan.
+    pub id: String,
+    /// The song's id there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub song: String,
+    /// Its name in the plan.
+    #[serde(default)]
+    pub name: String,
+    /// The names of the song's parts in the order they are sung.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 /// What a row without slides is, as stored (version 3).
@@ -213,6 +232,9 @@ pub struct ItemData {
     /// When its slides come on along with a recording.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<TimingData>,
+    /// What it is in the plan the run of show was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<PlannedData>,
 }
 
 /// The recorded times of slides as stored.
@@ -468,6 +490,7 @@ impl PresentationFile {
                     .collect(),
                 date: presentation.date.clone(),
                 tags: presentation.tags.clone(),
+                plan: (presentation.plan.as_ref()).map(|p| [p.service.clone(), p.id.clone()]),
             },
         }
     }
@@ -486,6 +509,7 @@ impl PresentationFile {
                 .collect(),
             date: data.date,
             tags: data.tags,
+            plan: data.plan.map(|[service, id]| PlanLink { service, id }),
         }
     }
 }
@@ -569,6 +593,12 @@ impl ItemData {
                 marks: t.marks.iter().map(|m| [m.at_ms, m.slide as u32]).collect(),
                 auto: t.auto,
                 slides: t.slides,
+            }),
+            planned: item.planned.as_ref().map(|p| PlannedData {
+                id: p.id.clone(),
+                song: p.song.clone(),
+                name: p.name.clone(),
+                order: p.order.clone(),
             }),
             reach: match item.reach {
                 Reach::Run => None,
@@ -659,6 +689,12 @@ impl ItemData {
                     .collect(),
                 auto: t.auto,
                 slides: t.slides,
+            }),
+            planned: self.planned.map(|p| Planned {
+                id: p.id,
+                song: p.song,
+                name: p.name,
+                order: p.order,
             }),
             reach: match self.reach.as_deref() {
                 Some("run_on") => Reach::RunOn,

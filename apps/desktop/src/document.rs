@@ -11,7 +11,7 @@ use std::{
 
 use gpui::{AppContext, Context, Entity, Task};
 use lucerna_core::{
-    Command, Cursor, Element, ElementKind, Item, ItemId, MediaRef, Picture, PictureFit,
+    Command, Cursor, Element, ElementKind, Item, ItemId, MediaRef, Picture, PictureFit, PlanLink,
     Presentation, Rect, Slide, Song, Template, Timing,
 };
 use lucerna_storage::{
@@ -505,6 +505,56 @@ impl Document {
             self.flush(cx);
         }
         cx.notify();
+    }
+
+    /// Replaces the presentation with a new one that has these rows, made
+    /// from a plan in another program. Says whether it did.
+    pub fn start_with(
+        &mut self,
+        name: &str,
+        date: Option<String>,
+        plan: PlanLink,
+        items: Vec<Item>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.may_change(cx) {
+            return false;
+        }
+        let mut presentation = Presentation::new(new_id(), name, items);
+        presentation.date = date;
+        presentation.plan = Some(plan);
+        let done = self.switch_to(presentation, None, cx).is_ok();
+        if done {
+            self.library = library::list(&folders::library());
+            self.dirty = true;
+            self.flush(cx);
+        }
+        cx.notify();
+        done
+    }
+
+    /// Replaces the rows with `items`, some of which are the ones there
+    /// are. What is on the screens has to stay in it.
+    pub fn set_items(&mut self, items: Vec<Item>, cx: &mut Context<Self>) -> bool {
+        let live = self.live.read(cx).snapshot().cursor;
+        let live = live.and_then(|c| Some(self.presentation.items.get(c.item)?.id));
+        if live.is_some_and(|id| !items.iter().any(|i| i.id == id)) {
+            self.message = said(
+                t(
+                    "What is on the screens isn\u{2019}t in the plan any more. Clear the slide \
+                   first, then update.",
+                )
+                .into(),
+            );
+            cx.notify();
+            return false;
+        }
+        self.library = library::list(&folders::library());
+        self.edit_items(cx, |p| {
+            p.items = items;
+            None
+        });
+        true
     }
 
     /// Opens a saved presentation.

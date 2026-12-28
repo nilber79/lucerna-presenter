@@ -835,6 +835,22 @@ impl OperatorWindow {
                             }))
                     })),
             )
+            .children((changes && self.has_planning(cx)).then(|| {
+                crate::ui::menu_row(
+                    "switch-planning",
+                    "download",
+                    t("New from Planning Center\u{2026}"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_planning(cx)))
+            }))
+            .children((changes && self.has_plan(cx)).then(|| {
+                crate::ui::menu_row(
+                    "switch-planning-update",
+                    "refresh-cw",
+                    t("Update from Planning Center\u{2026}"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_plan_update(cx)))
+            }))
             .children(open.filter(|_| changes).map(|path| {
                 crate::ui::menu_row(
                     "switch-export",

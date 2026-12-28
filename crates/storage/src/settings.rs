@@ -100,6 +100,8 @@ pub struct Settings {
     pub sound_pads: Vec<SoundPad>,
     /// The metronome.
     pub metronome: MetronomeSetting,
+    /// Whether plans can come from Planning Center.
+    pub planning_center: bool,
     /// Tags of templates and layouts, by what they are and their name
     /// ("template:Welcome") or id ("layout:slides").
     pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
@@ -936,6 +938,7 @@ impl Default for Settings {
             songs: Vec::new(),
             sound_pads: Vec::new(),
             metronome: MetronomeSetting::default(),
+            planning_center: false,
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),

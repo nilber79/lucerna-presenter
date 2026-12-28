@@ -13,7 +13,10 @@ use crate::layout::{BoxContent, Condition};
 use crate::sequence::Step;
 use crate::song::Song;
 use crate::template::{Slot, main_text};
-use crate::timing::Timing;
+use crate::{
+    plan::{PlanLink, Planned},
+    timing::Timing,
+};
 
 macro_rules! id_type {
     ($(#[$doc:meta])* $name:ident) => {
@@ -559,6 +562,8 @@ pub struct Item {
     /// When its slides come on along with a recording, if that was
     /// recorded.
     pub timing: Option<Timing>,
+    /// What it is in the plan the run of show was made from, if it was.
+    pub planned: Option<Planned>,
 }
 
 impl Item {
@@ -575,6 +580,7 @@ impl Item {
             fade_ms: None,
             reach: Reach::default(),
             timing: None,
+            planned: None,
         }
     }
 
@@ -599,6 +605,7 @@ impl Item {
             fade_ms: None,
             reach: Reach::default(),
             timing: None,
+            planned: None,
         }
     }
 
@@ -743,6 +750,8 @@ pub struct Presentation {
     pub date: Option<String>,
     /// The operator's words for finding it again.
     pub tags: Vec<String>,
+    /// The plan it was made from, such as one in Planning Center.
+    pub plan: Option<PlanLink>,
 }
 
 impl Presentation {
@@ -754,6 +763,7 @@ impl Presentation {
             items,
             date: None,
             tags: Vec::new(),
+            plan: None,
         }
     }
 
