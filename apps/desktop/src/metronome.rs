@@ -707,6 +707,7 @@ impl OperatorWindow {
                     }),
                 ),
             ))
+            .child(self.effects_card(cx))
             .child(self.key_card(cx))
             .child(self.ndi_card(cx))
             .child(self.omt_card(cx))

@@ -110,7 +110,7 @@ pub(crate) enum SoundMenu {
 
 impl OperatorWindow {
     /// The Sound screen.
-    pub(crate) fn sound_screen(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(crate) fn sound_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
         let media = self.media.read(cx);
         let has_mixer = media.mixer().is_some();
@@ -166,9 +166,11 @@ impl OperatorWindow {
             warnings = warnings.child(note(t("Looking for audio devices…")));
         }
 
-        div()
+        let page = div()
             .id("sound-page")
             .flex_1()
+            .min_w_0()
+            .h_full()
             .scrolls("sound-page")
             .p_6()
             .flex()
@@ -207,7 +209,13 @@ impl OperatorWindow {
                     .gap_4()
                     .child(self.trim_card(cx))
                     .child(self.timing_card(&settings)),
-            )
+            );
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(page)
+            .children(self.effects_panel(&settings, cx))
     }
 
     /// One strip: name, what it is, meter and fader, level, mute, and its
@@ -240,7 +248,13 @@ impl OperatorWindow {
             .gap_2()
             .rounded_md()
             .border_1()
-            .border_color(theme::line())
+            .border_color(
+                if settings.effects && self.effects.channel == Some(channel) {
+                    theme::warm_gold()
+                } else {
+                    theme::line()
+                },
+            )
             .bg(theme::deep_navy())
             .child(
                 div()
@@ -274,6 +288,9 @@ impl OperatorWindow {
         strip = strip
             .child(self.fader_zone(channel, volume, muted, cx))
             .child(self.mute_button(channel, settings, muted));
+        if settings.effects {
+            strip = strip.child(self.effects_button(channel, settings, cx));
+        }
 
         match channel {
             Channel::Source(kind) => {
@@ -1032,6 +1049,32 @@ impl OperatorWindow {
                     .child(level_label(volume)),
             )
             .child(self.grab_area(channel, volume))
+    }
+
+    /// Opens a strip's effects at the right. It is lit while one is on.
+    fn effects_button(
+        &self,
+        channel: Channel,
+        settings: &Settings,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let me = cx.entity().downgrade();
+        desk_button(
+            ElementId::Name(format!("effects-{}", channel.number()).into()),
+            t("Effects"),
+            crate::effects_panel::effects_of(channel, settings).is_on(),
+            &tf(
+                "Equalizer, compressor and limiter of {}",
+                &[&channel.name(settings)],
+            ),
+            move |cx| {
+                let _ = me.update(cx, |this, cx| {
+                    let open = this.effects.channel == Some(channel);
+                    this.effects.channel = (!open).then_some(channel);
+                    cx.notify();
+                });
+            },
+        )
     }
 
     fn mute_button(&self, channel: Channel, settings: &Settings, muted: bool) -> Stateful<Div> {

@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lucerna_core::effects::Effects;
 use serde::{Deserialize, Serialize};
 
 use crate::{StorageError, write};
@@ -34,6 +35,8 @@ pub struct Settings {
     pub strips: StripSettings,
     /// The operator's name for the first mix; empty is "Main".
     pub main_mix_name: String,
+    /// The first mix's equalizer, compressor and limiter.
+    pub main_effects: Effects,
     /// The mixes after Main; Main is the device, volume and mute above.
     pub mixes: Vec<MixSettings>,
     /// How much later sound plays than the mixer's own timing, in ms
@@ -110,6 +113,8 @@ pub struct Settings {
     pub decklink: bool,
     /// Whether plans can come from Planning Center.
     pub planning_center: bool,
+    /// Whether strips and mixes have effects.
+    pub effects: bool,
     /// Tags of templates and layouts, by what they are and their name
     /// ("template:Welcome") or id ("layout:slides").
     pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
@@ -871,6 +876,8 @@ pub struct StripSetting {
     pub muted: bool,
     /// Sent to each mix, Main first.
     pub sends: Vec<bool>,
+    /// Its equalizer, compressor and limiter.
+    pub effects: Effects,
 }
 
 impl Default for StripSetting {
@@ -879,6 +886,7 @@ impl Default for StripSetting {
             volume: 1.0,
             muted: false,
             sends: vec![true],
+            effects: Effects::default(),
         }
     }
 }
@@ -918,6 +926,8 @@ pub struct MixSettings {
     pub muted: bool,
     /// Which pair of the device's channels it plays on (0 is 1–2).
     pub channel_pair: u32,
+    /// Its equalizer, compressor and limiter.
+    pub effects: Effects,
 }
 
 impl Default for MixSettings {
@@ -930,6 +940,7 @@ impl Default for MixSettings {
             volume: 1.0,
             muted: false,
             channel_pair: 0,
+            effects: Effects::default(),
         }
     }
 }
@@ -961,6 +972,7 @@ impl Default for Settings {
             channel_pair: 0,
             strips: StripSettings::default(),
             main_mix_name: String::new(),
+            main_effects: Effects::default(),
             mixes: Vec::new(),
             sound_delay_ms: 0,
             media_folders: Vec::new(),
@@ -1005,6 +1017,7 @@ impl Default for Settings {
             omt: false,
             decklink: false,
             planning_center: false,
+            effects: false,
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),

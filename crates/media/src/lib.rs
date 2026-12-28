@@ -9,6 +9,8 @@ use std::{fmt, sync::Arc, time::Duration};
 
 use lucerna_core::MediaRef;
 
+#[cfg(feature = "gstreamer")]
+pub mod effects;
 mod filter;
 mod frame;
 pub use filter::{Pixels, filtered};

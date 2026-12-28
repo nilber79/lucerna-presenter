@@ -1081,6 +1081,53 @@ mod tests {
         });
     }
 
+    /// Effects work before the fader, on the strip or mix they are set for,
+    /// and stop when they are off.
+    #[test]
+    fn effects_change_a_strip_and_a_mix() {
+        use lucerna_core::effects::Effects;
+        init().expect("GStreamer starts");
+        let device = DeviceSink::for_test(fake_sink("effects-device")).expect("device");
+        let mixer = Mixer::start_with(device, &AudioOutput::default()).expect("mixer starts");
+        let media = MediaRef::looping(CLIP);
+        let _player = GstPlayer::open(&media, &AudioRoute::Mixer(mixer.clone())).expect("opens");
+        let (strip, main) = (Meter::Strip(SourceKind::Video), Meter::Mix(0));
+        wait("sound on Main", || {
+            mixer.peak(main).is_some_and(|db| db > -40.0)
+        });
+        let settle = || std::thread::sleep(Duration::from_millis(400));
+        let before = loudest(&mixer, main);
+        let mut effects = Effects::default();
+        effects.limiter.on = true;
+        effects.limiter.ceiling = before as f32 - 6.0;
+        mixer.set_effects(main, effects);
+        settle();
+        let (on_strip, on_main) = (loudest(&mixer, strip), loudest(&mixer, main));
+        assert!(
+            (on_strip - before).abs() < 1.0,
+            "the strip stays: {on_strip}"
+        );
+        assert!(
+            (on_main - before + 6.0).abs() < 0.5,
+            "{before} -> {on_main}"
+        );
+        assert!(mixer.turned_down(main) > 0.0);
+        assert_eq!(mixer.turned_down(strip), 0.0);
+        effects.limiter.ceiling = before as f32 - 12.0;
+        mixer.set_effects(strip, effects);
+        mixer.set_effects(main, Effects::default());
+        settle();
+        let on_main = loudest(&mixer, main);
+        assert!(
+            (on_main - before + 12.0).abs() < 0.5,
+            "{before} -> {on_main}"
+        );
+        mixer.set_effects(strip, Effects::default());
+        settle();
+        assert!((loudest(&mixer, main) - before).abs() < 1.0);
+        assert_eq!(mixer.turned_down(strip), 0.0);
+    }
+
     /// An item's trim lowers its sound on its strip, from the start and
     /// while playing.
     #[test]

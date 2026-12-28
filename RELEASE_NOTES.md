@@ -20,6 +20,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - The same with OMT (Open Media Transport), the open alternative to NDI: turn it on in Setup, Add-ons. Nothing else has to be installed. vMix 29 and OBS with OMT's plugin can take part. It needs a processor from about 2015 or newer.
 - Cameras and computers that send NDI or OMT, and cameras on a Blackmagic device: they are listed in Library, Media, under Cameras and screens, and can be a slide's background or play on their own. Only their picture comes in, not their sound.
 - Outputs on a Blackmagic DeckLink card or UltraStudio: turn on Blackmagic output in Setup, Add-ons, then pick the device and its signal at each output in Outputs. A device that can give a key puts the words on one connector and the key on the other. It needs Blackmagic's own free Desktop Video software. This is not tested with a real card yet, so please tell us how it goes.
+- Audio effects: turn them on in Setup, Add-ons, and each strip and mix on the Sound screen has an Effects button. It opens an equalizer with dots to drag, a compressor and a limiter. Changes are heard at once, without clicks or delay.
 - Lucerna in Spanish: in Setup, Appearance, pick the language, or leave it on the computer's own. Songs, slides and names stay as they were written. The Spanish is a first version that no native speaker has checked yet, so please report anything that reads wrong. Messages that come from equipment or from Windows can still be in English.
 
 **New in 0.2.12**

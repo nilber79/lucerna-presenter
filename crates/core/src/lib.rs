@@ -12,6 +12,7 @@
 
 pub mod data;
 pub mod design;
+pub mod effects;
 pub mod engine;
 pub mod find;
 pub mod layout;

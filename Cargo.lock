@@ -3997,6 +3997,9 @@ dependencies = [
 [[package]]
 name = "lucerna-core"
 version = "0.2.12"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "lucerna-desktop"

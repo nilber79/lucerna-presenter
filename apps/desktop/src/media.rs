@@ -14,7 +14,7 @@ use std::{
 };
 
 use gpui::{AppContext as _, Context, Entity, Subscription, SurfaceFrame, Task};
-use lucerna_core::{AtEnd, MediaRef};
+use lucerna_core::{AtEnd, MediaRef, effects::Effects};
 use lucerna_media::{
     AudioDevice, AudioOutput, AudioRoute, MIXES, Meter, MixOutput, Mixer, Player, PlayerState,
     PlayerStats, SourceKind, StripLevel,
@@ -423,6 +423,16 @@ impl Media {
         let Some(mixer) = &self.mixer else {
             return;
         };
+        // Turned off as an add-on, they do nothing but keep their settings.
+        let has_effects = self.setup.effects;
+        let wanted = |effects| {
+            if has_effects {
+                effects
+            } else {
+                Effects::default()
+            }
+        };
+        mixer.set_effects(Meter::Mix(0), wanted(self.setup.main_effects));
         for (kind, strip) in [
             (SourceKind::Video, &self.setup.strips.video),
             (SourceKind::Audio, &self.setup.strips.audio),
@@ -436,12 +446,14 @@ impl Media {
                     muted: strip.muted,
                 },
             );
+            mixer.set_effects(Meter::Strip(kind), wanted(strip.effects));
             for index in 0..MIXES {
                 mixer.set_send(kind, index, strip.sends_to(index));
             }
         }
         for index in 0..MIXES - 1 {
             let mix = self.setup.mix(index);
+            mixer.set_effects(Meter::Mix(index + 1), wanted(mix.effects));
             let device = if self.is_unplugged(mix.device.as_ref()) {
                 None
             } else {

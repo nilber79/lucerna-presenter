@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# So that settings can keep what is defined here (MIT or Apache).
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

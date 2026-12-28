@@ -155,6 +155,8 @@ pub struct OperatorWindow {
     pub(crate) box_menu: Option<usize>,
     /// Which list on the Sound screen is open.
     pub(crate) sound_menu: Option<crate::sound_screen::SoundMenu>,
+    /// The Sound screen's right side.
+    pub(crate) effects: crate::effects_panel::EffectsPanel,
     /// The Sound screen fader being dragged, by strip number.
     pub(crate) fader_drag: std::rc::Rc<std::cell::Cell<Option<crate::sound_screen::Grab>>>,
     /// Prepare's box for the selected item's words.
@@ -429,6 +431,7 @@ impl OperatorWindow {
             previews_moving: Default::default(),
             box_menu: None,
             sound_menu: None,
+            effects: Default::default(),
             fader_drag: std::rc::Rc::default(),
             words_editor,
             library_kind: None,

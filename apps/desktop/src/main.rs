@@ -26,6 +26,7 @@ mod docks;
 mod document;
 mod draw_page;
 mod editor_menu;
+mod effects_panel;
 mod equipment;
 mod export;
 mod feed;

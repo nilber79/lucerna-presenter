@@ -6,6 +6,8 @@
 //! meter; the strips meet on the Main mix, which plays to the chosen device
 //! through the M4 [`DeviceSink`].
 //!
+//! Each strip and mix can have effects before its fader ([`crate::effects`]).
+//!
 //! ```text
 //! video input ─┐
 //!              ├─ Video strip (fader, mute, meter) ─┐
@@ -33,7 +35,13 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
-use crate::{AudioOutput, OpenError, audio::DeviceSink};
+use lucerna_core::effects::Effects;
+
+use crate::{
+    AudioOutput, OpenError,
+    audio::DeviceSink,
+    effects::{Processor, Wanted},
+};
 
 /// The format every input is converted to before mixing.
 const RATE: i32 = 48_000;
@@ -172,6 +180,8 @@ struct Inner {
     /// takes longer to reach the screen (TV processing and the like).
     sound_delay: AtomicI64,
     next_input: AtomicU64,
+    /// What each strip and mix does to its sound, by its meter's name.
+    effects: HashMap<String, Arc<Wanted>>,
     /// Peak level of each meter, in dB, from the level elements.
     peaks: Arc<Mutex<HashMap<String, f64>>>,
     stop: Arc<AtomicBool>,
@@ -234,6 +244,47 @@ fn level(name: &str) -> Result<gst::Element, OpenError> {
         .map_err(|_| OpenError("GStreamer has no level element".into()))
 }
 
+/// A place in the pipeline where effects work on the sound.
+fn effects() -> Result<(gst::Element, Arc<Wanted>), OpenError> {
+    let element = gst::ElementFactory::make("capsfilter")
+        .property("caps", mix_caps())
+        .build()
+        .map_err(|_| OpenError("GStreamer has no capsfilter".into()))?;
+    let wanted = Arc::<Wanted>::default();
+    let processor = Mutex::new((Processor::new(wanted.clone()), Vec::new()));
+    let pad = element
+        .static_pad("src")
+        .ok_or_else(|| build_error("effects"))?;
+    pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        let mut processor = processor.lock().unwrap_or_else(|e| e.into_inner());
+        let (processor, samples) = &mut *processor;
+        if processor.is_needed()
+            && let Some(buffer) = info.buffer_mut()
+        {
+            let buffer = buffer.make_mut();
+            // Silence is only marked as such, and would be skipped later.
+            buffer.unset_flags(gst::BufferFlags::GAP);
+            if let Ok(mut bytes) = buffer.map_writable() {
+                let frames = bytes.as_chunks_mut::<8>().0;
+                samples.clear();
+                samples.extend(frames.iter().map(|[a, b, c, d, e, f, g, h]| {
+                    [
+                        f32::from_ne_bytes([*a, *b, *c, *d]),
+                        f32::from_ne_bytes([*e, *f, *g, *h]),
+                    ]
+                }));
+                processor.run(samples);
+                for (frame, [left, right]) in frames.iter_mut().zip(&*samples) {
+                    frame[..4].copy_from_slice(&left.to_ne_bytes());
+                    frame[4..].copy_from_slice(&right.to_ne_bytes());
+                }
+            }
+        }
+        gst::PadProbeReturn::Ok
+    });
+    Ok((element, wanted))
+}
+
 /// Adds a silent source to an audiomixer so it keeps running.
 fn keep_running(pipeline: &gst::Pipeline, mixer: &gst::Element) -> Result<(), OpenError> {
     let (quiet, quiet_caps) = silence()?;
@@ -265,13 +316,16 @@ impl Mixer {
             mixes.push(Arc::new(DeviceSink::new_off()?));
         }
         let mut mix_inputs = Vec::new();
+        let mut all_effects = HashMap::new();
         for (index, sink) in mixes.iter().enumerate() {
             let mixer = audiomixer(&format!("mix-{index}"))?;
             let meter = level(&format!("level-mix-{index}"))?;
             let device = sink.element();
+            let (effects, wanted) = effects()?;
+            all_effects.insert(Meter::Mix(index).element_name(), wanted);
             pipeline
-                .add_many([&mixer, &meter, &device])
-                .and_then(|()| gst::Element::link_many([&mixer, &meter, &device]))
+                .add_many([&mixer, &effects, &meter, &device])
+                .and_then(|()| gst::Element::link_many([&mixer, &effects, &meter, &device]))
                 .map_err(|_| build_error("mix"))?;
             keep_running(&pipeline, &mixer)?;
             mix_inputs.push(mixer);
@@ -284,9 +338,11 @@ impl Mixer {
             let fader = make("volume")?;
             let meter = level(&format!("level-{key}"))?;
             let tee = make("tee")?;
+            let (effects, wanted) = effects()?;
+            all_effects.insert(Meter::Strip(kind).element_name(), wanted);
             pipeline
-                .add_many([&mixer, &fader, &meter, &tee])
-                .and_then(|()| gst::Element::link_many([&mixer, &fader, &meter, &tee]))
+                .add_many([&mixer, &effects, &fader, &meter, &tee])
+                .and_then(|()| gst::Element::link_many([&mixer, &effects, &fader, &meter, &tee]))
                 .map_err(|_| build_error("strip"))?;
             keep_running(&pipeline, &mixer)?;
             let mut sends = Vec::new();
@@ -350,6 +406,7 @@ impl Mixer {
                 outputs: Mutex::new(outputs),
                 sound_delay: AtomicI64::new(0),
                 next_input: AtomicU64::new(1),
+                effects: all_effects,
                 peaks,
                 stop,
                 bus_thread: Mutex::new(Some(bus_thread)),
@@ -417,6 +474,19 @@ impl Mixer {
                 .set_property("volume", crate::audio::linear_gain(level.volume));
             strip.fader.set_property("mute", level.muted);
         }
+    }
+
+    /// Changes the effects of a strip or mix. They work before its fader.
+    pub fn set_effects(&self, of: Meter, effects: Effects) {
+        if let Some(wanted) = self.inner.effects.get(&of.element_name()) {
+            wanted.set(effects);
+        }
+    }
+
+    /// How many dB the effects of a strip or mix turn it down now.
+    pub fn turned_down(&self, of: Meter) -> f64 {
+        let wanted = self.inner.effects.get(&of.element_name());
+        wanted.map_or(0.0, |wanted| wanted.down())
     }
 
     /// Sends a strip to a mix, or stops sending it.
