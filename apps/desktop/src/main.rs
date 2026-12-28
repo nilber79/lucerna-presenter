@@ -44,6 +44,7 @@ mod metronome;
 mod midi_part;
 mod monitors;
 mod music;
+mod new_font;
 mod operator;
 mod output_window;
 mod outputs;

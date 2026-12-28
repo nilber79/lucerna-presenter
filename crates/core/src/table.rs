@@ -253,6 +253,74 @@ impl DataBox {
         }
     }
 
+    /// The room kept free beside the words of a cell, and above and below
+    /// them, in a row this high.
+    fn cell_gaps(&self, row: f32, aspect: f32) -> (f32, f32) {
+        (
+            (row * 0.25).min(self.style.size * 0.5) / aspect,
+            (row * 0.08).min(self.style.size * 0.25),
+        )
+    }
+
+    /// Makes one column as wide as its words need, or one row as high, and
+    /// leaves the others as they are: the table at `b` grows or shrinks to
+    /// the size returned, up to `most`. `measure` says how wide and high the
+    /// words of a cell are when they have this much width, or all they want.
+    pub fn fit_line(
+        &mut self,
+        rows: &[Vec<String>],
+        (column, line): (bool, usize),
+        (b, most): (Rect, f32),
+        aspect: f32,
+        mut measure: impl FnMut(&TextBox, Option<f32>) -> (f32, f32),
+    ) -> f32 {
+        let (shares, full) = if column {
+            (self.column_shares(rows), b.width)
+        } else {
+            (self.row_shares(rows), b.height)
+        };
+        let mut sizes: Vec<f32> = shares.iter().map(|s| s * full).collect();
+        let Some(now) = sizes.get(line).copied() else {
+            return full;
+        };
+        // Room for a letter or two when there are no words.
+        let mut need = if column {
+            self.style.size / aspect * 2.0
+        } else {
+            self.style.size
+        };
+        for place in self.cell_places(rows, b, aspect) {
+            let (from, to) = if column {
+                place.range.columns
+            } else {
+                place.range.rows
+            };
+            if (from, to) != (line, line) {
+                continue;
+            }
+            let words = self.cell_words(rows, place.range.rows.0, place.range.columns.0);
+            if words.text().trim().is_empty() {
+                continue;
+            }
+            need = need.max(if column {
+                let (gap, _) = self.cell_gaps(place.bounds.height, aspect);
+                measure(&words, None).0 + 2.0 * gap
+            } else {
+                // The most that a row of any height keeps free.
+                measure(&words, Some(place.inside.width)).1 + self.style.size * 0.5
+            });
+        }
+        let others = full - now;
+        sizes[line] = need.min((most - others).max(0.01));
+        let all = sizes.iter().sum();
+        if column {
+            self.table.widths = sizes;
+        } else {
+            self.table.heights = sizes;
+        }
+        all
+    }
+
     /// Where the cells of a table at `b` are, on a slide `aspect` times as
     /// wide as it is high. Merged cells are there once.
     pub fn cell_places(&self, rows: &[Vec<String>], b: Rect, aspect: f32) -> Vec<CellPlace> {
@@ -281,11 +349,8 @@ impl DataBox {
                     ys[(range.rows.1 + 1).min(high)],
                 );
                 let bounds = Rect::new(xs[c], ys[r], right - xs[c], bottom - ys[r]);
-                let row = ys[r + 1] - ys[r];
-                let (gap, over) = (
-                    ((row * 0.25).min(self.style.size * 0.5) / aspect).min(bounds.width * 0.2),
-                    (row * 0.08).min(self.style.size * 0.25),
-                );
+                let (gap, over) = self.cell_gaps(ys[r + 1] - ys[r], aspect);
+                let gap = gap.min(bounds.width * 0.2);
                 let inside = Rect::new(
                     bounds.x + gap,
                     bounds.y + over,
@@ -813,6 +878,30 @@ mod tests {
 
     fn cell(r: usize, c: usize) -> CellRange {
         CellRange::between((r, c), (r, c))
+    }
+
+    #[test]
+    fn fitting_a_column_leaves_the_others_as_they_are() {
+        let mut data = DataBox::default();
+        let rows = data.rows.clone();
+        data.table.widths = vec![0.5, 0.3, 0.2];
+        let b = Rect::new(0.1, 0.1, 0.6, 0.5);
+        // Every letter a hundredth of the slide wide.
+        let measure =
+            |words: &TextBox, _: Option<f32>| (words.text().chars().count() as f32 * 0.01, 0.05);
+        let all = data.fit_line(&rows, (true, 0), (b, 0.9), 1.0, measure);
+        let widths: Vec<f32> = data.column_shares(&rows).iter().map(|s| s * all).collect();
+        assert!((widths[1] - 0.18).abs() < 1e-4 && (widths[2] - 0.12).abs() < 1e-4);
+        // "Spring" and the room beside it.
+        assert!(widths[0] > 0.06 && widths[0] < 0.12, "{widths:?}");
+        // Doing it again changes nothing.
+        let again = Rect { width: all, ..b };
+        let same = data.fit_line(&rows, (true, 0), (again, 0.9), 1.0, measure);
+        assert!((same - all).abs() < 1e-4);
+        // The words of the widest column don't push the table off the slide.
+        let long = |_: &TextBox, _: Option<f32>| (3.0, 0.05);
+        let most = data.fit_line(&rows, (true, 1), (again, 0.9), 1.0, long);
+        assert!((most - 0.9).abs() < 1e-4);
     }
 
     #[test]

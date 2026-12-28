@@ -64,11 +64,7 @@ impl OperatorWindow {
             }
             self.editing_item = Some(item.id);
         }
-        if self.font_names.is_empty() {
-            self.font_names = cx.text_system().all_font_names();
-            self.font_names.sort();
-            self.font_names.dedup();
-        }
+        self.read_fonts(cx);
         let count = item.slides.len();
         let at = self.design.as_ref().map(|d| d.cursor);
         if count == 0 {

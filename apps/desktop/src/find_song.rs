@@ -141,6 +141,8 @@ impl OperatorWindow {
             return;
         };
         let mut item = found.item();
+        let font = crate::new_font::chosen(&self.settings, cx);
+        crate::new_font::on_item(&mut item, font.as_deref());
         item.library_id = Some(format!("{:016x}", crate::document::new_id()));
         let also_add = self.ui.popover == Some(Popover::FindSong(true));
         let name = item.name.clone();

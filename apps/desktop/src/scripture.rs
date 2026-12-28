@@ -457,7 +457,12 @@ fn made(
         .ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
     let setting = &cx.global::<Scripture>().settings;
     let template = template(document, setting, cx);
-    Ok(item(&looked, setting, template.as_ref()))
+    let mut made = item(&looked, setting, template.as_ref());
+    if template.is_none() {
+        let font = document.read(cx).new_text_font(cx);
+        crate::new_font::on_item(&mut made, font.as_deref());
+    }
+    Ok(made)
 }
 
 /// The template passages are made in, if one is chosen and still there.
@@ -514,6 +519,10 @@ pub fn show(
     let look = cx.global::<Scripture>().settings.clone();
     let template = template(document, &look, cx);
     let mut item = item(&looked, &look, template.as_ref());
+    if template.is_none() {
+        let font = document.read(cx).new_text_font(cx);
+        crate::new_font::on_item(&mut item, font.as_deref());
+    }
     for (n, slide) in item.slides.iter_mut().enumerate() {
         // Another passage is another slide, so it comes in as slides do.
         slide.id = SlideId(((book * 1000 + chapter) * 10_000 + n + 1) as u64);

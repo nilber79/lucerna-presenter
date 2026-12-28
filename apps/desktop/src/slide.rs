@@ -548,6 +548,20 @@ fn lay_out(text: &TextBox, box_size: Size<Pixels>, slide_h: f32, window: &mut Wi
     }
 }
 
+/// How wide and high the words of a text box are, in shares of the slide:
+/// in a box `width` wide, or each line in one row.
+pub(crate) fn words_size(text: &TextBox, width: Option<f32>, window: &mut Window) -> (f32, f32) {
+    const HIGH: f32 = 1080.0;
+    const WIDE: f32 = HIGH * ASPECT;
+    let lines = line_runs(text, None);
+    let room = width.map_or(WIDE * 100.0, |w| (w * WIDE).max(1.0));
+    let shaped = shape_lines(&lines, 1.0, HIGH, room, &text.style, window);
+    let wide = shaped.iter().map(ShapedRows::width).fold(0.0, f32::max);
+    let high: f32 = shaped.iter().map(|line| line.height).sum();
+    // A little more, so that the last letter of a row never wraps.
+    ((wide + 3.0) / WIDE, high / HIGH)
+}
+
 /// Where the cursor can stand in one row of a text box, from the box's top
 /// left corner.
 pub struct CaretRow {

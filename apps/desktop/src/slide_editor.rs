@@ -819,9 +819,12 @@ impl OperatorWindow {
 
     pub(crate) fn add_element(&mut self, kind: ElementKind, bounds: Rect, cx: &mut Context<Self>) {
         let layout = self.designing_layout(cx);
+        let mut element = Element::new(kind, bounds);
+        let font = crate::new_font::chosen(&self.settings, cx);
+        crate::new_font::on_element(&mut element, font.as_deref());
         let mut index = 0;
         self.design_edit(cx, |slide, _| {
-            slide.elements.push(Element::new(kind, bounds));
+            slide.elements.push(element);
             if !layout {
                 keep_names(slide);
             }

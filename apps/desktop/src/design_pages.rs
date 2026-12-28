@@ -271,6 +271,8 @@ impl OperatorWindow {
         } else {
             Item::new(1, "New presentation", vec![Slide::text(1, "")])
         };
+        let font = crate::new_font::chosen(&self.settings, cx);
+        crate::new_font::on_item(&mut item, font.as_deref());
         item.library_id = Some(format!("{:016x}", crate::media::seed()));
         self.put_on_bench(item, Bench::Presentation, cx);
         // A new song starts with its words.
@@ -321,6 +323,8 @@ impl OperatorWindow {
             let mut slide = Slide::text(1, "Words go here");
             slide.elements[0].slot =
                 Some(lucerna_core::Slot::Placeholder(lucerna_core::WORDS.into()));
+            let font = crate::new_font::chosen(&self.settings, cx);
+            crate::new_font::on_element(&mut slide.elements[0], font.as_deref());
             slide
         });
         self.document.update(cx, |d, cx| {

@@ -425,7 +425,10 @@ impl OperatorWindow {
             Section::Variables => self.variables_section(cx).into_any_element(),
             Section::Commands => self.commands_section(cx).into_any_element(),
             Section::Files => self.files_section(cx).into_any_element(),
-            Section::Appearance => self.appearance_section(window, cx).into_any_element(),
+            Section::Appearance => {
+                self.read_fonts(cx);
+                self.appearance_section(window, cx).into_any_element()
+            }
             Section::Profiles => self.profiles_section(cx).into_any_element(),
             Section::AddOns => self.add_ons_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),

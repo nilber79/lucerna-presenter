@@ -925,10 +925,12 @@ impl Document {
         let at = after.map_or(self.presentation.items.len(), |i| {
             (i + 1).min(self.presentation.items.len())
         });
-        let id = self.next_item_id();
+        let mut item = Item::song(self.next_item_id(), name, song);
+        let font = self.new_text_font(cx);
+        crate::new_font::on_item(&mut item, font.as_deref());
         let mut added = None;
         self.edit_items(cx, |p| {
-            p.items.insert(at, Item::song(id, name, song));
+            p.items.insert(at, item);
             added = Some(at);
             Some(at)
         });
@@ -954,18 +956,23 @@ impl Document {
         at
     }
 
+    /// The font new text starts with, if one is chosen.
+    pub fn new_text_font(&self, cx: &gpui::App) -> Option<String> {
+        crate::new_font::chosen(&self.settings, cx)
+    }
+
     /// Adds an item of plain text slides after item `after`.
     pub fn add_slides(&mut self, after: Option<usize>, cx: &mut Context<Self>) -> Option<usize> {
         let at = after.map_or(self.presentation.items.len(), |i| {
             (i + 1).min(self.presentation.items.len())
         });
-        let id = self.next_item_id();
+        let slides = vec![Slide::text(1, "")];
+        let mut item = Item::new(self.next_item_id(), "New presentation", slides);
+        let font = self.new_text_font(cx);
+        crate::new_font::on_item(&mut item, font.as_deref());
         let mut added = None;
         self.edit_items(cx, |p| {
-            p.items.insert(
-                at,
-                Item::new(id, "New presentation", vec![Slide::text(1, "")]),
-            );
+            p.items.insert(at, item);
             added = Some(at);
             Some(at)
         });

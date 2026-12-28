@@ -69,7 +69,7 @@ fn deck_folder(path: &Path) -> PathBuf {
 }
 
 /// Reads `paths` and adds what is new to the library.
-fn bring_in(paths: Vec<PathBuf>, how: Decks) -> Outcome {
+fn bring_in(paths: Vec<PathBuf>, how: Decks, font: Option<&str>) -> Outcome {
     let (decks, others): (Vec<_>, Vec<_>) = paths
         .into_iter()
         .partition(|p| p.is_file() && decks::is_deck(p));
@@ -103,7 +103,10 @@ fn bring_in(paths: Vec<PathBuf>, how: Decks) -> Outcome {
         }
     }
     if !others.is_empty() {
-        let read = lucerna_import::read(&others);
+        let mut read = lucerna_import::read(&others);
+        for item in read.items.iter_mut().filter(|i| i.song.is_some()) {
+            crate::new_font::on_item(item, font);
+        }
         items.extend(read.items);
         out.skipped.extend(read.skipped);
     }
@@ -135,9 +138,10 @@ impl OperatorWindow {
         self.ui.import = ImportState::Working;
         self.ui.popover = Some(Popover::Import);
         cx.notify();
+        let font = crate::new_font::chosen(&self.settings, cx);
         let work = cx
             .background_executor()
-            .spawn(async move { bring_in(paths, how) });
+            .spawn(async move { bring_in(paths, how, font.as_deref()) });
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
             let _ = this.update(cx, |this, cx| {

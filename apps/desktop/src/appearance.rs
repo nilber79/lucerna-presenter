@@ -89,9 +89,11 @@ impl OperatorWindow {
         listing("appearance")
             .child(page(
                 "Appearance",
-                "Colors of this window. Your slides and what the outputs show stay the same.",
+                "Colors of this window, and the font new text starts with. The colors don\u{2019}t change \
+                 your slides or what the outputs show.",
             ))
             .child(cards)
+            .child(self.new_font_row(cx))
     }
 }
 

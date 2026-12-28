@@ -14,6 +14,8 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 - Profiles: limit what each volunteer can change on this computer. In Setup, Profiles, make one and turn on what it can do besides running the show: change slides, the sound, turn outputs on and off, set outputs up, or set up Lucerna. A button at the top right changes between profiles, and full access can ask for a PIN.
 - A metronome for the musicians. Turn it on in Setup, Add-ons; it then has a tab at the right in Present and its own strip in the mixer. You pick the mixes it is heard in, so it can go to the in-ears only. It takes the tempo of each song that comes on the screens, and actions can start and stop it.
+- Pick the font new text starts with: Setup, Appearance. Any font installed on the computer can be it.
+- Tables: a double-click on the line beside a column makes that column as wide as its words, and leaves the others as they are. The same on the line below a row fits its height. The button for the design's color says what it colors.
 - Songs have a tempo, next to the key. It is read from imported songs that have one.
 
 **New in 0.2.11**

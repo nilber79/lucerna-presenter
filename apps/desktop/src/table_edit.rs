@@ -8,7 +8,8 @@ use gpui::{
 };
 use lucerna_core::{
     CellLook, CellPlace, CellRange, Color, DataBox, DataLook, Edge, Element, ElementKind, HAlign,
-    Rect, RunFormat, Side, Slide, TableDesign, TextBox, TextStyle, VAlign, cells_from_text,
+    Rect, RunFormat, Side, Slide, TableDesign, TableLook, TextBox, TextStyle, VAlign,
+    cells_from_text,
 };
 
 use crate::{
@@ -174,6 +175,16 @@ pub(crate) fn format_cells(
         for at in own {
             data.edit_cells(CellRange::between(at, at), change);
         }
+    }
+}
+
+/// What the color of a table is in its design.
+fn color_says(look: &TableLook) -> &'static str {
+    match look.design {
+        TableDesign::Tinted => "Color of the heading row and, lighter, the other rows",
+        TableDesign::Lines => "Color of the heading\u{2019}s words and the line below it",
+        TableDesign::Plain => "Color of the design (this one has none)",
+        _ => "Color of the heading row",
     }
 }
 
@@ -669,6 +680,36 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Makes the column at the left of a line as wide as its words need, or
+    /// the row above it as high.
+    fn fit_line(&mut self, at: (bool, usize), window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        if let Some(design) = self.design.as_mut() {
+            design.line = None;
+        }
+        self.edit_selected(cx, |e| {
+            let b = e.bounds;
+            let Some(d) = data_mut(e) else {
+                return;
+            };
+            let rows = sheets::rows(d);
+            // Not past the edge of the slide, unless it is there already.
+            let most = if at.0 {
+                (1.0 - b.x).max(b.width)
+            } else {
+                (1.0 - b.y).max(b.height)
+            };
+            let size = d.fit_line(&rows, at, (b, most), slide::ASPECT, |words, width| {
+                slide::words_size(words, width, window)
+            });
+            if at.0 {
+                e.bounds.width = size;
+            } else {
+                e.bounds.height = size;
+            }
+        });
+    }
+
     /// Sets how high the selected rows are, or how wide the columns, in
     /// pixels. The table grows or shrinks with them.
     fn size_lines(&mut self, column: bool, to: f32, cx: &mut Context<Self>) {
@@ -938,15 +979,7 @@ impl OperatorWindow {
                                 cx.stop_propagation();
                                 window.focus(&this.focus, cx);
                                 if e.click_count == 2 {
-                                    // As wide as their words, or as high as
-                                    // each other.
-                                    return this.edit_data(cx, |d| {
-                                        if column {
-                                            d.table.widths.clear();
-                                        } else {
-                                            d.table.heights.clear();
-                                        }
-                                    });
+                                    return this.fit_line((column, line), window, cx);
                                 }
                                 this.start_line(index, (column, line), e, cx);
                             }),
@@ -1190,7 +1223,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "table-color",
                     (HexTarget::Data, Some(data.color)),
-                    ("Main color of the table", Some("palette")),
+                    (color_says(&data.table), Some("palette")),
                     true,
                     None,
                     cx,
