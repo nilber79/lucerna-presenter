@@ -81,10 +81,23 @@ nav a:not(.button):hover{text-decoration:underline}
 .list{margin:36px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 40px}
 .list div{border-top:2px solid var(--ink);padding-top:14px}
 dt{font-weight:700;font-size:19px}dd{margin:.4em 0 0}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ahead{align-items:start}.ahead .list{margin:0}
 .formats{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 28px;font-weight:700;font-size:clamp(21px,2.3vw,30px);line-height:1.4;letter-spacing:-.02em}
+.tint .list div{border-color:#8495a8}
+nav [aria-current]{color:var(--light)}
+.top{padding-block:clamp(28px,4vw,56px) clamp(56px,7vw,96px)}
+.top p{font-size:19px;color:#dbe3ec}
+.ideas{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 48px}
+.ideas ul{margin:.8em 0 0;padding:0;list-style:none}
+.ideas li+li{margin-top:.9em}
+summary small{font-weight:400;font-size:15px;color:#526173;margin-left:10px}
+.done{margin:4px 0 28px;padding:0;list-style:none;columns:2;column-gap:56px}
+.done li{break-inside:avoid;margin-bottom:.9em;line-height:1.5}
+.done b{display:block}
 .story p{font-size:21px;line-height:1.55;max-width:58ch}
 #download .pair{align-items:start}
-#download ol{padding-left:1.3em;margin:.7em 0 2em}#download li{margin-top:.5em}
+#download ol{padding-left:1.3em;margin:.6em 0 1.7em}#download li{margin-top:.5em}
 .faq{margin-top:28px;border-bottom:1px solid #c9d3de}
 details{border-top:1px solid #c9d3de}
 summary{font-weight:600;font-size:19px;padding:17px 0;cursor:pointer}
@@ -95,9 +108,10 @@ footer p{margin:0;font-size:14px;color:var(--mist);flex:1 1 380px;max-width:80ch
 @media(max-width:860px){
   .hero,.pair,.flip{grid-template-columns:minmax(0,1fr)}
   .flip>:first-child{order:0}
-  .three,.list{grid-template-columns:minmax(0,1fr);gap:26px}
+  .three,.list,.ideas{grid-template-columns:minmax(0,1fr);gap:26px}
   .desk{grid-template-columns:minmax(0,1fr) 170px;margin-inline:calc(-1*max(20px,4vw));border-radius:0;padding-inline:max(20px,4vw);gap:22px 18px}
   .laptop{grid-column:1/-1}
+  .done{columns:1}
   .pitch{padding-bottom:32px}
 }
 @media(max-width:560px){

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadmap - Lucerna Presenter</title>
+<meta name="description" content="What is being worked on in Lucerna Presenter, what is planned, and what is done.">
+<meta property="og:title" content="Lucerna Presenter roadmap">
+<meta property="og:description" content="What is being worked on, what is planned, and what is done.">
+<meta property="og:type" content="website">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="night">
+  <header class="wrap">
+    <a class="logo" href="index.html"><img src="img/logo.svg" alt="Lucerna Presenter" width="178" height="60"></a>
+    <nav aria-label="Main">
+      <a href="index.html#features">Features</a>
+      <a href="index.html#video">Video</a>
+      <a href="roadmap.html" aria-current="page">Roadmap</a>
+      <a href="index.html#questions">Questions</a>
+      <a href="https://github.com/nilber79/lucerna-presenter">Source code</a>
+      <a class="button small" href="index.html#download">Download</a>
+    </nav>
+  </header>
+
+  <main class="wrap top">
+    <h1>Roadmap</h1>
+    <p>What's being worked on in Lucerna, what's planned, and what's done. The plans have no dates, because volunteers make Lucerna. Every new version fixes what testers found and adds a few things from these lists.</p>
+    <p class="actions"><a class="button" href="https://github.com/nilber79/lucerna-presenter/issues">Suggest a feature</a> <a class="plain" href="https://github.com/users/nilber79/projects/3">See the live board on GitHub</a></p>
+  </main>
+</div>
+
+<section class="wrap">
+  <h2>Being worked on now</h2>
+  <dl class="list two">
+    <div><dt>Table styles</dt><dd>Style tables on slides the way common slide software does. Planned for 0.2.11.</dd></div>
+    <div><dt>Sync between computers</dt><dd>Keep your library the same on each computer through a cloud drive, a network folder or a USB stick. It's in 0.2.10 and being tested.</dd></div>
+    <div><dt>MIDI input</dt><dd>Run the show from MIDI keys, pads and buttons. It's in the app since 0.2.6 and still needs testing with real equipment.</dd></div>
+    <div><dt>Web pages on macOS</dt><dd>Web pages on outputs and SongSelect Lyric Videos, on macOS 13 and newer. They're in the app since 0.2.9 and still need testing.</dd></div>
+  </dl>
+</section>
+
+<section class="tint">
+  <div class="wrap">
+    <h2>Planned</h2>
+    <p class="lead">These belong in Lucerna itself. They aren't started yet, and the order can change.</p>
+    <dl class="list">
+      <div><dt>Light theme</dt><dd>A light look beside today's dark one.</dd></div>
+      <div><dt>Profiles and permissions</dt><dd>Limit what each volunteer can change.</dd></div>
+      <div><dt>Draw and zoom on screen</dt><dd>Highlight or enlarge part of what is showing.</dd></div>
+      <div><dt>Screen slicing and edge blending</dt><dd>Split an output across LED panels or blend projectors.</dd></div>
+      <div><dt>Recorded slide timing</dt><dd>Record when slides change against audio, then play it back.</dd></div>
+      <div><dt>Interface languages</dt><dd>Lucerna in more languages than English.</dd></div>
+      <div><dt>Smooth 4K on macOS and Linux</dt><dd>4K video at 60 frames a second works on Windows today. The other two play 1080p smoothly.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Ideas for add-ons</h2>
+  <p class="lead">Not every church needs these, so they would be extras you can add. They're ideas, not promises.</p>
+  <div class="ideas">
+    <div>
+      <h3>Services and media</h3>
+      <ul>
+        <li><b>Planning Center sync.</b> Bring in the plan, songs and order from Planning Center Services.</li>
+        <li><b>More content sources.</b> ChurchApps, Canva and similar services.</li>
+        <li><b>Online media.</b> YouTube, Vimeo, Pixabay and Unsplash.</li>
+        <li><b>Chords and transpose.</b> Chords above the words on the band's screen, in any key.</li>
+        <li><b>Metronome.</b> A click for musicians.</li>
+        <li><b>Visual effects.</b> Snow, particles and other moving effects.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Video in and out</h3>
+      <ul>
+        <li><b>NDI output.</b> Send an output over the network to streaming or video equipment.</li>
+        <li><b>Alpha keying.</b> Fill and key over two ordinary display outputs, into a video switcher such as an ATEM.</li>
+        <li><b>Blackmagic output.</b> Output through DeckLink cards.</li>
+        <li><b>NDI, Blackmagic and OMT inputs.</b> Video from the network or a capture card's own driver.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Sound, lights and the room</h3>
+      <ul>
+        <li><b>Audio effects.</b> EQ, compressor and similar.</li>
+        <li><b>Lighting (DMX).</b> Send lighting cues.</li>
+        <li><b>Timecode.</b> Follow LTC or MIDI timecode.</li>
+        <li><b>Live captions.</b> Speech to text on screen.</li>
+        <li><b>Audience questions and polls.</b> Take questions and run polls, or show those from other services.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="done">
+  <h2>Done</h2>
+  <p class="lead">Features move here once they've been released and tested. The <a href="https://github.com/nilber79/lucerna-presenter/releases">release notes</a> have the smaller changes too.</p>
+  <div class="faq">
+  <details open><summary>Version 0.2.10 <small>December 27, 2026</small></summary>
+    <ul class="done">
+      <li><b>Live items on slides</b> Tables, charts and weather. Chart numbers can come from a CSV file or a Google sheet.</li>
+      <li><b>Spell check</b> Underline misspelled words.</li>
+      <li><b>Ribbon toolbar with tabs in the designer</b> Position, size and rotation are in it too.</li>
+      <li><b>Cut, copy and paste in the designer</b> Also paste as plain text.</li>
+      <li><b>Pick a variable from a list while you type</b> The list opens when you type a brace.</li>
+      <li><b>Fold away the left bar in Prepare</b> More room for the slide on a small screen.</li>
+      <li><b>Videos and pictures straight into a run of show</b> From Media in the Library, without looking for the file or copying it.</li>
+    </ul>
+  </details>
+  <details><summary>Version 0.2.9 <small>December 27, 2026</small></summary>
+    <ul class="done">
+      <li><b>Smooth 4K video</b> Stays on the graphics card on Windows. macOS and Linux don't have it yet.</li>
+      <li><b>Online lyric search</b> Hymns in the public domain, and other songs from the internet.</li>
+    </ul>
+  </details>
+  <details><summary>Version 0.2.8 <small>December 26, 2026</small></summary>
+    <ul class="done">
+      <li><b>Line around the visible area in the designer</b> Shows what will be seen and what hangs over the slide's edge.</li>
+      <li><b>Rename layouts, templates and overlays while designing</b> Change the name without leaving the designer.</li>
+      <li><b>Variables as the source of a text box</b> Including the length and time left of media and music.</li>
+      <li><b>Show items only when something is true</b> Conditions for text boxes, pictures and shapes.</li>
+      <li><b>Names for layers</b> Layouts use them to pick a slide's text box.</li>
+      <li><b>Song credits on their own slide</b> With a template of their own.</li>
+      <li><b>Sub-bullets in lists</b> And new lines without a bullet.</li>
+      <li><b>Tabs that line up in columns</b> With tab stops.</li>
+      <li><b>Steps on a slide</b> Change an output's layout, clear everything else and more, without making an action first.</li>
+      <li><b>Formatting toolbar in the designer</b> The usual formatting, in groups.</li>
+      <li><b>Rulers and guides in the designer</b> Items snap to the guides.</li>
+      <li><b>Places and sizes in pixels</b> With percent as a choice.</li>
+      <li><b>Narrower right side in Present</b> With icons for its tabs.</li>
+      <li><b>Templates for messages</b> The looks messages can have, in a tab of their own.</li>
+    </ul>
+  </details>
+  <details><summary>Version 0.2.7 <small>December 26, 2026</small></summary>
+    <ul class="done">
+      <li><b>Find and replace</b> Fix a word across all songs and presentations.</li>
+      <li><b>Find duplicate songs</b> Find songs that were saved twice.</li>
+      <li><b>Export and print</b> A run of show, song or presentation as a PDF.</li>
+      <li><b>Sound effect pads</b> Buttons that play short sounds.</li>
+      <li><b>Lock outputs</b> Prevent accidental output changes during an event.</li>
+      <li><b>QR codes on slides</b> A code for people to scan, as part of a slide.</li>
+      <li><b>Actions run when you advance to them</b> Going to an action in the run of show runs it.</li>
+      <li><b>Mouse stays off the outputs</b> The mouse can't wander onto a screen that is on. Windows and macOS only.</li>
+    </ul>
+  </details>
+  <details><summary>Version 0.2.6 <small>December 26, 2026</small></summary>
+    <ul class="done">
+      <li><b>Commands to other equipment</b> Send web requests, OSC, MIDI or network text from the top bar, an action or the calendar.</li>
+      <li><b>TV and projector control</b> Power, input and status for LG, Sony Bravia, Roku and PJLink, or with your own commands.</li>
+      <li><b>One mixer everywhere, with "Output To"</b> The mixer button and every meter open the same mixer, where each source picks its output.</li>
+      <li><b>On and off under each output's preview</b> Switch an output from its preview in Present.</li>
+      <li><b>Choose where Lucerna keeps its files</b> Pick another folder; your files are copied there.</li>
+      <li><b>Windows installer and updates from inside Lucerna</b> Install for yourself or for everyone on the computer, with optional test versions.</li>
+      <li><b>Downloads for macOS and Linux</b> For Apple processors, and for Ubuntu 24.04, Debian 13 and newer.</li>
+      <li><b>Rotate items on a slide</b> Turn text boxes, pictures and shapes.</li>
+      <li><b>Scrolling text</b> Words that move across their text box.</li>
+      <li><b>OBS control</b> Scenes, recording, streaming, muting and more, sent to OBS directly.</li>
+      <li><b>Bitfocus Companion commands</b> Press its buttons and set its custom variables.</li>
+      <li><b>Text box backgrounds, borders and outlines</b> With round corners and padding too.</li>
+      <li><b>Changes reach the screens when you choose</b> What is showing stays up while you edit, until you press Update screens.</li>
+      <li><b>Starts again with what was on the screens</b> For when Lucerna closes by itself.</li>
+    </ul>
+  </details>
+  <details><summary>Version 0.1.0 <small>December 23, 2026</small></summary>
+    <ul class="done">
+      <li><b>Run of show with songs, presentations, headings and actions</b></li>
+      <li><b>Slide editor with templates</b> Text, pictures, shapes, layers, alignment and entrances.</li>
+      <li><b>Outputs with their own layouts and looks</b> Any number of screens, including stage screens.</li>
+      <li><b>Video, music, cameras and web pages</b></li>
+      <li><b>Sound mixer</b> Send any source to any device.</li>
+      <li><b>Overlays and messages</b> For the audience or for the stage alone.</li>
+      <li><b>Timers, actions and calendar</b></li>
+      <li><b>Scripture</b> Optional: get a free translation or add your own file.</li>
+      <li><b>Import from other programs</b> ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, PowerPoint, PDF and more.</li>
+      <li><b>Phone remote, browser stage screen and API</b></li>
+    </ul>
+  </details>
+  </div>
+</section>
+
+<footer class="night">
+  <div class="wrap">
+    <a class="logo" href="index.html"><img src="img/logo.svg" alt="Lucerna Presenter" width="154" height="52"></a>
+    <p>© 2026 The Lucerna Presenter contributors. <a href="https://github.com/nilber79/lucerna-presenter/blob/main/LICENSE">GPL 3.0 or later</a>. Lucerna Presenter isn't affiliated with the other programs and services named here. Their names belong to their owners.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -65,28 +65,43 @@
     film.replaceChildren(frame);
   }
 
-  // Point the buttons at the newest finished Windows version: its installer,
-  // or its zip for versions without one. Test versions such as v0.2.0-test.1
-  // are passed over. Without an answer from GitHub the buttons keep leading
-  // to the Releases page.
+  // Point the links at the newest finished version, and the big buttons at
+  // the file for the visitor's own system. Test versions such as
+  // v0.2.0-test.1 are passed over. Without an answer from GitHub the links
+  // keep leading to the Releases page.
+  const systems = {
+    "setup.exe": "Windows",
+    ".dmg": "macOS on Apple processors",
+    ".deb": "Ubuntu and Debian",
+  };
+  const platform = navigator.platform || "";
+  const own = /^Mac/.test(platform) && navigator.maxTouchPoints < 2 ? ".dmg"
+    : /^Linux/.test(platform) && !/Android/.test(navigator.userAgent) ? ".deb"
+    : "setup.exe";
   fetch("https://api.github.com/repos/nilber79/lucerna-presenter/releases?per_page=100")
     .then((answer) => (answer.ok ? answer.json() : []))
     .then((releases) => {
       const finished = releases.filter((r) => !r.draft && /^v\d+\.\d+\.\d+$/.test(r.tag_name));
-      document.querySelectorAll("[data-other]").forEach((a) => {
-        const file = finished.flatMap((r) => r.assets).find((f) => f.name.endsWith(a.dataset.other));
-        if (file) a.href = file.browser_download_url;
+      // The build for one system can come out later than the others, so each
+      // is looked up by itself.
+      const newest = (ending) => {
+        for (const release of finished) {
+          const file = release.assets.find((a) => a.name.endsWith(ending));
+          if (file) return { file, version: release.tag_name.slice(1) };
+        }
+      };
+      document.querySelectorAll("[data-file]").forEach((a) => {
+        const found = newest(a.dataset.file);
+        if (found) a.href = found.file.browser_download_url;
       });
-      for (const release of finished) {
-        const setup = release.assets.find((a) => /setup\.exe$/i.test(a.name));
-        const file = setup || release.assets.find((a) => /windows.*\.zip$/i.test(a.name));
-        if (!file) continue;
-        const note = `Version ${release.tag_name.replace(/^v/, "")} for Windows, ${Math.round(file.size / 1e6)} MB ${setup ? "installer" : "zip"}.`;
-        document.querySelectorAll("[data-steps]").forEach((list) => (list.hidden = (list.dataset.steps === "setup") !== !!setup));
-        document.querySelectorAll("[data-download]").forEach((a) => (a.href = file.browser_download_url));
-        document.querySelectorAll("[data-release]").forEach((p) => (p.textContent = note));
-        return;
-      }
+      const found = newest(own);
+      if (!found) return;
+      const note = `Version ${found.version} for ${systems[own]}, ${Math.round(found.file.size / 1e6)} MB.`;
+      document.querySelectorAll("[data-download]").forEach((a) => (a.href = found.file.browser_download_url));
+      document.querySelectorAll("[data-release]").forEach((p) => {
+        const others = Object.assign(document.createElement("a"), { href: "#download", textContent: "Other systems" });
+        p.replaceChildren(note, ...(p.closest("#download") ? [] : [" ", others]));
+      });
     })
     .catch(() => {});
 }
