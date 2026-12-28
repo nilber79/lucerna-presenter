@@ -13,6 +13,7 @@ use crate::layout::{BoxContent, Condition};
 use crate::sequence::Step;
 use crate::song::Song;
 use crate::template::{Slot, main_text};
+use crate::timing::Timing;
 
 macro_rules! id_type {
     ($(#[$doc:meta])* $name:ident) => {
@@ -555,6 +556,9 @@ pub struct Item {
     pub fade_ms: Option<u32>,
     /// What Next does here, for an action or a playlist.
     pub reach: Reach,
+    /// When its slides come on along with a recording, if that was
+    /// recorded.
+    pub timing: Option<Timing>,
 }
 
 impl Item {
@@ -570,6 +574,7 @@ impl Item {
             kind: ItemKind::Slides,
             fade_ms: None,
             reach: Reach::default(),
+            timing: None,
         }
     }
 
@@ -593,6 +598,7 @@ impl Item {
             kind: ItemKind::Slides,
             fade_ms: None,
             reach: Reach::default(),
+            timing: None,
         }
     }
 
@@ -622,6 +628,19 @@ impl Item {
         matches!(&self.slides[..], [slide]
             if slide.elements.is_empty()
                 && slide.background.as_ref().is_some_and(|b| !b.looping))
+    }
+
+    /// The first line of each slide's words; empty where there are none.
+    pub fn first_lines(&self) -> Vec<String> {
+        let first = |slide: &Slide| {
+            let words = slide.elements[main_text(slide)?].words()?;
+            let mut lines = words.lines().map(str::trim);
+            lines.find(|l| !l.is_empty()).map(str::to_string)
+        };
+        self.slides
+            .iter()
+            .map(|s| first(s).unwrap_or_default())
+            .collect()
     }
 
     /// The words of a text item's slides for the words editor: each slide's

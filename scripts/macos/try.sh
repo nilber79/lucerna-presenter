@@ -6,7 +6,12 @@
 set -euo pipefail
 image="$1" picture="$2"
 place="$(mktemp -d)"
-hdiutil attach "$image" -mountpoint "$place/disk" -nobrowse -readonly > /dev/null
+# The system can still be busy with an image that was just made.
+for attempt in 1 2 3 4 5 6; do
+  hdiutil attach "$image" -mountpoint "$place/disk" -nobrowse -readonly > /dev/null && break
+  [ "$attempt" -lt 6 ] || exit 1
+  sleep 10
+done
 cp -R "$place/disk/Lucerna Presenter.app" "$place/"
 hdiutil detach "$place/disk" > /dev/null
 if [ -d /Library/Frameworks/GStreamer.framework ]; then

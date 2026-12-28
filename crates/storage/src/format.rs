@@ -2,9 +2,9 @@
 //! changing one needs a migration (see `migrate.rs`).
 
 use lucerna_core::{
-    AtEnd, Credits, Cue, Fill, Guide, Item, ItemId, ItemKind, MediaRef, NamedArrangement,
+    AtEnd, Credits, Cue, Fill, Guide, Item, ItemId, ItemKind, Mark, MediaRef, NamedArrangement,
     PartExtra, PictureFilter, PictureFit, Presentation, PresentationId, Reach, Slide, SlideId,
-    Song, SongDetails, SongPart, Step, Template,
+    Song, SongDetails, SongPart, Step, Template, Timing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -210,6 +210,26 @@ pub struct ItemData {
     /// How long its slides take to fade in, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_ms: Option<u32>,
+    /// When its slides come on along with a recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<TimingData>,
+}
+
+/// The recorded times of slides as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimingData {
+    /// The sound file they go with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
+    /// Milliseconds from the start, and the slide that comes on then,
+    /// counted from 0.
+    pub marks: Vec<[u32; 2]>,
+    /// Whether it starts by itself with the first slide.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub auto: bool,
+    /// How many slides there were.
+    #[serde(default)]
+    pub slides: usize,
 }
 
 /// A song as stored.
@@ -544,6 +564,12 @@ impl ItemData {
             library_id: item.library_id.clone(),
             tags: item.tags.clone(),
             fade_ms: item.fade_ms,
+            timing: item.timing.as_ref().map(|t| TimingData {
+                audio: t.audio.as_deref().map(media_path),
+                marks: t.marks.iter().map(|m| [m.at_ms, m.slide as u32]).collect(),
+                auto: t.auto,
+                slides: t.slides,
+            }),
             reach: match item.reach {
                 Reach::Run => None,
                 Reach::RunOn => Some("run_on".into()),
@@ -621,6 +647,19 @@ impl ItemData {
             library_id: self.library_id,
             tags: self.tags,
             fade_ms: self.fade_ms,
+            timing: self.timing.map(|t| Timing {
+                audio: t.audio.as_deref().map(media_path),
+                marks: t
+                    .marks
+                    .into_iter()
+                    .map(|[at_ms, slide]| Mark {
+                        at_ms,
+                        slide: slide as usize,
+                    })
+                    .collect(),
+                auto: t.auto,
+                slides: t.slides,
+            }),
             reach: match self.reach.as_deref() {
                 Some("run_on") => Reach::RunOn,
                 Some("skip") => Reach::Skip,

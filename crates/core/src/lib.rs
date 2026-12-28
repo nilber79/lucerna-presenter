@@ -24,6 +24,7 @@ pub mod song;
 pub mod table;
 pub mod template;
 pub mod timer;
+pub mod timing;
 
 pub use data::{DataBox, DataLook, cells_from_text};
 pub use design::{
@@ -55,3 +56,4 @@ pub use song::{
 pub use table::{CellLook, CellPlace, CellRange, Edge, Side, TableDesign, TableLook};
 pub use template::{CREDITS, MESSAGE, REFERENCE, Slot, Template, WORDS, main_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};
+pub use timing::{Do, Follow, Mark, Timing, format_place, from_lines, parse_place};

@@ -91,6 +91,7 @@ mod slices_view;
 mod slide;
 mod slide_editor;
 mod slide_menu;
+mod slide_timing;
 mod slide_views;
 mod song_details;
 mod sound_pads;
@@ -100,6 +101,7 @@ mod table_edit;
 mod text_edit;
 mod theme;
 mod timers;
+mod timing_strip;
 mod toolbar;
 mod turned;
 mod tvs_part;
@@ -230,6 +232,15 @@ fn main() -> std::process::ExitCode {
                     cx,
                 )
             });
+            let timing = cx.new(|cx| {
+                slide_timing::SlideTiming::new(
+                    live.clone(),
+                    media.clone(),
+                    music.clone(),
+                    document.clone(),
+                    cx,
+                )
+            });
             let remote = cx.new(|cx| {
                 remote::Remote::new(
                     live.clone(),
@@ -320,6 +331,7 @@ fn main() -> std::process::ExitCode {
                             equipment,
                             music,
                             metronome,
+                            timing,
                             usage,
                             updates,
                         },

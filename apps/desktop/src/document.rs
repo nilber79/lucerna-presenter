@@ -10,8 +10,8 @@ use std::{
 
 use gpui::{AppContext, Context, Entity, Task};
 use lucerna_core::{
-    Command, Cursor, Element, ElementKind, Item, MediaRef, Picture, PictureFit, Presentation, Rect,
-    Slide, Song, Template,
+    Command, Cursor, Element, ElementKind, Item, ItemId, MediaRef, Picture, PictureFit,
+    Presentation, Rect, Slide, Song, Template, Timing,
 };
 use lucerna_storage::{
     library::{self, Entry},
@@ -914,6 +914,23 @@ impl Document {
         });
     }
 
+    /// Changes when the slides of item `id` come on along with a
+    /// recording. Without anything left of it, there is no timing.
+    pub fn change_timing(
+        &mut self,
+        id: ItemId,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Timing),
+    ) {
+        self.edit(cx, |p| {
+            if let Some(item) = p.items.iter_mut().find(|i| i.id == id) {
+                let mut timing = item.timing.take().unwrap_or_default();
+                change(&mut timing);
+                item.timing = (timing != Timing::default()).then_some(timing);
+            }
+        });
+    }
+
     /// Adds a song after item `after` (or at the end) and returns its index.
     pub fn add_song(
         &mut self,
@@ -1495,6 +1512,10 @@ impl Document {
                     copy_words(&item, &mut stored);
                 } else {
                     stored.slides = item.slides.clone();
+                }
+                // Times are for these slides in this order.
+                if item.slides.len() == stored.slides.len() {
+                    stored.timing = item.timing.clone();
                 }
                 stored
             }

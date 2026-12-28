@@ -1146,6 +1146,8 @@ impl OperatorWindow {
             }
             Field::SongInfo(path, name) => self.song_detail_typed(&path, &name, text.trim(), cx),
             Field::NewSongDetail => self.add_song_detail(&text, cx),
+            Field::SlideTime(id, n) => self.slide_time_typed(id, Ok(n), &text, cx),
+            Field::SlideTimeNew(id, slide) => self.slide_time_typed(id, Err(slide), &text, cx),
             Field::SliceName(id, index) => self.outputs.update(cx, |o, cx| {
                 let name = text.trim().to_string();
                 let change = |list: &mut Vec<_>, _: &mut _| {

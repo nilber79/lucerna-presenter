@@ -170,6 +170,16 @@ impl Lyricsfile {
 /// with it.
 const PAUSE: f64 = 1.75;
 
+/// The lines of a lyricsfile and when each is sung, in milliseconds.
+pub fn line_times(lyricsfile: &str) -> Vec<(u32, String)> {
+    let lines = Lyricsfile::read(lyricsfile).and_then(|f| f.lines);
+    lines
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|l| Some((u32::try_from(l.start_ms).ok()?, l.text)))
+        .collect()
+}
+
 /// Words without a blank line between them, split where the singing pauses.
 /// The words stay as they are when they are split already or the lines with
 /// times are others.

@@ -81,7 +81,7 @@ pub(crate) fn side_by_side(
     screens: &[(Option<String>, (u32, u32))],
     overlap: u32,
 ) -> ((u32, u32), Vec<SliceSetting>) {
-    let height = screens.iter().map(|(_, (_, h))| *h).min().unwrap_or(1080);
+    let height = screens.iter().map(|(_, (_, h))| *h).max().unwrap_or(1080);
     let mut slices = Vec::new();
     let mut x = 0;
     let mut end = 0;

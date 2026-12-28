@@ -153,6 +153,11 @@ pub(crate) enum Field {
     /// designer.
     NextAfter(Option<lucerna_core::Cursor>),
     LookName(u32),
+    /// When a slide comes on along with a recording: the item and the place
+    /// of the time in its list.
+    SlideTime(u64, usize),
+    /// The time of a slide that has none: the item and the slide.
+    SlideTimeNew(u64, usize),
     /// A slice of an output, by the output and its place there.
     SliceName(u32, usize),
     OutputName(u32),
@@ -216,6 +221,8 @@ pub(crate) struct UiState {
     /// The right-click menu of a slide in Present.
     pub(crate) slide_menu: Option<crate::slide_menu::SlideMenu>,
     pub side_tab: SideTab,
+    /// Whether Present shows the strip for the times of slides.
+    pub timing_open: bool,
     /// Whether the operator view is being arranged.
     pub arranging: bool,
     /// How much larger than fitting the window the slide being designed

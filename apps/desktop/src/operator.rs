@@ -84,6 +84,8 @@ pub struct OperatorWindow {
     pub(crate) music: Entity<crate::music::Music>,
     /// The click for the musicians.
     pub(crate) metronome: Entity<crate::metronome::Metronome>,
+    /// The recorded times of slides.
+    pub(crate) timing: Entity<crate::slide_timing::SlideTiming>,
     /// What was shown when.
     pub(crate) usage: Entity<crate::usage::Usage>,
     pub(crate) updates: Entity<crate::updates::Updates>,
@@ -176,7 +178,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 27],
+    _observers: [Subscription; 28],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -208,6 +210,8 @@ pub struct Parts {
     pub music: Entity<crate::music::Music>,
     /// The click for the musicians.
     pub metronome: Entity<crate::metronome::Metronome>,
+    /// The recorded times of slides.
+    pub timing: Entity<crate::slide_timing::SlideTiming>,
     /// Commands, TVs and projectors.
     pub equipment: Entity<crate::equipment::Equipment>,
     /// The usage log.
@@ -236,6 +240,7 @@ impl OperatorWindow {
             equipment,
             music,
             metronome,
+            timing,
             usage,
             updates,
         } = parts;
@@ -345,6 +350,7 @@ impl OperatorWindow {
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
             cx.observe(&metronome, |_, _, cx| cx.notify()),
+            cx.observe(&timing, |_, _, cx| cx.notify()),
             cx.observe(&equipment, |this, _, cx| {
                 this.take_companion_values(cx);
                 cx.notify()
@@ -390,6 +396,7 @@ impl OperatorWindow {
             equipment,
             music,
             metronome,
+            timing,
             usage,
             updates,
             bench,

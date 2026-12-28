@@ -14,6 +14,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 - One picture on several projectors: in Outputs, Slices and blending, pick how many projectors stand side by side. Set how much they overlap with a test grid on the screens, and Lucerna fades the edges so they look like one.
 - Parts of the picture on an LED wall: cut an output into slices and place each one where the wall's controller expects it, by dragging or in pixels. Slices of one output can be on different displays.
+- Slides that follow a recording: in Present, click the timer button above the slides, choose the recording and press Record, then change the slides as usual while it plays. From then on Lucerna shows each slide at the same moment. Click a time under a slide to type another one. Songs found online with line times can use those.
 
 **New in 0.2.12**
 

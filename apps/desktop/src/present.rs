@@ -169,8 +169,12 @@ impl OperatorWindow {
                         }),
                     )
                 }))
+                .child(self.timing_button(item, cx))
                 .child(self.view_controls(cx)),
         );
+        if self.timing_open(item, cx) {
+            area = area.child(self.timing_strip(item, cx));
+        }
         if item.song.is_some() {
             area = area.child(self.arrangement_strip(item, index, true, cx));
         }

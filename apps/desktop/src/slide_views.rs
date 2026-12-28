@@ -3,8 +3,8 @@
 //! zoom, and a slide works the same way in each.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, Hsla, MouseButton, MouseDownEvent, ScrollEvent,
-    SharedString, Stateful, div, prelude::*, px, size,
+    AnyElement, Context, Div, ElementId, FontWeight, Hsla, MouseButton, MouseDownEvent,
+    ScrollEvent, SharedString, Stateful, div, prelude::*, px, size,
 };
 use lucerna_core::{Cursor, Item, MediaRef, Slide};
 
@@ -31,6 +31,16 @@ const VIEWS: [(&str, &str, &str); 3] = [
     ("list", "list", "List: each slide with its words beside it"),
     ("lyrics", "type", "Lyrics: only the words"),
 ];
+
+/// What stands under or beside a slide.
+struct Label {
+    /// The slide's place, from 0.
+    n: usize,
+    /// The part of the song.
+    part: String,
+    /// When it comes on along with a recording.
+    time: Option<AnyElement>,
+}
 
 /// What a slide is marked with while it is live or comes next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,17 +278,21 @@ impl OperatorWindow {
                 live: is_live,
                 next: preview == Some(cursor) && !is_live,
             };
-            let label = if item.song.is_some() {
-                item.slide_label(n)
-            } else {
-                String::new()
+            let label = Label {
+                n,
+                part: if item.song.is_some() {
+                    item.slide_label(n)
+                } else {
+                    String::new()
+                },
+                time: self.slide_times(item, n, cx),
             };
             let card = match view.as_str() {
-                "list" => self.list_row(s, n, label, state, zoom, cx),
+                "list" => self.list_row(s, label, state, zoom, cx),
                 "lyrics" => self
-                    .lyrics_card(s, n, label, state, zoom, cx)
+                    .lyrics_card(s, label, state, zoom, cx)
                     .w(px(column(300.0))),
-                _ => self.grid_card(s, n, label, state, column(250.0), cx),
+                _ => self.grid_card(s, label, state, column(250.0), cx),
             };
             all = all.child(self.slide_works(card, cursor, cx));
         }
@@ -327,8 +341,7 @@ impl OperatorWindow {
     fn grid_card(
         &self,
         s: &Slide,
-        n: usize,
-        label: String,
+        label: Label,
         state: State,
         width: f32,
         cx: &mut Context<Self>,
@@ -348,8 +361,9 @@ impl OperatorWindow {
                     .items_center()
                     .gap_2()
                     .text_size(px(12.0))
-                    .child(format!("{}", n + 1))
-                    .child(part_name(label, state)),
+                    .child(format!("{}", label.n + 1))
+                    .child(part_name(label.part, state))
+                    .children(label.time),
             )
     }
 
@@ -387,8 +401,7 @@ impl OperatorWindow {
     fn list_row(
         &self,
         s: &Slide,
-        n: usize,
-        label: String,
+        label: Label,
         state: State,
         zoom: f32,
         cx: &mut Context<Self>,
@@ -410,17 +423,17 @@ impl OperatorWindow {
                     .text_right()
                     .text_size(px(12.0))
                     .text_color(theme::mist())
-                    .child(format!("{}", n + 1)),
+                    .child(format!("{}", label.n + 1)),
             )
             .child(self.slide_picture(s, state, 112.0 * zoom, false, cx))
-            .when(!label.is_empty(), |d| {
+            .when(!label.part.is_empty(), |d| {
                 d.child(
                     div()
                         .w(px(84.0))
                         .flex_none()
                         .flex()
                         .text_size(px(12.0))
-                        .child(part_name(label, state)),
+                        .child(part_name(label.part, state)),
                 )
             })
             .child(
@@ -435,23 +448,23 @@ impl OperatorWindow {
                             .map(|line| div().truncate().child(line.to_string())),
                     ),
             )
+            .children(label.time)
             .child(self.slide_marks(s, cx))
     }
 
     fn lyrics_card(
         &self,
         s: &Slide,
-        n: usize,
-        label: String,
+        label: Label,
         state: State,
         zoom: f32,
         cx: &Context<Self>,
     ) -> Div {
         let text = words(s);
-        let color = if label.is_empty() {
+        let color = if label.part.is_empty() {
             theme::line_strong()
         } else {
-            theme::part_color(&label)
+            theme::part_color(&label.part)
         };
         div()
             .flex()
@@ -475,8 +488,9 @@ impl OperatorWindow {
                     .gap_2()
                     .text_size(px(12.0))
                     .child(div().size(px(8.0)).flex_none().rounded_full().bg(color))
-                    .child(format!("{}", n + 1))
-                    .child(part_name(label, state))
+                    .child(format!("{}", label.n + 1))
+                    .child(part_name(label.part, state))
+                    .children(label.time)
                     .child(self.slide_marks(s, cx)),
             )
             .child(if text.is_empty() {
