@@ -248,27 +248,13 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
 /// What a placeholder is filled with, in words.
 pub(crate) fn placeholder_name(name: &str) -> &str {
     match name {
-        WORDS => "Words or verses",
-        REFERENCE => "Bible reference",
-        lucerna_core::CREDITS => "Song credits",
         lucerna_core::MESSAGE => "Message",
-        other => other,
+        other => lucerna_core::shown_name(other),
     }
 }
 
-/// The choice that shows the slide's typed words, whatever box they are in.
-const WHOLE_SLIDE: &str = "Whole slide";
-
-/// The choice that shows the text box called `name`.
-fn box_choice(name: &str) -> String {
-    match name {
-        WORDS => "Main text".into(),
-        "Title" => "Title".into(),
-        REFERENCE => "Bible reference".into(),
-        lucerna_core::CREDITS => "Song credits".into(),
-        own => format!("Box \u{201c}{own}\u{201d}"),
-    }
-}
+/// The choice that shows the words of every text box of the slide.
+const ALL_BOXES: &str = "All text boxes";
 
 const ENTRANCES: [EntranceKind; 6] = [
     EntranceKind::Fade,
@@ -893,6 +879,11 @@ impl OperatorWindow {
                 ))
         };
         let mut list = div().flex().flex_col().gap(px(2.0));
+        let layout = self.designing_layout(cx);
+        let mut boxes = lucerna_core::box_names(s);
+        if layout {
+            boxes.fill(None);
+        }
         for (i, e) in s.elements.iter().enumerate().rev() {
             let (icon_name, name) = match &e.kind {
                 _ if e.source.is_some() => {
@@ -927,9 +918,22 @@ impl OperatorWindow {
                 }
             };
             // The operator's own name goes first; the tooltip says what it is.
-            let (name, full) = match e.name.as_str() {
-                "" => (name.clone(), name),
-                own => (own.to_string(), format!("{own}: {name}")),
+            // A text box has a name always; what it says comes after that.
+            let own = match &boxes[i] {
+                Some(name) => placeholder_name(name),
+                None => e.name.as_str(),
+            };
+            let said = boxes[i].is_some().then(|| match &e.kind {
+                ElementKind::Text(t) => t.text().replace('\n', " ").chars().take(40).collect(),
+                _ => String::new(),
+            });
+            let (name, full) = match (own, &said) {
+                ("", _) => (name.clone(), name),
+                (own, Some(said)) if said.trim().is_empty() => {
+                    (own.to_string(), format!("{own}, empty"))
+                }
+                (own, Some(said)) => (own.to_string(), format!("{own}: {said}")),
+                (own, None) => (own.to_string(), format!("{own}: {name}")),
             };
             let full = format!("{full}\nDouble-click to rename it");
             let ghost = name.clone();
@@ -965,11 +969,21 @@ impl OperatorWindow {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .flex()
+                            .gap_2()
+                            .overflow_hidden()
                             .when(e.hidden, |d| d.text_color(theme::slate()))
                             .map(|d| match typing {
                                 true => d.child(self.field_editor.clone()),
-                                false => d.child(name),
+                                false => d
+                                    .child(div().max_w_full().flex_none().truncate().child(name))
+                                    .children(said.map(|said| {
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(theme::mist())
+                                            .child(said)
+                                    })),
                             }),
                     )
                     .children(conditional.then(|| icon("git-branch", 13.0, theme::soft_gold())))
@@ -1136,6 +1150,24 @@ impl OperatorWindow {
                         .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
                 ),
         );
+        if e.text_box().is_some() && !layout {
+            let name = self.selected_box_name(cx).unwrap_or_default();
+            panel = panel.children((!name.is_empty()).then(|| {
+                info_line(
+                    "Name",
+                    "Layouts find a text box by its name. The \u{201c}Current and next \
+                     words\u{201d} layout, for example, shows the box called Main text. If you \
+                     change the name, pick the new one in the layout too: Outputs, Layouts, Text \
+                     from.",
+                    div().w(px(168.0)).flex().child(self.boxed_field(
+                        Field::BoxName,
+                        placeholder_name(&name),
+                        "Name",
+                        cx,
+                    )),
+                )
+            }));
+        }
         // A box that slides fill in with their words can't show others.
         let placeholder = !layout && matches!(e.slot, Some(Slot::Placeholder(_)));
         if e.text_box().is_some() && !placeholder {
@@ -1177,7 +1209,7 @@ impl OperatorWindow {
     /// layout to pick one: those every template knows first.
     fn text_box_names(&self, cx: &gpui::App) -> Vec<String> {
         let document = self.document.read(cx);
-        let slides = document
+        let names: Vec<String> = document
             .presentation()
             .items
             .iter()
@@ -1188,17 +1220,20 @@ impl OperatorWindow {
                     .iter()
                     .filter(|t| !crate::design_pages::for_messages(t))
                     .map(|t| &t.slide),
-            );
-        let mut found: std::collections::BTreeSet<&str> = slides
-            .flat_map(|s| &s.elements)
-            .filter(|e| e.text_box().is_some() && e.source.is_none())
-            .filter_map(Element::label)
+            )
+            .flat_map(lucerna_core::box_names)
+            .flatten()
             .collect();
         let known = [WORDS, "Title", REFERENCE, lucerna_core::CREDITS];
-        for name in known {
-            found.remove(name);
+        let mut found = std::collections::BTreeMap::new();
+        for name in names {
+            found.entry(name.to_lowercase()).or_insert(name);
         }
-        known.into_iter().chain(found).map(str::to_string).collect()
+        for name in known {
+            found.remove(&name.to_lowercase());
+        }
+        let known = known.map(str::to_string).into_iter();
+        known.chain(found.into_values()).collect()
     }
 
     /// Every variable: the operator's, then Lucerna's own.
@@ -1235,9 +1270,9 @@ impl OperatorWindow {
             let named = self
                 .text_box_names(cx)
                 .into_iter()
-                .map(|n| (box_choice(&n), make(Some(TextPick::Named(n)))));
-            std::iter::once((WHOLE_SLIDE.into(), make(None)))
-                .chain(named)
+                .map(|n| (placeholder_name(&n).into(), make(Some(TextPick::Named(n)))));
+            named
+                .chain(std::iter::once((ALL_BOXES.into(), make(None))))
                 .collect()
         };
         match kind {
@@ -1327,7 +1362,7 @@ impl OperatorWindow {
                 },
             ) => match pick {
                 TextPick::Nth(at) => format!("Text box {}", at + 1),
-                TextPick::Named(name) => box_choice(name),
+                TextPick::Named(name) => placeholder_name(name).to_string(),
             },
             (None, BoxContent::Variable(name)) => name.clone(),
             _ => "It was deleted".into(),
@@ -1348,12 +1383,11 @@ impl OperatorWindow {
         Some(if informed {
             info_line(
                 label,
-                "Whole slide: everything typed on the slide. Boxes with a clock or a variable in \
-                 them, such as the weather, are left out.\n\
-                 Main text: the verse, or the slide\u{2019}s first text box.\n\
-                 Title, Bible reference, Song credits: that part of the slide, and nothing when \
-                 the slide doesn\u{2019}t have it.\n\
-                 Box \u{201c}name\u{201d}: the text box you gave that name in the Layers list.",
+                "Every text box on a slide has a name. This shows the words of the box with the \
+                 name you pick, and stays empty on slides without one.\n\
+                 Main text is the verse, or the first text box of a slide. To give a box another \
+                 name, select it in Prepare and type the name on the right. Then pick that name \
+                 here.",
                 list,
             )
         } else {
@@ -1489,7 +1523,7 @@ impl OperatorWindow {
         Some(info_line(
             "Placeholder",
             "In a template, a placeholder is a box each slide fills with its own words or picture. \
-             For Bible verses, make one box Words or verses and another Bible reference. \
+             For Bible verses, make one box Main text and another Bible reference. \
              A template with a Message box is listed as a look for messages. Everything \
              else looks the same on every slide.",
             self.dropdown("placeholder", now, 150.0, choices, cx),
@@ -2324,6 +2358,34 @@ impl OperatorWindow {
         .detach();
     }
 
+    /// The name of the selected text box.
+    fn selected_box_name(&self, cx: &gpui::App) -> Option<String> {
+        let at = self.design.as_ref()?.selected?;
+        let names = lucerna_core::box_names(&self.design_slide(cx)?);
+        names.into_iter().nth(at).flatten()
+    }
+
+    /// Gives something in the layer list the name the operator typed.
+    fn name_layer(&mut self, at: usize, typed: &str, cx: &mut Context<Self>) {
+        let layout = self.designing_layout(cx);
+        self.design_edit(cx, |s, _| {
+            let now = lucerna_core::box_names(s).into_iter().nth(at).flatten();
+            let Some(now) = now.filter(|_| !layout) else {
+                if let Some(e) = s.elements.get_mut(at) {
+                    e.name = typed.trim().to_string();
+                }
+                return;
+            };
+            let name = lucerna_core::kept_name(typed);
+            if name != now {
+                // The others stay what they are, also when this was the
+                // main text.
+                lucerna_core::keep_names(s);
+                s.elements[at].name = name.to_string();
+            }
+        });
+    }
+
     /// Takes a value typed in the designer.
     pub(crate) fn design_field_typed(&mut self, field: Field, text: &str, cx: &mut Context<Self>) {
         match field {
@@ -2333,13 +2395,11 @@ impl OperatorWindow {
                 }
                 self.ui.menu = None;
             }
-            Field::LayerName(at) => {
-                let text = text.to_string();
-                self.design_edit(cx, |s, _| {
-                    if let Some(e) = s.elements.get_mut(at) {
-                        e.name = text;
-                    }
-                });
+            Field::LayerName(at) => self.name_layer(at, text, cx),
+            Field::BoxName => {
+                if let Some(at) = self.design.as_ref().and_then(|d| d.selected) {
+                    self.name_layer(at, text, cx);
+                }
             }
             Field::ShowValue => {
                 let text = text.to_string();

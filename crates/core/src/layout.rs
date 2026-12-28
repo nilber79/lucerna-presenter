@@ -12,6 +12,7 @@ use crate::{
     design::{Color, Fill, HAlign},
     engine::{LiveSnapshot, Overlay, OverlayPlace},
     model::{Element, Rect, Slide},
+    names::{box_names, same_name},
     projection::fill,
 };
 
@@ -20,7 +21,7 @@ use crate::{
 pub enum TextPick {
     /// By its place among the slide's text boxes, counted from 0.
     Nth(usize),
-    /// By its name (see [`Element::label`]).
+    /// By its name (see [`box_names`]).
     Named(String),
 }
 
@@ -349,6 +350,7 @@ fn builtin(id: &str, name: &str, purpose: &str, boxes: Vec<LayoutBox>) -> Layout
 /// The layouts that come with Lucerna.
 pub fn builtin_layouts() -> Vec<Layout> {
     use BoxContent::*;
+    let main = || Some(TextPick::Named(crate::WORDS.into()));
     vec![
         builtin(
             "slides",
@@ -362,14 +364,14 @@ pub fn builtin_layouts() -> Vec<Layout> {
         builtin(
             "stage-words",
             "Current and next words",
-            "Large words of the live slide, the next slide's words below, \
+            "The main text of the live slide, large, the next slide's below, \
                       and a clock. For singers and the band.",
             vec![
                 at(0.03, 0.03, 0.4, 0.07, ItemName),
                 at(0.45, 0.03, 0.27, 0.07, Timers),
                 at(0.74, 0.03, 0.23, 0.07, Clock(ClockFormat::Seconds)),
-                at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: None }),
-                at(0.03, 0.67, 0.94, 0.3, NextText { text_box: None }),
+                at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: main() }),
+                at(0.03, 0.67, 0.94, 0.3, NextText { text_box: main() }),
             ],
         ),
         builtin(
@@ -419,64 +421,45 @@ pub fn slide_words(
     text_box: Option<&TextPick>,
     variables: &std::collections::BTreeMap<String, String>,
 ) -> String {
-    let mut elements = slide.elements.clone();
-    if text_box.is_none() {
-        // Found before the variables are filled in: after that, nothing
-        // tells the weather from words that were typed.
-        let own = own_words(slide);
-        let mut at = 0..;
-        elements.retain(|_| at.next().is_some_and(|n| own.contains(&n)));
-    }
+    // Found before the variables are filled in, which can tell what a box is.
+    let picked = match text_box {
+        Some(TextPick::Named(name)) => match named_box(slide, name) {
+            Some(at) => vec![slide.elements[at].clone()],
+            None => return String::new(),
+        },
+        _ => slide.elements.clone(),
+    };
     let shown = Slide {
-        elements: crate::projection::fill_elements(&elements, variables),
+        elements: crate::projection::fill_elements(&picked, variables),
         ..slide.clone()
     };
-    slide_text(&shown, text_box)
+    match text_box {
+        Some(TextPick::Named(_)) => slide_text(&shown, None),
+        _ => slide_text(&shown, text_box),
+    }
 }
 
-/// Where the text boxes are that hold what the slide itself says: its main
-/// text, its other placeholders, and boxes with typed words. Boxes with a
-/// clock or a variable in them, such as the weather, only accompany it.
-fn own_words(slide: &Slide) -> Vec<usize> {
-    let main = crate::template::main_text(slide);
-    let says = |(n, e): (usize, &Element)| {
-        let live = e.source.is_some() || e.words().is_some_and(|w| has_variable(&w));
-        let placed = matches!(e.slot, Some(crate::Slot::Placeholder(_)));
-        (main == Some(n) || placed || !live).then_some(n)
-    };
-    slide.elements.iter().enumerate().filter_map(says).collect()
-}
-
-/// Whether there is a `{name}` in `text`.
-fn has_variable(text: &str) -> bool {
-    text.split('{').skip(1).any(|after| {
-        after
-            .split_once('}')
-            .is_some_and(|(name, _)| !name.trim().is_empty() && !name.contains('\n'))
-    })
+/// Where the text box called `name` is, if the slide has one.
+fn named_box(slide: &Slide, name: &str) -> Option<usize> {
+    let names = box_names(slide);
+    let named = |n: &Option<String>| n.as_ref().is_some_and(|n| same_name(n, name));
+    let shows = |at: &usize| named(&names[*at]) && !slide.elements[*at].hidden;
+    (0..names.len()).find(shows)
 }
 
 /// The words a text box shows: `text_box` picks one text element of the
-/// slide, `None` joins what the slide itself says, with a blank line
-/// between the boxes that aren't empty.
+/// slide, and nothing if the slide doesn't have it. `None` joins them all,
+/// with a blank line between the boxes that aren't empty.
 pub fn slide_text(slide: &Slide, text_box: Option<&TextPick>) -> String {
-    let own = own_words(slide);
     let mut boxes = slide
         .elements
         .iter()
-        .enumerate()
-        .filter(|(n, _)| text_box.is_some() || own.contains(n))
-        .map(|(_, e)| e)
         .filter(|e| !e.hidden && e.text_box().is_some())
         // The time isn't part of what a slide says.
         .filter(|e| !matches!(e.source, Some(BoxContent::Clock(_))));
     let one = match text_box {
         Some(TextPick::Nth(index)) => boxes.nth(*index),
-        Some(TextPick::Named(name)) => boxes.find(|e| e.label() == Some(name)).or_else(|| {
-            // A slide without a template has its main text in its first box.
-            let main = crate::template::main_text(slide).filter(|_| name == crate::WORDS);
-            main.map(|n| &slide.elements[n]).filter(|e| !e.hidden)
-        }),
+        Some(TextPick::Named(name)) => named_box(slide, name).map(|at| &slide.elements[at]),
         None => {
             let texts: Vec<_> = boxes
                 .filter_map(Element::words)
@@ -617,8 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn the_weather_and_empty_boxes_are_not_what_a_slide_says() {
-        let named = |n: &str| Some(TextPick::Named(n.into()));
+    fn a_layout_shows_the_box_it_asks_for_or_nothing() {
         let variables = [("Weather place", "Springfield"), ("Date", "May 1")]
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .into();
@@ -626,25 +608,25 @@ mod tests {
         for words in ["", "{Weather place}\nHigh 39", "Nursery is open"] {
             slide.elements.push(Element::text(words, Rect::FULL));
         }
+        let named = |slide: &Slide, name: &str| {
+            slide_words(slide, Some(&TextPick::Named(name.into())), &variables)
+        };
+        assert_eq!(named(&slide, crate::WORDS), "Welcome on May 1");
+        assert_eq!(named(&slide, "weather"), "Springfield\nHigh 39");
+        assert_eq!(named(&slide, "Text 4"), "Nursery is open");
+        assert_eq!(named(&slide, "Lyrics"), "");
+        // All of them means all of them.
         assert_eq!(
             slide_words(&slide, None, &variables),
-            "Welcome on May 1\n\nNursery is open"
+            "Welcome on May 1\n\nSpringfield\nHigh 39\n\nNursery is open"
         );
-        assert_eq!(
-            slide_words(&slide, named(crate::WORDS).as_ref(), &variables),
-            "Welcome on May 1"
-        );
-        slide.elements[2].name = "Weather".into();
-        assert_eq!(
-            slide_words(&slide, named("Weather").as_ref(), &variables),
-            "Springfield\nHigh 39"
-        );
-        // Nothing but the weather: the slide says nothing.
-        slide.elements.truncate(3);
-        slide.elements[0].text_box_mut().unwrap().set_text("");
-        assert_eq!(slide_words(&slide, None, &variables), "");
-        // Braces that hold nothing are words.
-        assert!(!has_variable("a {} b { c"));
+        slide.elements[3].name = "Lyrics".into();
+        assert_eq!(named(&slide, "Lyrics"), "Nursery is open");
+        assert_eq!(named(&slide, "Text 4"), "");
+        // Without its main text, the slide has none to show.
+        crate::names::keep_names(&mut slide);
+        slide.elements.remove(0);
+        assert_eq!(named(&slide, crate::WORDS), "");
     }
 
     #[test]

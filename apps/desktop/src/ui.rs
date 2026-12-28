@@ -151,6 +151,8 @@ pub(crate) enum Field {
     TemplateName(String),
     /// The name of a layer in the designer, by its place.
     LayerName(usize),
+    /// The name of the selected text box, on the right.
+    BoxName,
     /// What a box goes by to show.
     ShowValue,
     LayoutName(String),

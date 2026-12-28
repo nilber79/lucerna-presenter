@@ -1196,6 +1196,7 @@ impl OperatorWindow {
             }
             Field::Number(id) => self.number_typed(&id, &text, cx),
             Field::LayerName(_)
+            | Field::BoxName
             | Field::ShowValue
             | Field::ColorCode(_)
             | Field::MediaTime(_)

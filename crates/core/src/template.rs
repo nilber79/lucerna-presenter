@@ -139,6 +139,9 @@ impl Template {
             let same_kind = |e: &Element| {
                 e.slot.is_none()
                     && e.source.is_none()
+                    // One with a name of its own, such as the weather, stays
+                    // what it is.
+                    && (e.name.is_empty() || e.name.starts_with("Text "))
                     && std::mem::discriminant(&e.kind) == std::mem::discriminant(&part.kind)
             };
             filled[k].1 = own

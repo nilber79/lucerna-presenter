@@ -16,6 +16,7 @@ pub mod engine;
 pub mod find;
 pub mod layout;
 pub mod model;
+pub mod names;
 pub mod playlist;
 pub mod projection;
 pub mod sequence;
@@ -43,6 +44,7 @@ pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Guide, Item, ItemId, ItemKind,
     MediaRef, PictureFilter, Presentation, PresentationId, Reach, Rect, Slide, SlideId, is_live,
 };
+pub use names::{WEATHER, box_names, keep_names, kept_name, name_copies, shown_name};
 pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};
 pub use sequence::{ALL_TVS, RunState, Sequence, SequenceRun, Step, Trigger, may_run_alone};

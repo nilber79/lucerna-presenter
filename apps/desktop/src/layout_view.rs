@@ -244,9 +244,16 @@ fn shows_now(element: &Element, inputs: &Inputs<'_>) -> bool {
 
 /// What a box could say, for the designer while it has nothing to say.
 fn sample_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
+    let main = |text_box: &Option<TextPick>| match text_box {
+        Some(TextPick::Named(name)) => name == lucerna_core::WORDS,
+        Some(TextPick::Nth(_)) => false,
+        None => true,
+    };
     match source {
-        BoxContent::CurrentText { text_box: None } => "The words on\nthe screens now".into(),
-        BoxContent::NextText { text_box: None } => "The words that\ncome next".into(),
+        BoxContent::CurrentText { text_box } if main(text_box) => {
+            "The words on\nthe screens now".into()
+        }
+        BoxContent::NextText { text_box } if main(text_box) => "The words that\ncome next".into(),
         BoxContent::CurrentText { text_box } => match text_box {
             Some(TextPick::Named(name)) => {
                 format!("{} now", crate::designer::placeholder_name(name))

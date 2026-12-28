@@ -15,7 +15,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Tables are typed in right on the slide: click a cell and type, press Tab for the next one. A Table tab has designs, heading, total and banded rows, borders, fill, merged cells, and the size of rows and columns. Drag a line to move it, and double-click it to fit the words.
 - Select a few cells to give their words another font, size, color or alignment, or to copy them.
 - A light theme for Lucerna's own window: Setup, Appearance. It can also follow the computer's setting. The screens in the room look the same in both.
-- The next words on a stage layout leave out the weather, clocks and empty text boxes. Boxes on a layout now say where their text is from: the whole slide, the main text, the title, or a box by its name.
+- Every text box on a slide has a name, such as Main text, Title, Text 2 or Weather, and you can change it. A box on a layout shows the text box with the name you pick, and stays empty on slides without one. "Current and next words" shows Main text, so the weather and other boxes stay out of it. A layout you made yourself keeps showing all text boxes until you pick a name under Text from.
 - Type { to see all the variables in a list that scrolls, the weather ones too.
 - The background tools have names beside them, and Rotate is in one place: the Format tab.
 - F9 also shows how the whole video played, not just the last second.

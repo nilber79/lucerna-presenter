@@ -10,7 +10,7 @@ use gpui::{
 };
 use lucerna_core::{
     BoxContent, Color, Cursor, Element, ElementKind, Fill, Item, Picture, Rect, RunFormat, Shape,
-    Slide, TextBox, TextStyle,
+    Slide, TextBox, TextStyle, keep_names, name_copies,
 };
 
 use crate::{
@@ -634,8 +634,13 @@ impl OperatorWindow {
         copied: Vec<Element>,
         cx: &mut Context<Self>,
     ) -> Vec<Element> {
+        let layout = self.designing_layout(cx);
         let mut added = Vec::new();
         self.design_edit(cx, |slide, _| {
+            let first = slide.elements.len();
+            if !layout {
+                keep_names(slide);
+            }
             // Pasted on top of the same things, they shift so both show.
             let shift = if copied.iter().all(|c| slide.elements.contains(c)) {
                 0.02
@@ -655,6 +660,9 @@ impl OperatorWindow {
                 e.group = e.group.map(|_| next_group);
                 slide.elements.push(e);
                 added.push(slide.elements.len() - 1);
+            }
+            if !layout {
+                name_copies(slide, first);
             }
         });
         let slide = self.design_slide(cx);
@@ -810,9 +818,13 @@ impl OperatorWindow {
     }
 
     pub(crate) fn add_element(&mut self, kind: ElementKind, bounds: Rect, cx: &mut Context<Self>) {
+        let layout = self.designing_layout(cx);
         let mut index = 0;
         self.design_edit(cx, |slide, _| {
             slide.elements.push(Element::new(kind, bounds));
+            if !layout {
+                keep_names(slide);
+            }
             index = slide.elements.len() - 1;
         });
         if let Some(design) = self.design.as_mut() {
@@ -1458,7 +1470,11 @@ impl OperatorWindow {
             return;
         }
         let picked = self.picked(cx);
+        let layout = self.designing_layout(cx);
         self.design_edit(cx, |slide, _| {
+            if !layout {
+                keep_names(slide);
+            }
             for i in picked.iter().rev() {
                 if *i < slide.elements.len() {
                     slide.elements.remove(*i);
@@ -1470,8 +1486,13 @@ impl OperatorWindow {
 
     pub(crate) fn duplicate_selected(&mut self, cx: &mut Context<Self>) {
         let picked = self.picked(cx);
+        let layout = self.designing_layout(cx);
         let mut added = Vec::new();
         self.design_edit(cx, |slide, _| {
+            let first = slide.elements.len();
+            if !layout {
+                keep_names(slide);
+            }
             let next_group = slide
                 .elements
                 .iter()
@@ -1488,6 +1509,9 @@ impl OperatorWindow {
                 slide.elements.push(copy);
                 added.push(slide.elements.len() - 1);
             }
+            if !layout {
+                name_copies(slide, first);
+            }
         });
         if let Some(design) = self.design.as_mut()
             && !added.is_empty()
@@ -1502,8 +1526,12 @@ impl OperatorWindow {
     /// (towards the front for positive); `None` goes to the very front or
     /// back.
     pub(crate) fn restack(&mut self, by: Option<i32>, front: bool, cx: &mut Context<Self>) {
+        let layout = self.designing_layout(cx);
         let mut moved_to = None;
         self.design_edit(cx, |slide, selected| {
+            if !layout {
+                keep_names(slide);
+            }
             let Some(i) = selected.filter(|i| *i < slide.elements.len()) else {
                 return;
             };
@@ -1971,8 +1999,12 @@ impl OperatorWindow {
 
     /// Moves the element at `from` to where `to` is now.
     pub(crate) fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let layout = self.designing_layout(cx);
         let mut moved = false;
         self.design_edit(cx, |slide, _| {
+            if !layout {
+                keep_names(slide);
+            }
             if from != to && from < slide.elements.len() && to < slide.elements.len() {
                 let element = slide.elements.remove(from);
                 slide.elements.insert(to, element);
