@@ -6,6 +6,8 @@ use std::sync::Arc;
 use gpui::Context;
 use lucerna_core::{Command, Cursor, Engine, LiveSnapshot, Presentation};
 
+use crate::marks::Marks;
+
 /// Owns the engine and the latest snapshot.
 pub struct Live {
     engine: Engine,
@@ -18,6 +20,18 @@ pub struct Live {
     shows: u64,
     /// Something on the screens is over and asks for what comes next.
     wants_next: bool,
+    /// What the operator drew over the live slide, and its zoom.
+    marks: Marks,
+}
+
+/// What makes one live slide another one.
+fn slide_up(snapshot: &LiveSnapshot) -> (Option<u64>, Option<Cursor>, Option<u64>, bool) {
+    (
+        snapshot.presentation.as_ref().map(|p| p.id.0),
+        snapshot.shown_cursor(),
+        snapshot.current_slide().map(|s| s.id.0),
+        snapshot.slide_cleared,
+    )
 }
 
 impl Live {
@@ -35,6 +49,7 @@ impl Live {
             cued: None,
             shows: 0,
             wants_next: false,
+            marks: Marks::default(),
         }
     }
 
@@ -106,16 +121,41 @@ impl Live {
         std::mem::take(&mut self.wants_next)
     }
 
+    /// What the operator drew over the live slide, and its zoom.
+    pub fn marks(&self) -> &Marks {
+        &self.marks
+    }
+
+    /// Draws or zooms.
+    pub fn change_marks(&mut self, change: impl FnOnce(&mut Marks), cx: &mut Context<Self>) {
+        change(&mut self.marks);
+        cx.notify();
+    }
+
+    /// Takes over what the engine made of a command. Drawings and zoom go
+    /// with their slide.
+    fn follow_engine(&mut self) {
+        let before = slide_up(&self.snapshot);
+        self.snapshot = self.engine.snapshot();
+        if slide_up(&self.snapshot) != before {
+            self.marks = Marks::default();
+        }
+    }
+
     /// Applies a command and tells observers when something changed.
     pub fn apply(&mut self, command: Command, cx: &mut Context<Self>) {
         self.forget_cue(&command);
+        let mut unmarked = false;
+        if matches!(command, Command::ClearSlide | Command::End) {
+            unmarked = !std::mem::take(&mut self.marks).is_empty();
+        }
         match self.engine.apply(command) {
             Ok(events) => {
                 let had_error = self.last_error.take().is_some();
                 if !events.is_empty() {
-                    self.snapshot = self.engine.snapshot();
+                    self.follow_engine();
                 }
-                if had_error || !events.is_empty() {
+                if had_error || unmarked || !events.is_empty() {
                     cx.notify();
                 }
             }
@@ -134,7 +174,7 @@ impl Live {
             Ok(events) => {
                 self.last_error = None;
                 if !events.is_empty() {
-                    self.snapshot = self.engine.snapshot();
+                    self.follow_engine();
                 }
                 cx.notify();
                 Ok(())

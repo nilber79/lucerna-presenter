@@ -210,6 +210,22 @@ impl OperatorWindow {
                 ),
             );
         }
+        if !arranging {
+            let drawing = self.ui.drawing.open;
+            title = title.child(
+                div().absolute().right(px(36.0)).child(
+                    icon_button(
+                        "draw-open",
+                        "signature",
+                        "Draw on the live slide, point at it or zoom in",
+                        drawing,
+                        true,
+                    )
+                    .size(px(28.0))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_drawing(cx))),
+                ),
+            );
+        }
         if self.box_menu.is_some() {
             title = title.child(gpui::deferred(self.add_box_menu(&outputs, cx)).with_priority(1));
         }
@@ -467,7 +483,7 @@ impl OperatorWindow {
     fn clear_bar(&self, cx: &mut Context<Self>) -> Div {
         let snapshot = self.live.read(cx).snapshot();
         let background = snapshot.background.is_some();
-        let slide = snapshot.shows_slide();
+        let slide = snapshot.shows_slide() || !self.live.read(cx).marks().is_empty();
         let has = |kind| snapshot.overlays.iter().any(|o| o.kind == kind);
         let messages = has(OverlayKind::Message);
         let overlays = has(OverlayKind::Design);
@@ -805,6 +821,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let snapshot = self.live.read(cx).snapshot();
+        let marks = self.live.read(cx).marks().clone();
         let layout = crate::layouts::find(
             output.map_or(lucerna_core::DEFAULT_LAYOUT, |o| o.layout.as_str()),
             cx,
@@ -825,7 +842,8 @@ impl OperatorWindow {
             let follower = followers.entry(o.id).or_default();
             follower.follow(&snapshot, &backdrop, o.fade_ms)
         });
-        if motion.is_some() || layout_view::scrolls(&layout, &snapshot, id) {
+        let zooms = shows_slides && marks.is_moving();
+        if motion.is_some() || zooms || layout_view::scrolls(&layout, &snapshot, id) {
             self.previews_moving.set(true);
         }
         div()
@@ -845,6 +863,7 @@ impl OperatorWindow {
                     motion: motion.as_ref(),
                     output: id,
                     moving: true,
+                    marks: Some(&marks),
                 },
                 screen,
             ))

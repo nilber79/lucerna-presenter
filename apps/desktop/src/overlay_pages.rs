@@ -497,6 +497,7 @@ impl OperatorWindow {
             motion: None,
             output: None,
             moving: false,
+            marks: None,
         };
         slide::canvas(&[], None, screen).child(layout_view::over(&design.elements, &inputs, screen))
     }

@@ -687,6 +687,7 @@ impl OperatorWindow {
                 motion: None,
                 output: None,
                 moving: false,
+                marks: None,
             },
             size(px(width), px(width / slide::ASPECT)),
         )

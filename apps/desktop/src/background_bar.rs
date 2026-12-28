@@ -386,7 +386,7 @@ impl OperatorWindow {
     }
 
     /// Notes where a seek line is drawn, for [`Self::seek_place`].
-    fn seek_bounds(&self, id: &'static str) -> impl IntoElement + use<> {
+    pub(crate) fn seek_bounds(&self, id: &'static str) -> impl IntoElement + use<> {
         let lines = self.seek_lines.clone();
         gpui::canvas(
             move |bounds, _, _| {

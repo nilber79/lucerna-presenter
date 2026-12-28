@@ -170,6 +170,7 @@ impl Follower {
 impl Render for OutputWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.live.read(cx).snapshot();
+        let marks = self.live.read(cx).marks().clone();
         let Some(output) = self
             .outputs
             .read(cx)
@@ -202,7 +203,8 @@ impl Render for OutputWindow {
         // comes in (also when
         // black, so the measurement overlay keeps counting).
         let scrolls = layout_view::scrolls(&layout, &snapshot, Some(self.id));
-        if animating || overlay.is_some() || motion.is_some() || scrolls {
+        let zooms = shows_slides && marks.is_moving();
+        if animating || overlay.is_some() || motion.is_some() || scrolls || zooms {
             window.request_animation_frame();
         }
         let area = window.viewport_size();
@@ -225,6 +227,7 @@ impl Render for OutputWindow {
                     motion: motion.as_ref(),
                     output: Some(self.id),
                     moving: true,
+                    marks: Some(&marks),
                 },
                 size(screen.width, screen.height),
             ));

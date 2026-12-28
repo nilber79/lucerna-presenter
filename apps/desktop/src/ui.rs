@@ -277,6 +277,7 @@ pub(crate) struct UiState {
     pub(crate) bible_work: Option<Result<String, String>>,
     /// What was found in the box for finding a song.
     pub(crate) find_song: crate::find_song::FindSong,
+    pub(crate) drawing: crate::draw_page::Drawing,
     pub(crate) find_media: crate::find_media::FindMedia,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,

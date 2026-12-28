@@ -22,6 +22,7 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Find pictures and videos online: in Library, Media, click Find online. Pixabay and Pexels each want a free key of your own; Lucerna shows how to get one. What you pick is downloaded, so it plays without the internet.
 - Free lessons for children, youth and small groups from Lessons.church, in the same window. A lesson becomes a presentation with its videos and pictures, and what the leaders say and do is in the stage notes.
 - YouTube and Vimeo videos: in Library, Media, Web pages, paste the link. The video opens in its own player, without the page around it. Shared slides on Canva and Google open the same way, with buttons in Present to turn the pages.
+- Draw on what is on the screens, point at it, or zoom in: in Present, click the pen above the previews. A pen, a highlighter, an eraser, a red dot that follows the mouse, and zoom with the mouse wheel. It all goes away with the slide.
 - Songs have a tempo, next to the key. It is read from imported songs that have one.
 
 **New in 0.2.11**

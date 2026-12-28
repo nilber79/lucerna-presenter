@@ -72,7 +72,13 @@ impl OperatorWindow {
                     .flex()
                     .child(self.service_order(cx))
                     .child(self.dock_edge(Dock::PresentLeft, cx))
-                    .child(self.slide_area(cx))
+                    .map(|d| {
+                        if self.ui.drawing.open {
+                            d.child(self.draw_page(cx))
+                        } else {
+                            d.child(self.slide_area(cx))
+                        }
+                    })
                     .child(self.dock_edge(Dock::PresentRight, cx))
                     .child(self.live_side(cx)),
             )

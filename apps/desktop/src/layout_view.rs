@@ -27,6 +27,8 @@ pub struct Inputs<'a> {
     pub output: Option<u32>,
     /// Whether words that scroll do so here.
     pub moving: bool,
+    /// What the operator drew over the slide, and its zoom.
+    pub marks: Option<&'a crate::marks::Marks>,
 }
 
 impl Inputs<'_> {
@@ -336,7 +338,14 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
         BoxContent::Slide => {
             let view = AudienceView::from_snapshot(snapshot);
             let fitted = slide::fit(area);
-            slide_coming_in(&view, inputs, fitted)
+            let marks = inputs.marks.filter(|m| !view.blanked && !m.is_empty());
+            let slide = match marks {
+                Some(marks) => {
+                    crate::marks::over(marks, fitted, |whole| slide_coming_in(&view, inputs, whole))
+                }
+                None => slide_coming_in(&view, inputs, fitted),
+            };
+            slide
                 // Messages and logos lie over the slide.
                 .children(
                     snapshot
@@ -362,6 +371,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                     motion: inputs.motion,
                     output: Some(*id),
                     moving: inputs.moving,
+                    marks: inputs.marks,
                 },
                 slide::fit(area),
             )
