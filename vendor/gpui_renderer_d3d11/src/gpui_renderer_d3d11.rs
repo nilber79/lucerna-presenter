@@ -1,5 +1,6 @@
 #![cfg(target_os = "windows")]
 
+mod capture;
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;

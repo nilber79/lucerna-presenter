@@ -525,6 +525,66 @@ impl OperatorWindow {
         )
     }
 
+    /// The card of sending outputs over the network.
+    fn ndi_card(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().ndi;
+        let turn = switch("add-on-ndi", if on { t("On") } else { t("Off") }, on).on_click(
+            cx.listener(|this, _, _, cx| {
+                if !this.may_set_up(cx) {
+                    return;
+                }
+                let on = this.settings.read(cx).get().ndi;
+                if on {
+                    // Nothing stays on the network.
+                    this.outputs.update(cx, |o, cx| {
+                        for output in o.list().into_iter().filter(|o| o.ndi.is_some()) {
+                            o.set_ndi(output.id, None, cx);
+                        }
+                    });
+                }
+                this.settings
+                    .update(cx, |s, cx| s.update(|s| s.ndi = !on, cx));
+                cx.notify();
+            }),
+        );
+        let card = add_on(
+            "send",
+            t("NDI\u{00ae} output"),
+            t(
+                "Sends outputs over your network to OBS, vMix, video switchers and other \
+                 computers. It adds a line to each output in Outputs.",
+            ),
+            turn,
+        );
+        let missing = (on && !crate::ndi::is_there()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(t(
+                    "It needs NDI\u{2019}s own free software on this computer. Install it, then \
+                     look again.",
+                )))
+                .child(
+                    push_button("ndi-get", Some("external-link"), t("Get it"), true)
+                        .on_click(|_, _, cx| cx.open_url(crate::ndi::INSTALLER)),
+                )
+                .child(
+                    push_button("ndi-look", None, t("Look again"), false)
+                        .on_click(cx.listener(|_, _, _, cx| cx.notify())),
+                )
+        });
+        card.children(missing).child(
+            div()
+                .flex()
+                .gap_2()
+                .child(detail(t(
+                    "NDI\u{00ae} is a registered trademark of Vizrt NDI AB.",
+                )))
+                .child(crate::outputs_screen::ndi_link("add-on-ndi-page".into())),
+        )
+    }
+
     /// The page in Setup with what can be turned on besides.
     pub(crate) fn add_ons_section(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let on = self.settings.read(cx).get().metronome.on;
@@ -547,6 +607,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(self.key_card(cx))
+            .child(self.ndi_card(cx))
             .children(planning)
     }
 }

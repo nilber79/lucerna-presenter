@@ -8,7 +8,10 @@
 //! reopens on it.
 
 use crate::language::{t, tf};
-use std::{collections::VecDeque, rc::Rc};
+use std::{
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
 
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, DisplayEvent, DisplayId, Entity, Pixels,
@@ -17,11 +20,12 @@ use gpui::{
 };
 
 use lucerna_storage::settings::{
-    BlendSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, OutputSetting, Settings,
-    SliceSetting,
+    BlendSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, NdiSetting, OutputSetting,
+    Settings, SliceSetting,
 };
 
 use crate::{
+    feed::{self, Format},
     live::Live,
     media::Media,
     output_window::OutputWindow,
@@ -82,6 +86,7 @@ struct Output {
     slices: Vec<SliceSetting>,
     blend: BlendSetting,
     key: Option<KeySetting>,
+    ndi: Option<NdiSetting>,
     /// Its window on each display it is on, by the display's key; empty
     /// while it is off.
     screens: Vec<(String, Status)>,
@@ -98,6 +103,12 @@ impl Output {
         } else {
             slices::displays(&self.slices)
         }
+    }
+
+    /// The displays it goes on, and the network.
+    fn places(&self) -> Vec<String> {
+        let network = self.ndi.iter().map(|_| NETWORK.to_string());
+        self.displays().into_iter().chain(network).collect()
     }
 
     /// Where it is in its lifecycle: on if it is on anywhere.
@@ -123,6 +134,9 @@ impl Output {
         }
     }
 }
+
+/// Stands for the network where the key of a display is wanted.
+pub const NETWORK: &str = "ndi";
 
 /// Screen shapes and sizes an output can use; `None` is the display's own.
 pub const RESOLUTIONS: [Option<(u32, u32)>; 4] = [
@@ -165,6 +179,10 @@ pub struct OutputInfo {
     pub blend: BlendSetting,
     /// Its key for a video switcher, if it has one.
     pub key: Option<KeySetting>,
+    /// How it goes over the network with NDI, if it does.
+    pub ndi: Option<NdiSetting>,
+    /// How many watch it over the network.
+    pub watchers: u32,
     /// The displays it goes on.
     pub displays: Vec<String>,
     /// Where it is in its lifecycle.
@@ -176,6 +194,11 @@ impl OutputInfo {
     pub fn is_key_on(&self, display: &str) -> bool {
         let key = self.key.as_ref().and_then(|k| k.display.as_deref());
         self.slices.is_empty() && key == Some(display) && self.target.as_deref() != key
+    }
+
+    /// Whether it has somewhere to go: a display or the network.
+    pub fn has_place(&self) -> bool {
+        self.target.is_some() || self.ndi.is_some()
     }
 
     /// Whether its slides show without what is behind them.
@@ -203,6 +226,8 @@ pub struct Outputs {
     outputs: Vec<Output>,
     /// The output that shows a test grid instead of its picture.
     grid: Option<OutputId>,
+    /// How many watch the outputs over the network.
+    watchers: HashMap<OutputId, u32>,
     log: VecDeque<String>,
     _displays_observer: Subscription,
     _layouts_observer: Subscription,
@@ -249,6 +274,7 @@ impl Outputs {
                     slices: Vec::new(),
                     blend: BlendSetting::default(),
                     key: None,
+                    ndi: None,
                     screens: Vec::new(),
                 },
                 Output {
@@ -261,6 +287,7 @@ impl Outputs {
                     slices: Vec::new(),
                     blend: BlendSetting::default(),
                     key: None,
+                    ndi: None,
                     screens: Vec::new(),
                 },
             ]
@@ -284,6 +311,7 @@ impl Outputs {
                     slices: o.slices,
                     blend: o.blend,
                     key: o.key,
+                    ndi: o.ndi,
                     screens: Vec::new(),
                 })
                 .collect()
@@ -295,6 +323,7 @@ impl Outputs {
             timers,
             outputs,
             grid: None,
+            watchers: HashMap::new(),
             displays,
             log: VecDeque::new(),
             _displays_observer: observer,
@@ -370,6 +399,8 @@ impl Outputs {
                 slices: o.slices.clone(),
                 blend: o.blend.clone(),
                 key: o.key.clone(),
+                ndi: o.ndi.clone(),
+                watchers: self.watchers.get(&o.id).copied().unwrap_or(0),
                 displays: o.displays(),
                 status: o.status(),
             })
@@ -434,6 +465,36 @@ impl Outputs {
         cx.notify();
     }
 
+    /// Sends an output over the network, changes how, or stops.
+    pub fn set_ndi(&mut self, id: OutputId, ndi: Option<NdiSetting>, cx: &mut Context<Self>) {
+        if let Some(output) = self.find_mut(id) {
+            output.ndi = ndi;
+        }
+        self.save(cx);
+        self.settle(id, cx);
+        cx.notify();
+    }
+
+    /// How an output goes over the network, or `None` if it doesn't.
+    pub fn feed_format(&self, id: OutputId) -> Option<Format> {
+        let ndi = self.find(id)?.ndi.clone()?;
+        let output = self.list().into_iter().find(|o| o.id == id)?;
+        let (width, height) = self.picture(&output);
+        Some(Format {
+            name: format!("Lucerna {}", output.name),
+            // Video on the network keeps the colors of two pixels together.
+            size: (width.max(2) & !1, height.max(2) & !1),
+            fps: ndi.fps,
+            clear: ndi.clear,
+        })
+    }
+
+    /// Remembers how many watch an output over the network.
+    pub fn set_watchers(&mut self, id: OutputId, watchers: u32, cx: &mut Context<Self>) {
+        self.watchers.insert(id, watchers);
+        cx.notify();
+    }
+
     /// The size of an output's picture in pixels: as it is set, or that of
     /// its display.
     pub fn picture(&self, output: &OutputInfo) -> (u32, u32) {
@@ -466,7 +527,7 @@ impl Outputs {
         if output.screens.is_empty() {
             return;
         }
-        let wanted = output.displays();
+        let wanted = output.places();
         let old: Vec<(String, Status)> = output
             .screens
             .extract_if(.., |(key, _)| !wanted.contains(key))
@@ -507,6 +568,7 @@ impl Outputs {
             slices: Vec::new(),
             blend: BlendSetting::default(),
             key: None,
+            ndi: None,
             screens: Vec::new(),
         });
         self.save(cx);
@@ -690,6 +752,7 @@ impl Outputs {
                 slices: o.slices.clone(),
                 blend: o.blend.clone(),
                 key: o.key.clone(),
+                ndi: o.ndi.clone(),
             })
             .collect()
     }
@@ -775,7 +838,8 @@ impl Outputs {
                 }
             }
             let on = self.find(wanted.id).is_some_and(|o| !o.screens.is_empty());
-            if on != wanted.on && target.is_some() {
+            let network = now.ndi.is_some();
+            if on != wanted.on && (target.is_some() || network) {
                 self.toggle(wanted.id, cx);
             }
         }
@@ -795,7 +859,7 @@ impl Outputs {
         let Some(output) = self.find(id) else {
             return;
         };
-        let keys = output.displays();
+        let keys = output.places();
         if keys.is_empty() {
             let name = output.name.clone();
             self.note(format!("{name}: choose a display first"));
@@ -812,6 +876,10 @@ impl Outputs {
             return;
         };
         let name = output.name.clone();
+        if key == NETWORK {
+            self.open_on_network(id, cx);
+            return;
+        }
         let Some(display) = self.displays.iter().find(|d| d.key == key).cloned() else {
             if let Some(o) = self.find_mut(id) {
                 o.set_screen(&key, Status::Lost);
@@ -842,6 +910,34 @@ impl Outputs {
                 .ok();
         });
         task.detach();
+        cx.notify();
+    }
+
+    /// Opens the window nobody sees whose pictures go over the network.
+    fn open_on_network(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        let Some(output) = self.find_mut(id) else {
+            return;
+        };
+        output.set_screen(NETWORK, Status::Opening);
+        let name = output.name.clone();
+        self.note(format!("{name}: starting on the network"));
+        let (live, media) = (self.live.clone(), self.media.clone());
+        let (outputs, timers) = (cx.entity(), self.timers.clone());
+        let options = feed::window_options(cx);
+        let task = cx.open_window(options, move |window, cx| {
+            let place = (id, NETWORK.to_string());
+            cx.new(|cx| OutputWindow::new(place, live, media, outputs, timers, window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await.map(AnyWindowHandle::from);
+            let window = result.as_ref().ok().copied();
+            this.update(cx, |this, cx| this.opened(id, NETWORK, result, cx))
+                .ok();
+            if let Some(window) = window {
+                feed::run(id, window, this, crate::ndi::sender, cx).await;
+            }
+        })
+        .detach();
         cx.notify();
     }
 
@@ -990,6 +1086,9 @@ impl Outputs {
                 continue;
             };
             let name = output.name.clone();
+            if key == NETWORK {
+                continue;
+            }
             let connected = self.displays.iter().any(|d| d.key == key);
             match (&status, connected) {
                 (Status::Live(_), false) | (Status::Opening, false) => {
@@ -1363,6 +1462,7 @@ mod tests {
             slices: Vec::new(),
             blend: BlendSetting::default(),
             key: None,
+            ndi: None,
         };
         let mut settings = Settings {
             displays: vec![DisplaySetting {

@@ -5,6 +5,7 @@ use gpui::{
     AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, ScaledPixels,
     Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
 };
+use crate::capture::CaptureTarget;
 use crate::surfaces::SurfaceTextures;
 use gpui_util::collections::FxHashMap;
 use log::warn;
@@ -230,11 +231,8 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
-    /// Read by the headless renderer to create its render target.
-    #[cfg(all(
-        not(target_family = "wasm"),
-        any(test, feature = "bench-support", feature = "test-support")
-    ))]
+    capture_target: Option<CaptureTarget>,
+    /// Read to create a render target other than the window.
     target_format: wgpu::TextureFormat,
     max_texture_size: u32,
 }
@@ -1145,6 +1143,13 @@ impl WgpuRenderer {
             self.failed_frame_count = 0;
         }
 
+        if let Some(request) = &scene.capture {
+            if let Err(error) = core.capture(scene, request) {
+                log::error!("capturing a frame: {error:#}");
+            }
+            return false;
+        }
+
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -1192,6 +1197,36 @@ impl WgpuRenderer {
 }
 
 impl WgpuRendererCore {
+    /// Draws into a texture of our own and has it copied to where the
+    /// program can read it; hands over the copies that are ready.
+    fn capture(&mut self, scene: &Scene, request: &gpui::CaptureRequest) -> Result<()> {
+        if request.draw {
+            let size = request.capture.size();
+            let target = match self.capture_target.take() {
+                Some(target) if target.size() == size => target,
+                _ => CaptureTarget::new(&self.resources.device, self.target_format, size),
+            };
+            let drawn = self.render_frame(
+                scene,
+                target.view(),
+                size,
+                wgpu::Color::TRANSPARENT,
+                None,
+            );
+            if drawn.is_ok() {
+                target.read(
+                    &self.resources.device,
+                    &self.resources.queue,
+                    request.capture.begin(),
+                );
+            }
+            self.capture_target = Some(target);
+            drawn?;
+        }
+        self.resources.device.poll(wgpu::PollType::Poll)?;
+        Ok(())
+    }
+
     fn new(
         context: &WgpuContext,
         atlas: Arc<WgpuAtlas>,
@@ -1317,10 +1352,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
-            #[cfg(all(
-                not(target_family = "wasm"),
-                any(test, feature = "bench-support", feature = "test-support")
-            ))]
+            capture_target: None,
             target_format,
             max_texture_size,
         }

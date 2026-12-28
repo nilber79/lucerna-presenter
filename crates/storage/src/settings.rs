@@ -102,6 +102,8 @@ pub struct Settings {
     pub metronome: MetronomeSetting,
     /// Whether outputs can have a key for a video switcher.
     pub fill_and_key: bool,
+    /// Whether outputs can go over the network with NDI.
+    pub ndi: bool,
     /// Whether plans can come from Planning Center.
     pub planning_center: bool,
     /// Tags of templates and layouts, by what they are and their name
@@ -690,6 +692,28 @@ pub struct OutputSetting {
     /// Its key for a video switcher, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<KeySetting>,
+    /// How it goes over the network with NDI, if it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ndi: Option<NdiSetting>,
+}
+
+/// How an output goes over the network with NDI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NdiSetting {
+    /// Pictures per second.
+    pub fps: u32,
+    /// Whether what is behind the slides is see-through.
+    pub clear: bool,
+}
+
+impl Default for NdiSetting {
+    fn default() -> Self {
+        Self {
+            fps: 30,
+            clear: false,
+        }
+    }
 }
 
 /// The key of an output: its picture in white on black, on a display of its
@@ -955,6 +979,7 @@ impl Default for Settings {
             sound_pads: Vec::new(),
             metronome: MetronomeSetting::default(),
             fill_and_key: false,
+            ndi: false,
             planning_center: false,
             playlists: Vec::new(),
             messages: Vec::new(),

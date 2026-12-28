@@ -107,7 +107,7 @@ pub fn draw(layout: &Layout, inputs: Inputs<'_>, screen: Size<Pixels>) -> Div {
         .h(screen.height)
         .overflow_hidden()
         .bg(if layout.id == lucerna_core::DEFAULT_LAYOUT {
-            theme::output_black()
+            crate::matte::ground()
         } else {
             theme::midnight_navy()
         })

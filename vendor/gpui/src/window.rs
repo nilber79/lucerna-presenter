@@ -1528,6 +1528,8 @@ pub struct Window {
     /// This is used by `with_rem_size` to allow rendering an element tree with
     /// a given rem size.
     rem_size_override_stack: SmallVec<[Pixels; 8]>,
+    /// Whether its pictures go to [`Self::capture_frame`] instead of a display.
+    captured: Rc<Cell<bool>>,
     pub(crate) viewport_size: Size<Pixels>,
     layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
@@ -2185,7 +2187,9 @@ impl Window {
                 .detach();
             }
         }));
+        let captured: Rc<Cell<bool>> = Default::default();
         platform_window.on_request_frame(Box::new({
+            let captured = captured.clone();
             let mut cx = cx.to_async();
             let invalidator = invalidator.clone();
             let active = active.clone();
@@ -2228,6 +2232,15 @@ impl Window {
                     deferred_force_render |= request_frame_options.force_render;
                     #[cfg(feature = "profiler")]
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
+                    return;
+                }
+                // The program itself asks for the frames of a captured window.
+                if captured.get() {
+                    if request_frame_options.force_render {
+                        handle
+                            .update(&mut cx, |_, window, _| window.refresh())
+                            .log_err();
+                    }
                     return;
                 }
                 // Take the deferred flag first: `||` short-circuits, and leaving
@@ -2736,6 +2749,7 @@ impl Window {
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
+            captured,
             viewport_size: content_size,
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
@@ -4398,6 +4412,59 @@ impl Window {
         );
         self.needs_present.set(false);
         profiling::finish_frame!();
+    }
+
+    /// Draws the window at the size of `capture` and hands the picture over
+    /// instead of showing it, if anything in it has changed. Pictures arrive
+    /// a little later, so this has to be called regularly, also while
+    /// nothing changes. From the first call on nothing is shown in the
+    /// window itself anymore, so it can stay hidden. Returns whether it was
+    /// drawn.
+    pub fn capture_frame(&mut self, capture: &Arc<crate::FrameCapture>, cx: &mut App) -> bool {
+        if draw_in_progress() {
+            return false;
+        }
+        if !self.captured.replace(true) {
+            self.refresh();
+        }
+        let viewport_size = capture.size().map(|side| px(side.0 as f32));
+        if self.viewport_size != viewport_size || self.scale_factor != 1.0 {
+            self.viewport_size = viewport_size;
+            self.scale_factor = 1.0;
+            if let Some(layout_engine) = self.layout_engine.as_mut() {
+                layout_engine.clear_layout_cache();
+            }
+            self.refresh();
+        }
+        let has_room = capture.has_room();
+        if has_room {
+            for callback in self.next_frame_callbacks.take() {
+                callback(self, cx);
+            }
+        }
+        let draw = has_room && self.invalidator.is_dirty();
+        if draw {
+            let arena_clear_needed = self.draw(cx);
+            self.advance_scene_animations(cx);
+            arena_clear_needed.clear(cx);
+        } else if !capture.is_waiting() {
+            return false;
+        }
+        let begun = capture.begun();
+        self.rendered_frame.scene.capture = Some(crate::CaptureRequest {
+            capture: capture.clone(),
+            draw,
+        });
+        self.platform_window.draw(&self.rendered_frame.scene);
+        self.rendered_frame.scene.capture = None;
+        self.needs_present.set(false);
+        let drawn = capture.begun() != begun;
+        if draw && !drawn {
+            // The renderer couldn't, for example while the graphics card is
+            // being reset. Try again the next time.
+            self.refresh();
+        }
+        drawn
     }
 
     /// Presents the most recently drawn frame if it hasn't been presented yet.

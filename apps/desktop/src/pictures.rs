@@ -39,10 +39,6 @@ impl Asset for Sized {
     type Source = Version;
     type Output = Loaded;
 
-    #[expect(
-        clippy::manual_async_fn,
-        reason = "an async fn would hold on to the app"
-    )]
     fn load(
         (path, most, filter, key): Self::Source,
         cx: &mut App,

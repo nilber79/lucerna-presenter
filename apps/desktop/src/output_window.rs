@@ -15,7 +15,7 @@ use crate::{
     live::Live,
     matte::{self, Matte},
     media::Media,
-    outputs::{OutputId, Outputs},
+    outputs::{NETWORK, OutputId, Outputs},
     slices_view,
     slide::Backdrop,
     theme::output as theme,
@@ -217,6 +217,8 @@ impl Render for OutputWindow {
         let timers = self.timers.read(cx).list();
         let grid = self.outputs.read(cx).grid() == Some(self.id);
         let is_key = output.is_key_on(&self.display);
+        let ndi = output.ndi.as_ref().filter(|_| self.display == NETWORK);
+        let clear = ndi.is_some_and(|n| n.clear);
         let draw = |screen| {
             layout_view::draw(
                 &layout,
@@ -229,7 +231,10 @@ impl Render for OutputWindow {
                     output: Some(self.id),
                     moving: true,
                     marks: Some(&marks),
-                    bare: output.is_bare(),
+                    bare: match ndi {
+                        Some(_) => clear,
+                        None => output.is_bare(),
+                    },
                 },
                 screen,
             )
@@ -241,12 +246,14 @@ impl Render for OutputWindow {
             .items_center()
             .justify_center()
             .overflow_hidden()
-            .bg(theme::output_black());
-        if output.slices.is_empty() {
+            .when(!clear, |d| d.bg(theme::output_black()));
+        if output.slices.is_empty() || ndi.is_some() {
             let screen = layout_view::screen_size(area, output.resolution);
             root = if is_key {
                 let key = matte::while_on(true, || draw(screen));
                 root.child(Matte::new(key))
+            } else if clear {
+                root.child(matte::while_clear(|| draw(screen)))
             } else {
                 root.child(draw(screen))
             };
@@ -267,7 +274,7 @@ impl Render for OutputWindow {
                 },
             ));
         }
-        if let Some(lines) = overlay.filter(|_| !is_key) {
+        if let Some(lines) = overlay.filter(|_| !is_key && ndi.is_none()) {
             root = root.child(overlay_box(lines));
         }
         root

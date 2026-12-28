@@ -1,3 +1,4 @@
+use crate::capture::CaptureTarget;
 use crate::metal_atlas::MetalAtlas;
 use crate::surface_planes::SurfacePlanes;
 use anyhow::{Context as _, Result};
@@ -141,6 +142,7 @@ pub struct MetalRenderer {
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
+    capture_target: Option<CaptureTarget>,
     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     sprite_atlas: Arc<MetalAtlas>,
     core_video_texture_cache: CFRetained<CVMetalTextureCache>,
@@ -409,6 +411,7 @@ impl MetalRenderer {
             depth_write_state,
             depth_test_state,
             depth_texture: None,
+            capture_target: None,
             instance_buffer_pool,
             sprite_atlas,
             core_video_texture_cache,
@@ -461,7 +464,33 @@ impl MetalRenderer {
         // nothing to do
     }
 
+    /// Draws into a texture of our own; Metal hands the picture over when it
+    /// is done.
+    fn capture(&mut self, scene: &Scene, capture: &Arc<gpui::FrameCapture>) -> Result<()> {
+        let size = capture.size();
+        let target = match self.capture_target.take() {
+            Some(target) if target.size() == size => target,
+            _ => CaptureTarget::new(size, self.is_apple_gpu),
+        };
+        let texture = target.texture(&self.device)?;
+        let opaque = mem::replace(&mut self.opaque, false);
+        let command_buffer = self.render_frame(scene, &texture, size);
+        self.opaque = opaque;
+        let read = command_buffer
+            .and_then(|command_buffer| target.read(&command_buffer, texture, capture.begin()));
+        self.capture_target = Some(target);
+        read
+    }
+
     pub fn draw(&mut self, scene: &Scene) {
+        if let Some(request) = &scene.capture {
+            if request.draw
+                && let Err(error) = self.capture(scene, &request.capture)
+            {
+                log::error!("capturing a frame: {error:#}");
+            }
+            return;
+        }
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {

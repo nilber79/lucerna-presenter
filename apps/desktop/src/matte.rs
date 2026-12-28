@@ -14,6 +14,7 @@ use lucerna_core::{Color, ElementKind};
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
+    static CLEAR: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether a key is being drawn.
@@ -32,6 +33,28 @@ pub fn while_on<T>(on: bool, draw: impl FnOnce() -> T) -> T {
     }
     let _before = Before(ON.replace(on));
     draw()
+}
+
+/// Runs `draw` with nothing where slides are black for want of a background.
+pub fn while_clear<T>(draw: impl FnOnce() -> T) -> T {
+    /// Takes it back, also when drawing panics.
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            CLEAR.set(self.0);
+        }
+    }
+    let _before = Before(CLEAR.replace(true));
+    draw()
+}
+
+/// What is behind a slide without a background.
+pub fn ground() -> Hsla {
+    if CLEAR.get() {
+        gpui::transparent_black()
+    } else {
+        crate::theme::output_black()
+    }
 }
 
 /// `color`, or how solid it is in white while a key is drawn.

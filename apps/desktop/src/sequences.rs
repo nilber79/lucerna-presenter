@@ -625,7 +625,7 @@ impl Sequences {
                     .list()
                     .into_iter()
                     .find(|o| o.id == id)
-                    .map(|o| (o.status == Status::Off, o.target.is_some()));
+                    .map(|o| (o.status == Status::Off, o.has_place()));
                 match status {
                     None => return Some(t("That output was deleted").into()),
                     Some((_, false)) if on => {

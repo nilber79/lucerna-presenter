@@ -7,6 +7,7 @@ GPUI 0.3.0 can draw video frames only on macOS, and only the system's own. Lucer
 - **gpui**: `surface()` takes a `SurfaceFrame` on every system: a picture in memory (BGRA, NV12 or I420) or, on Windows, a texture that another device on the same graphics card has drawn.
 - **gpui_renderer_d3d11**: draws those frames. A shared texture is drawn where it is, without a copy.
 - **gpui_renderer_wgpu** and **gpui_platform_apple**: draw frames from memory. The graphics card turns their colors into RGB.
+- **All of them**: `Window::capture_frame` draws a window that isn't on any display and hands its picture, with transparency, to the program (`capture.rs`).
 
 The first commit that touched this folder has the files as published, so `git diff <that commit> -- vendor` shows every change.
 

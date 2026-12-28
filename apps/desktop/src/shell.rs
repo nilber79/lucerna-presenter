@@ -150,7 +150,7 @@ impl OperatorWindow {
     /// Whether there are several outputs to turn on and off together.
     fn can_switch_all(&self, cx: &Context<Self>) -> bool {
         let outputs = self.outputs.read(cx).list();
-        outputs.iter().filter(|o| o.target.is_some()).count() >= 2
+        outputs.iter().filter(|o| o.has_place()).count() >= 2
     }
 
     /// Whether people see something now: an output is on and has something to
@@ -208,7 +208,7 @@ impl OperatorWindow {
     /// What a click on an output's switch does, in words.
     fn output_tip(&self, output: &OutputInfo, cx: &Context<Self>) -> String {
         let name = &output.name;
-        match (&output.status, output.target.is_some()) {
+        match (&output.status, output.has_place()) {
             (_, false) => tf(
                 "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
                 &[
@@ -236,7 +236,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = output.id;
-        let has_display = output.target.is_some();
+        let has_display = output.has_place();
         let tip = self.output_tip(output, cx);
         let settings = move |this: &mut Self, cx: &mut Context<Self>| {
             this.go_to(Section::Outputs, cx);
@@ -270,7 +270,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (on, text) = match output.status {
-            _ if output.target.is_none() => (false, t("No display")),
+            _ if !output.has_place() => (false, t("No display")),
             Status::Off => (false, t("Off")),
             Status::Opening => (false, t("Opening")),
             Status::Live(_) => (true, t("On")),
@@ -328,7 +328,7 @@ impl OperatorWindow {
             return None;
         }
         let mut ready = self.outputs.read(cx).list();
-        ready.retain(|o| o.target.is_some());
+        ready.retain(|o| o.has_place());
         let off: Vec<_> = ready
             .iter()
             .filter(|o| matches!(o.status, Status::Off))

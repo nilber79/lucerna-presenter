@@ -1882,6 +1882,7 @@ mod tests {
                 slices: Vec::new(),
                 blend: Default::default(),
                 key: None,
+                ndi: None,
             });
         }
 

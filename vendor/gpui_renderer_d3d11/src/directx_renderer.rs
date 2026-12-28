@@ -64,6 +64,7 @@ use windows::{
 };
 
 use crate::FontRenderingParams;
+use crate::capture::CaptureTarget;
 use crate::directx_atlas::DirectXAtlas;
 use crate::surfaces::{SurfaceInstance, SurfaceTextures};
 use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
@@ -83,6 +84,7 @@ pub struct D3D11Renderer {
     direct_composition: Option<DirectComposition>,
     font_rendering_params: FontRenderingParams,
     invalidate_devices: Arc<AtomicBool>,
+    capture_target: Option<CaptureTarget>,
 
     width: u32,
     height: u32,
@@ -235,6 +237,7 @@ impl D3D11Renderer {
             direct_composition,
             font_rendering_params,
             invalidate_devices,
+            capture_target: None,
             width: 1,
             height: 1,
             skip_draws: false,
@@ -341,6 +344,7 @@ impl D3D11Renderer {
                     .log_err();
             }
 
+            self.capture_target.take();
             self.resources.take();
             if let Some(devices) = &self.devices {
                 devices.device_context.OMSetRenderTargets(None, None);
@@ -409,8 +413,46 @@ impl D3D11Renderer {
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(());
         }
+        if let Some(request) = &scene.capture {
+            return self.capture(scene, request);
+        }
         self.render(scene, background_appearance)?;
         self.present()
+    }
+
+    /// Draws into a texture of our own and has it copied to where the
+    /// program can read it; hands over the copies that are ready.
+    fn capture(&mut self, scene: &Scene, request: &gpui::CaptureRequest) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?.clone();
+        if request.draw {
+            let size = request.capture.size();
+            let mut target = match self.capture_target.take() {
+                Some(target) if target.size() == size => target,
+                _ => CaptureTarget::new(&devices.device, size)?,
+            };
+            let resources = self.resources.as_mut().context("resources missing")?;
+            target.swap(
+                &mut resources.render_target_view,
+                &mut resources.depth_stencil_view,
+                &mut resources.viewport,
+            );
+            let drawn = self.render(scene, WindowBackgroundAppearance::Transparent);
+            let resources = self.resources.as_mut().context("resources missing")?;
+            target.swap(
+                &mut resources.render_target_view,
+                &mut resources.depth_stencil_view,
+                &mut resources.viewport,
+            );
+            let copied = drawn.and_then(|()| {
+                target.copy(&devices.device, &devices.device_context, &request.capture)
+            });
+            self.capture_target = Some(target);
+            copied?;
+        }
+        if let Some(target) = &mut self.capture_target {
+            target.hand_over(&devices.device_context)?;
+        }
+        Ok(())
     }
 
     /// Clear the render target for `background_appearance` and encode every
@@ -1544,7 +1586,7 @@ fn set_viewport(device_context: &ID3D11DeviceContext, width: f32, height: f32) -
 }
 
 #[inline]
-fn create_depth_stencil_texture_and_view(
+pub(crate) fn create_depth_stencil_texture_and_view(
     device: &ID3D11Device,
     width: u32,
     height: u32,

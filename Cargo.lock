@@ -4002,6 +4002,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "jiff",
+ "libloading 0.8.9",
  "lucerna-bible",
  "lucerna-control",
  "lucerna-core",

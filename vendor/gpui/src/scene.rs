@@ -65,6 +65,8 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
+    /// Set when the scene isn't to be shown but handed to the program.
+    pub capture: Option<crate::CaptureRequest>,
 }
 
 #[expect(missing_docs)]

@@ -3,7 +3,7 @@
 
 use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
-use lucerna_storage::settings::KeySetting;
+use lucerna_storage::settings::{KeySetting, NdiSetting};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
@@ -19,6 +19,25 @@ use crate::{
 
 /// How long an output can take to fade from slide to slide.
 pub(crate) const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
+
+/// Pictures per second that an output can be sent with.
+const NDI_SPEEDS: [u32; 4] = [25, 30, 50, 60];
+
+fn speed_label(fps: u32) -> String {
+    tf("{fps} frames per second", &[&fps])
+}
+
+/// The link to NDI's own page, which goes wherever it can be chosen.
+pub(crate) fn ndi_link(id: String) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .text_size(px(12.0))
+        .text_color(theme::warm_gold())
+        .cursor_pointer()
+        .hover(|d| d.underline())
+        .on_click(|_, _, cx| cx.open_url(crate::ndi::PAGE))
+        .child("ndi.video")
+}
 
 pub(crate) fn fade_label(ms: u32) -> String {
     match ms {
@@ -492,6 +511,7 @@ impl OperatorWindow {
             (None, _) if output.target.is_some() => {
                 Some(t("Its display isn\u{2019}t connected").to_string())
             }
+            (None, _) if output.ndi.is_some() => None,
             (None, _) => Some(t("Choose a display to turn it on").to_string()),
             (Some(_), None) => None,
             (Some(d), Some((w, h))) => {
@@ -628,6 +648,90 @@ impl OperatorWindow {
             )
             .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))
             .children(self.key_line(output, cx))
+            .children(self.ndi_line(output, cx))
+    }
+
+    /// Whether and how an output goes over the network, while the add-on is
+    /// on.
+    fn ndi_line(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.settings.read(cx).get().ndi {
+            return None;
+        }
+        let id = output.id;
+        let set = move |this: &mut Self, ndi: Option<NdiSetting>, cx: &mut Context<Self>| {
+            this.change_outputs(cx, |o, cx| o.set_ndi(id, ndi, cx));
+        };
+        let ndi = output.ndi.clone();
+        let on = ndi.is_some();
+        let turn = switch(format!("output-ndi-{id}"), t("Send with NDI\u{00ae}"), on).on_click(
+            cx.listener(move |this, _, _, cx| {
+                set(this, (!on).then(NdiSetting::default), cx);
+            }),
+        );
+        let how = ndi.map(|ndi| {
+            let speeds = NDI_SPEEDS.map(|fps| {
+                let wanted = NdiSetting { fps, ..ndi.clone() };
+                choice(speed_label(fps), move |this: &mut Self, _, cx| {
+                    set(this, Some(wanted.clone()), cx);
+                })
+            });
+            let turned = NdiSetting {
+                clear: !ndi.clear,
+                ..ndi
+            };
+            let state = if !crate::ndi::is_there() {
+                t("NDI isn\u{2019}t installed. See Setup, Add-ons.").to_string()
+            } else {
+                match (&output.status, output.watchers) {
+                    (Status::Off, _) => t("Starts when the output is on").into(),
+                    (_, 0) => t("Nobody is watching").into(),
+                    (_, 1) => t("One is watching").into(),
+                    (_, n) => tf("{n} are watching", &[&n]),
+                }
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(Columns::GAP))
+                .child(self.dropdown(
+                    format!("output-ndi-speed-{id}"),
+                    speed_label(ndi.fps),
+                    200.0,
+                    speeds.into(),
+                    cx,
+                ))
+                .child(
+                    switch(
+                        format!("output-ndi-clear-{id}"),
+                        t("See-through background"),
+                        ndi.clear,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        set(this, Some(turned.clone()), cx);
+                    })),
+                )
+                .child(detail(state))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(Columns::GAP))
+                .pl(px(PICTURE + Columns::GAP))
+                .child(turn)
+                .child(crate::present::info(
+                    "output-ndi-about",
+                    t(
+                        "Other computers on your network can pick this output as an NDI source, for \
+                         example in OBS or vMix. It doesn\u{2019}t need a display. With a \
+                         see-through background they can lay the words over their cameras. Sound \
+                         isn\u{2019}t sent.",
+                    ),
+                ))
+                .child(ndi_link(format!("output-ndi-page-{id}")))
+                .children(how),
+        )
     }
 
     /// Where the key of an output goes, while the add-on is on.

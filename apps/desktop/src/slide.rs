@@ -92,7 +92,7 @@ pub fn canvas_with_video(
         },
     });
     let base = match fill {
-        None => base.bg(theme::output_black()),
+        None => base.bg(crate::matte::ground()),
         Some(Fill::Color(c)) => base.bg(hsla(c)),
         Some(Fill::Gradient { from, to, angle }) => base.bg(linear_gradient(
             angle,
