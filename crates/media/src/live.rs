@@ -10,6 +10,9 @@ use gstreamer::prelude::*;
 
 use crate::OpenError;
 
+/// How GStreamer ends the names of Blackmagic's cards that take a picture.
+const DECKLINK: &str = " (Video Capture)";
+
 /// How cameras' addresses start.
 pub const CAMERA: &str = "camera://";
 
@@ -33,7 +36,9 @@ pub struct ScreenArea {
 /// The names of the cameras and capture cards. Asking takes a moment: call
 /// it off the UI thread.
 pub fn cameras() -> Result<Vec<String>, OpenError> {
-    Ok(devices()?.into_iter().map(|(name, _)| name).collect())
+    let mut names: Vec<String> = devices()?.into_iter().map(|(name, _)| name).collect();
+    names.extend(crate::ndi::sources());
+    Ok(names)
 }
 
 /// Every camera with its name; two of a kind get numbers.
@@ -44,11 +49,14 @@ fn devices() -> Result<Vec<(String, gst::Device)>, OpenError> {
         .into_iter()
         // Screens are listed too on some systems.
         .filter(|d| !d.device_class().contains("Monitor"))
+        // GStreamer's own way to NDI, which not every system has.
+        .filter(|d| !d.device_class().contains("Network"))
         .collect();
     let mut named: Vec<(String, gst::Device)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for device in found {
-        let name = device.display_name().to_string();
+        let name = device.display_name();
+        let name = name.trim_end_matches(DECKLINK).to_string();
         // Windows can list one camera through two of its systems.
         let api = |d: &gst::Device| {
             d.properties()
@@ -77,15 +85,21 @@ fn devices() -> Result<Vec<(String, gst::Device)>, OpenError> {
 /// The camera called `name` as a pipeline element, with the picture size to
 /// ask it for.
 pub(crate) fn camera(name: &str) -> Result<(gst::Element, Option<gst::Caps>), OpenError> {
+    if let Some(source) = crate::ndi::source(name) {
+        return source.map(|element| (element, None));
+    }
     let device = devices()?
         .into_iter()
         .find(|(n, _)| n == name)
         .map(|(_, d)| d)
         .ok_or_else(|| OpenError("this camera isn\u{2019}t connected".into()))?;
+    // It finds out itself what comes in, and says it can do everything.
+    let is_decklink = device.display_name().ends_with(DECKLINK);
     let element = device
         .create_element(None)
         .map_err(|_| OpenError("this camera can\u{2019}t be opened".into()))?;
-    Ok((element, device.caps().and_then(|caps| best(&caps))))
+    let caps = device.caps().filter(|_| !is_decklink);
+    Ok((element, caps.and_then(|caps| best(&caps))))
 }
 
 /// The best picture a camera offers that computers can keep up with: up to

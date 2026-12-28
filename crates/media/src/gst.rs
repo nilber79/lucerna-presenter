@@ -244,17 +244,20 @@ impl GstPlayer {
         let pipeline = gst::Pipeline::new();
         // Many cameras send JPEGs; raw pictures pass straight through.
         let decode = make("decodebin")?;
+        // Cameras on cards often send every other line first. Whole pictures
+        // pass straight through.
+        let whole = make("deinterlace")?;
         let convert = make("videoconvert")?;
         pipeline
-            .add_many([&source, &decode, &convert, sink.upcast_ref()])
+            .add_many([&source, &decode, &whole, &convert, sink.upcast_ref()])
             .map_err(fail)?;
         match size {
             Some(size) => source.link_filtered(&decode, &size),
             None => source.link(&decode),
         }
         .map_err(fail)?;
-        convert.link(&sink).map_err(fail)?;
-        connect_decoded(&pipeline, &decode, &convert);
+        gst::Element::link_many([&whole, &convert, sink.upcast_ref()]).map_err(fail)?;
+        connect_decoded(&pipeline, &decode, &whole);
         let bus = pipeline
             .bus()
             .ok_or_else(|| OpenError("GStreamer pipeline has no bus".into()))?;

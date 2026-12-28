@@ -542,6 +542,7 @@ impl OperatorWindow {
                         }
                     });
                 }
+                lucerna_media::ndi::list_sources(!on);
                 this.settings
                     .update(cx, |s, cx| s.update(|s| s.ndi = !on, cx));
                 cx.notify();
@@ -549,10 +550,11 @@ impl OperatorWindow {
         );
         let card = add_on(
             "send",
-            t("NDI\u{00ae} output"),
+            "NDI\u{00ae}",
             t(
                 "Sends outputs over your network to OBS, vMix, video switchers and other \
-                 computers. It adds a line to each output in Outputs.",
+                 computers, and shows what they send. It adds a line to each output in Outputs, \
+                 and lists the others with the cameras in Library, Media.",
             ),
             turn,
         );

@@ -42,8 +42,6 @@ jiff = "0.2"
 # Checks that a downloaded update is whole (MIT/Apache-2.0).
 sha2 = "0.10"
 getrandom = "0.3"
-# Finds NDI's library if it is installed (ISC).
-libloading = "0.8"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 anyhow = "1"
 # Brings back what threads that wait for the network found out; GPUI uses it

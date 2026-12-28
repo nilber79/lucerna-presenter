@@ -39,6 +39,8 @@ pub use live::{CAMERA, ScreenArea, cameras};
 pub use lyric::{Account, SONGSELECT, is_lyric_video};
 #[cfg(feature = "gstreamer")]
 mod mixer;
+#[cfg(feature = "gstreamer")]
+pub mod ndi;
 
 #[cfg(feature = "gstreamer")]
 pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};
