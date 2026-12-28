@@ -357,7 +357,6 @@ impl OperatorWindow {
 
     /// What plays in the background, and a meter per kind of sound.
     fn footer(&self, cx: &mut Context<Self>) -> Div {
-        let mixer = self.media.read(cx).mixer().cloned();
         let settings = self.settings.read(cx).get().clone();
         let message = self.document.read(cx).message().map(str::to_string);
         let mut meters = div().flex().flex_none().items_center();
@@ -366,7 +365,6 @@ impl OperatorWindow {
             .map(Channel::Source)
             .chain([Channel::Mix(0)])
         {
-            let peak = mixer.as_ref().and_then(|x| x.peak(channel.meter()));
             let muted = channel.level(&settings).1;
             meters = meters.child(
                 div()
@@ -394,7 +392,11 @@ impl OperatorWindow {
                             .child(div().min_w_0().truncate().child(channel.name(&settings)))
                             .children(muted.then(|| icon("volume-x", 13.0, theme::alert()))),
                     )
-                    .child(div().pt_1().child(meter(peak))),
+                    .child(
+                        div()
+                            .pt_1()
+                            .child(meter(&self.media, channel.meter(), 56.0, 8.0)),
+                    ),
             );
         }
         div()

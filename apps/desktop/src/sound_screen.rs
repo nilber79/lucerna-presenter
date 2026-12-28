@@ -286,7 +286,7 @@ impl OperatorWindow {
         }
 
         strip = strip
-            .child(self.fader_zone(channel, volume, muted, cx))
+            .child(self.fader_zone(channel, volume, muted))
             .child(self.mute_button(channel, settings, muted));
         if settings.effects {
             strip = strip.child(self.effects_button(channel, settings, cx));
@@ -842,36 +842,6 @@ fn level_label(volume: f64) -> String {
     }
 }
 
-/// A tall level meter: −60 dB at the bottom, 0 dB at the top. Gold from
-/// −18 dB, red from −6 dB.
-fn meter(peak: Option<f64>) -> Div {
-    let peak = peak.unwrap_or(f64::NEG_INFINITY);
-    let fill = ((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
-    let color = if peak > -6.0 {
-        gpui::hsla(0.0, 0.75, 0.55, 1.0)
-    } else if peak > -18.0 {
-        theme::warm_gold()
-    } else {
-        theme::meter_green()
-    };
-    div()
-        .relative()
-        .w(px(8.0))
-        .h(px(FADER_HEIGHT))
-        .rounded_sm()
-        .bg(theme::midnight_navy())
-        .child(
-            div()
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .w_full()
-                .h(px(FADER_HEIGHT * fill))
-                .rounded_sm()
-                .bg(color),
-        )
-}
-
 impl OperatorWindow {
     /// Which mixes a source goes to, under their heading.
     fn sends(&self, kind: SourceKind, width: f32, settings: &Settings) -> Div {
@@ -957,7 +927,7 @@ impl OperatorWindow {
                     .truncate()
                     .child(channel.name(&settings)),
             )
-            .child(self.fader_zone(channel, volume, muted, cx))
+            .child(self.fader_zone(channel, volume, muted))
             .child(self.mute_button(channel, &settings, muted))
             .children(match channel {
                 Channel::Source(kind) => Some(self.sends(kind, 114.0, &settings)),
@@ -1002,18 +972,7 @@ impl OperatorWindow {
     }
 
     /// The part of a strip that is dragged: meter, fader and level.
-    fn fader_zone(
-        &self,
-        channel: Channel,
-        volume: f64,
-        muted: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let peak = self
-            .media
-            .read(cx)
-            .mixer()
-            .and_then(|m| m.peak(channel.meter()));
+    fn fader_zone(&self, channel: Channel, volume: f64, muted: bool) -> Stateful<Div> {
         div()
             .id(ElementId::Name(
                 format!("fader-zone-{}", channel.number()).into(),
@@ -1035,7 +994,12 @@ impl OperatorWindow {
                     .pr(px(20.0))
                     .flex()
                     .gap_2()
-                    .child(meter(peak))
+                    .child(crate::operator::meter(
+                        &self.media,
+                        channel.meter(),
+                        8.0,
+                        FADER_HEIGHT,
+                    ))
                     .child(self.fader(channel, volume)),
             )
             .child(

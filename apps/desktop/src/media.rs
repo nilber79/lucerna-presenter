@@ -119,7 +119,7 @@ impl MediaLoop {
 }
 
 /// What the operator sees of the background layer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BackgroundStatus {
     /// The file or address on the layer.
     pub path: String,
@@ -137,7 +137,7 @@ pub struct BackgroundStatus {
 }
 
 /// The playlist on the background layer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlaylistStatus {
     pub id: Option<u32>,
     pub name: String,
@@ -1052,6 +1052,11 @@ impl Media {
         self.current.as_ref().map(|c| &c.media)
     }
 
+    /// How far the player is, for the operator.
+    pub fn state(&self) -> Option<PlayerState> {
+        self.current.as_ref().map(|c| c.player.state())
+    }
+
     /// Whether windows showing video should redraw every display frame.
     pub fn animating(&self) -> bool {
         self.current.as_ref().is_some_and(|c| {
@@ -1143,6 +1148,13 @@ impl Media {
         cx.notify();
     }
 
+    /// Notes how much work a window was in the last second or so.
+    pub fn window_took(&mut self, window: &str, took: gpui::WindowTimings) {
+        self.measure
+            .windows
+            .insert(window.to_string(), (Instant::now(), took));
+    }
+
     /// Called by the audience output each time it draws, to measure how
     /// often outputs redraw.
     pub fn audience_drew(&mut self) {
@@ -1224,10 +1236,30 @@ impl Media {
             ms(m.last_convert),
             ms(m.last_latency)
         ));
+        // One that is closed no longer says anything.
+        m.windows
+            .retain(|_, (at, _)| at.elapsed() < Duration::from_secs(3));
+        lines.extend(
+            m.windows
+                .iter()
+                .map(|(window, (_, took))| window_line(window, *took)),
+        );
         lines.push(format!("App CPU: {}", m.cpu()));
         lines.push(sound_path(self.mixer.as_ref()));
         lines
     }
+}
+
+/// How much work a window was, for the overlay.
+fn window_line(window: &str, took: gpui::WindowTimings) -> String {
+    let each = |time: Duration, times: u32| ms(time.checked_div(times).unwrap_or_default());
+    format!(
+        "{window}: drawn {} times ({:.1} ms each), shown {} times ({:.1} ms each)",
+        took.draws,
+        each(took.drawing, took.draws),
+        took.shows,
+        each(took.showing, took.shows),
+    )
 }
 
 /// How sound travels, for the overlay: through the mixer (and how long
@@ -1257,6 +1289,8 @@ fn ms(duration: Duration) -> f64 {
 
 /// Rolling numbers for the overlay.
 struct Measure {
+    /// How much work each window was in the last second.
+    windows: std::collections::BTreeMap<String, (Instant, gpui::WindowTimings)>,
     frames: VecDeque<(Instant, u64)>,
     draws: VecDeque<Instant>,
     skipped_total: u64,
@@ -1317,6 +1351,7 @@ impl Whole {
 impl Measure {
     fn new() -> Self {
         Self {
+            windows: Default::default(),
             frames: VecDeque::new(),
             draws: VecDeque::new(),
             skipped_total: 0,

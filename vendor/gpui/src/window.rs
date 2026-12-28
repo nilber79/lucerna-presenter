@@ -1221,6 +1221,29 @@ impl Frame {
     }
 }
 
+/// Lucerna: how much work a window was, see [`Window::take_timings`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowTimings {
+    /// How often its contents were laid out and painted.
+    pub draws: u32,
+    /// The time that took.
+    pub drawing: Duration,
+    /// How often it was handed to the graphics card to be shown.
+    pub shows: u32,
+    /// The time that took.
+    pub showing: Duration,
+}
+
+/// Lucerna: a box painted with [`Window::paint_live_box`].
+struct LiveQuad {
+    /// As it was painted: all the room it can take.
+    whole: Quad,
+    /// Where it is in the finished scene; `None` when it can't be seen.
+    index: Option<usize>,
+    opacity: f32,
+    now: Rc<dyn Fn(&App) -> (Bounds<Pixels>, Hsla)>,
+}
+
 const MAX_INACTIVE_IMAGE_ATLAS_BYTES: usize = 64 * 1024 * 1024;
 
 struct ResidentImageTile {
@@ -1518,6 +1541,9 @@ pub struct Window {
     is_minimizable: bool,
     sprite_atlas: Arc<dyn PlatformAtlas>,
     image_atlas_cache: WindowImageAtlasCache,
+    /// Lucerna: what [`Window::repaint_live`] changes in the painted frame.
+    live_quads: Vec<LiveQuad>,
+    timings: WindowTimings,
     last_atlas_scale_factor: f32,
     text_system: Rc<WindowTextSystem>,
     glyph_cache: WindowGlyphCache,
@@ -2378,7 +2404,10 @@ impl Window {
                                     // atlas tile references after a GPU device recovery.
                                     window.refresh();
                                 }
+                                let started = Instant::now();
                                 let arena_clear_needed = window.draw(cx);
+                                window.timings.draws += 1;
+                                window.timings.drawing += started.elapsed();
                                 window.advance_scene_animations(cx);
                                 window.present();
                                 arena_clear_needed.clear(cx);
@@ -2743,6 +2772,8 @@ impl Window {
             is_minimizable,
             sprite_atlas,
             image_atlas_cache: WindowImageAtlasCache::new(MAX_INACTIVE_IMAGE_ATLAS_BYTES),
+            live_quads: Vec::new(),
+            timings: WindowTimings::default(),
             last_atlas_scale_factor: scale_factor,
             text_system,
             glyph_cache: WindowGlyphCache::new(),
@@ -4212,6 +4243,7 @@ impl Window {
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
+        self.live_quads.clear();
         self.requested_autoscroll = None;
 
         // Restore the previously-used input handler.
@@ -4303,6 +4335,8 @@ impl Window {
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
+        self.find_live();
+        self.repaint_live(cx);
         self.next_frame.clear();
         self.image_atlas_cache.finish_frame(
             self.sprite_atlas.as_ref(),
@@ -4400,7 +4434,10 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        let started = Instant::now();
         self.platform_window.draw(&self.rendered_frame.scene);
+        self.timings.shows += 1;
+        self.timings.showing += started.elapsed();
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
             present_start,
@@ -5570,6 +5607,103 @@ impl Window {
             border_style: quad.border_style,
         };
         self.insert_quad(quad);
+    }
+
+    /// Lucerna: how much work the window was since this was last asked.
+    pub fn take_timings(&mut self) -> WindowTimings {
+        mem::take(&mut self.timings)
+    }
+
+    /// Lucerna: paints a box that can change without the window being drawn
+    /// again, such as the level in a meter. `whole` is all the room it may
+    /// take, and `now` says where it is and its color: once now, and again at
+    /// every [`Self::repaint_live`]. A box from a cached view keeps still.
+    pub fn paint_live_box(
+        &mut self,
+        whole: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        now: impl Fn(&App) -> (Bounds<Pixels>, Hsla) + 'static,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let quad = Quad {
+            bounds: self.snap_bounds(whole),
+            content_mask: self.snapped_content_mask(),
+            background: crate::black().into(),
+            corner_radii: corner_radii.scale(self.scale_factor()),
+            ..Quad::default()
+        };
+        self.next_frame.scene.insert_primitive(quad);
+        self.live_quads.push(LiveQuad {
+            whole: quad,
+            index: None,
+            opacity: self.element_opacity(),
+            now: Rc::new(now),
+        });
+    }
+
+    /// Finds the live boxes in the finished scene, whose order is another.
+    fn find_live(&mut self) {
+        let mut taken = Vec::new();
+        for live in &mut self.live_quads {
+            live.index = self
+                .rendered_frame
+                .scene
+                .quads
+                .iter()
+                .enumerate()
+                .position(|(index, quad)| {
+                    quad.bounds == live.whole.bounds
+                        && quad.content_mask == live.whole.content_mask
+                        && quad.corner_radii == live.whole.corner_radii
+                        && quad.background == live.whole.background
+                        && !taken.contains(&index)
+                });
+            taken.extend(live.index);
+        }
+    }
+
+    /// Lucerna: moves the boxes painted with [`Self::paint_live_box`] to where
+    /// they are now and has the window shown again, without drawing it anew.
+    pub fn repaint_live(&mut self, cx: &App) {
+        let lives = mem::take(&mut self.live_quads);
+        for live in &lives {
+            let Some(index) = live.index else { continue };
+            let (bounds, color) = (live.now)(cx);
+            let bounds = self.snap_bounds(bounds);
+            if let Some(quad) = self.rendered_frame.scene.quads.get_mut(index) {
+                quad.bounds = bounds;
+                quad.background = color.opacity(live.opacity).into();
+            }
+        }
+        if !lives.is_empty() {
+            self.live_quads = lives;
+            self.show_again();
+        }
+    }
+
+    /// Lucerna: puts `frame` where an earlier frame of its stream was painted
+    /// and has the window shown again, without drawing it anew.
+    pub fn swap_frame(&mut self, frame: &Arc<crate::SurfaceFrame>) {
+        let mut swapped = false;
+        for surface in &mut self.rendered_frame.scene.surfaces {
+            #[allow(irrefutable_let_patterns)]
+            if let crate::SurfaceSource::Frame(old) = &mut surface.source
+                && old.stream() == frame.stream()
+                && old.size() == frame.size()
+                && old.sequence() != frame.sequence()
+            {
+                *old = frame.clone();
+                swapped = true;
+            }
+        }
+        if swapped {
+            self.show_again();
+        }
+    }
+
+    fn show_again(&self) {
+        self.needs_present.set(true);
+        self.platform_window.schedule_frame();
     }
 
     /// Lucerna: paints a small rounded box, sharp or with a soft edge, exactly

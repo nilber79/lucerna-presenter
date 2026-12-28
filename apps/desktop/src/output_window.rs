@@ -81,6 +81,8 @@ pub struct OutputWindow {
     outputs: Entity<Outputs>,
     timers: Entity<Timers>,
     follower: Follower,
+    /// When the work it is was last noted.
+    timed: std::time::Instant,
     _observers: [Subscription; 4],
     _clock: Task<()>,
 }
@@ -119,6 +121,7 @@ impl OutputWindow {
             outputs,
             timers,
             follower: Follower::default(),
+            timed: std::time::Instant::now(),
             _observers: observers,
             _clock: clock,
         }
@@ -213,6 +216,17 @@ impl Render for OutputWindow {
         let zooms = shows_slides && marks.is_moving();
         if animating || overlay.is_some() || motion.is_some() || scrolls || zooms {
             window.request_animation_frame();
+        }
+        if self.timed.elapsed() >= Duration::from_secs(1) {
+            self.timed = std::time::Instant::now();
+            let took = window.take_timings();
+            // Its key is a window of its own.
+            let name = if output.is_key_on(&self.display) {
+                format!("{}, key", output.name)
+            } else {
+                output.name.clone()
+            };
+            self.media.update(cx, |m, _| m.window_took(&name, took));
         }
         let area = window.viewport_size();
         let timers = self.timers.read(cx).list();

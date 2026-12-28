@@ -4,13 +4,17 @@
 //! here, carried over from the test panel until they get their own design.
 
 use crate::language::{t, tf};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla, Image,
     ImageFormat, PathPromptOptions, SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 use lucerna_core::ItemId;
+use lucerna_media::Meter;
 
 use crate::{
     CloseFile, NewFile, OpenFile, SaveFile, SaveFileAs,
@@ -83,6 +87,7 @@ pub struct OperatorWindow {
     pub(crate) midi: crate::midi_part::Midi,
     /// The music layer.
     pub(crate) music: Entity<crate::music::Music>,
+    opened: Instant,
     /// The click for the musicians.
     pub(crate) metronome: Entity<crate::metronome::Metronome>,
     /// The recorded times of slides.
@@ -189,9 +194,9 @@ pub struct OperatorWindow {
     _clock: Task<()>,
 }
 
-/// How often the operator window redraws while video plays: enough for a
-/// moving preview and live numbers without redrawing the whole window at
-/// the display's full rate.
+/// How often the previews and meters move while something plays. The rest of
+/// the window is only drawn again when it reads differently: drawing all of
+/// it takes time that the outputs need.
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);
 
 /// The app's shared parts the operator window works with.
@@ -373,13 +378,31 @@ impl OperatorWindow {
             cx.observe(&usage, |_, _, cx| cx.notify()),
             cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
-        let ticker = cx.spawn(async move |this, cx| {
+        let ticker = cx.spawn_in(window, async move |this, cx| {
+            let mut shown = None;
+            let mut timed = Instant::now();
             loop {
                 cx.background_executor().timer(PREVIEW_INTERVAL).await;
-                let alive = this.update(cx, |this, cx| {
-                    let media = this.media.read(cx);
-                    if media.animating() || media.overlay() || media.sound_moving() {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    if timed.elapsed() >= Duration::from_secs(1) {
+                        timed = Instant::now();
+                        let took = window.take_timings();
+                        this.media
+                            .update(cx, |m, _| m.window_took(t("Operator window"), took));
+                    }
+                    let playing = this.playing(cx);
+                    if shown.as_ref() != Some(&playing) {
+                        shown = Some(playing);
                         cx.notify();
+                        return;
+                    }
+                    if this.media.read(cx).animating()
+                        && let Some(frame) = this.media.update(cx, |media, _| media.frame())
+                    {
+                        window.swap_frame(&frame);
+                    }
+                    if this.media.read(cx).sound_moving() {
+                        window.repaint_live(cx);
                     }
                 });
                 if alive.is_err() {
@@ -402,6 +425,7 @@ impl OperatorWindow {
             let _ = me.update(cx, |this, cx| this.follow_midi(cx));
         });
         Self {
+            opened: Instant::now(),
             live,
             outputs,
             remote,
@@ -820,7 +844,55 @@ impl Render for OperatorWindow {
     }
 }
 
+/// What the operator window says about what plays.
+#[derive(PartialEq)]
+struct Playing {
+    background: Option<crate::media::BackgroundStatus>,
+    music: Option<crate::music::MusicStatus>,
+    state: Option<lucerna_media::PlayerState>,
+    /// The size of its picture, once there is one.
+    picture: Option<gpui::Size<gpui::DevicePixels>>,
+    error: Option<String>,
+    /// How much an effect turns the sound down, while its settings are open.
+    turned_down: Option<i32>,
+    /// Counts up twice a second while the F9 numbers are shown.
+    numbers: Option<u128>,
+}
+
 impl OperatorWindow {
+    /// What the window says about what plays, times in whole seconds.
+    fn playing(&self, cx: &mut Context<Self>) -> Playing {
+        fn whole(time: &mut Duration) {
+            *time = Duration::from_secs(time.as_secs());
+        }
+        let picture = self.media.update(cx, |media, _| media.frame());
+        let media = self.media.read(cx);
+        let mut background = media.background_status(cx);
+        if let Some(at) = background.as_mut().and_then(|b| b.at.as_mut()) {
+            whole(at);
+        }
+        let mut music = self.music.read(cx).status();
+        if let Some(music) = &mut music {
+            whole(&mut music.at);
+        }
+        Playing {
+            background,
+            music,
+            state: media.state(),
+            picture: picture.map(|frame| frame.size()),
+            error: media.last_error(),
+            turned_down: self
+                .effects
+                .channel
+                .filter(|_| self.screen == Screen::Sound)
+                .zip(media.mixer())
+                .map(|(channel, mixer)| (mixer.turned_down(channel.meter()) * 10.0) as i32),
+            numbers: media
+                .overlay()
+                .then(|| self.opened.elapsed().as_millis() / 500),
+        }
+    }
+
     /// Selects the live item when the show moves into another item, so
     /// Present follows the service.
     fn follow_live(&mut self, cx: &Context<Self>) {
@@ -868,12 +940,10 @@ fn open_video(media: Entity<Media>, cx: &mut gpui::App) {
     .detach();
 }
 
-/// A level meter: how loud the newest sound was, from −60 dB (empty) to
-/// 0 dB (full). Gold from −18 dB, red from −6 dB.
-pub(crate) fn meter(peak: Option<f64>) -> Div {
-    const WIDTH: f32 = 56.0;
+/// How high a level meter's bar is, from −60 dB (0) to 0 dB (1), and its
+/// color: gold from −18 dB, red from −6 dB.
+fn level(peak: Option<f64>) -> (f32, gpui::Hsla) {
     let peak = peak.unwrap_or(f64::NEG_INFINITY);
-    let fill = ((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
     let color = if peak > -6.0 {
         gpui::hsla(0.0, 0.75, 0.55, 1.0)
     } else if peak > -18.0 {
@@ -881,12 +951,36 @@ pub(crate) fn meter(peak: Option<f64>) -> Div {
     } else {
         theme::meter_green()
     };
+    (((peak + 60.0) / 60.0).clamp(0.0, 1.0) as f32, color)
+}
+
+/// A level meter: how loud the newest sound was. It moves without the
+/// window being drawn again.
+pub(crate) fn meter(media: &Entity<Media>, of: Meter, width: f32, height: f32) -> Div {
+    let media = media.clone();
+    let bar = gpui::canvas(
+        |_, _, _| {},
+        move |whole, (), window, _| {
+            window.paint_live_box(whole, gpui::Corners::all(px(3.0)), move |cx| {
+                let peak = media.read(cx).mixer().and_then(|mixer| mixer.peak(of));
+                let (fill, color) = level(peak);
+                let mut bar = whole;
+                if whole.size.height > whole.size.width {
+                    bar.size.height *= fill;
+                    bar.origin.y += whole.size.height - bar.size.height;
+                } else {
+                    bar.size.width *= fill;
+                }
+                (bar, color)
+            });
+        },
+    );
     div()
-        .w(px(WIDTH))
-        .h(px(8.0))
+        .w(px(width))
+        .h(px(height))
         .rounded_sm()
         .bg(theme::midnight_navy())
-        .child(div().h_full().w(px(WIDTH * fill)).rounded_sm().bg(color))
+        .child(bar.size_full())
 }
 
 pub(crate) fn small_label(text: &'static str) -> Div {

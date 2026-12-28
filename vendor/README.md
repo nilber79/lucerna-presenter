@@ -10,6 +10,8 @@ GPUI 0.3.0 can draw video frames only on macOS, and only the system's own. Lucer
 - **gpui_renderer_d3d11**: draws those frames. A shared texture is drawn where it is, without a copy.
 - **gpui_renderer_wgpu** and **gpui_platform_apple**: draw frames from memory. The graphics card turns their colors into RGB.
 - **gpui**: `Window::paint_soft_box` and `paint_ring` paint small moving things exactly where they are, between pixels too.
+- **gpui**: `Window::paint_live_box`, `repaint_live` and `swap_frame` move meters and put the next frame of a video into a window that is otherwise left as it was drawn. Drawing the operator window anew for them takes time that outputs need.
+- **gpui**: `Window::take_timings` says how long drawing and showing a window took, for the F9 numbers.
 - **All of them**: `Window::capture_frame` draws a window that isn't on any display and hands its picture, with transparency, to the program (`capture.rs`).
 
 The first commit that touched this folder has the files as published, so `git diff <that commit> -- vendor` shows every change.
