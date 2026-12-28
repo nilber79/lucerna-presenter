@@ -377,6 +377,25 @@ impl Timers {
         self.timers.iter_mut().find(|t| t.id == id)
     }
 
+    /// Puts the timers in the settings, also the ones there are from the
+    /// start.
+    pub fn keep(&mut self, cx: &mut Context<Self>) {
+        if self.settings.read(cx).get().timers.len() != self.timers.len() {
+            self.save(cx);
+        }
+    }
+
+    /// Takes in the timers that something else added to the settings.
+    pub fn take_new(&mut self, cx: &mut Context<Self>) {
+        let saved = self.settings.read(cx).get().timers.clone();
+        let new = saved
+            .into_iter()
+            .filter(|s| !self.timers.iter().any(|t| t.id == s.id));
+        let new: Vec<Timer> = new.map(Timer::from_setting).collect();
+        self.timers.extend(new);
+        cx.notify();
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let list: Vec<TimerSetting> = self.timers.iter().map(Timer::setting).collect();
         self.settings

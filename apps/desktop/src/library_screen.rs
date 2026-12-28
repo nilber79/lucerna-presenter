@@ -821,6 +821,17 @@ impl OperatorWindow {
                     .child({
                         let path = path.clone();
                         icon_button(
+                            "side-export",
+                            "upload",
+                            "Export for another computer",
+                            false,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_export(&path, cx)))
+                    })
+                    .child({
+                        let path = path.clone();
+                        icon_button(
                             "side-delete",
                             "trash-2",
                             if is_open {
@@ -905,6 +916,12 @@ impl OperatorWindow {
                 this.print_show(&path, words, cx)
             }));
         }
+        let export = path.to_path_buf();
+        rows.push(context_row(
+            "upload",
+            "Export for another computer",
+            move |this, _, cx| this.open_export(&export, cx),
+        ));
         // The open one can't be deleted.
         if !is_open {
             rows.push(context_row("trash-2", "Delete", move |this, _, cx| {

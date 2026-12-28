@@ -152,9 +152,9 @@ pub(crate) fn preview(address: &str) -> Option<Arc<RenderImage>> {
 /// How far a download is.
 #[derive(Debug, Default)]
 pub(crate) struct Progress {
-    done: AtomicU64,
+    pub(crate) done: AtomicU64,
     /// The file's size; 0 if it isn't known.
-    all: AtomicU64,
+    pub(crate) all: AtomicU64,
     stopped: AtomicBool,
 }
 

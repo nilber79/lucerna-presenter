@@ -135,6 +135,10 @@ impl OperatorWindow {
         if paths.is_empty() || matches!(self.ui.import, ImportState::Working) {
             return;
         }
+        if let Some(export) = paths.iter().find(|p| lucerna_storage::package::is_one(p)) {
+            self.look_at_export(export.clone(), cx);
+            return;
+        }
         self.ui.import = ImportState::Working;
         self.ui.popover = Some(Popover::Import);
         cx.notify();

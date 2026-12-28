@@ -273,7 +273,10 @@ impl OperatorWindow {
                     ),
             )
             .children(note)
-            .child(self.sync_section(cx))
+            .child(detail(
+                "To take a run of show to another computer, right-click it in Library, Runs of \
+                 show, and choose Export.",
+            ))
     }
 }
 

@@ -197,7 +197,7 @@ impl OperatorWindow {
     }
 
     /// Asks where to save the PDF, saves it and opens it.
-    fn save_pdf(&mut self, name: &str, pdf: Option<Vec<u8>>, cx: &mut Context<Self>) {
+    pub(crate) fn save_pdf(&mut self, name: &str, pdf: Option<Vec<u8>>, cx: &mut Context<Self>) {
         let Some(pdf) = pdf else {
             return;
         };

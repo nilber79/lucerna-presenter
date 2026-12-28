@@ -127,7 +127,7 @@ impl Metronome {
         }
         let settings = self.settings.read(cx).get();
         if !settings.metronome.on {
-            return Some("The metronome is off. Setup, Add-ons turns it on.".into());
+            return Some("Add the metronome in Present, Sounds, first.".into());
         }
         if self.running() {
             return None;

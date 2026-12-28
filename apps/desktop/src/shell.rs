@@ -806,7 +806,7 @@ impl OperatorWindow {
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;
-                                crate::file_actions::open_presentation(this.document.clone(), cx);
+                                this.choose_show(cx);
                                 cx.notify();
                             })),
                     )
@@ -818,6 +818,14 @@ impl OperatorWindow {
                             }))
                     })),
             )
+            .children(open.filter(|_| changes).map(|path| {
+                crate::ui::menu_row(
+                    "switch-export",
+                    "upload",
+                    "Export for another computer\u{2026}",
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.open_export(&path, cx)))
+            }))
             .children(self.may(Right::Setup, cx).then(|| self.version_row(cx)))
     }
 

@@ -23,6 +23,8 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Free lessons for children, youth and small groups from Lessons.church, in the same window. A lesson becomes a presentation with its videos and pictures, and what the leaders say and do is in the stage notes.
 - YouTube and Vimeo videos: in Library, Media, Web pages, paste the link. The video opens in its own player, without the page around it. Shared slides on Canva and Google open the same way, with buttons in Present to turn the pages.
 - Draw on what is on the screens, point at it, or zoom in: in Present, click the pen above the previews. A pen, a highlighter, an eraser, a red dot that follows the mouse, and zoom with the mouse wheel. It all goes away with the slide.
+- Take a run of show to another computer: click its name at the top left, then Export for another computer. One file has its songs, presentations, templates, layouts, overlays, actions, timers and the rest, its pictures, and its videos and sounds if you turn that on. A punch list, also saved as a PDF, says what the other computer still needs, such as a font or an output with the right name. Over there, open the file with Open a file. Lucerna shows first what it will add, and nothing you have there is changed.
+- Export takes the place of the sync between computers from 0.2.10, which could miss things without saying so. The files that were synced stay where they are.
 - Songs have a tempo, next to the key. It is read from imported songs that have one.
 
 **New in 0.2.11**
@@ -46,7 +48,6 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Misspelled words are underlined while you type. Right-click one for other spellings, or to add it to your dictionary. Turn it off in View, Spelling.
 - Tables and charts on slides: type the cells, paste them from a spreadsheet, or have them follow a CSV file or a Google sheet.
 - The weather on slides: pick a town once, and {Temperature}, {Weather} and more follow it.
-- Sync between computers: pick the same folder on each (in OneDrive, Google Drive or Dropbox, on your network or on a USB stick), in Setup, Files. Your runs of show, songs, presentations, templates and layouts then stay the same everywhere.
 - Songs found online: Lucerna uses the pauses between lines to find the parts, and says so when it assigned verses and choruses itself. A chorus that comes back with a few other words is called a chorus too.
 - F9 shows how a video plays in Lucerna's own window too, with a button to copy the numbers.
 - "Put the original back" is always in the menu of a layout that comes with Lucerna.

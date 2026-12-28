@@ -1,28 +1,10 @@
 //! Opening files, "Save as…", and what happens when the app closes.
 //! Changes save by themselves (see `Document::flush`).
 
-use gpui::{App, Entity, PathPromptOptions, PromptLevel, Window};
+use gpui::{App, Entity, PromptLevel, Window};
 use lucerna_storage::recovery;
 
 use crate::{document::Document, folders};
-
-/// Asks for a run of show's file and opens it.
-pub fn open_presentation(document: Entity<Document>, cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some("Open run of show".into()),
-    });
-    cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = paths.await
-            && let Some(path) = paths.into_iter().next()
-        {
-            document.update(cx, |d, cx| d.open(&path, cx));
-        }
-    })
-    .detach();
-}
 
 /// Asks where to save the run of show, then saves it there.
 pub fn save_as(document: Entity<Document>, cx: &mut App) {

@@ -105,7 +105,11 @@ impl OperatorWindow {
     pub(crate) fn may_pop(&mut self, popover: &Popover, cx: &mut Context<Self>) -> bool {
         let (right, said) = match popover {
             Popover::Mixer => (Right::Sound, "This profile can\u{2019}t change the sound."),
-            Popover::AddRow | Popover::Import | Popover::FindSong(_) | Popover::FindMedia => (
+            Popover::AddRow
+            | Popover::Import
+            | Popover::FindSong(_)
+            | Popover::FindMedia
+            | Popover::Export => (
                 Right::Slides,
                 "This profile can\u{2019}t change the run of show.",
             ),

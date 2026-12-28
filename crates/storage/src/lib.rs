@@ -14,6 +14,7 @@ mod error;
 pub mod format;
 pub mod library;
 mod migrate;
+pub mod package;
 mod paths;
 pub mod recovery;
 pub mod settings;

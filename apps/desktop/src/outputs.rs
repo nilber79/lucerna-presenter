@@ -499,9 +499,10 @@ impl Outputs {
         }
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
-        let list: Vec<OutputSetting> = self
-            .outputs
+    /// The outputs as they are kept in the settings. The settings have none
+    /// until one is changed for the first time.
+    pub(crate) fn to_keep(&self) -> Vec<OutputSetting> {
+        self.outputs
             .iter()
             .map(|o| OutputSetting {
                 id: o.id,
@@ -516,7 +517,11 @@ impl Outputs {
                 resolution: o.resolution.map(|(w, h)| [w, h]),
                 fade_ms: o.fade_ms,
             })
-            .collect();
+            .collect()
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let list = self.to_keep();
         self.settings
             .update(cx, |s, cx| s.update(|s| s.outputs = list, cx));
     }
