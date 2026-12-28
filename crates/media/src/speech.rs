@@ -31,7 +31,7 @@ const RATE: i32 = 16_000;
 
 /// What a sentence begins with. Without it the model misses the first word,
 /// and leaves out capitals and punctuation.
-const SILENCE: [f32; RATE as usize / 2] = [0.0; RATE as usize / 2];
+static SILENCE: [f32; RATE as usize / 2] = [0.0; RATE as usize / 2];
 
 /// With more than this many seconds waiting, some are left out: captions
 /// that are far behind help nobody.
@@ -185,11 +185,9 @@ fn recognize(
                 return;
             }
         }
-        if recognizer.sentence_ended() {
-            if !told.is_empty() {
-                tell(Said::Pause);
-                told.clear();
-            }
+        if recognizer.sentence_ended() && !told.is_empty() {
+            tell(Said::Pause);
+            told.clear();
         }
     }
 }
