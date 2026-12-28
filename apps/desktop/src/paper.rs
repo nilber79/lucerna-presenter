@@ -58,8 +58,8 @@ pub fn show(presentation: &Presentation, all_words: bool) -> Option<Vec<u8>> {
         number += 1;
         pdf.keep(34.0);
         let kind = match (&item.song, item.slides.len()) {
-            (Some(song), _) if !song.details.key.trim().is_empty() => {
-                tf("Song, key of {}", &[&song.details.key.trim()])
+            (Some(song), _) if !song.sung_key().is_empty() => {
+                tf("Song, key of {}", &[&song.sung_key()])
             }
             (None, 2..) => tf(
                 "{}, {} slides",

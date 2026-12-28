@@ -1,7 +1,7 @@
 //! Song files that are plain text: ChordPro, SongBeamer, CSV and simple
 //! text files.
 
-use lucerna_core::{Item, Song, parts_from_text};
+use lucerna_core::{Item, Song, chords::is_chord, parts_from_text};
 
 use crate::song::{self, Builder};
 
@@ -73,72 +73,22 @@ pub(crate) fn label_above(words: &str) -> (String, String) {
     (String::new(), words)
 }
 
-/// Whether `word` is a chord such as "G", "F#m7", "Bb/D" or "Dsus4".
-fn is_chord(word: &str) -> bool {
-    let word = word.trim_matches(|c| matches!(c, '(' | ')' | '|'));
-    if matches!(word.to_uppercase().as_str(), "N.C." | "NC") {
-        return true;
-    }
-    let mut halves = word.split('/');
-    let root = |s: &str| -> Option<usize> {
-        let first = s.chars().next()?;
-        if !('A'..='H').contains(&first) {
-            return None;
-        }
-        Some(if s[1..].starts_with(['#', 'b', '\u{266f}', '\u{266d}']) {
-            1 + s[1..].chars().next().map_or(0, char::len_utf8)
-        } else {
-            1
-        })
-    };
-    let Some(main) = halves.next() else {
-        return false;
-    };
-    let Some(at) = root(main) else { return false };
-    let mut rest = &main[at..];
-    'left: while !rest.is_empty() {
-        for piece in [
-            "maj", "min", "sus", "dim", "aug", "add", "m", "M", "+", "-", "\u{b0}", "(", ")", "#",
-            "b", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-        ] {
-            if let Some(less) = rest.strip_prefix(piece) {
-                rest = less;
-                continue 'left;
-            }
-        }
-        return false;
-    }
-    halves.all(|bass| root(bass) == Some(bass.len()))
-}
-
-/// Whether a line holds only chords, for a band.
-fn is_chord_line(line: &str) -> bool {
-    let words: Vec<&str> = line.split_whitespace().filter(|w| *w != "|").collect();
-    // A lone "A" is more likely a word than a chord.
-    !words.is_empty() && words.iter().all(|w| is_chord(w)) && line.trim() != "A"
-}
-
-/// The words without lines of chords above them.
-pub(crate) fn without_chord_lines(text: &str) -> String {
-    text.lines()
-        .filter(|line| !is_chord_line(line))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The words without chords in square brackets among them.
-fn without_brackets(line: &str) -> String {
+/// A line without what is in brackets among its words, but with the chords.
+pub(crate) fn only_chords(line: &str) -> String {
     let mut out = String::new();
     let mut rest = line;
-    while let Some(open) = rest.find('[') {
-        let Some(close) = rest[open..].find(']') else {
+    while let Some((before, after)) = rest.split_once('[') {
+        let Some((inside, after)) = after.split_once(']') else {
             break;
         };
-        out.push_str(&rest[..open]);
-        rest = &rest[open + close + 1..];
+        out.push_str(before);
+        if inside.split_whitespace().all(is_chord) && !inside.trim().is_empty() {
+            out += &format!("[{inside}]");
+        }
+        rest = after;
     }
     out.push_str(rest);
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    out
 }
 
 /// Fills in a detail from "Author: Someone" lines. Returns whether the
@@ -173,7 +123,6 @@ fn tags(value: &str) -> Vec<String> {
 pub(crate) fn plain(name: &str, text: &str) -> Vec<Item> {
     let mut song = Builder::new(name);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let text = without_chord_lines(&text);
     let mut words: Vec<&str> = Vec::new();
     for line in text.lines() {
         let heading = words.iter().filter(|w| !w.trim().is_empty()).count() <= 1;
@@ -219,7 +168,7 @@ pub(crate) fn plain(name: &str, text: &str) -> Vec<Item> {
     let places: Vec<usize> = read
         .parts
         .iter()
-        .map(|p| song.part(&p.name, &p.text))
+        .map(|p| song.part(&p.name, &p.chart()))
         .collect();
     song.order_places(read.arrangement.iter().map(|&i| places[i]).collect());
     song.finish().into_iter().collect()
@@ -241,8 +190,8 @@ pub(crate) fn chordpro(name: &str, text: &str) -> Vec<Item> {
         }
         lines.clear();
     }
-    for line in text.lines() {
-        let line = line.trim();
+    for whole in text.lines() {
+        let line = whole.trim();
         if line.starts_with('#') {
             continue;
         }
@@ -325,17 +274,13 @@ pub(crate) fn chordpro(name: &str, text: &str) -> Vec<Item> {
             label_now = name;
             continue;
         }
-        let words = without_brackets(line);
-        if words.is_empty() {
-            // A line of chords alone is for the band.
-            if !line.is_empty() {
-                continue;
-            }
-            if !inside {
-                flush(&mut song, &mut label_now, &mut lines);
-                continue;
-            }
-        } else if is_chord_line(&words) {
+        if line.is_empty() && !inside {
+            flush(&mut song, &mut label_now, &mut lines);
+            continue;
+        }
+        // The columns of a line of chords count from where the lines start.
+        let words = only_chords(whole.trim_end());
+        if words.trim().is_empty() && !line.is_empty() {
             continue;
         }
         lines.push(words);

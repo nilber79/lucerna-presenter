@@ -363,6 +363,8 @@ pub(crate) struct Design {
 /// What a typed color code changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HexTarget {
+    /// The chords over a song's words.
+    Chords,
     /// Behind a text box's words.
     BoxFill,
     /// The line around a text box.
@@ -1383,6 +1385,7 @@ impl OperatorWindow {
                     ..c
                 });
             }),
+            HexTarget::Chords => self.color_chords(color, cx),
             HexTarget::Light(scene, light) => self.light_color((scene, light), color, cx),
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),

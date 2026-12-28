@@ -3,8 +3,10 @@
 
 use lucerna_core::{
     BoxContent, Element, Fill, HAlign, Layout, LiveSnapshot, OverlayKind, OverlayPlace, TextStyle,
-    VAlign, fill,
-    layout::{slide_text, slide_words},
+    VAlign,
+    chords::Sung,
+    fill,
+    layout::{key_line, slide_text, slide_words},
 };
 use serde_json::{Value, json};
 
@@ -26,11 +28,11 @@ pub(crate) fn layouts_json(snapshot: &LiveSnapshot, extra: &Extra) -> Vec<Value>
     extra
         .stage_layouts
         .iter()
-        .map(|layout| layout_json(layout, snapshot, &extra.stage_timers))
+        .map(|layout| layout_json(layout, snapshot, extra))
         .collect()
 }
 
-fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Value {
+fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, extra: &Extra) -> Value {
     let design = layout.to_design();
     let background = match &design.fill {
         Some(Fill::Color(color)) => color.to_hex(),
@@ -40,12 +42,13 @@ fn layout_json(layout: &Layout, snapshot: &LiveSnapshot, timers: &[StageTimer]) 
         "id": layout.id,
         "name": layout.name,
         "background": background,
+        "chord_color": extra.chord_color,
         "message_box": layout.has_message_box(),
         "boxes": design
             .elements
             .iter()
             .filter(|e| !e.hidden)
-            .filter_map(|e| box_json(e, snapshot, timers))
+            .filter_map(|e| box_json(e, snapshot, extra))
             .collect::<Vec<_>>(),
     })
 }
@@ -103,7 +106,8 @@ fn source_words(
 }
 
 /// One box. Browsers get a slide's words in place of its picture.
-fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -> Option<Value> {
+fn box_json(element: &Element, snapshot: &LiveSnapshot, extra: &Extra) -> Option<Value> {
+    let timers = &extra.stage_timers;
     let source = element.source.as_ref();
     let mut late = false;
     if let Some(condition) = &element.show_when {
@@ -115,12 +119,20 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
             return None;
         }
     }
-    let text = match source {
+    let mut text = match source {
         None => fill(&element.words()?, &snapshot.variables),
         // The page keeps the time itself.
         Some(BoxContent::Clock(_)) => String::new(),
         Some(source) => source_words(source, snapshot, timers, &mut late)?,
     };
+    // The band sees the key beside the song's name.
+    if source == Some(&BoxContent::ItemName)
+        && !text.is_empty()
+        && extra.chord_color.is_some()
+        && let Some(key) = key_line(snapshot)
+    {
+        text += &format!(" \u{00b7} {key}");
+    }
     let slide = source.is_some_and(BoxContent::is_picture);
     let style = if slide {
         // Words as a slide shows them, in its box.
@@ -140,7 +152,14 @@ fn box_json(element: &Element, snapshot: &LiveSnapshot, timers: &[StageTimer]) -
         style.remove_panel();
     }
     let bounds = element.bounds;
+    // Words with chords come in pieces: each chord with what is sung to it.
+    let chords = source.and_then(|s| s.chords(snapshot)).map(|lines| {
+        let piece = |s: &Sung| json!([s.chord, s.words]);
+        let line = |l: &Vec<Sung>| l.iter().map(piece).collect::<Vec<_>>();
+        lines.iter().map(line).collect::<Vec<_>>()
+    });
     Some(json!({
+        "chords": chords,
         "x": bounds.x,
         "y": bounds.y,
         "width": bounds.width,
@@ -184,7 +203,7 @@ mod tests {
     #[test]
     fn every_layout_gives_its_boxes_and_a_late_timer_says_so() {
         let mut layouts = builtin_layouts();
-        let mut design = layouts[4].to_design();
+        let mut design = layouts[5].to_design();
         design.elements[0].source = Some(BoxContent::Timer(7));
         layouts.push(Layout::custom("Preacher", &design));
         let extra = Extra {
@@ -200,12 +219,12 @@ mod tests {
             ..Default::default()
         };
         let sent = layouts_json(&LiveSnapshot::default(), &extra);
-        assert_eq!(sent.len(), 6);
-        assert_eq!(sent[4]["boxes"][0]["clock"], "seconds");
-        assert_eq!(sent[5]["id"], "custom:Preacher");
-        assert_eq!(sent[5]["boxes"][0]["text"], "-0:12");
-        assert_eq!(sent[5]["boxes"][0]["late"], true);
-        let timers = sent[3]["boxes"][1]["text"].as_str();
+        assert_eq!(sent.len(), 7);
+        assert_eq!(sent[5]["boxes"][0]["clock"], "seconds");
+        assert_eq!(sent[6]["id"], "custom:Preacher");
+        assert_eq!(sent[6]["boxes"][0]["text"], "-0:12");
+        assert_eq!(sent[6]["boxes"][0]["late"], true);
+        let timers = sent[4]["boxes"][1]["text"].as_str();
         assert_eq!(timers, Some("Sermon -0:12"));
     }
 }

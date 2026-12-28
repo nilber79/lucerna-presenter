@@ -708,6 +708,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(self.effects_card(cx))
+            .child(self.chords_card(cx))
             .child(self.lights_card(cx))
             .child(self.timecode_card(cx))
             .child(self.key_card(cx))

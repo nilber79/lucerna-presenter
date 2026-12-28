@@ -270,6 +270,8 @@ pub(crate) struct UiState {
     pub(crate) pin_note: Option<String>,
     pub picked_id: Option<u32>,
     /// The light or scene on the lights' page.
+    /// Whether the words box of a song shows its chords.
+    pub chords_in_words: bool,
     pub picked_light: Option<crate::lights::Picked>,
     /// The TVs picked together with Ctrl or Shift.
     pub(crate) picked_tvs: Vec<u32>,

@@ -402,6 +402,7 @@ mod fill_tests {
             fill: None,
             template: None,
             cue: Default::default(),
+            chords: Vec::new(),
             guides: Vec::new(),
         };
         let mut engine = Engine::new();

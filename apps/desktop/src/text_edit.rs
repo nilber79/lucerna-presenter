@@ -280,6 +280,14 @@ impl TextEditor {
     }
 
     /// Looks up the words again if they, or the dictionaries, changed.
+    /// Marks them, or not while the words hold more than words.
+    pub fn mark_spelling(&mut self, on: bool) {
+        self.spells = on;
+        if !on {
+            self.misspelled = Default::default();
+        }
+    }
+
     fn check_spelling(&mut self) {
         let now = crate::spelling::changes();
         if self.spells && (self.misspelled.1 != now || self.misspelled.0 != self.content) {

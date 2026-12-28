@@ -1,6 +1,9 @@
 //! FreeShow: `.show` files hold one show; project files hold several.
 
-use lucerna_core::Item;
+use lucerna_core::{
+    Item,
+    chords::{Chord, is_chord, joined},
+};
 use serde_json::Value;
 
 use crate::song::{self, Builder, part_name};
@@ -60,13 +63,14 @@ fn show(name: &str, stored: &Value) -> Option<Item> {
                 lines
                     .iter()
                     .map(|line| {
-                        line.get("text")
+                        let words = line
+                            .get("text")
                             .and_then(Value::as_array)
                             .into_iter()
                             .flatten()
                             .map(|run| text(run, "value"))
-                            .collect::<String>()
-                            .replace("<br>", "\n")
+                            .collect::<String>();
+                        with_chords(&words, line).replace("<br>", "\n")
                     })
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -156,4 +160,26 @@ fn show(name: &str, stored: &Value) -> Option<Item> {
         }
     }
     song.finish()
+}
+
+/// A line's words with its chords in brackets. FreeShow keeps the letter
+/// each one is over.
+fn with_chords(words: &str, line: &Value) -> String {
+    let stored = line.get("chords").and_then(Value::as_array);
+    let mut chords: Vec<Chord> = stored
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            Some(Chord {
+                at: c.get("pos")?.as_u64()? as usize,
+                name: c.get("key")?.as_str()?.trim().to_string(),
+            })
+        })
+        .filter(|c| is_chord(&c.name))
+        .collect();
+    chords.sort_by_key(|c| c.at);
+    match chords.as_slice() {
+        [] => words.to_string(),
+        chords => joined(words, chords),
+    }
 }

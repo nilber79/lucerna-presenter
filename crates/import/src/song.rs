@@ -1,12 +1,16 @@
 //! Puts a song together from the parts another program stored.
 
-use lucerna_core::{Item, NamedArrangement, Slide, Song, SongDetails, SongPart};
+use lucerna_core::{
+    Item, NamedArrangement, Slide, Song, SongDetails, SongPart,
+    chords::{self, LineChords},
+};
 
 /// One stored part: its name as the other program had it, and its words,
 /// with a blank line where a new slide starts.
 struct Part {
     name: String,
     text: String,
+    chords: LineChords,
 }
 
 /// A song being read.
@@ -103,18 +107,27 @@ impl Builder {
     }
 
     /// Adds a part and returns its place, without singing it. The same
-    /// words under the same name are stored once.
+    /// words under the same name are stored once. Chords are among the words
+    /// in brackets, or on lines above them.
     pub fn part(&mut self, name: &str, words: &str) -> usize {
         let name = part_name(name);
-        let text = tidy(words);
+        let (text, chords) = chords::split(&tidy(&chords::inline(words)));
+        // The chords of a line without words have no slide of their own.
+        let chords = if text.is_empty() { Vec::new() } else { chords };
         match self
             .parts
             .iter()
             .position(|p| p.name == name && p.text == text)
         {
-            Some(at) => at,
+            Some(at) => {
+                // Some charts have the chords only the first time, or later.
+                if self.parts[at].chords.is_empty() {
+                    self.parts[at].chords = chords;
+                }
+                at
+            }
             None => {
-                self.parts.push(Part { name, text });
+                self.parts.push(Part { name, text, chords });
                 self.parts.len() - 1
             }
         }
@@ -200,7 +213,11 @@ impl Builder {
         let mut song = Song::new(
             parts
                 .into_iter()
-                .map(|p| SongPart::new(p.name, p.text))
+                .map(|p| SongPart {
+                    name: p.name,
+                    text: p.text,
+                    chords: p.chords,
+                })
                 .collect(),
         );
         let order = moved(&self.order);

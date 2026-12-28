@@ -893,6 +893,12 @@ impl Document {
         self.edit_song(item, cx, |song| song.set_text(text), Some);
     }
 
+    /// Replaces a song's words as [`Self::song_set_text`] does, with the
+    /// chords the text has.
+    pub fn song_set_chart(&mut self, item: usize, text: &str, cx: &mut Context<Self>) {
+        self.edit_song(item, cx, |song| song.set_chart(text), Some);
+    }
+
     /// Replaces a text item's slides with text from the words editor: a
     /// blank line starts the next slide. A live slide stays live, or the
     /// last slide goes live if it was past the end.
@@ -1868,7 +1874,7 @@ fn restyle(p: &mut Presentation, template: &Template) {
 fn copy_words(from: &Item, to: &mut Item) {
     match (&from.song, &mut to.song) {
         (Some(from_song), Some(to_song)) => {
-            to_song.set_text(&from_song.to_text());
+            to_song.set_parts(from_song.parts.clone());
             to_song.set_lines_per_slide(from_song.lines_per_slide);
             to_song.details = from_song.details.clone();
             to_song.template = from_song.template.clone();

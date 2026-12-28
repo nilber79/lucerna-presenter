@@ -9,6 +9,7 @@
 
 use crate::design::SOFT_BREAK;
 use crate::{
+    chords::{self, Chord, Sung},
     design::{Color, Fill, HAlign},
     engine::{LiveSnapshot, Overlay, OverlayPlace},
     model::{Element, Rect, Slide},
@@ -117,6 +118,11 @@ pub enum BoxContent {
         /// Which text box to read, if not all of them.
         text_box: Option<TextPick>,
     },
+    /// The words of the live song with its chords above them. Without
+    /// chords it shows the words, as `CurrentText` does.
+    CurrentChords,
+    /// The words of the next slide, with their chords.
+    NextChords,
     /// The live slide's stage notes.
     Notes,
     /// The time of day, or the date. Boxes of a slide can show it too.
@@ -288,6 +294,8 @@ impl Layout {
                 let mut element = Element::text("", b.bounds);
                 let words = match &b.content {
                     BoxContent::CurrentText { .. } => (0.12, Color::WHITE, true),
+                    BoxContent::CurrentChords => (0.09, Color::WHITE, true),
+                    BoxContent::NextChords => (0.06, Color::rgb(159, 178, 200), true),
                     BoxContent::NextText { .. } => (0.07, Color::rgb(159, 178, 200), true),
                     BoxContent::Notes => (0.05, Color::rgb(255, 209, 122), false),
                     BoxContent::Clock(_) | BoxContent::Timers if b.bounds.height > 0.2 => {
@@ -305,7 +313,11 @@ impl Layout {
                     }
                     if matches!(
                         b.content,
-                        BoxContent::ItemName | BoxContent::AudienceStatus | BoxContent::Notes
+                        BoxContent::ItemName
+                            | BoxContent::AudienceStatus
+                            | BoxContent::Notes
+                            | BoxContent::CurrentChords
+                            | BoxContent::NextChords
                     ) {
                         text.style.align = HAlign::Left;
                     }
@@ -317,6 +329,9 @@ impl Layout {
         slide
     }
 }
+
+/// The layout with the words and their chords.
+pub const CHORDS_LAYOUT: &str = "stage-chords";
 
 /// The layout every new output starts with.
 pub const DEFAULT_LAYOUT: &str = "slides";
@@ -372,6 +387,19 @@ pub fn builtin_layouts() -> Vec<Layout> {
                 at(0.74, 0.03, 0.23, 0.07, Clock(ClockFormat::Seconds)),
                 at(0.03, 0.12, 0.94, 0.52, CurrentText { text_box: main() }),
                 at(0.03, 0.67, 0.94, 0.3, NextText { text_box: main() }),
+            ],
+        ),
+        builtin(
+            CHORDS_LAYOUT,
+            "Words with chords",
+            "The words of the live slide with the chords above them, the next \
+                      slide's below, and a clock. For the band.",
+            vec![
+                at(0.03, 0.03, 0.4, 0.07, ItemName),
+                at(0.45, 0.03, 0.27, 0.07, Timers),
+                at(0.74, 0.03, 0.23, 0.07, Clock(ClockFormat::Seconds)),
+                at(0.03, 0.12, 0.94, 0.52, CurrentChords),
+                at(0.03, 0.67, 0.94, 0.3, NextChords),
             ],
         ),
         builtin(
@@ -473,7 +501,44 @@ pub fn slide_text(slide: &Slide, text_box: Option<&TextPick>) -> String {
         .replace(SOFT_BREAK, "\n")
 }
 
+/// What the band has to know about the live song besides its chords: its
+/// key and the capo. `None` for one without chords.
+pub fn key_line(snapshot: &LiveSnapshot) -> Option<String> {
+    let presentation = snapshot.presentation.as_deref()?;
+    let item = presentation.items.get(snapshot.shown_cursor()?.item)?;
+    let song = item.song.as_ref().filter(|s| s.has_chords())?;
+    let mut parts = Vec::new();
+    match song.sung_key() {
+        key if !key.is_empty() => parts.push(key),
+        _ => parts.extend(song.written_key().map(|k| k.name())),
+    }
+    if song.details.capo > 0 {
+        parts.push(format!("Capo {}", song.details.capo));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
+}
+
 impl BoxContent {
+    /// The lines of words with chords a box shows, for a box that shows
+    /// chords while there are any.
+    pub fn chords(&self, snapshot: &LiveSnapshot) -> Option<Vec<Vec<Sung>>> {
+        let slide = match self {
+            BoxContent::CurrentChords => snapshot.stage_slide(),
+            BoxContent::NextChords => snapshot.next_slide(),
+            _ => None,
+        }?;
+        if slide.chords.is_empty() {
+            return None;
+        }
+        let words = self.text(snapshot)?;
+        let lines = words.split('\n').enumerate().map(|(n, words)| {
+            let here = slide.chords.iter().filter(|c| c.line == n);
+            let here: Vec<Chord> = here.map(|c| c.chord.clone()).collect();
+            chords::sung(words, &here)
+        });
+        Some(lines.collect())
+    }
+
     /// The words a text box shows for `snapshot`; `None` for boxes that
     /// don't show words (slides, clock).
     pub fn text(&self, snapshot: &LiveSnapshot) -> Option<String> {
@@ -495,6 +560,14 @@ impl BoxContent {
                     .map(|s| slide_words(s, text_box.as_ref(), &snapshot.variables))
                     .unwrap_or_default(),
             ),
+            BoxContent::CurrentChords | BoxContent::NextChords => {
+                let text_box = Some(TextPick::Named(crate::WORDS.into()));
+                match self {
+                    BoxContent::NextChords => BoxContent::NextText { text_box },
+                    _ => BoxContent::CurrentText { text_box },
+                }
+                .text(snapshot)
+            }
             BoxContent::Variable(name) => {
                 Some(snapshot.variables.get(name).cloned().unwrap_or_default())
             }
@@ -558,6 +631,7 @@ mod tests {
             fill: None,
             template: None,
             cue: Default::default(),
+            chords: Vec::new(),
             guides: Vec::new(),
         }
     }

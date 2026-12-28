@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui::{App, Global};
-use lucerna_core::{CUSTOM, Layout, Slide, Template};
+use lucerna_core::{CHORDS_LAYOUT, CUSTOM, Layout, Slide, Template};
 use lucerna_storage::{StorageError, templates};
 
 use crate::folders;
@@ -16,6 +16,8 @@ pub(crate) struct Custom {
     /// Layouts as the outputs still show them, although they were changed
     /// since.
     kept: Vec<Template>,
+    /// Whether the one with chords is among them.
+    chords: bool,
 }
 
 impl Global for Custom {}
@@ -151,12 +153,21 @@ pub fn rename(from: &str, to: &str, cx: &mut App) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Offers the layout with chords, or doesn't.
+pub fn show_chords(on: bool, cx: &mut App) {
+    if cx.default_global::<Custom>().chords != on {
+        cx.default_global::<Custom>().chords = on;
+    }
+}
+
 /// Every layout: Lucerna's, as the operator changed them, then the
 /// operator's.
 pub fn all(cx: &App) -> Vec<Layout> {
     let own = custom(cx);
+    let chords = cx.try_global::<Custom>().is_some_and(|c| c.chords);
     let mut all: Vec<Layout> = lucerna_core::builtin_layouts()
         .into_iter()
+        .filter(|l| l.id != CHORDS_LAYOUT || chords)
         .map(|l| own.iter().find(|t| t.name == l.name).map_or(l, made))
         .collect();
     let others = own.iter().filter(|t| builtin(&t.name).is_none());

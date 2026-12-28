@@ -13,6 +13,8 @@ mod background_bar;
 mod bar_plan;
 mod calendar;
 mod calendar_page;
+mod chord_view;
+mod chords_part;
 mod clipboard;
 mod commands_page;
 mod companion_part;
@@ -199,6 +201,7 @@ fn main() -> std::process::ExitCode {
             folders::keep_in(settings.read(cx).get().files_folder.clone());
             spelling::turn(!settings.read(cx).get().no_spell_check);
             layouts::load(cx);
+            chords_part::follow(&settings, cx);
             overlays::load(&settings, cx);
             scripture::start(&settings, cx);
             let presentation = demo::presentation();

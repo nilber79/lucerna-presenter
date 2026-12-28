@@ -4,7 +4,7 @@
 use lucerna_core::{
     AtEnd, Credits, Cue, Fill, Guide, Item, ItemId, ItemKind, Mark, MediaRef, NamedArrangement,
     PartExtra, PictureFilter, PictureFit, PlanLink, Planned, Presentation, PresentationId, Reach,
-    Slide, SlideId, Song, SongDetails, SongPart, Step, Template, Timing,
+    Slide, SlideId, Song, SongDetails, SongPart, Step, Template, Timing, chords::Chord,
 };
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +167,12 @@ pub struct DetailsData {
     pub tempo: String,
     /// Where the credits show: "", "first" or "last".
     pub credits: String,
+    /// How many half steps higher it is played than its chords say.
+    #[serde(skip_serializing_if = "is_default")]
+    pub steps: i8,
+    /// The fret of the capo.
+    #[serde(skip_serializing_if = "is_default")]
+    pub capo: u8,
 }
 
 /// A kept arrangement as stored (version 3).
@@ -300,6 +306,9 @@ pub struct SongPartData {
     pub name: String,
     /// The words, a line per sung line.
     pub text: String,
+    /// The chords of each line: the letter each is over, and its name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<Vec<(usize, String)>>,
 }
 
 /// A slide as stored.
@@ -410,6 +419,8 @@ impl SlideData {
             template: self.template,
             cue: self.cue.into_core(media_path),
             guides: self.guides.into_iter().map(Guide::from).collect(),
+            // A song puts them on its slides again.
+            chords: Vec::new(),
         }
     }
 }
@@ -536,6 +547,11 @@ impl ItemData {
                     .map(|part| SongPartData {
                         name: part.name.clone(),
                         text: part.text.clone(),
+                        chords: part
+                            .chords
+                            .iter()
+                            .map(|line| line.iter().map(|c| (c.at, c.name.clone())).collect())
+                            .collect(),
                     })
                     .collect(),
                 arrangement: song.arrangement.clone(),
@@ -559,6 +575,8 @@ impl ItemData {
                     ccli: song.details.ccli.clone(),
                     key: song.details.key.clone(),
                     tempo: song.details.tempo.clone(),
+                    steps: song.details.steps,
+                    capo: song.details.capo,
                     credits: match song.details.credits {
                         Credits::Hidden => "",
                         Credits::First => "first",
@@ -634,7 +652,17 @@ impl ItemData {
                 let mut out = Song::new(
                     song.parts
                         .into_iter()
-                        .map(|part| SongPart::new(part.name, part.text))
+                        .map(|part| {
+                            let chord = |(at, name)| Chord { at, name };
+                            let lines = part.chords.into_iter();
+                            SongPart {
+                                name: part.name,
+                                text: part.text,
+                                chords: lines
+                                    .map(|line| line.into_iter().map(chord).collect())
+                                    .collect(),
+                            }
+                        })
                         .collect(),
                 )
                 .with_arrangement(song.arrangement);
@@ -649,6 +677,8 @@ impl ItemData {
                     ccli: song.details.ccli,
                     key: song.details.key,
                     tempo: song.details.tempo,
+                    steps: song.details.steps,
+                    capo: song.details.capo,
                     credits: match song.details.credits.as_str() {
                         "first" => Credits::First,
                         "last" => Credits::Last,

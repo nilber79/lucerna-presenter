@@ -11,7 +11,7 @@ use crate::data::DataBox;
 use crate::design::{Fill, Picture, PictureFit, Shape, TextBox};
 use crate::layout::{BoxContent, Condition};
 use crate::sequence::Step;
-use crate::song::Song;
+use crate::song::{SlideChord, Song};
 use crate::template::{Slot, main_text};
 use crate::{
     plan::{PlanLink, Planned},
@@ -466,6 +466,9 @@ pub struct Slide {
     /// Lines that things snap to in the designer. They never show on an
     /// output.
     pub guides: Vec<Guide>,
+    /// The chords over a song's words, for the band. The audience never
+    /// sees them.
+    pub chords: Vec<SlideChord>,
 }
 
 /// A line across or down a slide, for lining things up in the designer.
@@ -491,6 +494,7 @@ impl Slide {
             template: None,
             cue: Cue::default(),
             guides: Vec::new(),
+            chords: Vec::new(),
         }
     }
 

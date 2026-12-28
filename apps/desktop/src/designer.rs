@@ -115,6 +115,8 @@ fn background_name(path: &str) -> String {
 pub(crate) enum Shows {
     LiveWords,
     NextWords,
+    LiveChords,
+    NextChords,
     LiveSlide,
     NextSlide,
     Audience,
@@ -130,9 +132,11 @@ pub(crate) enum Shows {
 }
 
 impl Shows {
-    const ALL: [Shows; 14] = [
+    const ALL: [Shows; 16] = [
         Shows::LiveWords,
         Shows::NextWords,
+        Shows::LiveChords,
+        Shows::NextChords,
         Shows::LiveSlide,
         Shows::NextSlide,
         Shows::Audience,
@@ -151,6 +155,8 @@ impl Shows {
         match source {
             BoxContent::CurrentText { .. } => Shows::LiveWords,
             BoxContent::NextText { .. } => Shows::NextWords,
+            BoxContent::CurrentChords => Shows::LiveChords,
+            BoxContent::NextChords => Shows::NextChords,
             BoxContent::CurrentSlide => Shows::LiveSlide,
             BoxContent::NextSlide => Shows::NextSlide,
             BoxContent::Slide => Shows::Audience,
@@ -170,6 +176,8 @@ impl Shows {
         match self {
             Shows::LiveWords => t("Live words"),
             Shows::NextWords => t("Next words"),
+            Shows::LiveChords => t("Live words with chords"),
+            Shows::NextChords => t("Next words with chords"),
             Shows::LiveSlide => t("The live slide"),
             Shows::NextSlide => t("The next slide"),
             Shows::Audience => t("What the audience sees"),
@@ -221,6 +229,8 @@ fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::Ap
         Some(BoxContent::NextText {
             text_box: Some(TextPick::Named(name)),
         }) => tf("Next words: {}", &[&placeholder_name(name)]),
+        Some(BoxContent::CurrentChords) => t("Live words with chords").into(),
+        Some(BoxContent::NextChords) => t("Next words with chords").into(),
         Some(BoxContent::Notes) => t("Slide notes").into(),
         Some(BoxContent::Clock(ClockFormat::Day | ClockFormat::Date)) => t("Date").into(),
         Some(BoxContent::Clock(_)) => t("Clock").into(),
@@ -1304,6 +1314,12 @@ impl OperatorWindow {
         match kind {
             Shows::LiveWords => boxes(|text_box| BoxContent::CurrentText { text_box }),
             Shows::NextWords => boxes(|text_box| BoxContent::NextText { text_box }),
+            // Without the add-on there is nothing to pick.
+            Shows::LiveChords | Shows::NextChords if !self.settings.read(cx).get().chords.on => {
+                Vec::new()
+            }
+            Shows::LiveChords => one(BoxContent::CurrentChords),
+            Shows::NextChords => one(BoxContent::NextChords),
             Shows::LiveSlide => one(BoxContent::CurrentSlide),
             Shows::NextSlide => one(BoxContent::NextSlide),
             Shows::Audience => one(BoxContent::Slide),

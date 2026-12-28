@@ -6,7 +6,7 @@ use crate::language::{t, tf};
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
 use lucerna_core::{
     AudienceView, BoxContent, Element, Layout, LiveSnapshot, OverlayKind, OverlayPlace, StageView,
-    TextPick,
+    TextPick, chords::Sung,
 };
 
 use crate::{slide, slide::Backdrop, theme::output as theme, timers::TimerView};
@@ -197,6 +197,12 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
                 );
                 continue;
             }
+            Some(source @ (BoxContent::CurrentChords | BoxContent::NextChords))
+                if element.text_box().is_some() && chord_lines(source, inputs).is_some() =>
+            {
+                drawn.push(with_chords(element, source, inputs, screen));
+                continue;
+            }
             Some(source) => match source_words(source, inputs) {
                 words if designing && words.trim().is_empty() => sample_words(source, inputs),
                 words => words,
@@ -224,6 +230,58 @@ fn design_elements(elements: &[Element], inputs: &Inputs<'_>, screen: Size<Pixel
         drawn.push(inputs.draw(&shown, width, height));
     }
     drawn
+}
+
+/// The words with chords of a box, or some to design with while there are
+/// none.
+fn chord_lines(source: &BoxContent, inputs: &Inputs<'_>) -> Option<Vec<Vec<Sung>>> {
+    let lines = source.chords(inputs.snapshot);
+    if lines.is_some() || inputs.output.is_some() || !source_words(source, inputs).is_empty() {
+        return lines;
+    }
+    let chart = match source {
+        BoxContent::NextChords => t("[C]The words that\n[D]come [G]next"),
+        _ => t("[G]The words on\nthe [D]screens [Em]now"),
+    };
+    let (words, chords) = lucerna_core::chords::split(chart);
+    let lines = words.lines().zip(&chords);
+    Some(
+        lines
+            .map(|(words, chords)| lucerna_core::chords::sung(words, chords))
+            .collect(),
+    )
+}
+
+/// A box with the words and chords of a song, in the look of the box.
+fn with_chords(
+    element: &Element,
+    source: &BoxContent,
+    inputs: &Inputs<'_>,
+    screen: Size<Pixels>,
+) -> Div {
+    let (width, height) = (f32::from(screen.width), f32::from(screen.height));
+    // The box itself, without words.
+    let mut empty = element.clone();
+    empty.source = None;
+    if let Some(text) = empty.text_box_mut() {
+        text.set_text("");
+    }
+    let r = element.bounds;
+    let area = size(px(r.width * width), px(r.height * height));
+    let words = element.text_box().zip(chord_lines(source, inputs));
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(inputs.draw(&empty, width, height))
+        .children(words.map(|(text, lines)| {
+            div()
+                .absolute()
+                .left(px(r.x * width))
+                .top(px(r.y * height))
+                .child(crate::chord_view::draw(lines, &text.style, area, height))
+        }))
 }
 
 /// Whether an element is on the screens now, by its condition.
@@ -255,6 +313,8 @@ fn sample_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
         None => true,
     };
     match source {
+        BoxContent::CurrentChords => t("The words on\nthe screens now").into(),
+        BoxContent::NextChords => t("The words that\ncome next").into(),
         BoxContent::CurrentText { text_box } if main(text_box) => {
             t("The words on\nthe screens now").into()
         }
@@ -310,6 +370,7 @@ pub(crate) fn source_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         BoxContent::Message => messages(inputs),
+        BoxContent::ItemName => crate::chord_view::item_name(inputs.snapshot),
         other => other.text(inputs.snapshot).unwrap_or_default(),
     }
 }
@@ -397,6 +458,38 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
             slide::canvas(&elements, fill, slide::fit(area))
         }
         BoxContent::Clock(format) => words(&slide::clock(*format), area, screen, Style::Clock),
+        BoxContent::CurrentChords | BoxContent::NextChords => {
+            let next = matches!(content, BoxContent::NextChords);
+            let text = content.text(snapshot).unwrap_or_default();
+            // Words without chords stand where the ones with chords do.
+            let plain = || {
+                text.lines()
+                    .map(|line| lucerna_core::chords::sung(line, &[]))
+                    .collect()
+            };
+            let lines = content.chords(snapshot).unwrap_or_else(plain);
+            match Some(lines).filter(|lines: &Vec<_>| !lines.is_empty()) {
+                Some(lines) => {
+                    let style = lucerna_core::TextStyle {
+                        size: if next { 0.06 } else { 0.09 },
+                        color: if next {
+                            lucerna_core::Color::rgb(159, 178, 200)
+                        } else {
+                            lucerna_core::Color::WHITE
+                        },
+                        align: lucerna_core::HAlign::Left,
+                        ..Default::default()
+                    };
+                    crate::chord_view::draw(lines, &style, area, screen)
+                }
+                None => words(
+                    &text,
+                    area,
+                    screen,
+                    if next { Style::Next } else { Style::Current },
+                ),
+            }
+        }
         BoxContent::CurrentText { .. } | BoxContent::Variable(_) => words(
             &content.text(snapshot).unwrap_or_default(),
             area,
@@ -432,7 +525,13 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                 .bg(theme::midnight_navy().opacity(0.8))
                 .child(timer_rows(&shown, area, screen))
         }
-        BoxContent::ItemName | BoxContent::AudienceStatus => words(
+        BoxContent::ItemName => words(
+            &crate::chord_view::item_name(snapshot),
+            area,
+            screen,
+            Style::Label,
+        ),
+        BoxContent::AudienceStatus => words(
             &content.text(snapshot).unwrap_or_default(),
             area,
             screen,

@@ -34,8 +34,9 @@ pub(crate) enum LeftTab {
 }
 
 /// The words of an item as the words editor shows them.
-fn editor_text(item: &Item) -> String {
+fn editor_text(item: &Item, chords: bool) -> String {
     match &item.song {
+        Some(song) if chords => song.to_chart(),
         Some(song) => song.to_text(),
         None => item.slides_text(),
     }
@@ -76,9 +77,12 @@ impl OperatorWindow {
                 .map_or(0, |c| c.slide.min(count - 1));
             self.open_design(Cursor::new(index, slide), cx);
         }
-        let words = editor_text(item);
+        let words = editor_text(item, self.typing_chords(cx));
         let pending = self.words_pending;
+        let chords = item.song.is_some() && self.typing_chords(cx);
         self.words_editor.update(cx, |e, cx| {
+            // A chord inside a word would make it look wrong.
+            e.mark_spelling(!chords);
             if switched || (!e.is_focused(window) && !pending) {
                 e.set_text(&words, cx);
             }
@@ -165,8 +169,11 @@ impl OperatorWindow {
             return;
         };
         let text = self.words_editor.read(cx).text().to_string();
+        let chords = self.typing_chords(cx);
         self.work().clone().update(cx, |d, cx| {
-            if d.presentation().items[index].song.is_some() {
+            if d.presentation().items[index].song.is_some() && chords {
+                d.song_set_chart(index, &text, cx);
+            } else if d.presentation().items[index].song.is_some() {
                 d.song_set_text(index, &text, cx);
             } else {
                 d.item_set_text(index, &text, cx);
@@ -1042,7 +1049,13 @@ impl OperatorWindow {
         let live = self.live.read(cx).snapshot().shown_cursor().map(|c| c.item) == Some(index)
             && !self.benching;
         let song = item.song.is_some();
-        let hint = if song {
+        let hint = if song && self.typing_chords(cx) {
+            t(
+                "Put a chord in square brackets before the letter it is played on, such as \
+                 [G]Morning. You can also paste a chart that has the chords above the words. Each \
+                 part\u{2019}s name is in square brackets too, and a blank line starts a new slide.",
+            )
+        } else if song {
             t(
                 "Put each part\u{2019}s name in square brackets, such as [Chorus]. A blank line starts a \
              new slide.",
@@ -1073,6 +1086,7 @@ impl OperatorWindow {
                             .gap_2()
                             .child(heading(t("Words")))
                             .child(crate::present::info("words-info", hint))
+                            .children(if song { self.chords_button(cx) } else { None })
                             .child(div().flex_1())
                             .children(live.then(|| {
                                 detail(t("Live now: changes show when you leave the box (Esc)"))
@@ -1316,7 +1330,8 @@ impl OperatorWindow {
                                 cx,
                             )),
                     )
-                    .child(boxes),
+                    .child(boxes)
+                    .children(self.song_key(song, cx)),
             )
     }
 

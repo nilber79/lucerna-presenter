@@ -154,7 +154,7 @@ impl Find {
                     .split('\n')
                     .map(|line| self.replaced(line, with))
                     .collect();
-                part.text = lines.join("\n");
+                part.set_words(lines.join("\n"));
             }
             for extra in &mut song.extras {
                 let mut words = TextBox {

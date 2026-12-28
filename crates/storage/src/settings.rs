@@ -118,6 +118,8 @@ pub struct Settings {
     pub planning_center: bool,
     /// Whether strips and mixes have effects.
     pub effects: bool,
+    /// Chords over the words, for the band.
+    pub chords: ChordsSetting,
     /// Stage lights over DMX.
     pub lights: LightsSetting,
     /// The timecode slides and actions can follow.
@@ -824,6 +826,16 @@ pub struct LightsSetting {
     pub scenes: Vec<LightScene>,
 }
 
+/// How the band sees chords.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChordsSetting {
+    /// Whether they are used at all.
+    pub on: bool,
+    /// Their color, as "#rrggbb"; `None` is Lucerna's gold.
+    pub color: Option<String>,
+}
+
 /// Where a timecode comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1070,6 +1082,7 @@ impl Default for Settings {
             decklink: false,
             planning_center: false,
             effects: false,
+            chords: ChordsSetting::default(),
             lights: LightsSetting::default(),
             timecode: TimecodeSetting::default(),
             playlists: Vec::new(),

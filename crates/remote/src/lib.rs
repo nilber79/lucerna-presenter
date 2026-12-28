@@ -55,6 +55,8 @@ pub struct Extra {
     pub stage_layouts: Vec<Layout>,
     /// Every timer, for those layouts.
     pub stage_timers: Vec<StageTimer>,
+    /// The color of the chords over the words, while there are any.
+    pub chord_color: Option<String>,
 }
 
 /// The operator's things, by id and name.
@@ -481,6 +483,7 @@ mod tests {
             template: None,
             cue: Default::default(),
             guides: Vec::new(),
+            chords: Vec::new(),
         };
         let mut engine = Engine::new();
         engine

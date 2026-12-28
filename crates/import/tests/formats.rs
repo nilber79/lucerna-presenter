@@ -38,6 +38,12 @@ fn order(item: &Item) -> Vec<usize> {
     item.song.as_ref().expect("a song").arrangement.clone()
 }
 
+/// The song's parts with their chords.
+fn charts(item: &Item) -> Vec<String> {
+    let parts = item.song.as_ref().unwrap().parts.iter();
+    parts.map(|p| p.chart().replace('\n', "/")).collect()
+}
+
 #[test]
 fn openlyrics() {
     let song = one(
@@ -70,6 +76,7 @@ fn openlyrics() {
         ]
     );
     assert_eq!(order(&song), [0, 1, 2, 1]);
+    assert_eq!(charts(&song)[0], "One [G]line/two lines//Next slide");
     let details = &song.song.as_ref().unwrap().details;
     assert_eq!(details.author, "A. One, B. Two");
     assert_eq!(details.ccli, "123");
@@ -93,6 +100,10 @@ fn opensong() {
         ]
     );
     assert_eq!(order(&song), [0, 2, 1, 2]);
+    assert_eq!(
+        charts(&song)[..2],
+        ["[G]One [C]line/[G]two lines", "[G]Three[C]/[G]four"]
+    );
 }
 
 #[test]
@@ -115,6 +126,7 @@ fn quelea_inside_its_pack() {
         parts(&read.items[0]),
         ["Verse 1: One line//More", "Chorus: Sing"]
     );
+    assert_eq!(charts(&read.items[0])[0], "[G]One[Am7] lin[D/F#]e//More");
     assert_eq!(order(&read.items[0]), [0, 1, 0]);
 }
 
@@ -135,6 +147,7 @@ fn chordpro() {
         ]
     );
     assert_eq!(order(&song), [0, 1, 2, 1]);
+    assert_eq!(charts(&song)[0], "[G]One li[C]ne/Two//Three");
 }
 
 #[test]

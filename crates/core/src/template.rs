@@ -186,6 +186,7 @@ impl Template {
                 .clone()
                 .or_else(|| slide.background.clone()),
             fill: self.slide.fill,
+            chords: slide.chords.clone(),
             template: Some(self.name.clone()),
             cue: slide.cue.clone(),
             guides: self.guides_for(slide),
@@ -345,6 +346,7 @@ mod tests {
             template: None,
             cue: Default::default(),
             guides: Vec::new(),
+            chords: Vec::new(),
         };
         Template::from_slide("Announcement", &slide)
     }

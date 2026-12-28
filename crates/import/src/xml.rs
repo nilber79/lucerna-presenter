@@ -126,6 +126,13 @@ fn line_words(node: Node, out: &mut String) {
                 }
             }
             "br" => out.push('\n'),
+            "chord" => {
+                let chord = openlyrics_chord(inside);
+                if lucerna_core::chords::is_chord(&chord) {
+                    *out += &format!("[{chord}]");
+                }
+                line_words(inside, out);
+            }
             "line" => {
                 line_words(inside, out);
                 out.push('\n');
@@ -134,6 +141,21 @@ fn line_words(node: Node, out: &mut String) {
             _ => line_words(inside, out),
         }
     }
+}
+
+/// A chord as OpenLyrics has it: its name, or since version 0.9 its root,
+/// structure and bass.
+fn openlyrics_chord(node: Node) -> String {
+    let part = |name| node.attribute(name).unwrap_or_default();
+    if !part("name").is_empty() {
+        return part("name").trim().to_string();
+    }
+    let structure = part("structure").replace("min", "m");
+    let mut chord = format!("{}{structure}", part("root"));
+    if !part("bass").is_empty() {
+        chord += &format!("/{}", part("bass"));
+    }
+    chord
 }
 
 fn opensong(name: &str, root: Node) -> Option<Item> {
@@ -152,16 +174,23 @@ fn opensong(name: &str, root: Node) -> Option<Item> {
     let mut parts: Vec<(String, String)> = Vec::new();
     // Under one "[V]", lines may start with a verse number: "1Amazing".
     let mut heading = String::new();
+    // The line of chords above the words, for each verse under it.
+    let mut chords = "";
     for line in child_text_raw(root, "lyrics").lines() {
         if let Some(label) = line.trim().strip_prefix('[') {
             heading = label.split(']').next().unwrap_or_default().to_string();
+            chords = "";
             parts.push((heading.clone(), String::new()));
             continue;
         }
         let first = line.chars().next();
         let (at, words) = match first {
-            // Chords and comments.
-            Some('.' | ';') => continue,
+            Some('.') => {
+                chords = &line[1..];
+                continue;
+            }
+            // Comments.
+            Some(';') => continue,
             Some(digit @ '1'..='9') => {
                 let label = format!("{}{digit}", heading.trim_end());
                 let at = match parts.iter().position(|(n, _)| *n == label) {
@@ -177,9 +206,17 @@ fn opensong(name: &str, root: Node) -> Option<Item> {
                 if parts.is_empty() {
                     parts.push((String::new(), String::new()));
                 }
-                (parts.len() - 1, line)
+                (parts.len() - 1, line.strip_prefix(' ').unwrap_or(line))
             }
         };
+        let words = if chords.is_empty() || words.trim().is_empty() {
+            words.to_string()
+        } else {
+            lucerna_core::chords::inline(&format!("{chords}\n{words}"))
+        };
+        if first.is_none_or(|c| !c.is_ascii_digit()) {
+            chords = "";
+        }
         let words = words
             .replace("||", "\n\n")
             .replace('|', "\n")
@@ -229,7 +266,6 @@ fn quelea(name: &str, root: Node) -> Option<Item> {
         .filter(|n| n.tag_name().name() == "section")
     {
         let words = child_text_raw(section, "lyrics");
-        let words = text::without_chord_lines(&words);
         song.sing(section.attribute("title").unwrap_or_default(), &words);
     }
     let order = child_text(root, "sequence");

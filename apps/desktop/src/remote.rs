@@ -163,6 +163,7 @@ impl Remote {
                 .map(|p| tf("{}, {} of {}", &[&p.name, &p.position, &p.count])),
             lists: self.lists(cx),
             stage_layouts: crate::layouts::all_shown(cx),
+            chord_color: crate::chord_view::color_code(),
             stage_timers: self
                 .timers
                 .read(cx)

@@ -6,6 +6,7 @@
 //! arrangement or the lines per slide makes the item's slides again with
 //! [`Song::slides`].
 
+use crate::chords::{self, Chord, Key, LineChords};
 use crate::design::{Run, RunFormat};
 use crate::model::{Cue, Element, Guide, MediaRef, Rect, Slide};
 use crate::template::{CREDITS, Slot, Template, WORDS, main_text};
@@ -18,6 +19,9 @@ pub struct SongPart {
     /// The words, one sung line per text line. A blank line between lines
     /// starts a new slide there, whatever the lines per slide.
     pub text: String,
+    /// The chords of each line, as they were written. A part without words
+    /// has them all on one line.
+    pub chords: LineChords,
 }
 
 impl SongPart {
@@ -26,7 +30,49 @@ impl SongPart {
         SongPart {
             name: name.into(),
             text: text.into(),
+            chords: Vec::new(),
         }
+    }
+
+    /// Creates a part from words that may have chords among them in
+    /// brackets, such as `[G]Morning`.
+    pub fn from_chart(name: impl Into<String>, chart: &str) -> Self {
+        let (text, chords) = chords::split(chart);
+        SongPart {
+            name: name.into(),
+            text,
+            chords,
+        }
+    }
+
+    /// The words with their chords in brackets.
+    pub fn chart(&self) -> String {
+        let mut chords = self.chords.iter();
+        let mut next = || chords.next().map_or(&[][..], Vec::as_slice);
+        if self.lines().is_empty() {
+            return chords::joined("", next());
+        }
+        let lines = self.text.lines().map(|line| match line.trim() {
+            "" => String::new(),
+            words => chords::joined(words, next()),
+        });
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    /// Changes the words. The chords stay with the letters they are over.
+    pub fn set_words(&mut self, text: String) {
+        if !self.chords.is_empty() {
+            let old = self.clone();
+            self.text = text;
+            self.take_chords(&old);
+        } else {
+            self.text = text;
+        }
+    }
+
+    /// Puts the chords of `old` on these words.
+    fn take_chords(&mut self, old: &SongPart) {
+        self.chords = chords::carried(&old.lines(), &old.chords, &self.lines());
     }
 
     /// The part's lines, without blank ones.
@@ -103,6 +149,21 @@ pub struct SongDetails {
     pub tempo: String,
     /// Where the credits show.
     pub credits: Credits,
+    /// How many half steps higher than its chords were written it is
+    /// played.
+    pub steps: i8,
+    /// The fret of the capo: the band sees the chords to finger, which
+    /// sound this many half steps higher.
+    pub capo: u8,
+}
+
+/// A chord on a slide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlideChord {
+    /// The line of the song's words on the slide, from 0.
+    pub line: usize,
+    /// The chord, in the key it is played in.
+    pub chord: Chord,
 }
 
 impl SongDetails {
@@ -232,6 +293,53 @@ impl Song {
         }
     }
 
+    /// Whether any part has chords.
+    pub fn has_chords(&self) -> bool {
+        self.parts.iter().any(|p| !p.chords.is_empty())
+    }
+
+    /// The key the chords are written in: the song's, or by its first
+    /// chord.
+    pub fn written_key(&self) -> Option<Key> {
+        let all = self.parts.iter().flat_map(|p| p.chords.iter().flatten());
+        Key::read(&self.details.key).or_else(|| chords::guessed(all))
+    }
+
+    /// The key it sounds in, as it is written: transposed, if it is.
+    pub fn sung_key(&self) -> String {
+        match (self.details.steps, self.written_key()) {
+            (0, _) | (_, None) => self.details.key.trim().to_string(),
+            (steps, Some(key)) => key.up(steps.into()).name(),
+        }
+    }
+
+    /// The chords of each slide of `part`, as the band sees them.
+    fn part_chords(&self, part: usize) -> Vec<Vec<SlideChord>> {
+        let Some(from) = self.parts.get(part).filter(|p| !p.chords.is_empty()) else {
+            return Vec::new();
+        };
+        let steps = i32::from(self.details.steps) - i32::from(self.details.capo);
+        let flats = self.written_key().is_some_and(|k| k.up(steps).flats());
+        let mut lines = from.chords.iter();
+        let mut slides = Vec::new();
+        for text in self.part_slides(part) {
+            let mut slide = Vec::new();
+            for (line, _) in text.split('\n').enumerate() {
+                for chord in lines.next().into_iter().flatten() {
+                    slide.push(SlideChord {
+                        line,
+                        chord: Chord {
+                            at: chord.at,
+                            name: chords::transposed(&chord.name, steps, flats),
+                        },
+                    });
+                }
+            }
+            slides.push(slide);
+        }
+        slides
+    }
+
     /// Switches to a kept arrangement. Returns whether there is one.
     pub fn use_arrangement(&mut self, name: &str) -> bool {
         let Some(kept) = self.arrangements.iter().find(|a| a.name == name) else {
@@ -340,13 +448,42 @@ impl Song {
             .join("\n\n")
     }
 
+    /// The words as [`Self::to_text`] writes them, with their chords in
+    /// brackets.
+    pub fn to_chart(&self) -> String {
+        self.parts
+            .iter()
+            .map(|part| format!("[{}]\n{}", part.name, tidy_words(&part.chart())))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     /// Replaces the parts with ones read from the words editor (see
     /// [`parts_from_text`]). The arrangement keeps its order by part name;
     /// entries for parts that are gone are dropped, and new parts are added
-    /// at the end so they show up. Returns `false`, changing nothing, if the
-    /// text has no parts.
+    /// at the end so they show up. Chords stay with their words. Returns
+    /// `false`, changing nothing, if the text has no parts.
     pub fn set_text(&mut self, text: &str) -> bool {
-        let parts = parts_from_text(text);
+        let mut parts = parts_from_text(text);
+        for (at, part) in parts.iter_mut().enumerate() {
+            let same = |p: &&SongPart| p.name == part.name;
+            let old = self.parts.iter().find(same).or_else(|| self.parts.get(at));
+            if let Some(old) = old.filter(|_| part.chords.is_empty()) {
+                part.take_chords(old);
+            }
+        }
+        self.set_parts(parts)
+    }
+
+    /// Replaces the parts as [`Self::set_text`] does, with the chords as the
+    /// text has them: in brackets, or on lines above the words.
+    pub fn set_chart(&mut self, text: &str) -> bool {
+        let parts = parts_of_chart(text, &self.parts);
+        self.set_parts(parts)
+    }
+
+    /// Replaces the parts as [`Self::set_text`] does.
+    pub fn set_parts(&mut self, parts: Vec<SongPart>) -> bool {
         if parts.is_empty() {
             return false;
         }
@@ -473,9 +610,11 @@ impl Song {
         let shown = self.credits_slide();
         let mut slides: Vec<Slide> = Vec::new();
         for &part in &self.arrangement {
+            let mut chords = self.part_chords(part).into_iter();
             for (within, text) in self.part_slides(part).into_iter().enumerate() {
                 let id = slides.len() as u64 + 1;
                 let mut slide = Slide::text(id, text);
+                let chords = chords.next().unwrap_or_default();
                 slide.background = self.background.clone();
                 if let Some(template) = self.template_at(slides.len()) {
                     slide = template.apply(&slide);
@@ -506,6 +645,7 @@ impl Song {
                         }
                     }
                 }
+                slide.chords = chords;
                 slides.push(slide);
             }
         }
@@ -652,7 +792,7 @@ impl Song {
         if !found {
             groups.push(tidy_words(text));
         }
-        part.text = tidy_words(&groups.join("\n\n"));
+        part.set_words(tidy_words(&groups.join("\n\n")));
     }
 
     /// Puts `part` into the arrangement at position `at` (clamped to the
@@ -736,6 +876,7 @@ fn credits_design(slide: &Slide) -> Slide {
         }
     }
     out.stage_notes.clear();
+    out.chords.clear();
     out.cue = Cue::default();
     out.template = None;
     out.background = None;
@@ -758,6 +899,7 @@ fn song_design(slide: &Slide) -> Slide {
         }
     }
     out.stage_notes.clear();
+    out.chords.clear();
     out.cue = Cue::default();
     // Its own guides are only on this slide.
     out.guides.retain(|g| g.design);
@@ -783,6 +925,7 @@ impl Song {
     /// rather than stored twice. Returns `None` if there are no words.
     pub fn from_text(text: &str) -> Option<ParsedSong> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = chords::inline(&text);
         let blocks: Vec<Vec<&str>> = text
             .split("\n\n")
             .map(|b| b.lines().map(str::trim).filter(|l| !l.is_empty()).collect())
@@ -826,10 +969,12 @@ impl Song {
                         .unwrap_or(verses),
                 );
             }
-            match parts.iter().position(|p| p.name == name && p.text == words) {
+            let part = SongPart::from_chart(name, &words);
+            let same = |p: &SongPart| p.name == part.name && p.text == part.text;
+            match parts.iter().position(same) {
                 Some(existing) => arrangement.push(existing),
                 None => {
-                    parts.push(SongPart::new(name, words));
+                    parts.push(part);
                     arrangement.push(parts.len() - 1);
                 }
             }
@@ -861,7 +1006,12 @@ pub fn parts_from_text(text: &str) -> Vec<SongPart> {
                 // it's words.
                 if let Some(title) = parsed.title {
                     match parts.first_mut() {
-                        Some(first) => first.text = format!("{title}\n\n{}", first.text),
+                        Some(first) => {
+                            first.text = format!("{title}\n\n{}", first.text);
+                            if !first.chords.is_empty() {
+                                first.chords.insert(0, Vec::new());
+                            }
+                        }
                         None => parts.push(SongPart::new("Verse 1", title)),
                     }
                 }
@@ -869,14 +1019,40 @@ pub fn parts_from_text(text: &str) -> Vec<SongPart> {
             })
             .unwrap_or_default();
     }
+    named_parts(&text, name_line, SongPart::new)
+}
+
+/// Reads parts as [`parts_from_text`] does, with chords in brackets or on
+/// lines above the words. A chord alone on its line, such as "[C]", is one,
+/// unless a part in `known` has that name.
+fn parts_of_chart(text: &str, known: &[SongPart]) -> Vec<SongPart> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = chords::inline(&text);
+    let named = |line: &str| {
+        name_line(line).filter(|n| !chords::is_chord(n) || known.iter().any(|p| &p.name == n))
+    };
+    if !text.lines().any(|line| named(line).is_some()) {
+        return parts_from_text(&text);
+    }
+    named_parts(&text, named, |name, words| {
+        SongPart::from_chart(name, &words)
+    })
+}
+
+/// Reads parts under their names.
+fn named_parts(
+    text: &str,
+    name_line: impl Fn(&str) -> Option<String>,
+    make: impl Fn(String, String) -> SongPart,
+) -> Vec<SongPart> {
     let mut parts: Vec<SongPart> = Vec::new();
     let mut name: Option<String> = None;
     let mut lines: Vec<&str> = Vec::new();
     let flush = |name: &mut Option<String>, lines: &mut Vec<&str>, parts: &mut Vec<SongPart>| {
         let words = tidy_words(&lines.join("\n"));
         match name.take() {
-            Some(name) => parts.push(SongPart::new(name, words)),
-            None if !words.is_empty() => parts.push(SongPart::new("Verse 1", words)),
+            Some(name) => parts.push(make(name, words)),
+            None if !words.is_empty() => parts.push(make("Verse 1".into(), words)),
             None => {}
         }
         lines.clear();
@@ -915,7 +1091,8 @@ fn name_line(line: &str) -> Option<String> {
     let line = line.trim();
     if let Some(inner) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
         let inner = inner.trim();
-        if !inner.is_empty() {
+        // "[G] [C]" is no name.
+        if !inner.is_empty() && !inner.contains(']') {
             return Some(inner.to_string());
         }
     }
@@ -987,6 +1164,61 @@ mod tests {
         assert_eq!(beats("Moderate, 96 BPM"), Some(96));
         assert_eq!(beats("Slowly"), None);
         assert_eq!(beats("0"), None);
+    }
+
+    #[test]
+    fn chords_are_on_the_slides_in_the_key_that_is_sung() {
+        let mut song = Song::new(vec![
+            SongPart::from_chart("Intro", "[G] [D]"),
+            SongPart::from_chart("Verse 1", "[G]One\nTwo [D/F#]two\n\n[Em]Three\nFour[C]"),
+        ]);
+        let names = |song: &Song, slide: usize| -> Vec<(usize, usize, String)> {
+            let slides = song.slides();
+            let chords = slides[slide].chords.iter();
+            chords
+                .map(|c| (c.line, c.chord.at, c.chord.name.clone()))
+                .collect()
+        };
+        let there = |line, at, name: &str| (line, at, name.to_string());
+        assert_eq!(names(&song, 0), [there(0, 0, "G"), there(0, 0, "D")]);
+        assert_eq!(names(&song, 1), [there(0, 0, "G"), there(1, 4, "D/F#")]);
+        assert_eq!(names(&song, 2), [there(0, 0, "Em"), there(1, 4, "C")]);
+        // A half step up, with a capo that keeps the easy shapes.
+        song.details.steps = 1;
+        assert_eq!(song.sung_key(), "Ab");
+        assert_eq!(names(&song, 1)[1], there(1, 4, "Eb/G"));
+        song.details.capo = 1;
+        assert_eq!(names(&song, 1)[1], there(1, 4, "D/F#"));
+        // What the words editor shows with chords reads back the same.
+        let chart = song.to_chart();
+        assert!(chart.contains("Two [D/F#]two\n\n[Em]Three\nFour[C]"));
+        let before = song.clone();
+        assert!(song.set_chart(&chart));
+        assert_eq!(song, before);
+        // Without them, they stay with their words.
+        assert!(!song.to_text().contains("D/F#"));
+        assert!(song.set_text(&song.to_text().replace("Two two", "Twenty two")));
+        assert_eq!(song.parts[1].chords[1][0].at, 7);
+        assert_eq!(song.parts[0].chords, before.parts[0].chords);
+        // On a slide, too.
+        let mut slide = song.slides()[2].clone();
+        let words = main_text(&slide).unwrap();
+        let words = slide.elements[words].text_box_mut().unwrap();
+        words.set_text("And Three\nFour");
+        song.set_slide(2, &slide);
+        assert_eq!(song.parts[1].chords[2][0].at, 4);
+        assert!(song.template.is_none());
+        // Chords can be taken away, but a part called "C" stays one.
+        song.parts[1].name = "C".into();
+        assert!(song.set_chart("[Intro]\n\n[C]\nOne\n[D]"));
+        assert_eq!(
+            song.parts[1].chords,
+            [[Chord {
+                at: 3,
+                name: "D".into()
+            }]]
+        );
+        assert!(song.parts[0].chords.is_empty());
     }
 
     #[test]

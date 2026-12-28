@@ -216,6 +216,7 @@ fn designed_slides(id: u64) -> Item {
         template: None,
         cue: Default::default(),
         guides: Vec::new(),
+        chords: Vec::new(),
     };
     let mut long = TextBox::plain(
         "These words are far too long for this small box, so they shrink until every \
@@ -247,6 +248,7 @@ fn designed_slides(id: u64) -> Item {
         template: None,
         cue: Default::default(),
         guides: Vec::new(),
+        chords: Vec::new(),
     };
     Item::new(id, "Designed slides", vec![first, second])
 }

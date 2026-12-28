@@ -43,7 +43,7 @@ pub(crate) fn read(text: &str) -> Result<Vec<Item>, String> {
         .collect())
 }
 
-/// Leaves out marks such as `<b>` and chords such as `[G]`.
+/// Leaves out marks such as `<b>`. Chords such as `[G]` stay.
 fn plain(text: &str) -> String {
     let mut out = String::new();
     let mut until: Option<char> = None;
@@ -52,11 +52,11 @@ fn plain(text: &str) -> String {
             (Some(end), c) if c == end => until = None,
             (Some(_), _) => {}
             (None, '<') => until = Some('>'),
-            (None, '[') => until = Some(']'),
             (None, c) => out.push(c),
         }
     }
-    out
+    let lines: Vec<String> = out.lines().map(crate::text::only_chords).collect();
+    lines.join("\n")
 }
 
 struct Reader {

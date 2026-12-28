@@ -10,6 +10,7 @@
 //! - [`song`]: songs, which make slides from words and an arrangement.
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
+pub mod chords;
 pub mod data;
 pub mod design;
 pub mod effects;
@@ -42,8 +43,8 @@ pub use engine::{
 };
 pub use find::{Find, FoundLine};
 pub use layout::{
-    BoxContent, CUSTOM, ClockFormat, Condition, DEFAULT_LAYOUT, Layout, LayoutBox, Test, TextPick,
-    builtin_layouts, layout,
+    BoxContent, CHORDS_LAYOUT, CUSTOM, ClockFormat, Condition, DEFAULT_LAYOUT, Layout, LayoutBox,
+    Test, TextPick, builtin_layouts, layout,
 };
 pub use model::{
     AtEnd, Cue, Element, ElementKind, Entrance, EntranceKind, Guide, Item, ItemId, ItemKind,
@@ -55,8 +56,8 @@ pub use playlist::Playlist;
 pub use projection::{AudienceView, StageSlide, StageView, fill, fill_elements};
 pub use sequence::{ALL_TVS, RunState, Sequence, SequenceRun, Step, Trigger, may_run_alone};
 pub use song::{
-    Credits, NamedArrangement, ParsedSong, PartExtra, Song, SongDetails, SongPart, SongSlide,
-    parts_from_text,
+    Credits, NamedArrangement, ParsedSong, PartExtra, SlideChord, Song, SongDetails, SongPart,
+    SongSlide, parts_from_text,
 };
 pub use table::{CellLook, CellPlace, CellRange, Edge, Side, TableDesign, TableLook};
 pub use template::{CREDITS, MESSAGE, REFERENCE, Slot, Template, WORDS, main_text};

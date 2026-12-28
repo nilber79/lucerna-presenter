@@ -91,12 +91,64 @@ function choices(layouts) {
   pick.value = layouts.some((l) => l.id === chosen) ? chosen : "";
 }
 
+// Lines of words with the chords above them.
+function chart(root, lines, color) {
+  root.textContent = "";
+  for (const line of lines) {
+    const row = document.createElement("div");
+    row.style.minHeight = "1em";
+    let word = null;
+    for (const [chord, words] of line) {
+      const parts = words.match(/[^ ]* +|[^ ]+$/g) || [""];
+      parts.forEach((text, n) => {
+        // Chords inside a word don't break it.
+        if (!word) { word = document.createElement("span"); word.style.whiteSpace = "nowrap"; word.style.display = "inline-block"; row.appendChild(word); }
+        const piece = document.createElement("span");
+        piece.style.cssText = "display:inline-block;vertical-align:bottom;white-space:pre";
+        piece.className = n === 0 && chord ? "chord" : "";
+        if (line.some((p) => p[0])) {
+          const above = document.createElement("div");
+          above.textContent = n === 0 && chord ? chord + " " : "\u200b";
+          above.style.cssText = `font-size:.72em;line-height:1.15;font-weight:700;color:${color};width:0;overflow:visible`;
+          piece.appendChild(above);
+        }
+        const below = document.createElement("div");
+        below.textContent = text || (line.some((p) => p[1]) ? "\u200b" : "");
+        piece.appendChild(below);
+        word.appendChild(piece);
+        if (!text || text.endsWith(" ")) word = null;
+      });
+    }
+    root.appendChild(row);
+  }
+}
+
+// Moves words apart only where a chord would run into the next one.
+function spread(root) {
+  for (const row of root.children) {
+    const pieces = [...row.querySelectorAll("span > span")];
+    const size = parseFloat(getComputedStyle(row).fontSize);
+    const long = document.createRange();
+    let need = 0;
+    for (const piece of pieces) {
+      if (piece.className === "chord") {
+        if (need > 0) piece.style.marginLeft = need / size + "em";
+        long.selectNodeContents(piece.firstElementChild);
+        need = long.getBoundingClientRect().width;
+      }
+      need -= piece.lastElementChild.getBoundingClientRect().width;
+    }
+    if (need > 0) pieces[pieces.length - 1].style.marginRight = need / size + "em";
+  }
+}
+
 function place(layout) {
   const root = $("layout");
   root.style.display = layout ? "block" : "none";
   root.replaceChildren();
   if (!layout) return;
   root.style.background = layout.background;
+  const chords = layout.chord_color;
   const side = { left: "flex-start", center: "center", right: "flex-end" };
   for (const b of layout.boxes) {
     const el = document.createElement("div");
@@ -104,6 +156,7 @@ function place(layout) {
     el.appendChild(words);
     el.className = b.slide ? "slide" : "";
     words.textContent = b.clock ? time(b.clock) : b.text;
+    if (b.chords) chart(words, b.chords, chords);
     if (b.clock) { words.className = "clock"; words.dataset.format = b.clock; words.style.whiteSpace = "nowrap"; }
     Object.assign(el.style, {
       left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.width * 100 + "%", height: b.height * 100 + "%",
@@ -118,6 +171,7 @@ function place(layout) {
       el.style.paintOrder = "stroke fill";
     }
     root.appendChild(el);
+    if (b.chords) spread(words);
     fit(el, b.size * window.innerHeight / Math.min(window.innerHeight, window.innerWidth));
   }
 }

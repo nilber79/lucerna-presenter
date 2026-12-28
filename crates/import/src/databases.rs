@@ -170,8 +170,8 @@ pub(crate) fn openlp(path: &Path) -> Result<Vec<Item>, String> {
     .collect())
 }
 
-/// Leaves out OpenLP's marks: `{b}` for bold, `[G]` for chords, and
-/// `[---]` for a new slide.
+/// Leaves out OpenLP's marks: `{b}` for bold, and `[---]` for a new slide.
+/// Chords stay in their brackets.
 fn openlp_words(words: &str) -> String {
     let words = words.replace("[---]", "\n\n").replace("[--}{--]", "\n\n");
     let mut out = String::new();
@@ -181,11 +181,11 @@ fn openlp_words(words: &str) -> String {
             (Some(end), c) if c == end => until = None,
             (Some(_), _) => {}
             (None, '{') => until = Some('}'),
-            (None, '[') => until = Some(']'),
             (None, c) => out.push(c),
         }
     }
-    out
+    let lines: Vec<String> = out.lines().map(crate::text::only_chords).collect();
+    lines.join("\n")
 }
 
 /// MediaShout 6's song library, a Microsoft Access file.
