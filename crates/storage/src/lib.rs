@@ -9,6 +9,7 @@
 //! The file format lives here as its own types ([`format`]) so `serde` and
 //! file I/O never leak into `lucerna-core`.
 
+pub mod audience;
 mod elements;
 mod error;
 pub mod format;

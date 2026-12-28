@@ -45,6 +45,8 @@ pub(crate) enum Section {
     Commands,
     /// Stage lights and their scenes.
     Lights,
+    /// Questions and polls from the people in the room.
+    Audience,
     Usage,
     Shortcuts,
     /// Light or dark.
@@ -104,6 +106,7 @@ const SETUP: Groups = &[
             Section::Variables,
             Section::Commands,
             Section::Lights,
+            Section::Audience,
         ],
     ),
     (
@@ -163,6 +166,7 @@ impl Section {
             Section::Variables => t("Variables"),
             Section::Commands => t("Commands"),
             Section::Lights => t("Lights"),
+            Section::Audience => t("Questions and polls"),
             Section::Usage => t("Song usage"),
             Section::Shortcuts => t("Shortcuts"),
             Section::Appearance => t("Appearance"),
@@ -196,6 +200,7 @@ impl Section {
             Section::Variables => "variable",
             Section::Commands => "send",
             Section::Lights => "lightbulb",
+            Section::Audience => "messages-square",
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
             Section::Appearance => "sun",
@@ -440,6 +445,7 @@ impl OperatorWindow {
             Section::Variables => self.variables_section(cx).into_any_element(),
             Section::Commands => self.commands_section(cx).into_any_element(),
             Section::Lights => self.lights_section(cx).into_any_element(),
+            Section::Audience => self.audience_section(cx).into_any_element(),
             Section::Files => self.files_section(cx).into_any_element(),
             Section::Appearance => {
                 self.read_fonts(cx);
@@ -484,11 +490,15 @@ impl OperatorWindow {
             .iter()
             .flat_map(|(name, list)| list.iter().enumerate().map(move |(n, s)| (name, n, *s)));
         let full = self.full_access(cx);
-        let has_lights = self.settings.read(cx).get().lights.on;
+        let settings = self.settings.read(cx).get();
+        let off = |section| match section {
+            Section::Profiles => !full,
+            Section::Lights => !settings.lights.on,
+            Section::Audience => !settings.audience.on,
+            _ => false,
+        };
+        let sections: Vec<_> = sections.filter(|(_, _, s)| !off(*s)).collect();
         for (heading, n, section) in sections {
-            if section == Section::Profiles && !full || section == Section::Lights && !has_lights {
-                continue;
-            }
             if n == 0 {
                 nav = nav.child(crate::ui::heading(t(heading)).px_3().pt_3().pb_1());
             }
@@ -556,6 +566,7 @@ impl OperatorWindow {
             Section::Variables => settings.variables.len(),
             Section::Commands => settings.commands.len(),
             Section::Lights => settings.lights.scenes.len(),
+            Section::Audience => settings.audience.polls.len(),
             Section::Outputs => self.outputs.read(cx).list().len(),
             Section::SavedLooks => settings.looks.len(),
             Section::Tvs => settings.tvs.len(),

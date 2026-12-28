@@ -383,6 +383,8 @@ pub(crate) enum HexTarget {
     CellFill,
     /// The lines around them.
     CellLine,
+    /// The bars of the audience's polls.
+    Audience,
     /// A stage light in a scene, by the scene and the light.
     Light(u32, u32),
     /// The two ends of the slide's blend.
@@ -1386,6 +1388,7 @@ impl OperatorWindow {
                 });
             }),
             HexTarget::Chords => self.color_chords(color, cx),
+            HexTarget::Audience => self.color_audience(color, cx),
             HexTarget::Light(scene, light) => self.light_color((scene, light), color, cx),
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),

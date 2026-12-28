@@ -10,6 +10,7 @@
 //! - [`song`]: songs, which make slides from words and an arrangement.
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
+pub mod audience;
 pub mod chords;
 pub mod data;
 pub mod design;

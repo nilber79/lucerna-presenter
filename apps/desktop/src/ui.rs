@@ -164,6 +164,11 @@ pub(crate) enum Field {
     /// The timecode an item begins at.
     ItemTimecode(u64),
     LightName(u32),
+    /// The heading of the page on the audience's phones.
+    AudienceTitle,
+    PollQuestion(u32),
+    /// An answer of a poll, by its place.
+    PollAnswer(u32, usize),
     LightSceneName(u32),
     /// Where the lights are sent to.
     LightsAddress,
@@ -273,6 +278,8 @@ pub(crate) struct UiState {
     /// Whether the words box of a song shows its chords.
     pub chords_in_words: bool,
     pub picked_light: Option<crate::lights::Picked>,
+    /// The poll on the audience's page, or `None` for its questions.
+    pub picked_poll: Option<u32>,
     /// The TVs picked together with Ctrl or Shift.
     pub(crate) picked_tvs: Vec<u32>,
     pub picked_name: Option<String>,

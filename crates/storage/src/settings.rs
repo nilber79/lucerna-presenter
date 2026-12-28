@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use lucerna_core::{
+    audience::Poll,
     effects::Effects,
     lights::{Light, LightScene},
 };
@@ -122,6 +123,8 @@ pub struct Settings {
     pub chords: ChordsSetting,
     /// Stage lights over DMX.
     pub lights: LightsSetting,
+    /// Questions and polls from the people in the room.
+    pub audience: AudienceSetting,
     /// The timecode slides and actions can follow.
     pub timecode: TimecodeSetting,
     /// Tags of templates and layouts, by what they are and their name
@@ -826,6 +829,43 @@ pub struct LightsSetting {
     pub scenes: Vec<LightScene>,
 }
 
+/// Questions and polls from the people in the room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudienceSetting {
+    /// Whether they are used at all.
+    pub on: bool,
+    /// Whether questions are taken now.
+    pub taking: bool,
+    /// Whether the page asks for a name.
+    pub names: bool,
+    /// The heading of the page.
+    pub title: String,
+    /// Which screens show them.
+    pub place: PlaceSetting,
+    /// The template a question shows in. `None` is Lucerna's own look.
+    pub template: Option<String>,
+    /// The color of the bars and names. `None` is gold.
+    pub color: Option<String>,
+    /// The polls.
+    pub polls: Vec<Poll>,
+}
+
+impl Default for AudienceSetting {
+    fn default() -> Self {
+        Self {
+            on: false,
+            taking: true,
+            names: true,
+            title: String::new(),
+            place: PlaceSetting::Audience,
+            template: None,
+            color: None,
+            polls: Vec::new(),
+        }
+    }
+}
+
 /// How the band sees chords.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1084,6 +1124,7 @@ impl Default for Settings {
             effects: false,
             chords: ChordsSetting::default(),
             lights: LightsSetting::default(),
+            audience: AudienceSetting::default(),
             timecode: TimecodeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),

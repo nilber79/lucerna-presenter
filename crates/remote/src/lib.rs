@@ -27,6 +27,7 @@ use std::{
 };
 
 mod action;
+pub mod audience;
 mod socket;
 mod stage;
 

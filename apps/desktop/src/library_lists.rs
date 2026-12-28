@@ -1185,6 +1185,9 @@ impl OperatorWindow {
             Field::SongInfo(path, name) => self.song_detail_typed(&path, &name, text.trim(), cx),
             Field::NewSongDetail => self.add_song_detail(&text, cx),
             Field::SlideTime(id, n) => self.slide_time_typed(id, Ok(n), &text, cx),
+            Field::AudienceTitle | Field::PollQuestion(_) | Field::PollAnswer(..) => {
+                self.audience_named(&field, text, cx)
+            }
             Field::LightName(_) | Field::LightSceneName(_) | Field::LightsAddress => {
                 self.light_named(&field, text, cx)
             }

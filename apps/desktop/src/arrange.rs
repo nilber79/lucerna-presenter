@@ -20,6 +20,7 @@ pub(crate) enum Arranged {
     Tvs,
     Lights,
     Scenes,
+    Polls,
 }
 
 /// A row being dragged to a new place.
@@ -103,6 +104,9 @@ impl OperatorWindow {
             }),
             Arranged::Scenes => self.settings.update(cx, |s, cx| {
                 s.update(|s| reorder(&mut s.lights.scenes, from, to), cx)
+            }),
+            Arranged::Polls => self.settings.update(cx, |s, cx| {
+                s.update(|s| reorder(&mut s.audience.polls, from, to), cx)
             }),
             Arranged::Tvs => self
                 .settings

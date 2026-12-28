@@ -955,12 +955,12 @@ impl OperatorWindow {
     }
 }
 
-fn alert(problem: String) -> Div {
+pub(crate) fn alert(problem: String) -> Div {
     detail(problem).text_color(theme::alert())
 }
 
 /// The middle of the page.
-fn editor(id: &'static str) -> Stateful<Div> {
+pub(crate) fn editor(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .flex_1()
@@ -974,7 +974,7 @@ fn editor(id: &'static str) -> Stateful<Div> {
 }
 
 /// Its first line: the name, and then what can be done.
-fn head(name: impl IntoElement) -> Div {
+pub(crate) fn head(name: impl IntoElement) -> Div {
     div().flex().items_center().gap_2().child(
         div()
             .flex_1()

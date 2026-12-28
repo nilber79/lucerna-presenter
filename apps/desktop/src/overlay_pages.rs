@@ -47,11 +47,14 @@ impl OperatorWindow {
                             change(&mut o.place, &mut o.hide_after, &mut o.hidden);
                         }
                     }
+                    OverlayKind::Audience => change(&mut s.audience.place, &mut 0, &mut false),
                 },
                 cx,
             )
         });
-        messages::refresh(&self.live, &self.settings, kind, id, cx);
+        if kind != OverlayKind::Audience {
+            messages::refresh(&self.live, &self.settings, kind, id, cx);
+        }
         cx.notify();
     }
 
@@ -76,7 +79,7 @@ impl OperatorWindow {
 
     /// Which screens it is on: the audience's, the stage's, or outputs
     /// picked one by one.
-    fn place_choice(
+    pub(crate) fn place_choice(
         &self,
         kind: OverlayKind,
         id: u32,
@@ -195,7 +198,12 @@ impl OperatorWindow {
     }
 
     /// Says so when no output shows what was just put on.
-    fn seen_nowhere(&self, kind: OverlayKind, id: u32, cx: &Context<Self>) -> Option<String> {
+    pub(crate) fn seen_nowhere(
+        &self,
+        kind: OverlayKind,
+        id: u32,
+        cx: &Context<Self>,
+    ) -> Option<String> {
         let snapshot = self.live.read(cx).snapshot();
         let shown = snapshot
             .overlays
@@ -239,7 +247,9 @@ impl OperatorWindow {
         let all = self.settings.read(cx).get().messages.clone();
         let mut list = div().flex().flex_col();
         if all.is_empty() {
-            return list.child(detail(t("No messages yet.")).py_2());
+            return list
+                .child(detail(t("No messages yet.")).py_2())
+                .children(self.audience_rows(cx));
         }
         let hidden = all.iter().filter(|m| m.hidden).count();
         for (index, m) in all.into_iter().enumerate().filter(|(_, m)| !m.hidden) {
@@ -252,6 +262,7 @@ impl OperatorWindow {
             list = list.child(self.arranged(Arranged::Messages, index, &m.name, row, cx));
         }
         list.children(hidden_note(hidden))
+            .children(self.audience_rows(cx))
     }
 
     /// The Overlays tab in Present.

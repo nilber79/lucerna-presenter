@@ -187,6 +187,9 @@ pub enum OverlayKind {
     Message,
     /// A design kept ready: a logo, a lower third, credits.
     Design,
+    /// A question from the people in the room, or a poll. See
+    /// [`crate::audience`].
+    Audience,
 }
 
 /// Which screens an overlay is on.

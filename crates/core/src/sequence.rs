@@ -109,6 +109,9 @@ pub enum Step {
     TvInput(u32, u8),
     /// Bring the lights to a scene (by id, or [`crate::lights::ALL_OFF`]).
     Lights(u32),
+    /// Put a poll on the screens and open the voting (by id), or close it
+    /// ([`crate::audience::CLOSE_VOTING`]).
+    Poll(u32),
     /// Run another action (by id).
     RunAction(u32),
     /// Set a variable (name, value).

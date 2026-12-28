@@ -47,6 +47,11 @@ pub fn usage_file() -> PathBuf {
     app_data().join("usage.jsonl")
 }
 
+/// What the people in the room sent.
+pub fn audience_file() -> PathBuf {
+    app_data().join("audience.json")
+}
+
 /// An update on its way.
 pub fn updates() -> PathBuf {
     app_data().join("updates")

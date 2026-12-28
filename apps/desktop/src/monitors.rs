@@ -486,7 +486,7 @@ impl OperatorWindow {
         let background = snapshot.background.is_some();
         let slide = snapshot.shows_slide() || !self.live.read(cx).marks().is_empty();
         let has = |kind| snapshot.overlays.iter().any(|o| o.kind == kind);
-        let messages = has(OverlayKind::Message);
+        let messages = has(OverlayKind::Message) || has(OverlayKind::Audience);
         let overlays = has(OverlayKind::Design);
         let timers = self.timers.read(cx).any_on_screen();
         let music = self.music.read(cx).active() || self.music.read(cx).pads_play();
@@ -523,7 +523,8 @@ impl OperatorWindow {
                 cx,
                 |this, cx| {
                     this.live.update(cx, |l, cx| {
-                        l.apply(Command::ClearOverlays(OverlayKind::Message), cx)
+                        l.apply(Command::ClearOverlays(OverlayKind::Message), cx);
+                        l.apply(Command::ClearOverlays(OverlayKind::Audience), cx)
                     })
                 },
             ))

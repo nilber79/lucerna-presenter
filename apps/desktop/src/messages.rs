@@ -25,7 +25,7 @@ struct Changed(Vec<(OverlayKind, u32)>);
 impl Global for Changed {}
 
 /// What a message shows.
-fn message(message: &MessageSetting, designs: &[Template]) -> Overlay {
+pub(crate) fn message(message: &MessageSetting, designs: &[Template]) -> Overlay {
     let design = message
         .template
         .as_ref()
@@ -49,7 +49,7 @@ fn message(message: &MessageSetting, designs: &[Template]) -> Overlay {
     }
 }
 
-fn place(place: &PlaceSetting) -> OverlayPlace {
+pub(crate) fn place(place: &PlaceSetting) -> OverlayPlace {
     match place {
         PlaceSetting::Audience => OverlayPlace::Audience,
         PlaceSetting::Stage => OverlayPlace::Stage,
@@ -86,6 +86,8 @@ fn find(
             };
             Some((shown, found.hide_after))
         }
+        // They come from the audience; see `audience.rs`.
+        OverlayKind::Audience => None,
     }
 }
 
@@ -210,7 +212,7 @@ pub fn show(
     let Some((shown, stays)) = find(settings, kind, id, cx) else {
         return Some(match kind {
             OverlayKind::Message => t("That message was deleted").into(),
-            OverlayKind::Design => t("That overlay was deleted").into(),
+            OverlayKind::Design | OverlayKind::Audience => t("That overlay was deleted").into(),
         });
     };
     live.update(cx, |l, cx| l.apply(Command::ShowOverlay(shown), cx));

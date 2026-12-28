@@ -9,6 +9,8 @@
 mod actions_screen;
 mod appearance;
 mod arrange;
+mod audience;
+mod audience_page;
 mod background_bar;
 mod bar_plan;
 mod calendar;
@@ -234,6 +236,8 @@ fn main() -> std::process::ExitCode {
             });
             let timecode = cx.new(|cx| timecode::TimecodeClock::new(settings.clone(), cx));
             let lights = cx.new(|cx| lights::Lights::new(settings.clone(), cx));
+            let audience =
+                cx.new(|cx| audience::Audience::new(live.clone(), settings.clone(), cx));
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -248,6 +252,7 @@ fn main() -> std::process::ExitCode {
                         equipment: equipment.clone(),
                         timecode: timecode.clone(),
                         lights: lights.clone(),
+                        audience: audience.clone(),
                     },
                     cx,
                 )
@@ -353,6 +358,7 @@ fn main() -> std::process::ExitCode {
                             timing,
                             timecode,
                             lights,
+                            audience,
                             usage,
                             updates,
                         },

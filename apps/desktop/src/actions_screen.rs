@@ -4,7 +4,8 @@
 use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 use lucerna_core::{
-    ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, lights::ALL_OFF, may_run_alone,
+    ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, audience::CLOSE_VOTING, lights::ALL_OFF,
+    may_run_alone,
 };
 
 use crate::{
@@ -177,6 +178,7 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
                 offer(t("Turn a TV on or off"), "tv", Step::TvOn(0, true)),
                 offer(t("Set a TV\u{2019}s input"), "tv", Step::TvInput(0, 1)),
                 offer(t("Change the lights"), "lightbulb", Step::Lights(0)),
+                offer(t("Open a poll"), "messages-square", Step::Poll(0)),
             ],
         ),
         (
@@ -218,10 +220,12 @@ fn catalog_for(
     settings: &lucerna_storage::settings::Settings,
 ) -> impl Iterator<Item = (&'static str, Vec<Offer>)> {
     let (metronome, lights) = (settings.metronome.on, settings.lights.on);
+    let audience = settings.audience.on;
     catalog().into_iter().map(move |(group, mut offers)| {
         offers.retain(|o| match o.step {
             Step::Metronome(_) => metronome,
             Step::Lights(_) => lights,
+            Step::Poll(_) => audience,
             _ => true,
         });
         (group, offers)
@@ -363,6 +367,13 @@ impl OperatorWindow {
                     .iter()
                     .find(|c| c.id == *id)
                     .map(|c| c.name.clone()),
+                Step::Poll(CLOSE_VOTING) => Some(t("Close the voting").into()),
+                Step::Poll(id) => settings
+                    .audience
+                    .polls
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map(|p| p.question.clone()),
                 Step::Lights(ALL_OFF) => Some(t("All lights off").into()),
                 Step::Lights(id) => settings
                     .lights
@@ -476,6 +487,8 @@ impl OperatorWindow {
             Step::UseLook(_) => tf("Change to the look {name}", &[&name]),
             Step::SendCommand(_) => tf("Send {name}", &[&name]),
             Step::Lights(_) => tf("Change the lights to {name}", &[&name]),
+            Step::Poll(CLOSE_VOTING) => name,
+            Step::Poll(_) => tf("Open the poll \u{201c}{}\u{201d}", &[&name]),
             Step::TvOn(_, true) => tf("Turn {name} on", &[&name]),
             Step::TvOn(_, false) => tf("Turn {name} off", &[&name]),
             Step::TvInput(_, hdmi) => tf("Put {name} on HDMI {hdmi}", &[&name, &hdmi]),
@@ -807,6 +820,13 @@ impl OperatorWindow {
                 .commands
                 .iter()
                 .map(|c| pick(c.name.clone(), Step::SendCommand(c.id)))
+                .collect(),
+            Step::Poll(_) => settings
+                .audience
+                .polls
+                .iter()
+                .map(|p| pick(p.question.clone(), Step::Poll(p.id)))
+                .chain([pick(t("Close the voting").into(), Step::Poll(CLOSE_VOTING))])
                 .collect(),
             Step::Lights(_) => settings
                 .lights
@@ -1235,6 +1255,13 @@ impl OperatorWindow {
             Step::SendCommand(0) => {
                 Step::SendCommand(settings.commands.first().map_or(0, |c| c.id))
             }
+            Step::Poll(0) => Step::Poll(
+                settings
+                    .audience
+                    .polls
+                    .first()
+                    .map_or(CLOSE_VOTING, |p| p.id),
+            ),
             Step::Lights(0) => {
                 Step::Lights(settings.lights.scenes.first().map_or(ALL_OFF, |s| s.id))
             }
