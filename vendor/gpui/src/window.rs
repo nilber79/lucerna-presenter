@@ -5572,6 +5572,53 @@ impl Window {
         self.insert_quad(quad);
     }
 
+    /// Lucerna: paints a small rounded box, sharp or with a soft edge, exactly
+    /// where it is. [`Self::paint_quad`] moves everything to whole pixels, and
+    /// something small that moves slowly would jump from one to the next.
+    pub fn paint_soft_box(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        blur_radius: Pixels,
+        color: Hsla,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        let shape_bounds = bounds.scale(scale_factor);
+        let blur_radius = blur_radius.scale(scale_factor);
+        self.next_frame.scene.insert_primitive(Shadow {
+            order: 0,
+            blur_radius,
+            // Room for the tail of the blur, and for a smooth edge.
+            bounds: shape_bounds.dilate(blur_radius * 3. + ScaledPixels(1.)),
+            content_mask: self.snapped_content_mask(),
+            corner_radii: Corners::default(),
+            color: color.opacity(self.element_opacity()),
+            shape_bounds,
+            shape_corner_radii: corner_radii.scale(scale_factor),
+            inset: false.into(),
+            pad: 0,
+        });
+    }
+
+    /// Lucerna: paints a ring exactly where it is, as [`Self::paint_soft_box`]
+    /// does with a box.
+    pub fn paint_ring(&mut self, bounds: Bounds<Pixels>, width: Pixels, color: Hsla) {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        let radius = bounds.size.width / 2.;
+        self.next_frame.scene.insert_primitive(Quad {
+            order: 0,
+            bounds: bounds.scale(scale_factor),
+            content_mask: self.snapped_content_mask(),
+            background: crate::transparent_black().into(),
+            border_color: color.opacity(self.element_opacity()),
+            corner_radii: Corners::all(radius).scale(scale_factor),
+            border_widths: Edges::all(width).scale(scale_factor),
+            border_style: crate::BorderStyle::Solid,
+        });
+    }
+
     fn insert_quad(&mut self, quad: Quad) {
         let has_background = !quad.background.is_transparent();
         let has_border =

@@ -617,6 +617,15 @@ impl OperatorWindow {
                 })
             })
             .into();
+        let effects = lucerna_core::particles::EffectKind::ALL
+            .map(|kind| {
+                choice(
+                    crate::visual_effects::name(kind),
+                    move |this: &mut Self, _, cx| this.add_effect(kind, cx),
+                )
+            })
+            .into();
+        let has_effects = self.settings.read(cx).get().visual_effects;
         let shape = |id: &'static str,
                      icon_name: &'static str,
                      name: &'static str,
@@ -625,121 +634,130 @@ impl OperatorWindow {
             add_tool(id, icon_name, name, false)
                 .on_click(cx.listener(move |this, _, _, cx| this.add_shape(kind, cx)))
         };
-        vec![
-            tall(
-                t("Text"),
-                div()
-                    .child(add_tool("add-text", "type", t("Text box"), false).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.commit_typing(cx);
-                            this.add_element(
-                                ElementKind::Text(TextBox::plain(t("New words"))),
-                                NEW_WORDS,
-                                cx,
-                            );
-                            if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
-                                this.edit_words(at, None, window, cx);
-                            }
-                        }),
-                    ))
-                    .child(self.menu_under(
-                        "insert-variable",
-                        add_tool("add-variable", "variable", t("Variable"), false).when(
-                            self.ui.menu.as_deref() != Some("insert-variable"),
-                            |d| {
-                                d.tooltip(|_, cx| {
-                                    tooltip_view(
+        let mut groups =
+            vec![
+                tall(
+                    t("Text"),
+                    div()
+                        .child(add_tool("add-text", "type", t("Text box"), false).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.commit_typing(cx);
+                                this.add_element(
+                                    ElementKind::Text(TextBox::plain(t("New words"))),
+                                    NEW_WORDS,
+                                    cx,
+                                );
+                                if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
+                                    this.edit_words(at, None, window, cx);
+                                }
+                            }),
+                        ))
+                        .child(self.menu_under(
+                            "insert-variable",
+                            add_tool("add-variable", "variable", t("Variable"), false).when(
+                                self.ui.menu.as_deref() != Some("insert-variable"),
+                                |d| {
+                                    d.tooltip(|_, cx| {
+                                        tooltip_view(
                                         t("Words that change by themselves: your own variables, or \
                                          the title, artist and other details of the music that \
                                          plays. While typing, { opens the same list.")
                                             .into(),
                                         cx,
                                     )
-                                })
+                                    })
+                                },
+                            ),
+                            variables,
+                            cx,
+                        )),
+                ),
+                tall(
+                    t("Live"),
+                    div().child(self.menu_under(
+                        "insert-live",
+                        add_tool(
+                            "add-live",
+                            "clock",
+                            if self.designing_layout(cx) {
+                                t("Live content")
+                            } else {
+                                t("Clock")
                             },
+                            false,
                         ),
-                        variables,
+                        live,
                         cx,
                     )),
-            ),
-            tall(
-                t("Live"),
+                ),
+                tall(
+                    t("Pictures"),
+                    div()
+                        .child(
+                            add_tool("add-picture", "image", t("Picture"), false)
+                                .on_click(cx.listener(|this, _, _, cx| this.add_picture(cx))),
+                        )
+                        .child(add_tool("add-qr", "qr-code", t("QR code"), false).on_click(
+                            cx.listener(|this, _, window, cx| this.add_qr_code(window, cx)),
+                        )),
+                ),
+                tall(
+                    t("Data"),
+                    div()
+                        .child(add_tool("add-table", "table", t("Table"), false).on_click(
+                            cx.listener(|this, _, _, cx| this.add_data(DataLook::Table, cx)),
+                        ))
+                        .child(self.menu_under(
+                            "insert-chart",
+                            add_tool("add-chart", "chart-column", t("Chart"), false),
+                            charts,
+                            cx,
+                        ))
+                        .child(
+                            add_tool("add-weather", "cloud-sun", t("Weather"), false).on_click(
+                                cx.listener(|this, _, window, cx| this.open_weather(window, cx)),
+                            ),
+                        ),
+                ),
+                tall(
+                    t("Shapes"),
+                    div()
+                        .child(shape(
+                            "add-rectangle",
+                            "square",
+                            t("Rectangle"),
+                            ShapeKind::Rectangle,
+                            cx,
+                        ))
+                        .child(shape(
+                            "add-rounded",
+                            "corners",
+                            t("Rounded"),
+                            ShapeKind::RoundedRectangle,
+                            cx,
+                        ))
+                        .child(shape(
+                            "add-ellipse",
+                            "circle",
+                            t("Ellipse"),
+                            ShapeKind::Ellipse,
+                            cx,
+                        ))
+                        .child(shape("add-line", "slash", t("Line"), ShapeKind::Line, cx)),
+                ),
+            ];
+        if has_effects {
+            groups.push(tall(
+                t("Effects"),
                 div().child(self.menu_under(
-                    "insert-live",
-                    add_tool(
-                        "add-live",
-                        "clock",
-                        if self.designing_layout(cx) {
-                            t("Live content")
-                        } else {
-                            t("Clock")
-                        },
-                        false,
-                    ),
-                    live,
+                    "insert-effect",
+                    add_tool("add-effect", "sparkles", t("Effect"), false),
+                    effects,
                     cx,
                 )),
-            ),
-            tall(
-                t("Pictures"),
-                div()
-                    .child(
-                        add_tool("add-picture", "image", t("Picture"), false)
-                            .on_click(cx.listener(|this, _, _, cx| this.add_picture(cx))),
-                    )
-                    .child(
-                        add_tool("add-qr", "qr-code", t("QR code"), false).on_click(
-                            cx.listener(|this, _, window, cx| this.add_qr_code(window, cx)),
-                        ),
-                    ),
-            ),
-            tall(
-                t("Data"),
-                div()
-                    .child(
-                        add_tool("add-table", "table", t("Table"), false).on_click(
-                            cx.listener(|this, _, _, cx| this.add_data(DataLook::Table, cx)),
-                        ),
-                    )
-                    .child(self.menu_under(
-                        "insert-chart",
-                        add_tool("add-chart", "chart-column", t("Chart"), false),
-                        charts,
-                        cx,
-                    ))
-                    .child(
-                        add_tool("add-weather", "cloud-sun", t("Weather"), false).on_click(
-                            cx.listener(|this, _, window, cx| this.open_weather(window, cx)),
-                        ),
-                    ),
-            ),
-            tall(
-                t("Shapes"),
-                div()
-                    .child(shape(
-                        "add-rectangle",
-                        "square",
-                        t("Rectangle"),
-                        ShapeKind::Rectangle,
-                        cx,
-                    ))
-                    .child(shape(
-                        "add-rounded",
-                        "corners",
-                        t("Rounded"),
-                        ShapeKind::RoundedRectangle,
-                        cx,
-                    ))
-                    .child(shape(
-                        "add-ellipse",
-                        "circle",
-                        t("Ellipse"),
-                        ShapeKind::Ellipse,
-                        cx,
-                    ))
-                    .child(shape("add-line", "slash", t("Line"), ShapeKind::Line, cx)),
-            ),
-        ]
+            ));
+        }
+        groups
     }
 
     // Slide.
@@ -945,14 +963,14 @@ impl OperatorWindow {
     }
 
     /// Whether everything selected can be rotated: pictures of the live
-    /// screen can't.
+    /// screen and effects can't.
     fn can_turn(&self, s: &Slide, cx: &gpui::App) -> bool {
         let picked = self.picked(cx);
         !picked.is_empty()
-            && !picked
-                .iter()
-                .filter_map(|i| s.elements.get(*i)?.source.as_ref())
-                .any(BoxContent::is_picture)
+            && !picked.iter().filter_map(|i| s.elements.get(*i)).any(|e| {
+                e.source.as_ref().is_some_and(BoxContent::is_picture)
+                    || matches!(e.kind, lucerna_core::ElementKind::Effect(_))
+            })
     }
 
     fn turn_tools(&self, can: bool, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {

@@ -105,6 +105,7 @@ pub fn whitened(element: &lucerna_core::Element) -> lucerna_core::Element {
         }
         // Their pixels turn white where they are read.
         ElementKind::Picture(_) => {}
+        ElementKind::Effect(effect) => effect.color = Some(Color::WHITE),
         // Drawn as words and shapes, which turn white one by one.
         ElementKind::Data(_) => {}
     }

@@ -32,6 +32,7 @@ fn title_of(e: &Element) -> &'static str {
         ElementKind::Picture(p) if qr_text(&p.path).is_some() => t("QR code"),
         ElementKind::Picture(_) => t("Picture"),
         ElementKind::Shape(_) => t("Shape"),
+        ElementKind::Effect(_) => t("Effect"),
         ElementKind::Data(d) if d.look == DataLook::Table => t("Table"),
         ElementKind::Data(_) => t("Chart"),
     }
@@ -336,6 +337,7 @@ impl OperatorWindow {
                     this.ui.popover = Some(Popover::Cells)
                 })]
             }
+            ElementKind::Effect(_) => Vec::new(),
         }
     }
 

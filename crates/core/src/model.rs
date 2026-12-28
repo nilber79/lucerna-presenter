@@ -211,6 +211,8 @@ pub enum ElementKind {
     Shape(Shape),
     /// A table or a chart.
     Data(DataBox),
+    /// Snow, confetti and other small things that move.
+    Effect(crate::particles::Effect),
 }
 
 impl Element {

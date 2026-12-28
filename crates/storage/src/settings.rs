@@ -125,6 +125,8 @@ pub struct Settings {
     pub lights: LightsSetting,
     /// Questions and polls from the people in the room.
     pub audience: AudienceSetting,
+    /// Snow, confetti and so on, for slides and overlays.
+    pub visual_effects: bool,
     /// The timecode slides and actions can follow.
     pub timecode: TimecodeSetting,
     /// Tags of templates and layouts, by what they are and their name
@@ -1125,6 +1127,7 @@ impl Default for Settings {
             chords: ChordsSetting::default(),
             lights: LightsSetting::default(),
             audience: AudienceSetting::default(),
+            visual_effects: false,
             timecode: TimecodeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),

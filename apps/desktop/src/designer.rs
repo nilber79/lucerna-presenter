@@ -797,6 +797,9 @@ impl OperatorWindow {
                 Some(e) if e.words().is_some() && e.source.is_none() => t(
                     "The toolbar changes the whole text box. Click in it to type, drag to move it.",
                 ),
+                Some(e) if matches!(e.kind, ElementKind::Effect(_)) => {
+                    t("Drag to move it or a corner to resize it. What it does is set at the right.")
+                }
                 Some(_) => t(
                     "Drag to move it, a corner to resize it, or the round knob to rotate it. Arrow keys \
                      move it one pixel, with Shift ten.",
@@ -944,6 +947,10 @@ impl OperatorWindow {
                     }
                     ShapeKind::Line => ("slash", t("Line").to_string()),
                 },
+                ElementKind::Effect(effect) => (
+                    "sparkles",
+                    crate::visual_effects::name(effect.kind).to_string(),
+                ),
                 ElementKind::Data(data) => {
                     let (icon, name) = look_of(data.look);
                     (icon, name.to_string())
@@ -1161,6 +1168,7 @@ impl OperatorWindow {
             ElementKind::Picture(_) => t("Picture"),
             ElementKind::Shape(_) => t("Shape"),
             ElementKind::Data(data) => look_of(data.look).1,
+            ElementKind::Effect(_) => t("Effect"),
         };
         let mut panel = part().child(
             div()
@@ -1237,6 +1245,7 @@ impl OperatorWindow {
             // Its colors, lines and corners are in the toolbar.
             ElementKind::Shape(_) => panel,
             ElementKind::Data(data) => self.data_settings(panel, data, cx),
+            ElementKind::Effect(effect) => self.effect_settings(panel, *effect, cx),
         };
         panel
     }
@@ -1549,7 +1558,7 @@ impl OperatorWindow {
                 lucerna_core::MESSAGE,
             ],
             ElementKind::Picture(_) => &["Picture"],
-            ElementKind::Shape(_) | ElementKind::Data(_) => return None,
+            ElementKind::Shape(_) | ElementKind::Data(_) | ElementKind::Effect(_) => return None,
         };
         let now = match &e.slot {
             Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),

@@ -126,6 +126,7 @@ mod usage;
 mod variable_list;
 mod variables;
 mod video;
+mod visual_effects;
 mod watchdog;
 mod weather;
 mod web_check;

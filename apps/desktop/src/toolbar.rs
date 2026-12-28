@@ -310,6 +310,7 @@ impl OperatorWindow {
                 Some(p.corner_radius),
                 None,
             ),
+            Some(ElementKind::Effect(e)) => (None, None, 0.0, Some(e.opacity), None, None),
             Some(ElementKind::Data(_)) | None => (None, None, 0.0, None, None, None),
         };
         let some = selected.is_some();
@@ -328,7 +329,9 @@ impl OperatorWindow {
                         this.edit_selected(cx, |e| match &mut e.kind {
                             ElementKind::Text(t) => t.style.border_width = to,
                             ElementKind::Shape(s) => s.border_width = to,
-                            ElementKind::Picture(_) | ElementKind::Data(_) => {}
+                            ElementKind::Picture(_)
+                            | ElementKind::Data(_)
+                            | ElementKind::Effect(_) => {}
                         })
                     },
                 ),
@@ -356,6 +359,7 @@ impl OperatorWindow {
                                 }
                                 ElementKind::Shape(s) => s.opacity = unit(to),
                                 ElementKind::Picture(p) => p.opacity = unit(to),
+                                ElementKind::Effect(e) => e.opacity = unit(to),
                                 ElementKind::Data(_) => {}
                             })
                         },
@@ -385,7 +389,7 @@ impl OperatorWindow {
                                 ElementKind::Text(t) => t.style.corner_radius = to,
                                 ElementKind::Shape(s) => s.corner_radius = to,
                                 ElementKind::Picture(p) => p.corner_radius = to,
-                                ElementKind::Data(_) => {}
+                                ElementKind::Data(_) | ElementKind::Effect(_) => {}
                             })
                         },
                     ),

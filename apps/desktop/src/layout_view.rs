@@ -44,14 +44,10 @@ impl Inputs<'_> {
     }
 }
 
-/// Whether words scroll on this output now, so it has to be drawn over and
-/// over.
+/// Whether something moves by itself on this output now, such as words that
+/// scroll, so it has to be drawn over and over.
 pub fn scrolls(layout: &Layout, snapshot: &LiveSnapshot, output: Option<u32>) -> bool {
-    let any = |elements: &[Element]| {
-        elements
-            .iter()
-            .any(|e| !e.hidden && e.text_box().is_some_and(|t| t.style.scroll.is_some()))
-    };
+    let any = |elements: &[Element]| elements.iter().any(|e| !e.hidden && slide::moves(e));
     let slides = layout.shows_slides();
     slides && snapshot.shows_slide() && snapshot.current_slide().is_some_and(|s| any(&s.elements))
         || layout.design.as_ref().is_some_and(|d| any(&d.elements))

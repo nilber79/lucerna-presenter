@@ -618,8 +618,11 @@ impl OperatorWindow {
                     .child(picture),
             );
         }
+        let effects = self.settings.read(cx).get().visual_effects;
+        let effects = Start::effects().filter(|_| effects);
         let starts = Start::ALL
             .into_iter()
+            .chain(effects)
             .map(|start| {
                 choice(start.name(), move |this: &mut Self, _, cx| {
                     let name = match start {

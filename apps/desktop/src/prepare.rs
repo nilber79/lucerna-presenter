@@ -364,6 +364,7 @@ impl OperatorWindow {
                 } else {
                     t("Nothing matches.")
                 })
+                .w_full()
                 .p_2(),
             );
         }
@@ -524,6 +525,7 @@ impl OperatorWindow {
                 } else {
                     t("Nothing matches.")
                 })
+                .w_full()
                 .p_2(),
             );
         }

@@ -5,7 +5,7 @@ use lucerna_core::{
     BoxContent, CellLook, CellRange, ClockFormat, Color, Condition, DataBox, DataLook, Edge,
     Element, ElementKind, Entrance, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit,
     Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, TableDesign, TableLook, Test, TextBox,
-    TextPick, TextStyle, VAlign,
+    TextPick, TextStyle, VAlign, particles::Effect,
 };
 use serde::{Deserialize, Serialize};
 
@@ -267,6 +267,25 @@ pub enum KindData {
         /// Corner rounding.
         #[serde(default)]
         corner_radius: f32,
+    },
+    /// Snow, confetti and the like.
+    Effect {
+        /// Which: `snow`, `rain` and so on. An unknown one is snow.
+        effect: serde_json::Value,
+        /// How many, 0 to 1.
+        amount: f32,
+        /// 1 is the usual size.
+        #[serde(default = "one")]
+        size: f32,
+        /// 1 is the usual speed.
+        #[serde(default = "one")]
+        speed: f32,
+        /// 0 to 1.
+        #[serde(default = "one")]
+        opacity: f32,
+        /// Their color, if not the usual one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
     },
     /// A shape.
     Shape {
@@ -887,6 +906,14 @@ impl ElementData {
                 corner_radius: s.corner_radius,
                 opacity: s.opacity,
             },
+            ElementKind::Effect(e) => KindData::Effect {
+                effect: serde_json::to_value(e.kind).unwrap_or_default(),
+                amount: e.amount,
+                size: e.size,
+                speed: e.speed,
+                opacity: e.opacity,
+                color: e.color.map(Color::to_hex),
+            },
             ElementKind::Data(d) => KindData::Data {
                 look: LOOKS
                     .iter()
@@ -975,6 +1002,21 @@ impl ElementData {
                 border_width,
                 corner_radius,
                 opacity: opacity.clamp(0.0, 1.0),
+            }),
+            KindData::Effect {
+                effect,
+                amount,
+                size,
+                speed,
+                opacity,
+                color,
+            } => ElementKind::Effect(Effect {
+                kind: serde_json::from_value(effect).unwrap_or_default(),
+                amount: amount.clamp(0.0, 1.0),
+                size: size.clamp(0.1, 10.0),
+                speed: speed.clamp(0.0, 10.0),
+                opacity: opacity.clamp(0.0, 1.0),
+                color: color.as_deref().and_then(Color::from_hex),
             }),
             KindData::Data {
                 look,
@@ -1124,6 +1166,14 @@ mod tests {
             ),
             Element::new(ElementKind::Data(table), Rect::FULL),
             Element::new(ElementKind::Picture(picture), Rect::FULL),
+            Element::new(
+                ElementKind::Effect(Effect {
+                    size: 1.5,
+                    color: Some(Color::rgb(1, 2, 3)),
+                    ..Effect::new(lucerna_core::particles::EffectKind::Embers)
+                }),
+                Rect::FULL,
+            ),
             shape,
         ];
         for element in elements {

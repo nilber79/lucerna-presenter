@@ -21,6 +21,7 @@ pub mod layout;
 pub mod lights;
 pub mod model;
 pub mod names;
+pub mod particles;
 pub mod plan;
 pub mod playlist;
 pub mod projection;

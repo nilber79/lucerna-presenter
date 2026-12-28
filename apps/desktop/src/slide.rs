@@ -200,6 +200,15 @@ pub fn draw_moving(element: &Element, width: f32, height: f32) -> Div {
     draw_as(element, width, height, true)
 }
 
+/// Whether it moves by itself while it is shown.
+pub fn moves(element: &Element) -> bool {
+    match &element.kind {
+        ElementKind::Text(text) => text.style.scroll.is_some(),
+        ElementKind::Effect(effect) => effect.speed > 0.0,
+        _ => false,
+    }
+}
+
 /// The time of day now, or the date.
 pub fn clock(format: ClockFormat) -> String {
     let now = jiff::Zoned::now();
@@ -246,6 +255,9 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         .h(px(b.height * height));
     // Behind the words, also while there are none yet.
     let panel = element.text_box().and_then(|text| text.style.panel());
+    if let ElementKind::Effect(effect) = element.kind {
+        return crate::visual_effects::draw(frame, effect, height, moving);
+    }
     if element.turn != 0.0 {
         let element = element.clone();
         return frame.child(
@@ -296,7 +308,7 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
             draw_shape(frame, shape, b.width * width, b.height * height, height)
         }
         // Drawn above, part by part.
-        ElementKind::Data(_) => frame,
+        ElementKind::Data(_) | ElementKind::Effect(_) => frame,
     }
 }
 

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui::{App, Entity, Global};
 use lucerna_core::{
     Color, Element, ElementKind, HAlign, Rect, Scroll, Shape, ShapeKind, Slide, Template,
+    particles::{Effect, EffectKind},
 };
 use lucerna_storage::{StorageError, settings::OverlaySetting, templates};
 
@@ -131,9 +132,16 @@ pub enum Start {
     LowerThird,
     MusicCredits,
     Clock,
+    /// Something that moves over everything.
+    Effect(EffectKind),
 }
 
 impl Start {
+    /// The effects, for while that add-on is on.
+    pub fn effects() -> impl Iterator<Item = Start> {
+        EffectKind::ALL.into_iter().map(Start::Effect)
+    }
+
     pub const ALL: [Start; 4] = [
         Start::Empty,
         Start::LowerThird,
@@ -147,6 +155,7 @@ impl Start {
             Start::LowerThird => "Lower third",
             Start::MusicCredits => "Music credits",
             Start::Clock => "Clock",
+            Start::Effect(kind) => crate::visual_effects::name(kind),
         }
     }
 
@@ -190,6 +199,10 @@ impl Start {
                 }
                 vec![band(rect(0.0, 0.92, 1.0, 0.08), 170), line]
             }
+            Start::Effect(kind) => vec![Element::new(
+                ElementKind::Effect(Effect::new(kind)),
+                Rect::FULL,
+            )],
             Start::Clock => {
                 let mut clock = text("", rect(0.76, 0.04, 0.2, 0.1), 0.06, HAlign::Right);
                 clock.source = Some(lucerna_core::BoxContent::Clock(
@@ -244,7 +257,7 @@ mod tests {
 
     #[test]
     fn what_an_overlay_starts_as_fits_on_the_screen() {
-        for start in Start::ALL {
+        for start in Start::ALL.into_iter().chain(Start::effects()) {
             let slide = start.slide();
             assert!(!slide.elements.is_empty(), "{start:?}");
             for e in &slide.elements {

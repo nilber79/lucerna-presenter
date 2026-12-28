@@ -383,6 +383,8 @@ pub(crate) enum HexTarget {
     CellFill,
     /// The lines around them.
     CellLine,
+    /// What moves in an effect.
+    Effect,
     /// The bars of the audience's polls.
     Audience,
     /// A stage light in a scene, by the scene and the light.
@@ -1388,6 +1390,7 @@ impl OperatorWindow {
                 });
             }),
             HexTarget::Chords => self.color_chords(color, cx),
+            HexTarget::Effect => self.edit_effect(cx, |e| e.color = color),
             HexTarget::Audience => self.color_audience(color, cx),
             HexTarget::Light(scene, light) => self.light_color((scene, light), color, cx),
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
@@ -1832,8 +1835,9 @@ impl OperatorWindow {
                     .drag
                     .as_ref()
                     .is_some_and(|d| d.handle == Handle::Turn);
-                // Pictures of the live screen can't be turned.
-                let turns = !element.source.as_ref().is_some_and(BoxContent::is_picture);
+                // Pictures of the live screen and effects can't be turned.
+                let turns = !element.source.as_ref().is_some_and(BoxContent::is_picture)
+                    && !matches!(element.kind, ElementKind::Effect(_));
                 if turns && !editing {
                     let (tx, ty) = seen(0.0, -h / 2.0 - ABOVE);
                     let ends = [seen(0.0, -h / 2.0), (tx, ty)];
@@ -1940,6 +1944,12 @@ impl OperatorWindow {
             None => (None, None),
         };
         let s = without.as_ref().unwrap_or(s);
+        // One that is picked moves, to see what its settings do.
+        let moves = self.effect_picked(cx);
+        crate::visual_effects::move_all(moves);
+        if moves {
+            self.previews_moving.set(true);
+        }
         let picture = if self.designing_overlay(cx) {
             self.overlay_picture(s, width, cx)
         } else if self.designing_layout(cx) {
@@ -1974,6 +1984,7 @@ impl OperatorWindow {
                     .filter(|e| !e.hidden && sticks_out(e))
                     .map(|e| slide::draw(e, width, height)),
             );
+        crate::visual_effects::move_all(false);
         div()
             .id("design-canvas")
             .relative()

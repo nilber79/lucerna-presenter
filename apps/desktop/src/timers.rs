@@ -135,12 +135,21 @@ impl Timers {
         } else {
             saved.into_iter().map(Timer::from_setting).collect()
         };
+        // Everything that shows a timer is drawn again when one of them
+        // reads differently, not at every look.
         let tick = cx.spawn(async move |this, cx| {
+            let mut shown = Vec::new();
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update(cx, |this, cx| {
                     this.look_for_ends();
-                    if this.timers.iter().any(|t| t.run.running()) {
+                    let reads: Vec<_> = this
+                        .list()
+                        .into_iter()
+                        .map(|t| (t.text, t.running, t.overtime))
+                        .collect();
+                    if reads != shown || !this.ended.is_empty() {
+                        shown = reads;
                         cx.notify();
                     }
                 });
