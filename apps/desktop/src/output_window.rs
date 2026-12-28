@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px, size};
+use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px};
 use lucerna_core::{AudienceView, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
@@ -14,6 +14,7 @@ use crate::{
     live::Live,
     media::Media,
     outputs::{OutputId, Outputs},
+    slices_view,
     slide::Backdrop,
     theme::output as theme,
     timers::Timers,
@@ -70,6 +71,8 @@ pub(crate) struct Follower {
 /// Root view of an output window.
 pub struct OutputWindow {
     id: OutputId,
+    /// The display it is on, for an output in slices.
+    display: String,
     live: Entity<Live>,
     media: Entity<Media>,
     outputs: Entity<Outputs>,
@@ -83,7 +86,7 @@ impl OutputWindow {
     /// Creates the view, redrawing when live state, media or the output's
     /// settings change, and once a second for clocks.
     pub fn new(
-        id: OutputId,
+        (id, display): (OutputId, String),
         live: Entity<Live>,
         media: Entity<Media>,
         outputs: Entity<Outputs>,
@@ -107,6 +110,7 @@ impl OutputWindow {
         });
         Self {
             id,
+            display,
             live,
             media,
             outputs,
@@ -208,20 +212,14 @@ impl Render for OutputWindow {
             window.request_animation_frame();
         }
         let area = window.viewport_size();
-        let screen = layout_view::screen_size(area, output.resolution);
         let timers = self.timers.read(cx).list();
-        let mut root = div()
-            .relative()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::output_black())
-            .child(layout_view::draw(
+        let grid = self.outputs.read(cx).grid() == Some(self.id);
+        let draw = |screen| {
+            layout_view::draw(
                 &layout,
                 Inputs {
                     snapshot: &snapshot,
-                    backdrop,
+                    backdrop: backdrop.clone(),
                     timers: &timers,
                     outputs: &outputs,
                     motion: motion.as_ref(),
@@ -229,8 +227,36 @@ impl Render for OutputWindow {
                     moving: true,
                     marks: Some(&marks),
                 },
-                size(screen.width, screen.height),
+                screen,
+            )
+        };
+        let mut root = div()
+            .relative()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .bg(theme::output_black());
+        if output.slices.is_empty() {
+            root = root.child(draw(layout_view::screen_size(area, output.resolution)));
+        } else {
+            let picture = self.outputs.read(cx).picture(&output);
+            let scale = window.scale_factor();
+            root = root.children(slices_view::on_display(
+                &output,
+                picture,
+                &self.display,
+                scale,
+                |screen| {
+                    if grid {
+                        slices_view::grid(&output.slices, picture, screen)
+                    } else {
+                        draw(screen)
+                    }
+                },
             ));
+        }
         if let Some(lines) = overlay {
             root = root.child(overlay_box(lines));
         }

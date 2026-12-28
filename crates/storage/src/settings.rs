@@ -673,6 +673,51 @@ pub struct OutputSetting {
     /// How long slides fade into each other, in milliseconds; 0 to cut.
     #[serde(default)]
     pub fade_ms: u32,
+    /// The parts of its picture that go to places of their own; empty when
+    /// the whole picture fills one display.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices: Vec<SliceSetting>,
+    /// How slices that overlap are blended.
+    #[serde(default)]
+    pub blend: BlendSetting,
+}
+
+/// A part of an output's picture and where it is shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SliceSetting {
+    /// The operator's name for it, such as "Left projector".
+    pub name: String,
+    /// The display it is on, by the app's display key.
+    #[serde(default)]
+    pub display: Option<String>,
+    /// The part of the picture: left, top, width and height, in the
+    /// picture's pixels.
+    pub from: [u32; 4],
+    /// Where its top left corner is on the display, in the display's
+    /// pixels.
+    #[serde(default)]
+    pub at: [i32; 2],
+    /// How wide it is there. The height follows.
+    pub width: u32,
+}
+
+/// How projectors that overlap are blended into one picture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BlendSetting {
+    /// Whether each slice fades out where another one overlaps it.
+    pub on: bool,
+    /// The projectors' gamma, in tenths.
+    pub curve: u32,
+}
+
+impl Default for BlendSetting {
+    fn default() -> Self {
+        Self {
+            on: true,
+            curve: 22,
+        }
+    }
 }
 
 /// The operator's name for a display.

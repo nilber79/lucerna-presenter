@@ -10,6 +10,11 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **Still actively developed.** New versions come out often, and some basic features may still move or change. Go through a rehearsal with a new version before you use it in a service. Your songs and runs of show open in newer versions.
 
+**New in 0.2.13**
+
+- One picture on several projectors: in Outputs, Slices and blending, pick how many projectors stand side by side. Set how much they overlap with a test grid on the screens, and Lucerna fades the edges so they look like one.
+- Parts of the picture on an LED wall: cut an output into slices and place each one where the wall's controller expects it, by dragging or in pixels. Slices of one output can be on different displays.
+
 **New in 0.2.12**
 
 - Profiles: limit what each volunteer can change on this computer. In Setup, Profiles, make one and turn on what it can do besides running the show: change slides, the sound, turn outputs on and off, set outputs up, or set up Lucerna. A button at the top right changes between profiles, and full access can ask for a PIN.

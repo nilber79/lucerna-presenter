@@ -1146,6 +1146,18 @@ impl OperatorWindow {
             }
             Field::SongInfo(path, name) => self.song_detail_typed(&path, &name, text.trim(), cx),
             Field::NewSongDetail => self.add_song_detail(&text, cx),
+            Field::SliceName(id, index) => self.outputs.update(cx, |o, cx| {
+                let name = text.trim().to_string();
+                let change = |list: &mut Vec<_>, _: &mut _| {
+                    if let Some(slice) = list.get_mut(index)
+                        && !name.is_empty()
+                    {
+                        let slice: &mut lucerna_storage::settings::SliceSetting = slice;
+                        slice.name = name;
+                    }
+                };
+                o.change_slices(id, true, change, cx)
+            }),
             Field::OutputName(id) => self.outputs.update(cx, |o, cx| o.rename(id, &text, cx)),
             Field::MixName(index) => self
                 .settings

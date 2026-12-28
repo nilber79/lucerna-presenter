@@ -356,9 +356,9 @@ impl OperatorWindow {
             // To scale, but never too small to read.
             let width = (200.0 * w / widest).max(130.0);
             let area = size(px(width), px(width * h / w));
-            let showing = outputs.iter().find(|o| {
-                o.target.as_deref() == Some(display.key.as_str()) && o.status != Status::Off
-            });
+            let showing = outputs
+                .iter()
+                .find(|o| o.displays.contains(&display.key) && o.status != Status::Off);
             let given = self
                 .settings
                 .read(cx)
@@ -393,6 +393,7 @@ impl OperatorWindow {
                 div()
                     .flex()
                     .flex_col()
+                    .items_start()
                     .gap_1()
                     .child(
                         div()
@@ -458,7 +459,17 @@ impl OperatorWindow {
             .iter()
             .find(|d| output.target.as_deref() == Some(d.key.as_str()));
         // What needs saying about its display and size.
+        let sliced = output.slices.len();
         let about = match (display, output.resolution) {
+            _ if sliced > 0 => {
+                let missing = output.displays.iter();
+                let missing = missing.filter(|key| !displays.iter().any(|d| &d.key == *key));
+                match missing.count() {
+                    0 => None,
+                    1 => Some("One of its displays isn\u{2019}t connected".to_string()),
+                    n => Some(format!("{n} of its displays aren\u{2019}t connected")),
+                }
+            }
             (None, _) if output.target.is_some() => {
                 Some("Its display isn\u{2019}t connected".to_string())
             }
@@ -478,8 +489,9 @@ impl OperatorWindow {
                 })
             }
         };
-        let screens = displays
+        let mut screens: Vec<_> = displays
             .iter()
+            .filter(|_| sliced == 0)
             .map(|d| {
                 let key = d.key.clone();
                 choice(
@@ -491,6 +503,15 @@ impl OperatorWindow {
                 )
             })
             .collect();
+        screens.push(choice(
+            "Slices and blending\u{2026}",
+            move |this: &mut Self, _, cx| this.open_slices(id, cx),
+        ));
+        let on = match (sliced, output.displays.len()) {
+            (0, _) => display.map_or("Choose a display".into(), |d| d.name.clone()),
+            (n, 1) => format!("{n} slices"),
+            (n, on) => format!("{n} slices, {on} displays"),
+        };
         let layouts = crate::layouts::all(cx);
         let layout_name = layouts
             .iter()
@@ -550,7 +571,7 @@ impl OperatorWindow {
                     )
                     .child(self.dropdown(
                         format!("output-display-{id}"),
-                        display.map_or("Choose a display".into(), |d| d.name.clone()),
+                        on,
                         columns.display,
                         screens,
                         cx,

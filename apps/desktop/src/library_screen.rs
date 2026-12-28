@@ -53,6 +53,8 @@ pub(crate) enum Section {
     Files,
     /// The displays and what Lucerna sends to each.
     Outputs,
+    /// The parts of an output's picture, and how they blend.
+    Slices,
     /// Every output's settings under one name.
     SavedLooks,
     Tvs,
@@ -115,7 +117,12 @@ const SETUP: Groups = &[
 const OUTPUTS: Groups = &[
     (
         "Displays",
-        &[Section::Outputs, Section::SavedLooks, Section::Layouts],
+        &[
+            Section::Outputs,
+            Section::Slices,
+            Section::SavedLooks,
+            Section::Layouts,
+        ],
     ),
     ("Equipment", &[Section::Tvs, Section::Browsers]),
 ];
@@ -158,6 +165,7 @@ impl Section {
             Section::AddOns => "Add-ons",
             Section::Files => "Files",
             Section::Outputs => "Outputs",
+            Section::Slices => "Slices and blending",
             Section::SavedLooks => "Looks",
             Section::Tvs => "TVs and projectors",
             Section::Browsers => "Phones and browsers",
@@ -189,6 +197,7 @@ impl Section {
             Section::AddOns => "puzzle",
             Section::Files => "folder",
             Section::Outputs => "monitor",
+            Section::Slices => "columns-2",
             Section::SavedLooks => "layers",
             Section::Tvs => "tv",
             Section::Browsers => "smartphone",
@@ -434,6 +443,7 @@ impl OperatorWindow {
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
             Section::Outputs => self.outputs_section(cx).into_any_element(),
+            Section::Slices => self.slices_section(cx).into_any_element(),
             Section::SavedLooks => self.saved_looks_section(cx).into_any_element(),
             Section::Tvs => self.tvs_section(cx).into_any_element(),
             Section::Browsers => self.browsers_section(cx).into_any_element(),
@@ -521,6 +531,7 @@ impl OperatorWindow {
             | Section::AddOns
             | Section::Appearance
             | Section::Files
+            | Section::Slices
             | Section::Browsers => {
                 return None;
             }

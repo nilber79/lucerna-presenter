@@ -153,6 +153,8 @@ pub(crate) enum Field {
     /// designer.
     NextAfter(Option<lucerna_core::Cursor>),
     LookName(u32),
+    /// A slice of an output, by the output and its place there.
+    SliceName(u32, usize),
     OutputName(u32),
     /// A mix on the Sound screen, by its place (0 is Main).
     MixName(usize),
@@ -280,6 +282,8 @@ pub(crate) struct UiState {
     /// What was found in the box for finding a song.
     pub(crate) find_song: crate::find_song::FindSong,
     pub(crate) drawing: crate::draw_page::Drawing,
+    /// What is picked and dragged in Slices and blending.
+    pub(crate) slicing: crate::slices_page::Slicing,
     pub(crate) find_media: crate::find_media::FindMedia,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,

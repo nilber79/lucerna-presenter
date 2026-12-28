@@ -15,7 +15,9 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, prelude::*,
 };
 
-use lucerna_storage::settings::{DisplaySetting, LookOutput, LookSetting, OutputSetting, Settings};
+use lucerna_storage::settings::{
+    BlendSetting, DisplaySetting, LookOutput, LookSetting, OutputSetting, Settings, SliceSetting,
+};
 
 use crate::{
     live::Live,
@@ -23,6 +25,7 @@ use crate::{
     output_window::OutputWindow,
     pointer_guard::{Area, Rules},
     settings::AppSettings,
+    slices,
     timers::Timers,
 };
 
@@ -74,7 +77,45 @@ struct Output {
     resolution: Option<(u32, u32)>,
     target: Option<String>,
     fade_ms: u32,
-    status: Status,
+    slices: Vec<SliceSetting>,
+    blend: BlendSetting,
+    /// Its window on each display it is on, by the display's key; empty
+    /// while it is off.
+    screens: Vec<(String, Status)>,
+}
+
+impl Output {
+    /// The displays it goes on.
+    fn displays(&self) -> Vec<String> {
+        if self.slices.is_empty() {
+            self.target.iter().cloned().collect()
+        } else {
+            slices::displays(&self.slices)
+        }
+    }
+
+    /// Where it is in its lifecycle: on if it is on anywhere.
+    fn status(&self) -> Status {
+        let find = |wanted: fn(&Status) -> bool| {
+            let mut all = self.screens.iter().map(|(_, s)| s);
+            all.find(|s| wanted(s)).cloned()
+        };
+        find(|s| matches!(s, Status::Live(_)))
+            .or_else(|| find(|s| *s == Status::Opening))
+            .or_else(|| find(|s| *s == Status::Lost))
+            .unwrap_or(Status::Off)
+    }
+
+    fn screen(&self, key: &str) -> Option<&Status> {
+        self.screens.iter().find(|(k, _)| k == key).map(|(_, s)| s)
+    }
+
+    fn set_screen(&mut self, key: &str, status: Status) {
+        self.screens.retain(|(k, _)| k != key);
+        if status != Status::Off {
+            self.screens.push((key.to_string(), status));
+        }
+    }
 }
 
 /// Screen shapes and sizes an output can use; `None` is the display's own.
@@ -111,6 +152,13 @@ pub struct OutputInfo {
     pub target: Option<String>,
     /// How long slides fade into each other, in milliseconds; 0 to cut.
     pub fade_ms: u32,
+    /// The parts of its picture with places of their own; empty when the
+    /// whole picture is on one display.
+    pub slices: Vec<SliceSetting>,
+    /// How slices that overlap are blended.
+    pub blend: BlendSetting,
+    /// The displays it goes on.
+    pub displays: Vec<String>,
     /// Where it is in its lifecycle.
     pub status: Status,
 }
@@ -133,6 +181,8 @@ pub struct Outputs {
     timers: Entity<Timers>,
     displays: Vec<DisplayInfo>,
     outputs: Vec<Output>,
+    /// The output that shows a test grid instead of its picture.
+    grid: Option<OutputId>,
     log: VecDeque<String>,
     _displays_observer: Subscription,
     _layouts_observer: Subscription,
@@ -176,7 +226,9 @@ impl Outputs {
                     resolution: None,
                     target: others.next(),
                     fade_ms: 0,
-                    status: Status::Off,
+                    slices: Vec::new(),
+                    blend: BlendSetting::default(),
+                    screens: Vec::new(),
                 },
                 Output {
                     id: 2,
@@ -185,7 +237,9 @@ impl Outputs {
                     resolution: None,
                     target: others.next(),
                     fade_ms: 0,
-                    status: Status::Off,
+                    slices: Vec::new(),
+                    blend: BlendSetting::default(),
+                    screens: Vec::new(),
                 },
             ]
         } else {
@@ -205,7 +259,9 @@ impl Outputs {
                     resolution: o.resolution.map(|[w, h]| (w, h)),
                     target: o.display,
                     fade_ms: o.fade_ms,
-                    status: Status::Off,
+                    slices: o.slices,
+                    blend: o.blend,
+                    screens: Vec::new(),
                 })
                 .collect()
         };
@@ -215,6 +271,7 @@ impl Outputs {
             settings,
             timers,
             outputs,
+            grid: None,
             displays,
             log: VecDeque::new(),
             _displays_observer: observer,
@@ -239,9 +296,10 @@ impl Outputs {
         let own = self.displays.iter().find(|d| d.id == home)?;
         let on = |d: &&DisplayInfo| {
             d.id != home
-                && self.outputs.iter().any(|o| {
-                    matches!(o.status, Status::Live(_)) && o.target.as_ref() == Some(&d.key)
-                })
+                && self
+                    .outputs
+                    .iter()
+                    .any(|o| matches!(o.screen(&d.key), Some(Status::Live(_))))
         };
         Some(Rules {
             off: self.displays.iter().filter(on).map(|d| d.place).collect(),
@@ -286,7 +344,10 @@ impl Outputs {
                 resolution: o.resolution,
                 target: o.target.clone(),
                 fade_ms: o.fade_ms,
-                status: o.status.clone(),
+                slices: o.slices.clone(),
+                blend: o.blend.clone(),
+                displays: o.displays(),
+                status: o.status(),
             })
             .collect()
     }
@@ -310,11 +371,82 @@ impl Outputs {
             output.target = Some(key);
         }
         self.save(cx);
-        if matches!(self.find(id).map(|o| &o.status), Some(Status::Live(_))) {
-            self.close(id, cx);
-            self.open(id, cx);
+        self.settle(id, cx);
+        cx.notify();
+    }
+
+    /// Changes the slices of an output and how they blend. `keep` writes
+    /// them to disk, which a drag does only once it ends.
+    pub fn change_slices(
+        &mut self,
+        id: OutputId,
+        keep: bool,
+        change: impl FnOnce(&mut Vec<SliceSetting>, &mut BlendSetting),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(output) = self.find_mut(id) {
+            change(&mut output.slices, &mut output.blend);
+            // What asks for the display of an output gets its first one.
+            if let Some(first) = output.displays().into_iter().next() {
+                output.target = Some(first);
+            }
+        }
+        if keep {
+            self.save(cx);
+            self.settle(id, cx);
         }
         cx.notify();
+    }
+
+    /// The size of an output's picture in pixels: as it is set, or that of
+    /// its display.
+    pub fn picture(&self, output: &OutputInfo) -> (u32, u32) {
+        output.resolution.unwrap_or_else(|| {
+            let on = |d: &&DisplayInfo| output.target.as_ref() == Some(&d.key);
+            let display = self.displays.iter().find(on);
+            display.map_or((1920, 1080), |d| d.pixels)
+        })
+    }
+
+    /// The output that shows a test grid.
+    pub fn grid(&self) -> Option<OutputId> {
+        self.grid
+    }
+
+    /// Shows a test grid on an output, or takes it away.
+    pub fn set_grid(&mut self, id: Option<OutputId>, cx: &mut Context<Self>) {
+        if self.grid != id {
+            self.grid = id;
+            cx.notify();
+        }
+    }
+
+    /// Gives an output that is on a window on each of its displays, and
+    /// closes those on others.
+    fn settle(&mut self, id: OutputId, cx: &mut Context<Self>) {
+        let Some(output) = self.find_mut(id) else {
+            return;
+        };
+        if output.screens.is_empty() {
+            return;
+        }
+        let wanted = output.displays();
+        let old: Vec<(String, Status)> = output
+            .screens
+            .extract_if(.., |(key, _)| !wanted.contains(key))
+            .collect();
+        let new: Vec<String> = wanted
+            .into_iter()
+            .filter(|key| output.screen(key).is_none())
+            .collect();
+        for (_, status) in old {
+            if let Status::Live(handle) = status {
+                remove_window(handle, cx);
+            }
+        }
+        for key in new {
+            self.open_on(id, key, cx);
+        }
     }
 
     /// Adds an output showing slides, off and not yet on a display.
@@ -336,7 +468,9 @@ impl Outputs {
             resolution: None,
             target: None,
             fade_ms: 0,
-            status: Status::Off,
+            slices: Vec::new(),
+            blend: BlendSetting::default(),
+            screens: Vec::new(),
         });
         self.save(cx);
         cx.notify();
@@ -376,7 +510,7 @@ impl Outputs {
         let mut ids: Vec<OutputId> = self
             .outputs
             .iter()
-            .filter(|o| o.status != Status::Off)
+            .filter(|o| !o.screens.is_empty())
             .map(|o| o.id)
             .collect();
         let mut layouts = Vec::new();
@@ -516,6 +650,8 @@ impl Outputs {
                 layout: Some(o.layout.clone()),
                 resolution: o.resolution.map(|(w, h)| [w, h]),
                 fade_ms: o.fade_ms,
+                slices: o.slices.clone(),
+                blend: o.blend.clone(),
             })
             .collect()
     }
@@ -600,9 +736,7 @@ impl Outputs {
                     target = Some(display.clone());
                 }
             }
-            let on = self
-                .find(wanted.id)
-                .is_some_and(|o| o.status != Status::Off);
+            let on = self.find(wanted.id).is_some_and(|o| !o.screens.is_empty());
             if on != wanted.on && target.is_some() {
                 self.toggle(wanted.id, cx);
             }
@@ -611,27 +745,38 @@ impl Outputs {
 
     /// Opens an output if it is off, closes it otherwise.
     pub fn toggle(&mut self, id: OutputId, cx: &mut Context<Self>) {
-        match self.find(id).map(|o| &o.status) {
-            Some(Status::Off) => self.open(id, cx),
-            Some(_) => self.close(id, cx),
+        match self.find(id).map(|o| o.screens.is_empty()) {
+            Some(true) => self.open(id, cx),
+            Some(false) => self.close(id, cx),
             None => {}
         }
     }
 
-    /// Opens an output's window full screen on its display.
+    /// Opens an output full screen on each of its displays.
     pub fn open(&mut self, id: OutputId, cx: &mut Context<Self>) {
         let Some(output) = self.find(id) else {
             return;
         };
-        let name = output.name.clone();
-        let Some(key) = output.target.clone() else {
+        let keys = output.displays();
+        if keys.is_empty() {
+            let name = output.name.clone();
             self.note(format!("{name}: choose a display first"));
             cx.notify();
+        }
+        for key in keys {
+            self.open_on(id, key, cx);
+        }
+    }
+
+    /// Opens an output's window full screen on one display.
+    fn open_on(&mut self, id: OutputId, key: String, cx: &mut Context<Self>) {
+        let Some(output) = self.find(id) else {
             return;
         };
+        let name = output.name.clone();
         let Some(display) = self.displays.iter().find(|d| d.key == key).cloned() else {
             if let Some(o) = self.find_mut(id) {
-                o.status = Status::Lost;
+                o.set_screen(&key, Status::Lost);
             }
             self.note(format!("{name}: display not connected; waiting for it"));
             cx.notify();
@@ -639,7 +784,7 @@ impl Outputs {
         };
 
         if let Some(o) = self.find_mut(id) {
-            o.status = Status::Opening;
+            o.set_screen(&key, Status::Opening);
         }
         self.note(format!("{name}: opening on {}", display.name));
         let options = output_window_options(&name, &display);
@@ -648,27 +793,31 @@ impl Outputs {
         let outputs = cx.weak_entity();
         let this = cx.entity();
         let timers = self.timers.clone();
+        let place = (id, key.clone());
         let task = cx.open_window(options, move |window, cx| {
-            prepare_output_window(window, outputs.clone(), id, cx);
-            cx.new(|cx| OutputWindow::new(id, live, media, this, timers, window, cx))
+            prepare_output_window(window, outputs.clone(), place.clone(), cx);
+            cx.new(|cx| OutputWindow::new(place, live, media, this, timers, window, cx))
         });
         let task = cx.spawn(async move |this, cx| {
             let result = task.await.map(AnyWindowHandle::from);
-            this.update(cx, |this, cx| this.opened(id, result, cx)).ok();
+            this.update(cx, |this, cx| this.opened(id, &key, result, cx))
+                .ok();
         });
         task.detach();
         cx.notify();
     }
 
-    /// Closes an output's window, if any, and turns it off.
+    /// Closes an output's windows, if any, and turns it off.
     pub fn close(&mut self, id: OutputId, cx: &mut Context<Self>) {
         let Some(output) = self.find_mut(id) else {
             return;
         };
-        let status = std::mem::replace(&mut output.status, Status::Off);
+        let screens = std::mem::take(&mut output.screens);
         let name = output.name.clone();
-        if let Status::Live(handle) = status {
-            remove_window(handle, cx);
+        for (_, status) in screens {
+            if let Status::Live(handle) = status {
+                remove_window(handle, cx);
+            }
         }
         self.note(format!("{name}: off"));
         self.release_layouts(cx);
@@ -678,6 +827,7 @@ impl Outputs {
     fn opened(
         &mut self,
         id: OutputId,
+        key: &str,
         result: anyhow::Result<AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
@@ -690,17 +840,17 @@ impl Outputs {
         let name = output.name.clone();
         match result {
             Ok(handle) => {
-                if matches!(output.status, Status::Opening) {
-                    output.status = Status::Live(handle);
+                if matches!(output.screen(key), Some(Status::Opening)) {
+                    output.set_screen(key, Status::Live(handle));
                     self.note(format!("{name}: live"));
-                    self.keep_in_place(id, cx);
+                    self.keep_in_place(id, key, cx);
                 } else {
                     // Closed or lost while opening: don't leave a stray window.
                     remove_window(handle, cx);
                 }
             }
             Err(error) => {
-                output.status = Status::Off;
+                output.set_screen(key, Status::Off);
                 self.note(format!("{name}: could not open: {error:#}"));
             }
         }
@@ -711,7 +861,8 @@ impl Outputs {
     /// few times: with displays of different scales, Windows can open it on
     /// another display, or in another one's size, and move it afterwards.
     #[cfg(windows)]
-    fn keep_in_place(&self, id: OutputId, cx: &mut Context<Self>) {
+    fn keep_in_place(&self, id: OutputId, key: &str, cx: &mut Context<Self>) {
+        let key = key.to_string();
         cx.spawn(async move |this, cx| {
             for wait in [0u64, 60, 200, 500, 1000, 2000] {
                 cx.background_executor()
@@ -719,11 +870,10 @@ impl Outputs {
                     .await;
                 let place = this.read_with(cx, |this, _| {
                     let output = this.find(id)?;
-                    let Status::Live(handle) = &output.status else {
+                    let Some(Status::Live(handle)) = output.screen(&key) else {
                         return None;
                     };
-                    let key = output.target.as_ref()?;
-                    let display = this.displays.iter().find(|d| &d.key == key)?;
+                    let display = this.displays.iter().find(|d| d.key == key)?;
                     Some((*handle, display.id))
                 });
                 let Ok(Some((handle, display))) = place else {
@@ -751,13 +901,13 @@ impl Outputs {
     }
 
     #[cfg(not(windows))]
-    fn keep_in_place(&self, _: OutputId, _: &mut Context<Self>) {}
+    fn keep_in_place(&self, _: OutputId, _: &str, _: &mut Context<Self>) {}
 
-    fn window_closed_by_user(&mut self, id: OutputId, cx: &mut Context<Self>) {
+    fn window_closed_by_user(&mut self, id: OutputId, key: &str, cx: &mut Context<Self>) {
         if let Some(output) = self.find_mut(id)
-            && matches!(output.status, Status::Live(_))
+            && matches!(output.screen(key), Some(Status::Live(_)))
         {
-            output.status = Status::Off;
+            output.set_screen(key, Status::Off);
             let name = output.name.clone();
             self.note(format!("{name}: window closed"));
             cx.notify();
@@ -792,20 +942,22 @@ impl Outputs {
             _ => self.note(format!("Display event: {event:?}")),
         }
 
-        let ids: Vec<OutputId> = self.outputs.iter().map(|o| o.id).collect();
-        for id in ids {
+        let mut on = Vec::new();
+        for output in &self.outputs {
+            let screens = output.screens.iter();
+            on.extend(screens.map(|(key, s)| (output.id, key.clone(), s.clone())));
+        }
+        for (id, key, status) in on {
             let Some(output) = self.find(id) else {
                 continue;
             };
             let name = output.name.clone();
-            let connected = output
-                .target
-                .as_ref()
-                .is_some_and(|key| self.displays.iter().any(|d| &d.key == key));
-            match (&output.status, connected) {
+            let connected = self.displays.iter().any(|d| d.key == key);
+            match (&status, connected) {
                 (Status::Live(_), false) | (Status::Opening, false) => {
-                    let output = self.find_mut(id).expect("found above");
-                    let status = std::mem::replace(&mut output.status, Status::Lost);
+                    if let Some(output) = self.find_mut(id) {
+                        output.set_screen(&key, Status::Lost);
+                    }
                     if let Status::Live(handle) = status {
                         remove_window(handle, cx);
                     }
@@ -815,12 +967,9 @@ impl Outputs {
                 }
                 (Status::Lost, true) => {
                     self.note(format!("{name}: display is back; reopening"));
-                    if let Some(output) = self.find_mut(id) {
-                        output.status = Status::Off;
-                    }
-                    self.open(id, cx);
+                    self.open_on(id, key, cx);
                 }
-                (Status::Live(_), true) => self.keep_in_place(id, cx),
+                (Status::Live(_), true) => self.keep_in_place(id, &key, cx),
                 _ => {}
             }
         }
@@ -1114,7 +1263,7 @@ fn output_window_options(name: &str, display: &DisplayInfo) -> WindowOptions {
 fn prepare_output_window(
     window: &mut gpui::Window,
     outputs: WeakEntity<Outputs>,
-    id: OutputId,
+    (id, key): (OutputId, String),
     cx: &mut App,
 ) {
     #[cfg(windows)]
@@ -1123,7 +1272,7 @@ fn prepare_output_window(
     crate::platform_windows::keep_on_top(window);
     window.on_window_should_close(cx, move |_, cx| {
         outputs
-            .update(cx, |this, cx| this.window_closed_by_user(id, cx))
+            .update(cx, |this, cx| this.window_closed_by_user(id, &key, cx))
             .ok();
         true
     });
@@ -1169,6 +1318,8 @@ mod tests {
             layout: None,
             resolution: None,
             fade_ms: 0,
+            slices: Vec::new(),
+            blend: BlendSetting::default(),
         };
         let mut settings = Settings {
             displays: vec![DisplaySetting {

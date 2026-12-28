@@ -1879,6 +1879,8 @@ mod tests {
                 layout: None,
                 resolution: None,
                 fade_ms: 0,
+                slices: Vec::new(),
+                blend: Default::default(),
             });
         }
 
