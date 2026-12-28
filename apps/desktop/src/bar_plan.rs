@@ -50,6 +50,9 @@ pub(crate) struct Plan {
     pub pills: bool,
 }
 
+/// Brings something more into the bar.
+type More = fn(&mut Plan);
+
 impl Plan {
     fn least(switcher: f32, gap: f32, tab_pad: f32) -> Self {
         Plan {
@@ -105,7 +108,7 @@ impl Plan {
         let left = (width - plan.needs(p, true)).max(0.0);
         plan.switcher = (plan.switcher + left).min(SWITCHER.1).floor();
         // The rest comes in where there is room, what matters most first.
-        let more: [(bool, fn(&mut Plan)); 5] = [
+        let more: [(bool, More); 5] = [
             (p.profiles && p.limited, |plan| plan.profile_named = true),
             (p.all_outputs, |plan| plan.all_outputs = true),
             (p.state > 0.0, |plan| plan.state = true),

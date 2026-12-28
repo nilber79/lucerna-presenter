@@ -22,6 +22,7 @@ use lucerna_core::Item;
 mod databases;
 pub mod decks;
 mod freeshow;
+pub mod online;
 mod powerpoint;
 mod propresenter;
 mod rtf;

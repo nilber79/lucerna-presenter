@@ -120,10 +120,12 @@ impl OperatorWindow {
                     })
                     .child(crate::present::info(
                         "web-pages",
-                        "Paste the address of a web page or a SongSelect lyric video setlist, \
-                         then drag it onto a slide in Prepare. A lyric video plays when its slide \
-                         goes live, and goes back to its start when the slide leaves. Right-click \
-                         a page to rename it.",
+                        "Paste the address of a web page, a YouTube or Vimeo video, slides on \
+                         Canva or Google, or a SongSelect lyric video setlist. Then drag it onto \
+                         a slide in Prepare; it starts when that slide goes live. Canva and \
+                         Google slides must be shared so that anyone with the link can see them, \
+                         and YouTube doesn\u{2019}t allow anything on top of its videos, so give \
+                         them a slide of their own. Right-click a page to rename it.",
                     )),
             )
             .children(lucerna_media::WEB.then(|| self.lyric_account(cx)))
@@ -227,13 +229,45 @@ impl OperatorWindow {
                     if !s.web_pages.iter().any(|p| p.address == address) {
                         s.web_pages.push(WebPageSetting {
                             name: String::new(),
-                            address,
+                            address: address.clone(),
                         });
                     }
                 },
                 cx,
             )
         });
+        self.ask_for_name(address, cx);
+    }
+
+    /// Names a YouTube or Vimeo video by its own title.
+    fn ask_for_name(&mut self, address: String, cx: &mut Context<Self>) {
+        let Some(ask) = lucerna_media::name_address(&address) else {
+            return;
+        };
+        let answer = cx.background_spawn(async move { crate::fetch::ask_now(&ask) });
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let Some(title) = answer
+                .and_then(|a| serde_json::from_str::<serde_json::Value>(&a).ok())
+                .and_then(|a| Some(a["title"].as_str()?.trim().to_string()))
+                .filter(|t| !t.is_empty())
+            else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let unnamed = this
+                    .settings
+                    .read(cx)
+                    .get()
+                    .web_pages
+                    .iter()
+                    .any(|p| p.address == address && p.name.is_empty());
+                if unnamed {
+                    this.name_web_page(&address, title, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Changes a page's name.
@@ -272,10 +306,14 @@ impl OperatorWindow {
 
 /// The icon and tag of a web address.
 pub(crate) fn tag(path: &str) -> &'static str {
+    use lucerna_media::Linked;
     if lucerna_media::is_lyric_video(path) {
-        "LYRIC VIDEO"
-    } else {
-        "WEB"
+        return "LYRIC VIDEO";
+    }
+    match lucerna_media::player(path) {
+        Some((Linked::Video, _)) => "ONLINE VIDEO",
+        Some((Linked::Pages, _)) => "ONLINE SLIDES",
+        None => "WEB",
     }
 }
 

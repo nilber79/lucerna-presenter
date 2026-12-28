@@ -28,6 +28,7 @@ use lucerna_core::MediaRef;
 use crate::{
     AudioOutput, AudioRoute, FramePixels, OpenError, Player, PlayerState, PlayerStats, VideoFrame,
     audio::PacketPlayer,
+    link::{self, Linked},
     lyric::{self, Account, Check, Driver, Goal, Page, Press},
     mixer::{MixerInput, SourceKind, Trim},
 };
@@ -265,7 +266,15 @@ unsafe impl Send for SendRegistration {}
 /// A web page drawn offscreen.
 pub struct WebPage {
     shared: Arc<Shared>,
+    /// What the page is, if it is a site's own player.
+    linked: Option<Linked>,
+    /// Whether the operator paused its video.
+    paused: AtomicBool,
 }
+
+/// Who asks, for players that want to know which app they are in. YouTube
+/// requires it: an app's id, written as an address.
+const REFERER: &str = "https://io.github.nilber79.lucerna-presenter";
 
 fn create(url: &str, shared: &Arc<Shared>) -> Result<(), OpenError> {
     let window_info = WindowInfo {
@@ -300,8 +309,17 @@ impl WebPage {
         }
         start()?;
         let shared = Shared::new(route, media.trim_db, None);
-        create(&page_url(&media.path)?, &shared)?;
-        Ok(Self { shared })
+        let linked = link::player(&media.path);
+        let (linked, url) = match linked {
+            Some((what, player)) => (Some(what), player),
+            None => (None, page_url(&media.path)?),
+        };
+        create(&url, &shared)?;
+        Ok(Self {
+            shared,
+            linked,
+            paused: AtomicBool::new(false),
+        })
     }
 
     /// Opens a page that works like CCLI's player and plays it, taking
@@ -314,7 +332,27 @@ impl WebPage {
         let shared = lyric_page(url, route)?;
         shared.trim.set_db(trim_db);
         shared.want(Goal::Live);
-        Ok(Self { shared })
+        Ok(Self {
+            shared,
+            linked: None,
+            paused: AtomicBool::new(false),
+        })
+    }
+
+    /// Plays or pauses the video of a site's own player.
+    fn video(&self, play: bool) {
+        if self.linked != Some(Linked::Video) {
+            return;
+        }
+        self.paused.store(!play, Ordering::Relaxed);
+        let script = if play {
+            "document.querySelector('video')?.play()"
+        } else {
+            "document.querySelector('video')?.pause()"
+        };
+        if let Some(frame) = self.shared.browser().and_then(|b| b.main_frame()) {
+            frame.execute_java_script(Some(&script.into()), None, 0);
+        }
     }
 }
 
@@ -332,10 +370,29 @@ fn page_url(path: &str) -> Result<String, OpenError> {
 impl Player for WebPage {
     fn play(&self) {
         self.shared.want(Goal::Live);
+        self.video(true);
     }
 
     fn pause(&self) {
         self.shared.want(Goal::Paused);
+        self.video(false);
+    }
+
+    fn turn_page(&self, forward: bool) {
+        if self.linked != Some(Linked::Pages) {
+            return;
+        }
+        let shared = self.shared.clone();
+        on_ui(move || {
+            let Some(host) = shared.browser().and_then(|b| b.host()) else {
+                return;
+            };
+            host.set_focus(1);
+            let key = if forward { RIGHT } else { LEFT };
+            for type_ in [KeyEventType::RAWKEYDOWN, KeyEventType::KEYUP] {
+                host.send_key_event(Some(&key_event(type_, key, 0)));
+            }
+        });
     }
 
     fn position(&self) -> Option<Duration> {
@@ -399,7 +456,9 @@ impl Player for WebPage {
         if let Some(lyric) = &self.shared.lyric {
             return lyric.state();
         }
-        if self.shared.frames.load(Ordering::Relaxed) == 0 {
+        if self.paused.load(Ordering::Relaxed) {
+            PlayerState::Paused
+        } else if self.shared.frames.load(Ordering::Relaxed) == 0 {
             PlayerState::Loading
         } else {
             PlayerState::Playing
@@ -803,6 +862,10 @@ wrap_dev_tools_message_observer! {
     }
 }
 
+/// The arrow keys' codes on Windows, which Chromium uses everywhere.
+const LEFT: u16 = 0x25;
+const RIGHT: u16 = 0x27;
+
 fn press_key(browser: &Browser, key: char) {
     let Some(host) = browser.host() else {
         return;
@@ -1082,6 +1145,57 @@ struct PageSound {
     shared: Arc<Shared>,
 }
 
+wrap_request_handler! {
+    struct PageRequests {
+        loads: ResourceRequestHandler,
+    }
+
+    impl RequestHandler {
+        // Only the page itself: what it loads has the page to name.
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            is_navigation: ::std::os::raw::c_int,
+            _is_download: ::std::os::raw::c_int,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
+        ) -> Option<cef::ResourceRequestHandler> {
+            let url = CefString::from(&request?.url()).to_string();
+            let player = PLAYERS.iter().any(|p| url.starts_with(p));
+            (is_navigation == 1 && player).then(|| self.loads.clone())
+        }
+    }
+}
+
+/// The players that are told which app they are in.
+const PLAYERS: [&str; 2] = [
+    "https://www.youtube.com/embed/",
+    "https://player.vimeo.com/video/",
+];
+
+wrap_resource_request_handler! {
+    struct PageLoads {
+        nothing: (),
+    }
+
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            if let Some(request) = request {
+                request.set_referrer(Some(&REFERER.into()), ReferrerPolicy::NEVER_CLEAR_REFERRER);
+            }
+            ReturnValue::CONTINUE
+        }
+    }
+}
+
 wrap_audio_handler! {
     struct AudioHandlerBuilder {
         handler: PageSound,
@@ -1182,11 +1296,16 @@ wrap_client! {
         life_span_handler: LifeSpanHandler,
         audio_handler: AudioHandler,
         display_handler: DisplayHandler,
+        request_handler: RequestHandler,
     }
 
     impl Client {
         fn display_handler(&self) -> Option<cef::DisplayHandler> {
             Some(self.display_handler.clone())
+        }
+
+        fn request_handler(&self) -> Option<cef::RequestHandler> {
+            Some(self.request_handler.clone())
         }
 
         fn audio_handler(&self) -> Option<cef::AudioHandler> {
@@ -1214,6 +1333,7 @@ impl ClientBuilder {
             }),
             AudioHandlerBuilder::new(PageSound { shared }),
             PageDisplay::new(()),
+            PageRequests::new(PageLoads::new(())),
         )
     }
 }

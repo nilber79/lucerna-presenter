@@ -26,10 +26,12 @@ mod click;
 pub use click::{Beat, Click};
 #[cfg(feature = "gstreamer")]
 mod gst;
+mod link;
 #[cfg(feature = "gstreamer")]
 mod live;
 #[cfg_attr(not(feature = "web"), allow(dead_code, reason = "only pages use it"))]
 mod lyric;
+pub use link::{Linked, name_address, player};
 #[cfg(feature = "gstreamer")]
 pub use live::{CAMERA, ScreenArea, cameras};
 pub use lyric::{Account, SONGSELECT, is_lyric_video};
@@ -183,6 +185,8 @@ pub trait Player: Send {
     /// Changes how the picture looks, also while paused. Players that can't
     /// ignore it.
     fn set_filter(&self, _filter: lucerna_core::PictureFilter) {}
+    /// Turns to the next or the previous page of slides on the internet.
+    fn turn_page(&self, _forward: bool) {}
     /// Whether the page waits for someone to sign in.
     fn needs_sign_in(&self) -> bool {
         false

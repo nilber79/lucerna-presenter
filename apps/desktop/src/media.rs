@@ -839,6 +839,13 @@ impl Media {
         cx.notify();
     }
 
+    /// Turns a page of the slides on the internet that show.
+    pub fn turn_page(&self, forward: bool) {
+        if let Some(current) = &self.current {
+            current.player.turn_page(forward);
+        }
+    }
+
     fn is_paused(&self) -> bool {
         self.media_loop.as_ref().is_some_and(|l| l.paused.is_some())
             || self

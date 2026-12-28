@@ -48,6 +48,8 @@ pub(crate) enum Popover {
     Import,
     /// Finding a song's words, also to put it in the run of show.
     FindSong(bool),
+    /// Finding pictures, videos and lessons on the internet.
+    FindMedia,
     /// Finding anything.
     Search,
     /// The outputs, when the top bar has no room for them.
@@ -106,6 +108,8 @@ pub(crate) enum Field {
     SheetAddress,
     /// The place to show the weather of.
     WeatherPlace,
+    /// The operator's own key for a place with free media.
+    MediaKey(lucerna_import::online::Place),
     MessageName(u32),
     MessageText(u32),
     OverlayName(u32),
@@ -273,6 +277,7 @@ pub(crate) struct UiState {
     pub(crate) bible_work: Option<Result<String, String>>,
     /// What was found in the box for finding a song.
     pub(crate) find_song: crate::find_song::FindSong,
+    pub(crate) find_media: crate::find_media::FindMedia,
     /// What the import box shows.
     pub(crate) import: crate::imports::ImportState,
     /// What the box for the weather shows.
@@ -798,7 +803,7 @@ impl OperatorWindow {
     }
 
     /// What is open over the window, on a sheet that closes it when clicked.
-    pub(crate) fn popover_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn popover_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let content = match self.ui.popover.as_ref()? {
             Popover::Switcher => self.switcher(cx),
             Popover::Mixer => self.mixer_popover(cx),
@@ -810,6 +815,7 @@ impl OperatorWindow {
             Popover::Tags => self.tags_popover(cx),
             Popover::Import => self.import_popover(cx),
             Popover::FindSong(_) => self.find_song_popover(cx),
+            Popover::FindMedia => self.find_media_popover(cx),
             Popover::Search => self.search_popover(cx),
             Popover::Cells => self.cells_popover(cx),
             Popover::Weather => self.weather_popover(cx),

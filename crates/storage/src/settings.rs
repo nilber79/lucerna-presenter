@@ -133,6 +133,10 @@ pub struct Settings {
     pub no_spell_check: bool,
     /// Where the weather variables are for.
     pub weather: WeatherSetting,
+    /// The operator's own key for looking on Pixabay; empty is none.
+    pub pixabay_key: String,
+    /// The operator's own key for looking on Pexels; empty is none.
+    pub pexels_key: String,
     /// The width of Present's left dock (the run of show), in pixels.
     pub present_left_width: f32,
     /// The width of Present's right dock (outputs), in pixels.
@@ -877,6 +881,8 @@ impl Default for Settings {
             prepare_left_hidden: false,
             no_spell_check: false,
             weather: WeatherSetting::default(),
+            pixabay_key: String::new(),
+            pexels_key: String::new(),
             scripture: ScriptureSetting::default(),
             variables: Vec::new(),
             song_fields: Vec::new(),

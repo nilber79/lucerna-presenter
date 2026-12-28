@@ -102,6 +102,8 @@ pub struct OperatorWindow {
     pub(crate) show_search: Entity<TextEditor>,
     /// What to look for in the box for finding a song.
     pub(crate) song_search: Entity<TextEditor>,
+    /// What is looked for in Find media.
+    pub(crate) online_search: Entity<TextEditor>,
     /// SongSelect, while it is open.
     pub(crate) sign_in: Option<crate::sign_in::SignIn>,
     /// The search box over the Bible in Present.
@@ -174,7 +176,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 26],
+    _observers: [Subscription; 27],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -265,6 +267,11 @@ impl OperatorWindow {
                 .staying()
                 .over_a_list()
         });
+        let online_search = cx.new(|cx| {
+            TextEditor::single_line("", "Search", cx)
+                .return_focus_to(focus.clone())
+                .staying()
+        });
         let passage_search = cx.new(|cx| {
             TextEditor::single_line("", "John 3 16, or words from a verse", cx)
                 .return_focus_to(focus.clone())
@@ -329,6 +336,9 @@ impl OperatorWindow {
             cx.subscribe(&song_search, |this, _, event, cx| {
                 this.find_song_event(*event, cx)
             }),
+            cx.subscribe(&online_search, |this, _, event, cx| {
+                this.find_media_event(*event, cx)
+            }),
             cx.subscribe(&passage_search, |this, _, event, cx| {
                 this.scripture_event(*event, cx)
             }),
@@ -391,6 +401,7 @@ impl OperatorWindow {
             mouse_guard: Default::default(),
             show_search,
             song_search,
+            online_search,
             passage_search,
             sign_in: None,
             field_editor,

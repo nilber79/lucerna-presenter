@@ -87,6 +87,9 @@ impl gpui::Render for MediaGhost {
     }
 }
 
+/// What Find media is for.
+const FIND_ONLINE: &str = "Find pictures, videos and lessons online";
+
 /// Width of the picture that follows the pointer while media is dragged.
 const GHOST_WIDTH: f32 = 160.0;
 
@@ -138,6 +141,15 @@ impl MediaLibrary {
     fn rescan(&mut self, cx: &mut Context<Self>) {
         self.files.clear();
         self.list_cameras(cx);
+        cx.notify();
+    }
+
+    /// Opens folder `place`, read again, with `file` chosen.
+    pub(crate) fn show_new(&mut self, place: usize, file: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.files.clear();
+        self.folder = place;
+        self.open.insert(place);
+        self.selected = file;
         cx.notify();
     }
 
@@ -395,6 +407,12 @@ impl OperatorWindow {
                     .gap_2()
                     .child(search_box(&self.show_search).flex_1())
                     .child(self.media_look(cx))
+                    .child(
+                        icon_button("media-find-online", "globe", FIND_ONLINE, false, true)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_find_media(window, cx)),
+                            ),
+                    )
                     .child(crate::present::info("media-picker-info", hint)),
             )
             .child(
@@ -406,6 +424,15 @@ impl OperatorWindow {
                     .scrolls("media-picker-list")
                     .child(list),
             )
+    }
+
+    /// Opens Find media.
+    fn find_online(&self, cx: &mut Context<Self>) -> Div {
+        div().flex().child(
+            crate::ui::push_button("media-find", Some("search"), "Find online", false)
+                .tooltip(|_, cx| crate::present::tooltip_view(FIND_ONLINE.into(), cx))
+                .on_click(cx.listener(|this, _, window, cx| this.open_find_media(window, cx))),
+        )
     }
 
     /// Tiles or a list, for media everywhere.
@@ -950,6 +977,7 @@ impl OperatorWindow {
             .scrolls("media-folders")
             .child(heading("Sources"))
             .child(sources)
+            .child(self.find_online(cx))
             .child(div()
                     .flex()
                     .items_center()

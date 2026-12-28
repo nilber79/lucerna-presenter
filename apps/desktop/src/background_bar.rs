@@ -133,6 +133,7 @@ impl OperatorWindow {
             },
         };
         let lyric = lucerna_media::is_lyric_video(&status.path);
+        let linked = lucerna_media::player(&status.path).map(|(what, _)| what);
         let moves = status.length.is_some();
         let list = status.playlist.clone();
         let repeat = list.as_ref().map_or(status.looping, |p| p.repeat);
@@ -158,7 +159,19 @@ impl OperatorWindow {
                 ),
             );
         }
-        if moves {
+        if linked == Some(lucerna_media::Linked::Pages) {
+            for (id, picture, tip, forward) in [
+                ("bg-page-back", "chevron-left", "The page before", false),
+                ("bg-page-on", "chevron-right", "The next page", true),
+            ] {
+                buttons = buttons.child(icon_button(id, picture, tip, false, true).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.media.read(cx).turn_page(forward);
+                    }),
+                ));
+            }
+        }
+        if moves || linked == Some(lucerna_media::Linked::Video) {
             buttons = buttons.child(
                 icon_button(
                     "bg-pause",

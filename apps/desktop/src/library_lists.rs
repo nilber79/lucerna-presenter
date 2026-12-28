@@ -1118,6 +1118,11 @@ impl OperatorWindow {
             Field::ProfilePin => self.profile_pin_typed(&text, cx),
             Field::FullAccessPin => self.full_access_pin_typed(&text, cx),
             Field::WeatherPlace => self.find_weather_place(text, cx),
+            Field::MediaKey(place) => {
+                if !text.is_empty() {
+                    self.media_key_typed(place, text, cx);
+                }
+            }
             Field::MessageText(id) => self.change_message(id, |m| m.text = text, cx),
             Field::NewWebPage => self.add_web_page(&text, cx),
             Field::WebPageName(address) => self.name_web_page(&address, text, cx),
