@@ -23,7 +23,7 @@ const HOME: &str = "https://api.planningcenteronline.com";
 /// Lucerna's own number at Planning Center. It isn't a secret: programs
 /// that run on people's computers have none, and prove with a new code
 /// each time (PKCE) that the one who asked is the one who gets the answer.
-const CLIENT: &str = "";
+const CLIENT: &str = "c140a52fb85eb40e6f811087e992c457078c4f2b6b1f861b3edb58656efa766c";
 
 /// Where the browser brings the answer. Planning Center knows this address
 /// letter for letter.
