@@ -11,6 +11,7 @@
 //! - [`projection`]: what each output role (audience, stage) is allowed to see.
 
 pub mod audience;
+pub mod captions;
 pub mod chords;
 pub mod data;
 pub mod design;
