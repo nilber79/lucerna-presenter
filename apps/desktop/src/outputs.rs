@@ -17,7 +17,8 @@ use gpui::{
 };
 
 use lucerna_storage::settings::{
-    BlendSetting, DisplaySetting, LookOutput, LookSetting, OutputSetting, Settings, SliceSetting,
+    BlendSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, OutputSetting, Settings,
+    SliceSetting,
 };
 
 use crate::{
@@ -80,6 +81,7 @@ struct Output {
     fade_ms: u32,
     slices: Vec<SliceSetting>,
     blend: BlendSetting,
+    key: Option<KeySetting>,
     /// Its window on each display it is on, by the display's key; empty
     /// while it is off.
     screens: Vec<(String, Status)>,
@@ -89,7 +91,10 @@ impl Output {
     /// The displays it goes on.
     fn displays(&self) -> Vec<String> {
         if self.slices.is_empty() {
-            self.target.iter().cloned().collect()
+            let key = self.key.as_ref().and_then(|k| k.display.as_ref());
+            // On the display of the picture itself it would hide that.
+            let key = key.filter(|k| Some(*k) != self.target.as_ref());
+            self.target.iter().chain(key).cloned().collect()
         } else {
             slices::displays(&self.slices)
         }
@@ -158,6 +163,8 @@ pub struct OutputInfo {
     pub slices: Vec<SliceSetting>,
     /// How slices that overlap are blended.
     pub blend: BlendSetting,
+    /// Its key for a video switcher, if it has one.
+    pub key: Option<KeySetting>,
     /// The displays it goes on.
     pub displays: Vec<String>,
     /// Where it is in its lifecycle.
@@ -165,6 +172,18 @@ pub struct OutputInfo {
 }
 
 impl OutputInfo {
+    /// Whether what `display` gets is the key.
+    pub fn is_key_on(&self, display: &str) -> bool {
+        let key = self.key.as_ref().and_then(|k| k.display.as_deref());
+        self.slices.is_empty() && key == Some(display) && self.target.as_deref() != key
+    }
+
+    /// Whether its slides show without what is behind them.
+    pub fn is_bare(&self) -> bool {
+        let key = self.key.as_ref().filter(|_| self.slices.is_empty());
+        key.is_some_and(|k| !k.backgrounds)
+    }
+
     /// Whether its layout shows the slides with their backgrounds.
     pub fn shows_slides(&self, cx: &App) -> bool {
         crate::layouts::find(&self.layout, cx)
@@ -229,6 +248,7 @@ impl Outputs {
                     fade_ms: 0,
                     slices: Vec::new(),
                     blend: BlendSetting::default(),
+                    key: None,
                     screens: Vec::new(),
                 },
                 Output {
@@ -240,6 +260,7 @@ impl Outputs {
                     fade_ms: 0,
                     slices: Vec::new(),
                     blend: BlendSetting::default(),
+                    key: None,
                     screens: Vec::new(),
                 },
             ]
@@ -262,6 +283,7 @@ impl Outputs {
                     fade_ms: o.fade_ms,
                     slices: o.slices,
                     blend: o.blend,
+                    key: o.key,
                     screens: Vec::new(),
                 })
                 .collect()
@@ -347,6 +369,7 @@ impl Outputs {
                 fade_ms: o.fade_ms,
                 slices: o.slices.clone(),
                 blend: o.blend.clone(),
+                key: o.key.clone(),
                 displays: o.displays(),
                 status: o.status(),
             })
@@ -397,6 +420,17 @@ impl Outputs {
             self.save(cx);
             self.settle(id, cx);
         }
+        cx.notify();
+    }
+
+    /// Gives an output a key for a video switcher, changes it, or takes it
+    /// away.
+    pub fn set_key(&mut self, id: OutputId, key: Option<KeySetting>, cx: &mut Context<Self>) {
+        if let Some(output) = self.find_mut(id) {
+            output.key = key;
+        }
+        self.save(cx);
+        self.settle(id, cx);
         cx.notify();
     }
 
@@ -472,6 +506,7 @@ impl Outputs {
             fade_ms: 0,
             slices: Vec::new(),
             blend: BlendSetting::default(),
+            key: None,
             screens: Vec::new(),
         });
         self.save(cx);
@@ -654,6 +689,7 @@ impl Outputs {
                 fade_ms: o.fade_ms,
                 slices: o.slices.clone(),
                 blend: o.blend.clone(),
+                key: o.key.clone(),
             })
             .collect()
     }
@@ -1326,6 +1362,7 @@ mod tests {
             fade_ms: 0,
             slices: Vec::new(),
             blend: BlendSetting::default(),
+            key: None,
         };
         let mut settings = Settings {
             displays: vec![DisplaySetting {

@@ -13,6 +13,7 @@ use lucerna_core::{AudienceView, Cursor, LiveSnapshot, MediaRef};
 use crate::{
     layout_view::{self, Inputs, Motion},
     live::Live,
+    matte::{self, Matte},
     media::Media,
     outputs::{OutputId, Outputs},
     slices_view,
@@ -215,6 +216,7 @@ impl Render for OutputWindow {
         let area = window.viewport_size();
         let timers = self.timers.read(cx).list();
         let grid = self.outputs.read(cx).grid() == Some(self.id);
+        let is_key = output.is_key_on(&self.display);
         let draw = |screen| {
             layout_view::draw(
                 &layout,
@@ -227,6 +229,7 @@ impl Render for OutputWindow {
                     output: Some(self.id),
                     moving: true,
                     marks: Some(&marks),
+                    bare: output.is_bare(),
                 },
                 screen,
             )
@@ -240,7 +243,13 @@ impl Render for OutputWindow {
             .overflow_hidden()
             .bg(theme::output_black());
         if output.slices.is_empty() {
-            root = root.child(draw(layout_view::screen_size(area, output.resolution)));
+            let screen = layout_view::screen_size(area, output.resolution);
+            root = if is_key {
+                let key = matte::while_on(true, || draw(screen));
+                root.child(Matte::new(key))
+            } else {
+                root.child(draw(screen))
+            };
         } else {
             let picture = self.outputs.read(cx).picture(&output);
             let scale = window.scale_factor();
@@ -258,7 +267,7 @@ impl Render for OutputWindow {
                 },
             ));
         }
-        if let Some(lines) = overlay {
+        if let Some(lines) = overlay.filter(|_| !is_key) {
             root = root.child(overlay_box(lines));
         }
         root

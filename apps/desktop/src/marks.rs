@@ -279,6 +279,7 @@ pub fn over(marks: &Marks, screen: Size<Pixels>, slide: impl FnOnce(Size<Pixels>
             let place =
                 |share: f32, side: Pixels, size: f32| px(share * f32::from(side) - size / 2.0);
             let dot = |size: f32, color: Hsla| {
+                let color = crate::matte::ink(color);
                 div()
                     .absolute()
                     .left(place(at.0, screen.width, size))
@@ -325,7 +326,7 @@ fn paint(stroke: &Stroke, bounds: Bounds<Pixels>, window: &mut gpui::Window) {
     let last = points[points.len() - 1];
     path.line_to(at(last) + point(px(0.01), px(0.0)));
     if let Ok(path) = path.build() {
-        window.paint_path(path, stroke.color);
+        window.paint_path(path, crate::matte::ink(stroke.color));
     }
 }
 

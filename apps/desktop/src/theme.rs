@@ -143,35 +143,37 @@ pub fn part_color(name: &str) -> Hsla {
 pub mod output {
     use gpui::{Hsla, rgb};
 
+    use crate::matte::ink;
+
     pub use super::{FONT, output_black};
 
     /// Behind stage layouts.
     pub fn midnight_navy() -> Hsla {
-        rgb(0x071629).into()
+        ink(rgb(0x071629).into())
     }
 
     /// Words, and the clock.
     pub fn soft_white() -> Hsla {
-        rgb(0xF5F7FA).into()
+        ink(rgb(0xF5F7FA).into())
     }
 
     /// What comes next, and names.
     pub fn mist() -> Hsla {
-        rgb(0xB8C2D0).into()
+        ink(rgb(0xB8C2D0).into())
     }
 
     /// Words that say there is nothing.
     pub fn slate() -> Hsla {
-        rgb(0x64748B).into()
+        ink(rgb(0x64748B).into())
     }
 
     /// Notes.
     pub fn soft_gold() -> Hsla {
-        rgb(0xFFD27A).into()
+        ink(rgb(0xFFD27A).into())
     }
 
     /// Headings of what is measured.
     pub fn warm_gold() -> Hsla {
-        rgb(0xF5A623).into()
+        ink(rgb(0xF5A623).into())
     }
 }

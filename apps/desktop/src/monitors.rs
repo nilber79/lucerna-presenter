@@ -871,6 +871,7 @@ impl OperatorWindow {
                     output: id,
                     moving: true,
                     marks: Some(&marks),
+                    bare: output.is_some_and(OutputInfo::is_bare),
                 },
                 screen,
             ))

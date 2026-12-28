@@ -493,6 +493,38 @@ impl OperatorWindow {
         Some(settings_card)
     }
 
+    /// The card of keys for a video switcher.
+    fn key_card(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().fill_and_key;
+        add_on(
+            "layers",
+            t("Fill and key"),
+            t(
+                "Lays words over cameras in a video switcher such as an ATEM. It adds a second \
+               display to each output in Outputs, for the key.",
+            ),
+            switch("add-on-key", if on { t("On") } else { t("Off") }, on).on_click(cx.listener(
+                |this, _, _, cx| {
+                    if !this.may_set_up(cx) {
+                        return;
+                    }
+                    let on = this.settings.read(cx).get().fill_and_key;
+                    if on {
+                        // Nothing of it stays on a screen.
+                        this.outputs.update(cx, |o, cx| {
+                            for output in o.list().into_iter().filter(|o| o.key.is_some()) {
+                                o.set_key(output.id, None, cx);
+                            }
+                        });
+                    }
+                    this.settings
+                        .update(cx, |s, cx| s.update(|s| s.fill_and_key = !on, cx));
+                    cx.notify();
+                },
+            )),
+        )
+    }
+
     /// The page in Setup with what can be turned on besides.
     pub(crate) fn add_ons_section(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let on = self.settings.read(cx).get().metronome.on;
@@ -502,39 +534,55 @@ impl OperatorWindow {
                 t("Add-ons"),
                 t("Not every church needs these, so they stay out of the way until you turn them on."),
             ))
-            .child(
-                div()
-                    .max_w(px(620.0))
-                    .p_4()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme::line())
-                    .bg(theme::deep_navy())
-                    .child(icon("metronome", 24.0, theme::mist()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(t("Metronome")))
-                            .child(detail(
-                                t("A click for the musicians, in the mixes you pick. It adds a \
-                                 button to Sounds in Present and a strip in the mixer."),
-                            )),
-                    )
-                    .child(
-                        switch("add-on-metronome", if on { t("On") } else { t("Off") }, on).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                let on = this.settings.read(cx).get().metronome.on;
-                                this.turn_metronome(!on, cx)
-                            }),
-                        ),
-                    ),
-            )
+            .child(add_on(
+                "metronome",
+                t("Metronome"),
+                t("A click for the musicians, in the mixes you pick. It adds a \
+                   button to Sounds in Present and a strip in the mixer."),
+                switch("add-on-metronome", if on { t("On") } else { t("Off") }, on).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        let on = this.settings.read(cx).get().metronome.on;
+                        this.turn_metronome(!on, cx)
+                    }),
+                ),
+            ))
+            .child(self.key_card(cx))
             .children(planning)
     }
+}
+
+/// The card of an add-on: what it is, and its switch.
+pub(crate) fn add_on(
+    picture: &'static str,
+    name: &'static str,
+    about: &'static str,
+    turn: gpui::Stateful<Div>,
+) -> Div {
+    div()
+        .max_w(px(620.0))
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .rounded_md()
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::deep_navy())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(icon(picture, 24.0, theme::mist()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                        .child(detail(about)),
+                )
+                .child(turn),
+        )
 }
 
 #[cfg(test)]

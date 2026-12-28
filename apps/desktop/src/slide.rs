@@ -83,6 +83,14 @@ pub fn canvas_with_video(
         .w(px(width))
         .h(px(height))
         .overflow_hidden();
+    let fill = fill.map(|fill| match fill {
+        Fill::Color(c) => Fill::Color(crate::matte::inked(c)),
+        Fill::Gradient { from, to, angle } => Fill::Gradient {
+            from: crate::matte::inked(from),
+            to: crate::matte::inked(to),
+            angle,
+        },
+    });
     let base = match fill {
         None => base.bg(theme::output_black()),
         Some(Fill::Color(c)) => base.bg(hsla(c)),
@@ -101,7 +109,33 @@ pub fn canvas_with_video(
                 .object_fit(object_fit(backdrop.fit))
                 .into_any_element()
         };
+        // A video hides all that is behind it.
+        let solid = |w: gpui::DevicePixels, h: gpui::DevicePixels| {
+            let (mut seen_w, mut seen_h) = (width, height);
+            if backdrop.fit == PictureFit::Fit {
+                let by =
+                    (width / i32::from(w).max(1) as f32).min(height / i32::from(h).max(1) as f32);
+                seen_w = i32::from(w) as f32 * by;
+                seen_h = i32::from(h) as f32 * by;
+            }
+            div()
+                .absolute()
+                .left(px((width - seen_w) / 2.0))
+                .top(px((height - seen_h) / 2.0))
+                .w(px(seen_w))
+                .h(px(seen_h))
+                .bg(gpui::white())
+                .into_any_element()
+        };
+        let matte = crate::matte::on();
         let picture = match backdrop.picture {
+            BackdropPicture::Video(frame) if matte => {
+                solid(frame.size().width, frame.size().height)
+            }
+            BackdropPicture::Still(still) if matte => {
+                let size = still.size(0);
+                solid(size.width, size.height)
+            }
             BackdropPicture::Video(frame) => gpui::surface(frame)
                 .absolute()
                 .w(px(width))
@@ -122,7 +156,7 @@ pub fn canvas_with_video(
             .left_0()
             .size_full()
             .child(picture)
-            .children((backdrop.dim > 0).then(|| {
+            .children((backdrop.dim > 0 && !matte).then(|| {
                 div()
                     .absolute()
                     .size_full()
@@ -196,6 +230,13 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
             .size_full()
             .children(parts);
     }
+    let white;
+    let element = if crate::matte::on() {
+        white = crate::matte::whitened(element);
+        &white
+    } else {
+        element
+    };
     let b = element.bounds;
     let frame = div()
         .absolute()

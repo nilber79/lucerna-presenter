@@ -1881,6 +1881,7 @@ mod tests {
                 fade_ms: 0,
                 slices: Vec::new(),
                 blend: Default::default(),
+                key: None,
             });
         }
 

@@ -761,38 +761,15 @@ impl OperatorWindow {
                 }
             }),
         );
-        let card = div()
-            .max_w(px(620.0))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .rounded_md()
-            .border_1()
-            .border_color(theme::line())
-            .bg(theme::deep_navy())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .child(icon("calendar", 24.0, theme::mist()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("Planning Center"),
-                            )
-                            .child(detail(t(
-                                "Makes a run of show from a plan in Planning Center Services. It \
-                                 adds a button to Runs of show in the Library.",
-                            ))),
-                    )
-                    .child(turn),
-            );
+        let card = crate::metronome::add_on(
+            "calendar",
+            "Planning Center",
+            t(
+                "Makes a run of show from a plan in Planning Center Services. It adds a button to \
+                 Runs of show in the Library.",
+            ),
+            turn,
+        );
         Some(card.children(on.then(|| self.connection_line(cx))))
     }
 

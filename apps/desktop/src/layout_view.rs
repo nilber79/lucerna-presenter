@@ -30,6 +30,8 @@ pub struct Inputs<'a> {
     pub moving: bool,
     /// What the operator drew over the slide, and its zoom.
     pub marks: Option<&'a crate::marks::Marks>,
+    /// Whether slides show without what is behind them.
+    pub bare: bool,
 }
 
 impl Inputs<'_> {
@@ -376,6 +378,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
                     output: Some(*id),
                     moving: inputs.moving,
                     marks: inputs.marks,
+                    bare: inputs.bare,
                 },
                 slide::fit(area),
             )
@@ -442,8 +445,15 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
 /// fades. What both slides have stays as it is.
 fn slide_coming_in(view: &AudienceView, inputs: &Inputs<'_>, fitted: Size<Pixels>) -> Div {
     let (w, h) = (f32::from(fitted.width), f32::from(fitted.height));
+    let behind = |fill, backdrop: &Option<Backdrop>| {
+        if inputs.bare {
+            slide::canvas(&[], None, fitted)
+        } else {
+            slide::canvas_with_video(&[], fill, backdrop.clone(), fitted)
+        }
+    };
     let Some(motion) = inputs.motion else {
-        return slide::canvas_with_video(&[], view.fill, inputs.backdrop.clone(), fitted).children(
+        return behind(view.fill, &inputs.backdrop).children(
             view.elements
                 .iter()
                 .filter(|e| !e.hidden)
@@ -456,18 +466,15 @@ fn slide_coming_in(view: &AudienceView, inputs: &Inputs<'_>, fitted: Size<Pixels
         motion.elapsed as f32 / motion.fade as f32
     };
     let old = AudienceView::from_snapshot(&motion.from);
-    let mut root = slide::canvas_with_video(&[], view.fill, inputs.backdrop.clone(), fitted);
+    let mut root = behind(view.fill, &inputs.backdrop);
     if fade < 1.0 {
-        let same_behind = old.fill == view.fill
-            && old.blanked == view.blanked
-            && motion.from.background == inputs.snapshot.background;
+        let same_behind = inputs.bare
+            || old.fill == view.fill
+                && old.blanked == view.blanked
+                && motion.from.background == inputs.snapshot.background;
         if !same_behind {
-            root = root.child(slide::faded(1.0 - fade).child(slide::canvas_with_video(
-                &[],
-                old.fill,
-                motion.from_backdrop.clone(),
-                fitted,
-            )));
+            root =
+                root.child(slide::faded(1.0 - fade).child(behind(old.fill, &motion.from_backdrop)));
         }
         root = root.children(
             old.elements

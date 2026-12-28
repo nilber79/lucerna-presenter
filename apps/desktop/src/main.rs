@@ -46,6 +46,7 @@ mod library_screen;
 mod live;
 mod looks_page;
 mod marks;
+mod matte;
 mod media;
 mod media_library;
 mod messages;

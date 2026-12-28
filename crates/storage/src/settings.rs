@@ -100,6 +100,8 @@ pub struct Settings {
     pub sound_pads: Vec<SoundPad>,
     /// The metronome.
     pub metronome: MetronomeSetting,
+    /// Whether outputs can have a key for a video switcher.
+    pub fill_and_key: bool,
     /// Whether plans can come from Planning Center.
     pub planning_center: bool,
     /// Tags of templates and layouts, by what they are and their name
@@ -685,6 +687,20 @@ pub struct OutputSetting {
     /// How slices that overlap are blended.
     #[serde(default)]
     pub blend: BlendSetting,
+    /// Its key for a video switcher, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<KeySetting>,
+}
+
+/// The key of an output: its picture in white on black, on a display of its
+/// own, that tells a video switcher what to lay over a camera.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeySetting {
+    /// The display it is on, by the app's display key.
+    pub display: Option<String>,
+    /// Whether slides keep their backgrounds, which cover the camera.
+    pub backgrounds: bool,
 }
 
 /// A part of an output's picture and where it is shown.
@@ -938,6 +954,7 @@ impl Default for Settings {
             songs: Vec::new(),
             sound_pads: Vec::new(),
             metronome: MetronomeSetting::default(),
+            fill_and_key: false,
             planning_center: false,
             playlists: Vec::new(),
             messages: Vec::new(),

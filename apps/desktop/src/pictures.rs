@@ -31,8 +31,9 @@ type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
 /// A picture file no bigger than some number of pixels each way.
 struct Sized;
 
-/// A file, the most pixels each way, and how it looks different.
-type Version = (PathBuf, u32, PictureFilter);
+/// A file, the most pixels each way, how it looks different, and whether
+/// it is for a key: white, and as see-through as the picture is.
+type Version = (PathBuf, u32, PictureFilter, bool);
 
 impl Asset for Sized {
     type Source = Version;
@@ -43,11 +44,48 @@ impl Asset for Sized {
         reason = "an async fn would hold on to the app"
     )]
     fn load(
-        (path, most, filter): Self::Source,
-        _: &mut App,
+        (path, most, filter, key): Self::Source,
+        cx: &mut App,
     ) -> impl Future<Output = Loaded> + Send + 'static {
-        async move { read(&path, most, filter).map_err(|e| ImageCacheError::Asset(e.into())) }
+        let svg = cx.svg_renderer();
+        async move {
+            let read = if key && special(&path) && is_svg(&path) {
+                drawing(&path, &svg)
+            } else {
+                read(&path, most, filter)
+            };
+            let read = if key {
+                read.and_then(|r| whiten(&r))
+            } else {
+                read
+            };
+            read.map_err(|e| ImageCacheError::Asset(e.into()))
+        }
     }
+}
+
+fn is_svg(path: &Path) -> bool {
+    let kind = path.extension();
+    kind.is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// An SVG file, twice its own size.
+fn drawing(path: &Path, svg: &gpui::SvgRenderer) -> Result<Arc<RenderImage>, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    svg.render_single_frame(&bytes, 2.0)
+        .map_err(|e| e.to_string())
+}
+
+/// `picture` all white, as solid as it was.
+fn whiten(picture: &RenderImage) -> Result<Arc<RenderImage>, String> {
+    let size = picture.size(0);
+    let mut pixels = picture.as_bytes(0).unwrap_or_default().to_vec();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        *pixel = [255, 255, 255, pixel[3]];
+    }
+    let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
+    let pixels = RgbaImage::from_raw(w, h, pixels).ok_or(t("no room"))?;
+    Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }
 
 fn read(path: &Path, most: u32, filter: PictureFilter) -> Result<Arc<RenderImage>, String> {
@@ -133,11 +171,12 @@ fn special(path: &Path) -> bool {
 /// The picture at `path` for a place `width` pixels wide.
 pub fn source(path: &str, width: f32, filter: PictureFilter) -> ImageSource {
     let path = PathBuf::from(path);
-    if special(&path) {
+    let key = crate::matte::on();
+    if special(&path) && !key {
         return ImageSource::from(path);
     }
-    let small_copy = (path.clone(), SMALL, filter);
-    let whole = (path, BIGGEST, filter);
+    let small_copy = (path.clone(), SMALL, filter, key);
+    let whole = (path, BIGGEST, filter, key);
     let small = width <= SMALL as f32;
     ImageSource::Custom(Arc::new(move |window, cx| {
         if small {
@@ -193,7 +232,7 @@ pub fn now(
 pub fn get_ready(path: &str, filter: PictureFilter, cx: &mut App) {
     let path = PathBuf::from(path);
     if !special(&path) {
-        let whole = (path, BIGGEST, filter);
+        let whole = (path, BIGGEST, filter, false);
         note(&whole);
         cx.fetch_asset::<Sized>(&whole);
     }
@@ -202,8 +241,7 @@ pub fn get_ready(path: &str, filter: PictureFilter, cx: &mut App) {
 /// Forgets the picture at `path`, because the file changed.
 pub fn forget(path: PathBuf, cx: &mut App) {
     if special(&path) {
-        ImageSource::from(path).remove_asset(cx);
-        return;
+        ImageSource::from(path.clone()).remove_asset(cx);
     }
     let versions: Vec<Version> = SHOWN.with_borrow_mut(|shown| {
         let of_it: Vec<Version> = shown.keys().filter(|v| v.0 == path).cloned().collect();
@@ -231,7 +269,7 @@ pub fn tidy(cx: &mut App) {
     let old = SHOWN.with_borrow_mut(|shown| {
         let mut resting: Vec<(Instant, Version)> = shown
             .iter()
-            .filter(|(v, at)| at.elapsed() > REST && (v.1 == BIGGEST || !v.2.is_none()))
+            .filter(|(v, at)| at.elapsed() > REST && (v.1 == BIGGEST || !v.2.is_none() || v.3))
             .map(|(version, at)| (*at, version.clone()))
             .collect();
         resting.sort_by_key(|(at, _)| *at);

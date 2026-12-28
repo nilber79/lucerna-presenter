@@ -3,10 +3,12 @@
 
 use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
+use lucerna_storage::settings::KeySetting;
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
     library_screen::labeled,
+    matte::{self, Matte},
     operator::OperatorWindow,
     outputs::{OutputInfo, RESOLUTIONS, Status, resolution_label},
     present::tooltip_view,
@@ -387,7 +389,12 @@ impl OperatorWindow {
             if (scale - 1.0).abs() > 0.01 {
                 about.push_str(&tf(", scaled {}%", &[&format!("{:.0}", scale * 100.0)]));
             }
+            let key = showing.is_some_and(|o| o.is_key_on(&display.key));
             let picture = match showing {
+                Some(output) if key => {
+                    let draw = || self.output_canvas(Some(output), area, cx);
+                    div().child(Matte::new(matte::while_on(true, draw)))
+                }
                 Some(output) => self.output_canvas(Some(output), area, cx),
                 None => div()
                     .w(area.width)
@@ -432,6 +439,7 @@ impl OperatorWindow {
                             )),
                     )
                     .child(detail(match showing {
+                        Some(output) if key => tf("{system}, key of {}", &[&system, &output.name]),
                         Some(output) => tf("{system}, showing {}", &[&system, &output.name]),
                         None if display.primary && !given => {
                             tf("{system}, where this window usually is", &[&system])
@@ -619,6 +627,80 @@ impl OperatorWindow {
                     )),
             )
             .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))
+            .children(self.key_line(output, cx))
+    }
+
+    /// Where the key of an output goes, while the add-on is on.
+    fn key_line(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.settings.read(cx).get().fill_and_key || !output.slices.is_empty() {
+            return None;
+        }
+        let id = output.id;
+        let key = output.key.clone();
+        let on = key.as_ref().and_then(|k| k.display.clone());
+        let backgrounds = key.as_ref().is_some_and(|k| k.backgrounds);
+        let displays = self.outputs.read(cx).displays().to_vec();
+        let name = match &on {
+            None => t("No key").to_string(),
+            Some(on) => displays
+                .iter()
+                .find(|d| d.key == *on)
+                .map_or_else(|| t("Not connected").into(), |d| d.name.clone()),
+        };
+        let mut choices = vec![choice(t("No key"), move |this: &mut Self, _, cx| {
+            this.change_outputs(cx, |o, cx| o.set_key(id, None, cx));
+        })];
+        // The picture itself needs the display it is on.
+        let others = displays
+            .iter()
+            .filter(|d| output.target.as_ref() != Some(&d.key));
+        choices.extend(others.map(|d| {
+            let display = d.key.clone();
+            choice(
+                format!("{} ({})", d.name, d.number),
+                move |this: &mut Self, _, cx| {
+                    let key = KeySetting {
+                        display: Some(display.clone()),
+                        backgrounds,
+                    };
+                    this.change_outputs(cx, |o, cx| o.set_key(id, Some(key), cx));
+                },
+            )
+        }));
+        let with = key.filter(|k| k.display.is_some()).map(|key| {
+            let turned = KeySetting {
+                backgrounds: !key.backgrounds,
+                ..key
+            };
+            switch(
+                format!("output-key-backgrounds-{id}"),
+                t("With backgrounds"),
+                backgrounds,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let turned = turned.clone();
+                this.change_outputs(cx, |o, cx| o.set_key(id, Some(turned), cx));
+            }))
+        });
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(Columns::GAP))
+                .pl(px(PICTURE + Columns::GAP))
+                .child(detail(t("Key on display")))
+                .child(self.dropdown(format!("output-key-{id}"), name, 190.0, choices, cx))
+                .child(crate::present::info(
+                    "output-key-about",
+                    t(
+                        "For a video switcher such as an ATEM. The display above gets the picture \
+                         (the fill), and this one gets the same picture in white on black (the \
+                         key). In the switcher, choose the fill and the key as sources of a linear \
+                         key and turn on Pre Multiplied Key.",
+                    ),
+                ))
+                .children(with),
+        )
     }
 
     /// Browser access: on or off, the addresses to open, and the PIN.
