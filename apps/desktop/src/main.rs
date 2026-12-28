@@ -58,6 +58,7 @@ mod monitors;
 mod music;
 mod ndi;
 mod new_font;
+mod omt;
 mod operator;
 mod output_window;
 mod outputs;

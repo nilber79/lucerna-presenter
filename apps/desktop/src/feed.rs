@@ -45,34 +45,40 @@ pub struct Format {
 /// Ways to send an output other than to a display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Way {
-    /// Over the network.
+    /// Over the network, with NDI.
     Ndi,
+    /// Over the network, with OMT.
+    Omt,
     /// To a Blackmagic card or box.
     DeckLink,
 }
 
 impl Way {
+    /// All of them.
+    pub const ALL: [Way; 3] = [Way::Ndi, Way::Omt, Way::DeckLink];
+
     /// What stands for it where the key of a display is wanted.
     pub fn key(self) -> &'static str {
         match self {
             Way::Ndi => "ndi",
+            Way::Omt => "omt",
             Way::DeckLink => "decklink",
         }
     }
 
     /// The way that `key` stands for.
     pub fn of(key: &str) -> Option<Self> {
-        [Way::Ndi, Way::DeckLink]
-            .into_iter()
-            .find(|w| w.key() == key)
+        Self::ALL.into_iter().find(|w| w.key() == key)
     }
 }
 
 /// Where pictures go.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum To {
-    /// On the network.
+    /// On the network, with NDI.
     Ndi,
+    /// On the network, with OMT.
+    Omt,
     /// To a Blackmagic card, with the signal it is to give.
     DeckLink(String, Signal),
 }
@@ -81,6 +87,7 @@ impl To {
     fn open(&self, format: &Format) -> Result<Box<dyn Receiver>> {
         match self {
             To::Ndi => crate::ndi::sender(format),
+            To::Omt => crate::omt::sender(format),
             To::DeckLink(card, signal) => crate::decklink::card(card, *signal, format),
         }
     }

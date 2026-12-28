@@ -1883,6 +1883,7 @@ mod tests {
                 blend: Default::default(),
                 key: None,
                 ndi: None,
+                omt: None,
                 decklink: None,
             });
         }

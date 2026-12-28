@@ -1,6 +1,8 @@
-# Changed copies of libraries
+# Copies of libraries
 
-These four are [GPUI](https://github.com/zed-industries/gpui) 0.3.0 as published on crates.io, under the Apache License 2.0, without their examples, tests and documentation. `[patch.crates-io]` in the main `Cargo.toml` puts them in the place of the published ones.
+**libvmx** is the picture codec of [Open Media Transport](https://github.com/openmediatransport), as it is at commit `31724bb`, under the MIT License. Nothing in it is changed. `crates/omt/build.rs` compiles it. Not copied: its build scripts and the files for a Windows library of its own.
+
+The other four are [GPUI](https://github.com/zed-industries/gpui) 0.3.0 as published on crates.io, under the Apache License 2.0, without their examples, tests and documentation. `[patch.crates-io]` in the main `Cargo.toml` puts them in the place of the published ones.
 
 GPUI 0.3.0 can draw video frames only on macOS, and only the system's own. Lucerna needs them everywhere, up to 4K at 60 frames per second. What is changed:
 

@@ -12,6 +12,7 @@ use lucerna_media::{Beat, Click, MIXES, SourceKind};
 use lucerna_storage::settings::{MetronomeSetting, Right, Settings};
 
 use crate::{
+    feed::Way,
     icons::icon,
     library_lists::listing,
     library_screen::page,
@@ -538,7 +539,7 @@ impl OperatorWindow {
                     // Nothing stays on the network.
                     this.outputs.update(cx, |o, cx| {
                         for output in o.list().into_iter().filter(|o| o.ndi.is_some()) {
-                            o.set_ndi(output.id, None, cx);
+                            o.set_network(output.id, Way::Ndi, None, cx);
                         }
                     });
                 }
@@ -585,6 +586,49 @@ impl OperatorWindow {
                 )))
                 .child(crate::outputs_screen::ndi_link("add-on-ndi-page".into())),
         )
+    }
+
+    /// The card of OMT, which needs nothing installed.
+    fn omt_card(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().omt;
+        let turn = switch("add-on-omt", if on { t("On") } else { t("Off") }, on).on_click(
+            cx.listener(|this, _, _, cx| {
+                if !this.may_set_up(cx) {
+                    return;
+                }
+                let on = this.settings.read(cx).get().omt;
+                if on {
+                    // Nothing stays on the network.
+                    this.outputs.update(cx, |o, cx| {
+                        for output in o.list().into_iter().filter(|o| o.omt.is_some()) {
+                            o.set_network(output.id, Way::Omt, None, cx);
+                        }
+                    });
+                }
+                lucerna_media::omt::list_sources(!on);
+                this.settings
+                    .update(cx, |s, cx| s.update(|s| s.omt = !on, cx));
+                cx.notify();
+            }),
+        );
+        let card = add_on(
+            "send",
+            t("OMT (Open Media Transport)"),
+            t(
+                "The open alternative to NDI, with nothing to install. Sends outputs over your \
+                 network to vMix, OBS with OMT\u{2019}s plugin and other computers, and shows what \
+                 they send. It adds a line to each output in Outputs, and lists the others with \
+                 the cameras in Library, Media.",
+            ),
+            turn,
+        );
+        let too_old = on && !crate::omt::is_supported();
+        card.children(too_old.then(|| {
+            detail(t(
+                "The processor of this computer is too old for OMT. It needs one from about \
+                 2015 or newer.",
+            ))
+        }))
     }
 
     /// The card of giving outputs to Blackmagic devices.
@@ -665,6 +709,7 @@ impl OperatorWindow {
             ))
             .child(self.key_card(cx))
             .child(self.ndi_card(cx))
+            .child(self.omt_card(cx))
             .child(self.blackmagic_card(cx))
             .children(planning)
     }

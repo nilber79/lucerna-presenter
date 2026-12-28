@@ -104,6 +104,8 @@ pub struct Settings {
     pub fill_and_key: bool,
     /// Whether outputs can go over the network with NDI.
     pub ndi: bool,
+    /// Whether outputs can go over the network with OMT.
+    pub omt: bool,
     /// Whether outputs can go to Blackmagic cards.
     pub decklink: bool,
     /// Whether plans can come from Planning Center.
@@ -696,7 +698,10 @@ pub struct OutputSetting {
     pub key: Option<KeySetting>,
     /// How it goes over the network with NDI, if it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ndi: Option<NdiSetting>,
+    pub ndi: Option<NetworkSetting>,
+    /// How it goes over the network with OMT, if it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omt: Option<NetworkSetting>,
     /// The Blackmagic card or box it goes to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decklink: Option<DeckLinkSetting>,
@@ -714,17 +719,17 @@ pub struct DeckLinkSetting {
     pub key: bool,
 }
 
-/// How an output goes over the network with NDI.
+/// How an output goes over the network with NDI or OMT.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NdiSetting {
+pub struct NetworkSetting {
     /// Pictures per second.
     pub fps: u32,
     /// Whether what is behind the slides is see-through.
     pub clear: bool,
 }
 
-impl Default for NdiSetting {
+impl Default for NetworkSetting {
     fn default() -> Self {
         Self {
             fps: 30,
@@ -997,6 +1002,7 @@ impl Default for Settings {
             metronome: MetronomeSetting::default(),
             fill_and_key: false,
             ndi: false,
+            omt: false,
             decklink: false,
             planning_center: false,
             playlists: Vec::new(),

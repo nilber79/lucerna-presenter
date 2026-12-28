@@ -41,6 +41,8 @@ pub use lyric::{Account, SONGSELECT, is_lyric_video};
 mod mixer;
 #[cfg(feature = "gstreamer")]
 pub mod ndi;
+#[cfg(feature = "gstreamer")]
+pub mod omt;
 
 #[cfg(feature = "gstreamer")]
 pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};

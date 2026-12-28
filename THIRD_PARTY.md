@@ -13,6 +13,7 @@ Used by the built app and shipped with it, except that on Linux GStreamer comes 
 | --- | --- |
 | [GPUI](https://github.com/zed-industries/gpui), with changes ([vendor](vendor/README.md)) | Apache License 2.0 |
 | [GStreamer](https://gstreamer.freedesktop.org/) and its plugins | LGPL 2.1 or later; some plugins GPL 2 or later |
+| [libvmx](https://github.com/openmediatransport/libvmx), the picture codec of [Open Media Transport](https://github.com/openmediatransport) ([copy](vendor/libvmx/README.md)) | MIT |
 | [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) and Chromium | BSD 3-Clause, with the licenses of the parts Chromium contains |
 
 Fetched only when you ask for one, in Library, Bibles: translations in the public domain from [Open Bibles](https://github.com/seven1m/open-bibles).

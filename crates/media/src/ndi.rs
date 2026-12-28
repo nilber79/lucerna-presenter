@@ -20,7 +20,7 @@ use std::{
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use gstreamer_app::{AppSrc, AppStreamType};
+use gstreamer_app::AppSrc;
 use libloading::Library;
 
 use crate::OpenError;
@@ -418,15 +418,7 @@ fn watch(name: &str) -> Result<gst::Element, OpenError> {
         return Err(OpenError("NDI couldn\u{2019}t watch this source".into()));
     }
     let watcher = Watcher { ndi, watcher };
-    let to = AppSrc::builder()
-        .is_live(true)
-        .do_timestamp(true)
-        .format(gst::Format::Time)
-        .stream_type(AppStreamType::Stream)
-        .build();
-    // The newest picture matters most.
-    to.set_property("max-buffers", 2u64);
-    to.set_property_from_str("leaky-type", "downstream");
+    let to = crate::live::from_network();
     let element = to.clone().upcast();
     let to = to.downgrade();
     std::thread::Builder::new()

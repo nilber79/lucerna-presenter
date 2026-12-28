@@ -20,8 +20,8 @@ use gpui::{
 };
 
 use lucerna_storage::settings::{
-    BlendSetting, DeckLinkSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, NdiSetting,
-    OutputSetting, Settings, SliceSetting,
+    BlendSetting, DeckLinkSetting, DisplaySetting, KeySetting, LookOutput, LookSetting,
+    NetworkSetting, OutputSetting, Settings, SliceSetting,
 };
 
 use crate::{
@@ -86,7 +86,8 @@ struct Output {
     slices: Vec<SliceSetting>,
     blend: BlendSetting,
     key: Option<KeySetting>,
-    ndi: Option<NdiSetting>,
+    ndi: Option<NetworkSetting>,
+    omt: Option<NetworkSetting>,
     decklink: Option<DeckLinkSetting>,
     /// Its window on each display it is on, by the display's key; empty
     /// while it is off.
@@ -109,8 +110,12 @@ impl Output {
     /// The displays it goes on, and what else it is sent to.
     fn places(&self) -> Vec<String> {
         let ndi = self.ndi.as_ref().map(|_| Way::Ndi);
+        let omt = self.omt.as_ref().map(|_| Way::Omt);
         let card = self.decklink.as_ref().map(|_| Way::DeckLink);
-        let ways = [ndi, card].into_iter().flatten().map(|w| w.key().into());
+        let ways = [ndi, omt, card]
+            .into_iter()
+            .flatten()
+            .map(|w| w.key().into());
         self.displays().into_iter().chain(ways).collect()
     }
 
@@ -180,11 +185,13 @@ pub struct OutputInfo {
     /// Its key for a video switcher, if it has one.
     pub key: Option<KeySetting>,
     /// How it goes over the network with NDI, if it does.
-    pub ndi: Option<NdiSetting>,
+    pub ndi: Option<NetworkSetting>,
+    /// How it goes over the network with OMT, if it does.
+    pub omt: Option<NetworkSetting>,
     /// The Blackmagic card or box it goes to, if any.
     pub decklink: Option<DeckLinkSetting>,
-    /// How many watch it over the network.
-    pub watchers: u32,
+    /// How many watch it over the network, each way.
+    pub watchers: Vec<(Way, u32)>,
     /// What went wrong with sending it somewhere.
     pub troubles: Vec<(Way, String)>,
     /// The displays it goes on.
@@ -202,7 +209,22 @@ impl OutputInfo {
 
     /// Whether it has somewhere to go: a display or the network.
     pub fn has_place(&self) -> bool {
-        self.target.is_some() || self.ndi.is_some() || self.decklink.is_some()
+        self.target.is_some() || self.ndi.is_some() || self.omt.is_some() || self.decklink.is_some()
+    }
+
+    /// How it goes over the network one way, if it does.
+    pub fn network(&self, way: Way) -> Option<&NetworkSetting> {
+        match way {
+            Way::Ndi => self.ndi.as_ref(),
+            Way::Omt => self.omt.as_ref(),
+            Way::DeckLink => None,
+        }
+    }
+
+    /// How many watch it one way over the network.
+    pub fn watchers(&self, way: Way) -> u32 {
+        let way = self.watchers.iter().find(|(w, _)| *w == way);
+        way.map_or(0, |(_, n)| *n)
     }
 
     /// What went wrong with sending it one way.
@@ -217,7 +239,7 @@ impl OutputInfo {
     /// slides.
     pub fn is_clear(&self, way: Way) -> bool {
         match way {
-            Way::Ndi => self.ndi.as_ref().is_some_and(|n| n.clear),
+            Way::Ndi | Way::Omt => self.network(way).is_some_and(|n| n.clear),
             Way::DeckLink => self.decklink.as_ref().is_some_and(|d| d.key),
         }
     }
@@ -298,6 +320,7 @@ impl Outputs {
                     blend: BlendSetting::default(),
                     key: None,
                     ndi: None,
+                    omt: None,
                     decklink: None,
                     screens: Vec::new(),
                 },
@@ -312,6 +335,7 @@ impl Outputs {
                     blend: BlendSetting::default(),
                     key: None,
                     ndi: None,
+                    omt: None,
                     decklink: None,
                     screens: Vec::new(),
                 },
@@ -337,6 +361,7 @@ impl Outputs {
                     blend: o.blend,
                     key: o.key,
                     ndi: o.ndi,
+                    omt: o.omt,
                     decklink: o.decklink,
                     screens: Vec::new(),
                 })
@@ -430,9 +455,13 @@ impl Outputs {
                 blend: o.blend.clone(),
                 key: o.key.clone(),
                 ndi: o.ndi.clone(),
+                omt: o.omt.clone(),
                 decklink: o.decklink.clone(),
-                watchers: self.feeds.get(&(o.id, Way::Ndi)).map_or(0, |f| f.watchers),
-                troubles: [Way::Ndi, Way::DeckLink]
+                watchers: Way::ALL
+                    .into_iter()
+                    .filter_map(|way| Some((way, self.feeds.get(&(o.id, way))?.watchers)))
+                    .collect(),
+                troubles: Way::ALL
                     .into_iter()
                     .filter_map(|way| Some((way, self.feeds.get(&(o.id, way))?.trouble.clone()?)))
                     .collect(),
@@ -500,10 +529,20 @@ impl Outputs {
         cx.notify();
     }
 
-    /// Sends an output over the network, changes how, or stops.
-    pub fn set_ndi(&mut self, id: OutputId, ndi: Option<NdiSetting>, cx: &mut Context<Self>) {
+    /// Sends an output one way over the network, changes how, or stops.
+    pub fn set_network(
+        &mut self,
+        id: OutputId,
+        way: Way,
+        how: Option<NetworkSetting>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(output) = self.find_mut(id) {
-            output.ndi = ndi;
+            match way {
+                Way::Ndi => output.ndi = how,
+                Way::Omt => output.omt = how,
+                Way::DeckLink => {}
+            }
         }
         self.save(cx);
         self.settle(id, cx);
@@ -552,17 +591,17 @@ impl Outputs {
         let name = format!("Lucerna {}", output.name);
         let clear = output.is_clear(way);
         Some(match way {
-            Way::Ndi => {
-                let ndi = output.ndi.as_ref()?;
+            Way::Ndi | Way::Omt => {
+                let how = output.network(way)?;
                 let (width, height) = self.picture(&output);
                 Format {
                     name,
                     // Video on the network keeps the colors of two pixels
                     // together.
                     size: (width.max(2) & !1, height.max(2) & !1),
-                    rate: (ndi.fps, 1),
+                    rate: (how.fps, 1),
                     clear,
-                    to: To::Ndi,
+                    to: if way == Way::Ndi { To::Ndi } else { To::Omt },
                 }
             }
             Way::DeckLink => {
@@ -665,6 +704,7 @@ impl Outputs {
             blend: BlendSetting::default(),
             key: None,
             ndi: None,
+            omt: None,
             decklink: None,
             screens: Vec::new(),
         });
@@ -850,6 +890,7 @@ impl Outputs {
                 blend: o.blend.clone(),
                 key: o.key.clone(),
                 ndi: o.ndi.clone(),
+                omt: o.omt.clone(),
                 decklink: o.decklink.clone(),
             })
             .collect()
@@ -936,7 +977,7 @@ impl Outputs {
                 }
             }
             let on = self.find(wanted.id).is_some_and(|o| !o.screens.is_empty());
-            let elsewhere = now.ndi.is_some() || now.decklink.is_some();
+            let elsewhere = now.ndi.is_some() || now.omt.is_some() || now.decklink.is_some();
             if on != wanted.on && (target.is_some() || elsewhere) {
                 self.toggle(wanted.id, cx);
             }
@@ -1562,6 +1603,7 @@ mod tests {
             blend: BlendSetting::default(),
             key: None,
             ndi: None,
+            omt: None,
             decklink: None,
         };
         let mut settings = Settings {

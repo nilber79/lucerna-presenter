@@ -1,0 +1,20 @@
+[package]
+name = "lucerna-omt"
+description = "Open Media Transport (OMT): pictures over the network, sent and received."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gethostname = "1"
+# Finds sources on the network and tells others about ours (MIT or Apache).
+mdns-sd = { version = "0.23", default-features = false }
+socket2 = "0.6"
+
+[build-dependencies]
+cc = "1"
+
+[lints]
+workspace = true

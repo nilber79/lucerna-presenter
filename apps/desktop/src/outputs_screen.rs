@@ -4,7 +4,7 @@
 use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
 use lucerna_media::decklink::{SIGNALS, signal_called};
-use lucerna_storage::settings::{DeckLinkSetting, KeySetting, NdiSetting};
+use lucerna_storage::settings::{DeckLinkSetting, KeySetting, NetworkSetting};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
 pub(crate) const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
 
 /// Pictures per second that an output can be sent with.
-const NDI_SPEEDS: [u32; 4] = [25, 30, 50, 60];
+const NETWORK_SPEEDS: [u32; 4] = [25, 30, 50, 60];
 
 fn speed_label(fps: u32) -> String {
     tf("{fps} frames per second", &[&fps])
@@ -650,7 +650,8 @@ impl OperatorWindow {
             )
             .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))
             .children(self.key_line(output, cx))
-            .children(self.ndi_line(output, cx))
+            .children(self.network_line(Way::Ndi, output, cx))
+            .children(self.network_line(Way::Omt, output, cx))
             .children(self.decklink_line(output, cx))
     }
 
@@ -748,36 +749,48 @@ impl OperatorWindow {
 
     /// Whether and how an output goes over the network, while the add-on is
     /// on.
-    fn ndi_line(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.settings.read(cx).get().ndi {
+    fn network_line(&self, way: Way, output: &OutputInfo, cx: &mut Context<Self>) -> Option<Div> {
+        let is_ndi = way == Way::Ndi;
+        let setup = self.settings.read(cx).get();
+        if !(if is_ndi { setup.ndi } else { setup.omt }) {
             return None;
         }
-        let id = output.id;
-        let set = move |this: &mut Self, ndi: Option<NdiSetting>, cx: &mut Context<Self>| {
-            this.change_outputs(cx, |o, cx| o.set_ndi(id, ndi, cx));
+        let (id, key) = (output.id, way.key());
+        let set = move |this: &mut Self, how: Option<NetworkSetting>, cx: &mut Context<Self>| {
+            this.change_outputs(cx, |o, cx| o.set_network(id, way, how, cx));
         };
-        let ndi = output.ndi.clone();
-        let on = ndi.is_some();
-        let turn = switch(format!("output-ndi-{id}"), t("Send with NDI\u{00ae}"), on).on_click(
-            cx.listener(move |this, _, _, cx| {
-                set(this, (!on).then(NdiSetting::default), cx);
-            }),
-        );
-        let how = ndi.map(|ndi| {
-            let speeds = NDI_SPEEDS.map(|fps| {
-                let wanted = NdiSetting { fps, ..ndi.clone() };
+        let network = output.network(way).cloned();
+        let on = network.is_some();
+        let label = if is_ndi {
+            t("Send with NDI\u{00ae}")
+        } else {
+            t("Send with OMT")
+        };
+        let turn = switch(format!("output-{key}-{id}"), label, on).on_click(cx.listener(
+            move |this, _, _, cx| {
+                set(this, (!on).then(NetworkSetting::default), cx);
+            },
+        ));
+        let how = network.map(|network| {
+            let speeds = NETWORK_SPEEDS.map(|fps| {
+                let wanted = NetworkSetting {
+                    fps,
+                    ..network.clone()
+                };
                 choice(speed_label(fps), move |this: &mut Self, _, cx| {
                     set(this, Some(wanted.clone()), cx);
                 })
             });
-            let turned = NdiSetting {
-                clear: !ndi.clear,
-                ..ndi
+            let turned = NetworkSetting {
+                clear: !network.clear,
+                ..network
             };
-            let state = if !crate::ndi::is_there() {
+            let state = if is_ndi && !crate::ndi::is_there() {
                 t("NDI isn\u{2019}t installed. See Setup, Add-ons.").to_string()
+            } else if let Some(trouble) = output.trouble(way).filter(|_| !is_ndi) {
+                trouble.clone()
             } else {
-                match (&output.status, output.watchers) {
+                match (&output.status, output.watchers(way)) {
                     (Status::Off, _) => t("Starts when the output is on").into(),
                     (_, 0) => t("Nobody is watching").into(),
                     (_, 1) => t("One is watching").into(),
@@ -789,17 +802,17 @@ impl OperatorWindow {
                 .items_center()
                 .gap(px(Columns::GAP))
                 .child(self.dropdown(
-                    format!("output-ndi-speed-{id}"),
-                    speed_label(ndi.fps),
+                    format!("output-{key}-speed-{id}"),
+                    speed_label(network.fps),
                     200.0,
                     speeds.into(),
                     cx,
                 ))
                 .child(
                     switch(
-                        format!("output-ndi-clear-{id}"),
+                        format!("output-{key}-clear-{id}"),
                         t("See-through background"),
-                        ndi.clear,
+                        network.clear,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         set(this, Some(turned.clone()), cx);
@@ -807,6 +820,21 @@ impl OperatorWindow {
                 )
                 .child(detail(state))
         });
+        let about = if is_ndi {
+            t(
+                "Other computers on your network can pick this output as an NDI source, for \
+                 example in OBS or vMix. It doesn\u{2019}t need a display. With a \
+                 see-through background they can lay the words over their cameras. Sound \
+                 isn\u{2019}t sent.",
+            )
+        } else {
+            t(
+                "Other computers on your network can pick this output as an OMT source, for \
+                 example in vMix, or in OBS with OMT\u{2019}s plugin. It doesn\u{2019}t need a \
+                 display. With a see-through background they can lay the words over their \
+                 cameras. Sound isn\u{2019}t sent.",
+            )
+        };
         Some(
             div()
                 .flex()
@@ -816,15 +844,14 @@ impl OperatorWindow {
                 .pl(px(PICTURE + Columns::GAP))
                 .child(turn)
                 .child(crate::present::info(
-                    "output-ndi-about",
-                    t(
-                        "Other computers on your network can pick this output as an NDI source, for \
-                         example in OBS or vMix. It doesn\u{2019}t need a display. With a \
-                         see-through background they can lay the words over their cameras. Sound \
-                         isn\u{2019}t sent.",
-                    ),
+                    if is_ndi {
+                        "output-ndi-about"
+                    } else {
+                        "output-omt-about"
+                    },
+                    about,
                 ))
-                .child(ndi_link(format!("output-ndi-page-{id}")))
+                .children(is_ndi.then(|| ndi_link(format!("output-ndi-page-{id}"))))
                 .children(how),
         )
     }

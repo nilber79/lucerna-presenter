@@ -46,6 +46,11 @@ for package in sorted((packages[i] for i in wanted), key=lambda p: (p["name"], p
     if not found:
         bare.append(name)
 
+# The codec that lucerna-omt compiles in.
+vmx = pathlib.Path(__file__).parent.parent / "vendor/libvmx/LICENSE.txt"
+heads.append("libvmx: MIT, https://github.com/openmediatransport/libvmx")
+texts.setdefault(vmx.read_text(encoding="utf-8").strip(), []).append("libvmx")
+
 with open(out, "w", encoding="utf-8", newline="\n") as f:
     f.write("The Rust libraries in Lucerna Presenter, with their licenses.\n\n")
     f.write("\n".join(heads))

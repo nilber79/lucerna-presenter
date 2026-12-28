@@ -7,6 +7,7 @@
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
+use gstreamer_app::{AppSrc, AppStreamType};
 
 use crate::OpenError;
 
@@ -33,11 +34,26 @@ pub struct ScreenArea {
     pub height: u32,
 }
 
+/// Takes pictures from the network into a pipeline.
+pub(crate) fn from_network() -> AppSrc {
+    let to = AppSrc::builder()
+        .is_live(true)
+        .do_timestamp(true)
+        .format(gst::Format::Time)
+        .stream_type(AppStreamType::Stream)
+        .build();
+    // The newest picture matters most.
+    to.set_property("max-buffers", 2u64);
+    to.set_property_from_str("leaky-type", "downstream");
+    to
+}
+
 /// The names of the cameras and capture cards. Asking takes a moment: call
 /// it off the UI thread.
 pub fn cameras() -> Result<Vec<String>, OpenError> {
     let mut names: Vec<String> = devices()?.into_iter().map(|(name, _)| name).collect();
     names.extend(crate::ndi::sources());
+    names.extend(crate::omt::sources());
     Ok(names)
 }
 
@@ -85,7 +101,7 @@ fn devices() -> Result<Vec<(String, gst::Device)>, OpenError> {
 /// The camera called `name` as a pipeline element, with the picture size to
 /// ask it for.
 pub(crate) fn camera(name: &str) -> Result<(gst::Element, Option<gst::Caps>), OpenError> {
-    if let Some(source) = crate::ndi::source(name) {
+    if let Some(source) = crate::ndi::source(name).or_else(|| crate::omt::source(name)) {
         return source.map(|element| (element, None));
     }
     let device = devices()?

@@ -229,6 +229,7 @@ impl Media {
         crate::web_pages::remember(&setup.web_pages);
         lucerna_media::keep_on_card(setup.video_on_card);
         lucerna_media::ndi::list_sources(setup.ndi);
+        lucerna_media::omt::list_sources(setup.omt);
         // Outputs redraw every display frame only while video moves. Tell
         // them whenever that changes (a video starting, ending, pausing or
         // looping), or an output that stopped redrawing would freeze on its
