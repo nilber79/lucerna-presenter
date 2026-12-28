@@ -3,7 +3,9 @@
 
 use crate::language::{t, tf, tr};
 use gpui::{AnyElement, Context, Div, ElementId, div, prelude::*, px};
-use lucerna_core::{Item, ItemId, Mark, format_place, from_lines, parse_place};
+use lucerna_core::{
+    Item, ItemId, Mark, Timecode, format_place, from_lines, parse_place, timecode::parse_timecode,
+};
 use lucerna_import::words::line_times;
 use lucerna_storage::settings::Right;
 
@@ -62,10 +64,12 @@ impl OperatorWindow {
             (timing.doing(id), timing.place(cx))
         };
         let own = item.timing.clone().unwrap_or_default();
+        let has_code = self.timecode.read(cx).setting(cx).on;
+        let by_code = self.timing.read(cx).by_timecode(item, cx);
         let mut first = row();
         first = match doing {
             Some(doing) => {
-                let label = if doing == Doing::Recording {
+                let label = if matches!(doing, Doing::Recording | Doing::Waiting) {
                     t("Stop and keep")
                 } else {
                     t("Stop")
@@ -76,7 +80,11 @@ impl OperatorWindow {
                     }),
                 );
                 let told = match doing {
+                    Doing::Waiting => {
+                        t("Waiting for the timecode. It records from the moment that begins")
+                    }
                     Doing::Recording => t("Recording: change the slides as usual"),
+                    Doing::Following if by_code => t("The slides follow the timecode"),
                     Doing::Following => t("The slides follow the recording"),
                     Doing::LetGo => t("You changed the slide, so they wait for you"),
                 };
@@ -100,7 +108,7 @@ impl OperatorWindow {
                     .child(detail(told))
             }
             None => {
-                let play = own.is_recorded().then(|| {
+                let play = (own.is_recorded() && !by_code).then(|| {
                     push_button("timing-play", Some("play"), t("Play"), true).on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.timing.update(cx, |t, cx| t.play(id, cx));
@@ -114,10 +122,15 @@ impl OperatorWindow {
                         t("Record")
                     };
                     push_button("timing-record", Some("circle"), name, !own.is_recorded())
-                        .tooltip(|_, cx| {
+                        .tooltip(move |_, cx| {
                             tooltip_view(
-                                t("Shows the first slide on the outputs and starts the sound")
-                                    .into(),
+                                if by_code {
+                                    t("Shows the first slide on the outputs and waits for the \
+                                       timecode")
+                                } else {
+                                    t("Shows the first slide on the outputs and starts the sound")
+                                }
+                                .into(),
                                 cx,
                             )
                         })
@@ -128,7 +141,8 @@ impl OperatorWindow {
                 first
                     .children(play)
                     .children(record)
-                    .child(self.timing_sound(item, changes, cx))
+                    .children((!by_code).then(|| self.timing_sound(item, changes, cx)))
+                    .children(has_code.then(|| self.timing_code(item, changes, cx)))
             }
         };
         first = first
@@ -197,7 +211,7 @@ impl OperatorWindow {
                             100,
                         )),
                 )
-                .child(
+                .children((!self.timing.read(cx).by_timecode(item, cx)).then(|| {
                     switch(
                         "timing-auto",
                         t("Start when the first slide is shown"),
@@ -207,8 +221,8 @@ impl OperatorWindow {
                         this.document.update(cx, |d, cx| {
                             d.change_timing(id, cx, |t| t.auto = !t.auto);
                         });
-                    })),
-                );
+                    }))
+                }));
         }
         if lines {
             second = second.child(
@@ -232,6 +246,7 @@ impl OperatorWindow {
                         d.change_timing(id, cx, |t| {
                             *t = lucerna_core::Timing {
                                 audio: t.audio.take(),
+                                timecode: None,
                                 ..Default::default()
                             }
                         });
@@ -287,6 +302,68 @@ impl OperatorWindow {
         row().gap_1().child(choose).children(remove)
     }
 
+    /// Whether the item goes by the timecode, and where it begins.
+    fn timing_code(&self, item: &Item, changes: bool, cx: &mut Context<Self>) -> Div {
+        let (id, slides) = (item.id, item.slides.len());
+        let from = item.timing.as_ref().and_then(|t| t.timecode);
+        let on = from.is_some();
+        let clock = self.timecode.read(cx);
+        let rate = clock.setting(cx).rate;
+        // Where the code is, or an hour, as most begin there.
+        let usual = clock.shown().map_or(3_600_000, |(code, _)| code.ms());
+        row()
+            .child(
+                switch("timing-code", t("Follow the timecode"), on).when(changes, |s| {
+                    s.on_click(cx.listener(move |this, _, _, cx| {
+                        let from = (!on).then_some(usual);
+                        this.document.update(cx, |d, cx| {
+                            d.change_timing(id, cx, |t| t.begin_at(from, slides));
+                        });
+                    }))
+                }),
+            )
+            .children(from.map(|ms| {
+                let shown = Timecode::at(ms, rate).to_string();
+                let from = if changes {
+                    self.boxed_field(Field::ItemTimecode(id.0), &shown, t("Timecode"), cx)
+                } else {
+                    div().id("timing-from").child(shown)
+                };
+                row().gap_2().child(detail(t("starting at"))).child(from)
+            }))
+    }
+
+    /// A typed timecode, or a word about how to type one.
+    pub(crate) fn read_timecode(&self, text: &str, cx: &mut Context<Self>) -> Option<u32> {
+        if text.trim().is_empty() {
+            return None;
+        }
+        let read = parse_timecode(text, self.timecode.read(cx).setting(cx).rate);
+        if read.is_none() {
+            self.document.update(cx, |d, cx| {
+                let how = t("Type a timecode like 01:00:12:15: hours, minutes, seconds and frames");
+                d.tell(how.into(), cx)
+            });
+        }
+        read
+    }
+
+    /// The timecode an item begins at was typed. Its slides move along.
+    pub(crate) fn item_timecode_typed(&mut self, id: u64, text: &str, cx: &mut Context<Self>) {
+        if let Some(ms) = self.read_timecode(text, cx) {
+            self.document.update(cx, |d, cx| {
+                d.change_timing(ItemId(id), cx, |t| t.timecode = Some(ms));
+            });
+        }
+    }
+
+    /// The timecode an item begins at, while that is its clock.
+    fn code_base(&self, item: &Item, cx: &Context<Self>) -> Option<u32> {
+        let by_code = self.timing.read(cx).by_timecode(item, cx);
+        let from = item.timing.as_ref().and_then(|t| t.timecode);
+        from.filter(|_| by_code)
+    }
+
     fn set_timing_sound(&mut self, id: ItemId, path: String, cx: &mut Context<Self>) {
         self.document.update(cx, |d, cx| {
             if crate::music::is_audio(&path) {
@@ -335,6 +412,10 @@ impl OperatorWindow {
             let own = item.timing.as_ref().map(|t| t.marks.clone());
             own.unwrap_or_default()
         });
+        let from = self
+            .code_base(item, cx)
+            .filter(|_| self.timing.read(cx).recorded(item.id).is_none());
+        let rate = self.timecode.read(cx).setting(cx).rate;
         let mut times = div()
             .id(ElementId::Name(format!("times-{slide}").into()))
             .flex()
@@ -345,7 +426,10 @@ impl OperatorWindow {
         let mut any = false;
         for (n, mark) in marks.iter().enumerate().filter(|(_, m)| m.slide == slide) {
             any = true;
-            let shown = format_place(mark.at_ms);
+            let shown = match from {
+                Some(from) => Timecode::at(from + mark.at_ms, rate).to_string(),
+                None => format_place(mark.at_ms),
+            };
             times = times.child(if fixed {
                 div().child(shown).into_any_element()
             } else {
@@ -382,9 +466,24 @@ impl OperatorWindow {
         if text.trim().is_empty() {
             return;
         }
+        let setting = self.timecode.read(cx).setting(cx);
+        let (by_code, rate) = (setting.on, setting.rate);
         self.document.update(cx, |d, cx| {
-            let Some(at_ms) = parse_place(text) else {
-                return d.tell(t("Type a time like 1:02.5").into(), cx);
+            let from = d.presentation().items.iter().find(|i| i.id.0 == id);
+            let from = from.and_then(|i| i.timing.as_ref()?.timecode);
+            // A whole timecode, or a time since the item began.
+            let code = from.filter(|_| by_code).zip(parse_timecode(text, rate));
+            let at_ms = match code {
+                Some((from, code)) => code.checked_sub(from),
+                None => parse_place(text),
+            };
+            let Some(at_ms) = at_ms else {
+                let how = if code.is_some() {
+                    t("That is before the item begins")
+                } else {
+                    t("Type a time like 1:02.5")
+                };
+                return d.tell(how.into(), cx);
             };
             d.change_timing(ItemId(id), cx, |t| match mark {
                 Ok(n) => t.set_mark(n, at_ms),

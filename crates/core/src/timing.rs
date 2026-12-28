@@ -16,6 +16,9 @@ pub struct Timing {
     /// The sound file they go with. Without one they go with the video
     /// behind them, or with the time since the first slide.
     pub audio: Option<String>,
+    /// The timecode the item begins at, in milliseconds since 00:00:00:00:
+    /// then a timecode is the clock, and no sound.
+    pub timecode: Option<u32>,
     /// The slides in the order they come on. A slide can come more than
     /// once.
     pub marks: Vec<Mark>,
@@ -54,6 +57,16 @@ impl Timing {
             mark.at_ms = at_ms;
         }
         self.marks.sort_by_key(|m| m.at_ms);
+    }
+
+    /// Lets the item begin at a timecode, or at none. With one there is at
+    /// least the first slide to show.
+    pub fn begin_at(&mut self, timecode: Option<u32>, slides: usize) {
+        self.timecode = timecode;
+        if timecode.is_some() && self.marks.is_empty() {
+            self.marks.push(Mark { at_ms: 0, slide: 0 });
+            self.slides = slides;
+        }
     }
 
     /// Whether there is anything to follow.

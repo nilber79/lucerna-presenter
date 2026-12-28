@@ -122,8 +122,10 @@ impl OperatorWindow {
     /// Listens to MIDI devices while anything needs them.
     pub(crate) fn follow_midi(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx).get();
-        let on =
-            self.ui.keys_for.is_some() || settings.shortcuts.iter().any(|s| !s.midi.is_empty());
+        let code = settings.timecode.on && settings.timecode.input.is_none();
+        let on = code
+            || self.ui.keys_for.is_some()
+            || settings.shortcuts.iter().any(|s| !s.midi.is_empty());
         let skip = settings.midi_off.clone();
         let looks = self.ui.section == crate::library_screen::Section::Shortcuts;
         if self.midi.listener.is_none() {
@@ -156,9 +158,12 @@ impl OperatorWindow {
     }
 
     fn midi_event(&mut self, event: MidiEvent, cx: &mut Context<Self>) {
-        let MidiEvent::Press(press) = event else {
-            cx.notify();
-            return;
+        let press = match event {
+            MidiEvent::Press(press) => press,
+            MidiEvent::Timecode(sent) => {
+                return self.timecode.update(cx, |c, cx| c.hear_midi(sent, cx));
+            }
+            MidiEvent::Devices => return cx.notify(),
         };
         if self.ui.keys_for.is_some() {
             self.take_midi(&written(press), cx);

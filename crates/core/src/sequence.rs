@@ -136,6 +136,8 @@ pub enum Trigger {
     VideoEnds(String),
     /// Lucerna starts.
     AppStarts,
+    /// The timecode comes to this many milliseconds after 00:00:00:00.
+    Timecode(u32),
 }
 
 /// A named list of steps.

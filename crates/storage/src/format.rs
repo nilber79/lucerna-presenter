@@ -243,6 +243,9 @@ pub struct TimingData {
     /// The sound file they go with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<String>,
+    /// The timecode it begins at, in milliseconds since 00:00:00:00.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timecode: Option<u32>,
     /// Milliseconds from the start, and the slide that comes on then,
     /// counted from 0.
     pub marks: Vec<[u32; 2]>,
@@ -590,6 +593,7 @@ impl ItemData {
             fade_ms: item.fade_ms,
             timing: item.timing.as_ref().map(|t| TimingData {
                 audio: t.audio.as_deref().map(media_path),
+                timecode: t.timecode,
                 marks: t.marks.iter().map(|m| [m.at_ms, m.slide as u32]).collect(),
                 auto: t.auto,
                 slides: t.slides,
@@ -679,6 +683,7 @@ impl ItemData {
             fade_ms: self.fade_ms,
             timing: self.timing.map(|t| Timing {
                 audio: t.audio.as_deref().map(media_path),
+                timecode: t.timecode,
                 marks: t
                     .marks
                     .into_iter()

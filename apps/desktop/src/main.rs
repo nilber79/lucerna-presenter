@@ -109,6 +109,7 @@ mod spelling;
 mod table_edit;
 mod text_edit;
 mod theme;
+mod timecode;
 mod timers;
 mod timing_strip;
 mod toolbar;
@@ -227,6 +228,7 @@ fn main() -> std::process::ExitCode {
             let equipment = cx.new(|cx| {
                 equipment::Equipment::new(live.clone(), settings.clone(), document.clone(), cx)
             });
+            let timecode = cx.new(|cx| timecode::TimecodeClock::new(settings.clone(), cx));
             let sequences = cx.new(|cx| {
                 sequences::Sequences::new(
                     sequences::Doers {
@@ -239,6 +241,7 @@ fn main() -> std::process::ExitCode {
                         outputs: outputs.clone(),
                         document: document.clone(),
                         equipment: equipment.clone(),
+                        timecode: timecode.clone(),
                     },
                     cx,
                 )
@@ -249,6 +252,7 @@ fn main() -> std::process::ExitCode {
                     media.clone(),
                     music.clone(),
                     document.clone(),
+                    timecode.clone(),
                     cx,
                 )
             });
@@ -341,6 +345,7 @@ fn main() -> std::process::ExitCode {
                             music,
                             metronome,
                             timing,
+                            timecode,
                             usage,
                             updates,
                         },

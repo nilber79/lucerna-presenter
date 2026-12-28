@@ -4,9 +4,12 @@
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, Task};
-use lucerna_core::{Cursor, Do, Follow, Item, ItemId, Mark, Timing};
+use lucerna_core::{
+    Cursor, Do, Follow, Item, ItemId, Mark, Timing,
+    timecode::{Passed, come_to},
+};
 
-use crate::{document::Document, live::Live, media::Media, music::Music};
+use crate::{document::Document, live::Live, media::Media, music::Music, timecode::TimecodeClock};
 
 /// How often to look where the sound is, while following and otherwise.
 const TICK: Duration = Duration::from_millis(15);
@@ -26,6 +29,8 @@ enum Clock {
     Video(String),
     /// The time since the first slide.
     Time,
+    /// The timecode, from here. A recording begins where the code does.
+    Timecode(Option<u32>),
 }
 
 enum Mode {
@@ -44,9 +49,18 @@ struct Run {
     began: bool,
 }
 
+impl Run {
+    /// Whether this waits for a timecode to begin.
+    fn waits(&self) -> bool {
+        matches!(self.clock, Clock::Timecode(None))
+    }
+}
+
 /// What the operator sees of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
+    /// Recording, once the timecode begins.
+    Waiting,
     Recording,
     Following,
     LetGo,
@@ -58,6 +72,7 @@ pub struct SlideTiming {
     media: Entity<Media>,
     music: Entity<Music>,
     document: Entity<Document>,
+    timecode: Entity<TimecodeClock>,
     run: Option<Run>,
     /// The slide on the screens when last looked at.
     seen: Option<(ItemId, usize)>,
@@ -101,6 +116,7 @@ impl SlideTiming {
         media: Entity<Media>,
         music: Entity<Music>,
         document: Entity<Document>,
+        timecode: Entity<TimecodeClock>,
         cx: &mut Context<Self>,
     ) -> Self {
         let tick = cx.spawn(async move |this, cx| {
@@ -116,11 +132,14 @@ impl SlideTiming {
             }
         });
         cx.observe(&live, |this, _, cx| this.look(cx)).detach();
+        cx.subscribe(&timecode, |this, _, passed, cx| this.chase(*passed, cx))
+            .detach();
         Self {
             live,
             media,
             music,
             document,
+            timecode,
             run: None,
             seen: None,
             ready: false,
@@ -133,6 +152,7 @@ impl SlideTiming {
     pub fn doing(&self, item: ItemId) -> Option<Doing> {
         let run = self.run.as_ref().filter(|r| r.item == item)?;
         Some(match run.mode {
+            Mode::Record(_) if run.waits() => Doing::Waiting,
             Mode::Record(_) => Doing::Recording,
             Mode::Follow(_) => Doing::Following,
             Mode::LetGo => Doing::LetGo,
@@ -161,6 +181,14 @@ impl SlideTiming {
     fn at(&self, run: &Run, cx: &App) -> Option<u32> {
         let place = match &run.clock {
             Clock::Time => Some(run.since.elapsed()),
+            Clock::Timecode(from) => {
+                let clock = self.timecode.read(cx);
+                let heeded = clock.follows(cx) || matches!(run.mode, Mode::Record(_));
+                let now = clock.place().filter(|_| heeded);
+                let since = |now: u32| now.checked_sub((*from)?);
+                now.and_then(since)
+                    .map(|ms| Duration::from_millis(ms.into()))
+            }
             Clock::Sound(path) => {
                 let music = self.music.read(cx);
                 let ours = music.song() == Some(path.as_str());
@@ -194,6 +222,54 @@ impl SlideTiming {
         self.start(id, first, Mode::Follow(follow), cx);
     }
 
+    /// Whether `item` goes by the timecode.
+    pub fn by_timecode(&self, item: &Item, cx: &App) -> bool {
+        let has = item.timing.as_ref().is_some_and(|t| t.timecode.is_some());
+        has && self.timecode.read(cx).setting(cx).on
+    }
+
+    /// The timecode went on: it may have come to an item.
+    fn chase(&mut self, passed: Passed, cx: &mut Context<Self>) {
+        if matches!(&self.run, Some(run) if matches!(run.mode, Mode::Record(_))) {
+            return;
+        }
+        let found = {
+            let snapshot = self.live.read(cx).snapshot();
+            let Some(p) = snapshot.presentation.as_ref() else {
+                return;
+            };
+            let begins = p.items.iter().map(|item| {
+                let timing = item.timing.as_ref().filter(|_| !item.slides.is_empty())?;
+                Some((timing.timecode?, timing.marks.last().map_or(0, |m| m.at_ms)))
+            });
+            let begins: Vec<_> = begins.collect();
+            come_to(&begins, passed).map(|at| (at, p.items[at].id, p.items[at].timing.clone()))
+        };
+        let Some((at, id, Some(timing))) = found else {
+            return;
+        };
+        let follows = |r: &Run| r.item == id && matches!(r.mode, Mode::Follow(_));
+        if self.run.as_ref().is_some_and(follows) {
+            return;
+        }
+        let since = passed.until.saturating_sub(timing.timecode.unwrap_or(0));
+        let (follow, Some(slide)) = Follow::start(&timing.marks, since) else {
+            return;
+        };
+        self.end(cx);
+        self.run = Some(Run {
+            item: id,
+            clock: Clock::Timecode(timing.timecode),
+            mode: Mode::Follow(follow),
+            since: Instant::now(),
+            began: true,
+        });
+        if self.seen != Some((id, slide)) {
+            self.show(at, id, slide, cx);
+        }
+        cx.notify();
+    }
+
     /// Shows the item's first slide, starts its sound, and keeps when the
     /// operator goes to each of the others.
     pub fn record(&mut self, id: ItemId, cx: &mut Context<Self>) {
@@ -207,6 +283,7 @@ impl SlideTiming {
         };
         let up = self.seen == Some((id, first));
         let clock = match (sound_of(&item), video_of(&item)) {
+            _ if self.by_timecode(&item, cx) => Clock::Timecode(self.timecode.read(cx).place()),
             (Some((path, by_slide)), _) => {
                 // The slide plays its own sound when it comes on.
                 if up || !by_slide {
@@ -280,6 +357,9 @@ impl SlideTiming {
             let slides = item.slides.len();
             self.document.update(cx, |d, cx| {
                 d.change_timing(run.item, cx, |t: &mut Timing| {
+                    if let Clock::Timecode(from) = run.clock {
+                        t.timecode = from;
+                    }
                     t.marks = marks;
                     t.slides = slides;
                 })
@@ -300,8 +380,14 @@ impl SlideTiming {
         };
         let place = self.place(cx);
         if let Some(run) = self.run.as_mut().filter(|r| r.item == id)
+            && let waits = run.waits()
             && let Mode::Record(marks) = &mut run.mode
         {
+            if waits {
+                // The code begins with whatever slide is there then.
+                *marks = vec![Mark { at_ms: 0, slide }];
+                return;
+            }
             marks.push(Mark {
                 at_ms: place.unwrap_or(0),
                 slide,
@@ -313,7 +399,10 @@ impl SlideTiming {
         if self.run.as_ref().is_some_and(|r| r.item == id) {
             return;
         }
-        let auto = self.item(id, cx).and_then(|(_, item)| item.timing);
+        let item = self.item(id, cx).map(|(_, item)| item);
+        let auto = item
+            .filter(|item| !self.by_timecode(item, cx))
+            .and_then(|item| item.timing);
         if auto.is_some_and(|t| t.auto && t.marks.first().is_some_and(|m| m.slide == slide)) {
             self.play(id, cx);
         }
@@ -321,6 +410,20 @@ impl SlideTiming {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.ready = true;
+        let code = self.timecode.read(cx).place();
+        let Some(run) = &mut self.run else { return };
+        if run.waits() {
+            // Known a few pictures after it began, mostly on a whole second.
+            let begun = code.map(|ms| {
+                if ms % 1000 < 250 {
+                    ms / 1000 * 1000
+                } else {
+                    ms
+                }
+            });
+            run.clock = Clock::Timecode(begun);
+        }
+        let waits = run.waits();
         let Some(run) = &self.run else { return };
         let id = run.item;
         let place = self.at(run, cx);
@@ -330,7 +433,7 @@ impl SlideTiming {
         // The sound is over or was changed, or the operator went on to
         // something else.
         let left = self.seen.is_some_and(|(item, _)| item != id);
-        if left || (place.is_none() && late && !paused) {
+        if left || (place.is_none() && late && !paused && !waits) {
             return self.end(cx);
         }
         let Some(at_ms) = place else { return };

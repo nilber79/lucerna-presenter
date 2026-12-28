@@ -680,7 +680,7 @@ impl OperatorWindow {
     }
 
     fn timer_rows(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = div().flex().flex_col();
+        let mut list = div().flex().flex_col().children(self.timecode_row(cx));
         let timers = self.timers.read(cx).list();
         let hidden = timers.iter().filter(|t| t.hidden).count();
         for (index, timer) in timers.into_iter().enumerate().filter(|(_, t)| !t.hidden) {
@@ -879,7 +879,7 @@ impl OperatorWindow {
 }
 
 /// A row of the Timers and Actions tabs: name, state, then its buttons.
-fn side_row(name: String, state: String, lit: bool, late: bool) -> Div {
+pub(crate) fn side_row(name: String, state: String, lit: bool, late: bool) -> Div {
     div()
         .flex()
         .items_center()

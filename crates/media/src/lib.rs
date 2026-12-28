@@ -45,6 +45,8 @@ mod mixer;
 pub mod ndi;
 #[cfg(feature = "gstreamer")]
 pub mod omt;
+#[cfg(feature = "gstreamer")]
+pub mod timecode;
 
 #[cfg(feature = "gstreamer")]
 pub use mixer::{MIXES, Meter, MixOutput, Mixer, SourceKind, StripLevel};

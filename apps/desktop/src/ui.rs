@@ -161,6 +161,10 @@ pub(crate) enum Field {
     SlideTime(u64, usize),
     /// The time of a slide that has none: the item and the slide.
     SlideTimeNew(u64, usize),
+    /// The timecode an item begins at.
+    ItemTimecode(u64),
+    /// The timecode that runs an action, by its place among what runs it.
+    TriggerTimecode(u32, usize),
     /// A slice of an output, by the output and its place there.
     SliceName(u32, usize),
     OutputName(u32),

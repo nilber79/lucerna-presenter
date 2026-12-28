@@ -20,7 +20,7 @@ use rosc::{OscMessage, OscPacket, OscType};
 
 pub use companion::{Press, companion_variable};
 pub use midi::{MidiKind, outputs as midi_outputs};
-pub use midi_in::{MidiDevice, MidiEvent, MidiListener, MidiPress};
+pub use midi_in::{MidiDevice, MidiEvent, MidiListener, MidiPress, MidiTimecode};
 pub use obs::ObsRequest;
 
 /// How long equipment gets to answer.

@@ -11,7 +11,7 @@ use std::{
 use gpui::{Context, Entity, Task};
 use lucerna_core::{
     Command, Cursor, Item, ItemId, ItemKind, MediaRef, OverlayKind, Reach, RunState, Sequence,
-    SequenceRun, Step, Stop, Trigger, next_stop,
+    SequenceRun, Step, Stop, Trigger, next_stop, timecode::Passed,
 };
 use lucerna_storage::settings::{EventSetting, SequenceSetting, TriggerSetting};
 pub(crate) use lucerna_storage::steps::{to_step, to_step_setting};
@@ -25,6 +25,7 @@ use crate::{
     music::Music,
     outputs::{Outputs, Status},
     settings::AppSettings,
+    timecode::TimecodeClock,
     timers::Timers,
 };
 
@@ -42,6 +43,7 @@ pub struct Doers {
     pub outputs: Entity<Outputs>,
     pub document: Entity<Document>,
     pub equipment: Entity<Equipment>,
+    pub timecode: Entity<TimecodeClock>,
 }
 
 /// An action or a playlist in the run of show, as a place to be at.
@@ -107,7 +109,12 @@ impl Sequences {
             outputs,
             document,
             equipment,
+            timecode,
         } = parts;
+        cx.subscribe(&timecode, |this, _, passed, cx| {
+            this.at_timecode(*passed, cx)
+        })
+        .detach();
         let list = settings
             .read(cx)
             .get()
@@ -819,6 +826,7 @@ impl Sequences {
                 Trigger::PlaylistEnds(id) => playlists.contains(id),
                 Trigger::VideoEnds(path) => files.contains(path),
                 Trigger::AppStarts => last.is_none(),
+                Trigger::Timecode(_) => false,
             });
             if runs {
                 due.push(sequence.id);
@@ -840,6 +848,20 @@ impl Sequences {
             for event in events {
                 self.run_event(&event, cx);
             }
+        }
+    }
+
+    /// Runs the actions whose timecode has come.
+    fn at_timecode(&mut self, passed: Passed, cx: &mut Context<Self>) {
+        let due = |t: &Trigger| matches!(t, Trigger::Timecode(ms) if passed.has(*ms));
+        let due: Vec<u32> = self
+            .list
+            .iter()
+            .filter(|s| s.triggers.iter().any(due))
+            .map(|s| s.id)
+            .collect();
+        for id in due {
+            self.run(id, cx);
         }
     }
 
@@ -990,6 +1012,7 @@ fn to_setting(sequence: &Sequence) -> SequenceSetting {
                     Trigger::PlaylistEnds(id) => trigger("playlist", u64::from(*id), 0, ""),
                     Trigger::VideoEnds(path) => trigger("video", 0, 0, path),
                     Trigger::AppStarts => trigger("start", 0, 0, ""),
+                    Trigger::Timecode(ms) => trigger("timecode", u64::from(*ms), 0, ""),
                 }
             })
             .collect(),
@@ -1012,6 +1035,7 @@ fn from_setting(setting: &SequenceSetting) -> Sequence {
                     "playlist" => Trigger::PlaylistEnds(t.a as u32),
                     "video" => Trigger::VideoEnds(t.text.clone()),
                     "start" => Trigger::AppStarts,
+                    "timecode" => Trigger::Timecode(t.a as u32),
                     _ => return None,
                 })
             })
@@ -1061,7 +1085,11 @@ mod tests {
                 Step::TvOn(lucerna_core::ALL_TVS, true),
                 Step::TvInput(2, 3),
             ],
-            triggers: vec![Trigger::TimerEnds(7), Trigger::AppStarts],
+            triggers: vec![
+                Trigger::TimerEnds(7),
+                Trigger::AppStarts,
+                Trigger::Timecode(3_600_000),
+            ],
         };
         assert_eq!(from_setting(&to_setting(&sequence)), sequence);
     }

@@ -28,11 +28,24 @@ pub struct MidiPress {
     pub value: u8,
 }
 
+/// A timecode a device sends (MTC).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MidiTimecode {
+    /// Hours, minutes, seconds and frames.
+    pub code: [u8; 4],
+    /// How many frames a second counts: 24, 25 or 30.
+    pub rate: u8,
+    /// Whether it runs. If not, the device was only put to this place.
+    pub runs: bool,
+}
+
 /// What happened on the MIDI side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MidiEvent {
     /// Something was pressed.
     Press(MidiPress),
+    /// A timecode that comes in, about 15 times a second while it runs.
+    Timecode(MidiTimecode),
     /// The devices are not what they were.
     Devices,
 }
@@ -86,7 +99,7 @@ type Tell = Arc<dyn Fn(MidiEvent) + Send + Sync>;
 
 fn run(asked: &mpsc::Receiver<Wanted>, devices: &Mutex<Vec<MidiDevice>>, tell: &Tell) {
     let mut wanted = Wanted::default();
-    let mut open: HashMap<String, MidiInputConnection<Presses>> = HashMap::new();
+    let mut open: HashMap<String, MidiInputConnection<(Presses, Codes)>> = HashMap::new();
     let Ok(looker) = MidiInput::new("Lucerna Presenter") else {
         return;
     };
@@ -141,20 +154,110 @@ fn run(asked: &mpsc::Receiver<Wanted>, devices: &Mutex<Vec<MidiDevice>>, tell: &
     }
 }
 
-fn connect(port: &midir::MidiInputPort, tell: Tell) -> Option<MidiInputConnection<Presses>> {
+fn connect(
+    port: &midir::MidiInputPort,
+    tell: Tell,
+) -> Option<MidiInputConnection<(Presses, Codes)>> {
     let mut midi = MidiInput::new("Lucerna Presenter").ok()?;
-    midi.ignore(Ignore::All);
+    midi.ignore(Ignore::ActiveSense);
     midi.connect(
         port,
         "Lucerna Presenter",
-        move |_, bytes, presses: &mut Presses| {
+        move |_, bytes, (presses, codes): &mut (Presses, Codes)| {
             if let Some(press) = presses.read(bytes) {
                 tell(MidiEvent::Press(press));
+            } else if let Some(code) = codes.read(bytes) {
+                tell(MidiEvent::Timecode(code));
             }
         },
-        Presses::default(),
+        Default::default(),
     )
     .ok()
+}
+
+/// Puts timecodes together: a running one comes in eight pieces, over two
+/// pictures.
+#[derive(Default)]
+struct Codes {
+    pieces: [u8; 8],
+    /// How many came in order.
+    count: usize,
+}
+
+impl Codes {
+    fn read(&mut self, bytes: &[u8]) -> Option<MidiTimecode> {
+        match *bytes {
+            [0xF1, piece] => {
+                let n = usize::from(piece >> 4 & 7);
+                // Backwards or with one lost, it can't be put together.
+                self.count = match n {
+                    0 => 1,
+                    n if n == self.count => n + 1,
+                    _ => 0,
+                };
+                self.pieces[n] = piece & 0xF;
+                if self.count < 8 {
+                    return None;
+                }
+                self.count = 0;
+                let of = |n: usize| self.pieces[n] | self.pieces[n + 1] << 4;
+                let code = timecode([of(6), of(4), of(2), of(0)])?;
+                // It was that when the first piece came, two pictures ago.
+                Some(later(MidiTimecode { runs: true, ..code }, 2))
+            }
+            [
+                0xF0,
+                0x7F,
+                _,
+                0x01,
+                0x01,
+                hours,
+                minutes,
+                seconds,
+                frames,
+                0xF7,
+            ] => {
+                self.count = 0;
+                timecode([hours, minutes, seconds, frames])
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The hours carry how many pictures a second counts.
+fn timecode([hours, minutes, seconds, frames]: [u8; 4]) -> Option<MidiTimecode> {
+    let rate = match hours >> 5 & 3 {
+        0 => 24,
+        1 => 25,
+        _ => 30,
+    };
+    let code = [hours & 0x1F, minutes, seconds, frames];
+    let real = code[0] < 24 && minutes < 60 && seconds < 60 && frames < rate;
+    real.then_some(MidiTimecode {
+        code,
+        rate,
+        runs: false,
+    })
+}
+
+/// The code a few pictures later.
+fn later(code: MidiTimecode, frames: u8) -> MidiTimecode {
+    let [mut h, mut m, mut s, mut f] = code.code;
+    f += frames;
+    if f >= code.rate {
+        (f, s) = (f - code.rate, s + 1);
+    }
+    if s == 60 {
+        (s, m) = (0, m + 1);
+    }
+    if m == 60 {
+        (m, h) = (0, (h + 1) % 24);
+    }
+    MidiTimecode {
+        code: [h, m, s, f],
+        ..code
+    }
 }
 
 /// Tells presses from the rest of what a device sends.
@@ -217,6 +320,53 @@ mod tests {
         assert_eq!(read(&[0xF8]), None);
     }
 
+    /// The eight pieces of a code.
+    fn pieces([h, m, s, f]: [u8; 4]) -> Vec<[u8; 2]> {
+        let halves = [
+            f & 15,
+            f >> 4,
+            s & 15,
+            s >> 4,
+            m & 15,
+            m >> 4,
+            h & 15,
+            h >> 4,
+        ];
+        let with_number = |(n, half): (usize, u8)| [0xF1, (n as u8) << 4 | half];
+        halves.into_iter().enumerate().map(with_number).collect()
+    }
+
+    #[test]
+    fn timecodes_are_put_together() {
+        let mut codes = Codes::default();
+        let mut read = |sent: &[[u8; 2]]| -> Vec<MidiTimecode> {
+            sent.iter().filter_map(|p| codes.read(p)).collect()
+        };
+        // 25 a second.
+        let one = pieces([1 | 1 << 5, 59, 59, 24]);
+        let after = MidiTimecode {
+            code: [2, 0, 0, 1],
+            rate: 25,
+            runs: true,
+        };
+        assert_eq!(read(&one), [after]);
+        // Begun in the middle, and with one lost.
+        assert_eq!(read(&one[3..]), []);
+        assert_eq!(read(&[&one[..4], &one[5..]].concat()), []);
+        // Backwards.
+        assert_eq!(read(&one.iter().rev().copied().collect::<Vec<_>>()), []);
+        assert_eq!(read(&one), [after]);
+        // Put to a place, 30 a second.
+        let place = [0xF0, 0x7F, 0x7F, 1, 1, 10 | 3 << 5, 20, 30, 29, 0xF7];
+        let there = MidiTimecode {
+            code: [10, 20, 30, 29],
+            rate: 30,
+            runs: false,
+        };
+        assert_eq!(Codes::default().read(&place), Some(there));
+        assert_eq!(Codes::default().read(&[0xF8]), None);
+    }
+
     /// Goes through the system's own MIDI, with a pretend controller and a
     /// pretend device. Windows has no pretend devices of its own, and a
     /// computer without MIDI has nothing to try.
@@ -260,6 +410,19 @@ mod tests {
             value: 100,
         };
         assert_eq!(heard, Some(press), "devices: {:?}", listener.devices());
+
+        for piece in pieces([3 | 3 << 5, 4, 5, 6]) {
+            from.send(&piece).unwrap();
+        }
+        let start = std::time::Instant::now();
+        let code = loop {
+            match told.recv_timeout(Duration::from_millis(200)) {
+                Ok(MidiEvent::Timecode(code)) => break Some(code.code),
+                _ if start.elapsed() > WAIT => break None,
+                _ => {}
+            }
+        };
+        assert_eq!(code, Some([3, 4, 5, 8]));
 
         let (got, gets) = mpsc::channel();
         let _device = MidiInput::new("Pretend device")

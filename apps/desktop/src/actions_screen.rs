@@ -3,7 +3,7 @@
 
 use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
-use lucerna_core::{ALL_TVS, Cursor, Sequence, Step, Trigger, may_run_alone};
+use lucerna_core::{ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, may_run_alone};
 
 use crate::{
     arrange::Arranged,
@@ -1513,6 +1513,15 @@ impl OperatorWindow {
                 Trigger::AppStarts => row
                     .child(icon("sun", 16.0, theme::mist()))
                     .child(t("When Lucerna starts")),
+                Trigger::Timecode(ms) => row
+                    .child(icon("clock", 16.0, theme::mist()))
+                    .child(t("At this timecode:"))
+                    .child(self.field(
+                        Field::TriggerTimecode(id, index),
+                        &Timecode::at(*ms, self.timecode.read(cx).setting(cx).rate).to_string(),
+                        t("Timecode"),
+                        cx,
+                    )),
             };
             list = list.child(
                 row.child(
@@ -1550,12 +1559,16 @@ impl OperatorWindow {
             .playlists
             .first()
             .map_or(0, |p| p.id);
-        let choices = vec![
+        let by_code = self.timecode.read(cx).setting(cx).on;
+        let mut choices = vec![
             add(t("When a timer reaches zero"), Trigger::TimerEnds(timer)),
             add(t("When a playlist ends"), Trigger::PlaylistEnds(playlist)),
             add(t("When a video ends"), Trigger::VideoEnds(String::new())),
             add(t("When Lucerna starts"), Trigger::AppStarts),
         ];
+        if by_code {
+            choices.push(add(t("At a timecode"), Trigger::Timecode(3_600_000)));
+        }
         div()
             .flex()
             .flex_col()
@@ -1574,6 +1587,28 @@ impl OperatorWindow {
                 choices,
                 cx,
             ))
+    }
+
+    /// The timecode at which an action runs was typed.
+    pub(crate) fn trigger_timecode_typed(
+        &mut self,
+        id: u32,
+        index: usize,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ms) = self.read_timecode(text, cx) else {
+            return;
+        };
+        self.edit_triggers(
+            id,
+            |t| {
+                if let Some(at) = t.get_mut(index) {
+                    *at = Trigger::Timecode(ms);
+                }
+            },
+            cx,
+        );
     }
 
     fn choose_trigger_file(&mut self, id: u32, index: usize, cx: &mut Context<Self>) {

@@ -115,6 +115,8 @@ pub struct Settings {
     pub planning_center: bool,
     /// Whether strips and mixes have effects.
     pub effects: bool,
+    /// The timecode slides and actions can follow.
+    pub timecode: TimecodeSetting,
     /// Tags of templates and layouts, by what they are and their name
     /// ("template:Welcome") or id ("layout:slides").
     pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
@@ -801,6 +803,35 @@ pub struct DisplaySetting {
     pub name: String,
 }
 
+/// Where a timecode comes from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimecodeSetting {
+    /// Whether it is used at all.
+    pub on: bool,
+    /// The audio input it is heard on, by the media layer's id. `None` is
+    /// MIDI.
+    pub input: Option<String>,
+    /// That input's name as last seen.
+    pub input_name: Option<String>,
+    /// Whether slides and actions follow it now.
+    pub follow: bool,
+    /// How many pictures a second it had last: 24, 25 or 30.
+    pub rate: u8,
+}
+
+impl Default for TimecodeSetting {
+    fn default() -> Self {
+        Self {
+            on: false,
+            input: None,
+            input_name: None,
+            follow: true,
+            rate: 30,
+        }
+    }
+}
+
 /// One mixer strip's fader, mute and sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1018,6 +1049,7 @@ impl Default for Settings {
             decklink: false,
             planning_center: false,
             effects: false,
+            timecode: TimecodeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),

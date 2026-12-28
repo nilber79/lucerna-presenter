@@ -44,7 +44,7 @@ fn follows_default(device: &gst::Device) -> bool {
     })
 }
 
-fn describe(device: &gst::Device) -> AudioDevice {
+pub(crate) fn describe(device: &gst::Device) -> AudioDevice {
     AudioDevice {
         id: device_id(device),
         name: device.display_name().to_string(),
@@ -82,7 +82,7 @@ fn monitor() -> Result<Vec<gst::Device>, OpenError> {
         .ok_or_else(|| OpenError("could not list audio devices".into()))
 }
 
-fn device_id(device: &gst::Device) -> String {
+pub(crate) fn device_id(device: &gst::Device) -> String {
     device
         .properties()
         .and_then(|props| {
