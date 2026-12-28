@@ -91,10 +91,6 @@ nav [aria-current]{color:var(--light)}
 .ideas{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 48px}
 .ideas ul{margin:.8em 0 0;padding:0;list-style:none}
 .ideas li+li{margin-top:.9em}
-summary small{font-weight:400;font-size:15px;color:#526173;margin-left:10px}
-.done{margin:4px 0 28px;padding:0;list-style:none;columns:2;column-gap:56px}
-.done li{break-inside:avoid;margin-bottom:.9em;line-height:1.5}
-.done b{display:block}
 .story p{font-size:21px;line-height:1.55;max-width:58ch}
 #download .pair{align-items:start}
 #download ol{padding-left:1.3em;margin:.6em 0 1.7em}#download li{margin-top:.5em}
@@ -111,7 +107,6 @@ footer p{margin:0;font-size:14px;color:var(--mist);flex:1 1 380px;max-width:80ch
   .three,.list,.ideas{grid-template-columns:minmax(0,1fr);gap:26px}
   .desk{grid-template-columns:minmax(0,1fr) 170px;margin-inline:calc(-1*max(20px,4vw));border-radius:0;padding-inline:max(20px,4vw);gap:22px 18px}
   .laptop{grid-column:1/-1}
-  .done{columns:1}
   .pitch{padding-bottom:32px}
 }
 @media(max-width:560px){
