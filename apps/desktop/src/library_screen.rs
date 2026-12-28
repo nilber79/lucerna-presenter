@@ -46,6 +46,8 @@ pub(crate) enum Section {
     Shortcuts,
     /// Light or dark.
     Appearance,
+    /// Who may change what.
+    Profiles,
     Files,
     /// The displays and what Lucerna sends to each.
     Outputs,
@@ -98,7 +100,12 @@ const SETUP: Groups = &[
     ),
     (
         "Lucerna",
-        &[Section::Appearance, Section::Shortcuts, Section::Files],
+        &[
+            Section::Appearance,
+            Section::Shortcuts,
+            Section::Profiles,
+            Section::Files,
+        ],
     ),
 ];
 
@@ -144,6 +151,7 @@ impl Section {
             Section::Usage => "Song usage",
             Section::Shortcuts => "Shortcuts",
             Section::Appearance => "Appearance",
+            Section::Profiles => "Profiles",
             Section::Files => "Files",
             Section::Outputs => "Outputs",
             Section::SavedLooks => "Looks",
@@ -173,6 +181,7 @@ impl Section {
             Section::Usage => "history",
             Section::Shortcuts => "keyboard",
             Section::Appearance => "sun",
+            Section::Profiles => "user-round",
             Section::Files => "folder",
             Section::Outputs => "monitor",
             Section::SavedLooks => "layers",
@@ -412,6 +421,7 @@ impl OperatorWindow {
             Section::Commands => self.commands_section(cx).into_any_element(),
             Section::Files => self.files_section(cx).into_any_element(),
             Section::Appearance => self.appearance_section(window, cx).into_any_element(),
+            Section::Profiles => self.profiles_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
             Section::Outputs => self.outputs_section(cx).into_any_element(),
@@ -447,7 +457,11 @@ impl OperatorWindow {
         let sections = groups
             .iter()
             .flat_map(|(name, list)| list.iter().enumerate().map(move |(n, s)| (name, n, *s)));
+        let full = self.full_access(cx);
         for (heading, n, section) in sections {
+            if section == Section::Profiles && !full {
+                continue;
+            }
             if n == 0 {
                 nav = nav.child(crate::ui::heading(*heading).px_3().pt_3().pb_1());
             }
@@ -501,6 +515,7 @@ impl OperatorWindow {
                 return None;
             }
             Section::Playlists => settings.playlists.len(),
+            Section::Profiles => settings.profiles.len(),
             Section::Templates | Section::Verses | Section::MessageLooks => {
                 document.templates().len() + settings.overlays.len()
             }

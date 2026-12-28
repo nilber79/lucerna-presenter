@@ -1110,6 +1110,13 @@ impl OperatorWindow {
                     self.follow_sheet(text, cx);
                 }
             }
+            Field::ProfileName(id) => {
+                if !text.is_empty() {
+                    self.change_profile(id, |p| p.name = text, cx);
+                }
+            }
+            Field::ProfilePin => self.profile_pin_typed(&text, cx),
+            Field::FullAccessPin => self.full_access_pin_typed(&text, cx),
             Field::WeatherPlace => self.find_weather_place(text, cx),
             Field::MessageText(id) => self.change_message(id, |m| m.text = text, cx),
             Field::NewWebPage => self.add_web_page(&text, cx),

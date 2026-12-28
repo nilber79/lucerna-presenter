@@ -6,6 +6,7 @@ use gpui::{
     prelude::*, px,
 };
 use lucerna_core::{AtEnd, Cursor, MediaRef, Slide};
+use lucerna_storage::settings::Right;
 
 use crate::{
     actions_screen::{ADD_STEP, Home},
@@ -103,6 +104,10 @@ impl OperatorWindow {
         cursor: Cursor,
         cx: &mut Context<Self>,
     ) {
+        // Everything in it changes the slide.
+        if !self.may(Right::Slides, cx) {
+            return;
+        }
         self.ui.field = None;
         self.ui.menu = None;
         self.ui.slide_menu = Some(SlideMenu {

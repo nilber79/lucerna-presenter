@@ -114,6 +114,13 @@ pub struct Settings {
     pub hide_rulers: bool,
     /// Light or dark.
     pub theme: ThemeSetting,
+    /// Who can use Lucerna on this computer, and what each may change.
+    /// Besides these there is always full access.
+    pub profiles: Vec<ProfileSetting>,
+    /// The profile in use, by id; 0 is full access.
+    pub profile: u32,
+    /// The PIN for full access, not readable; empty is none.
+    pub full_access_pin: String,
     /// Places and sizes in the designer are in percent, not pixels.
     pub places_in_percent: bool,
     /// Prepare's left bar is folded away.
@@ -517,6 +524,45 @@ pub struct TvGroupSetting {
     pub tvs: Vec<u32>,
 }
 
+/// Something a profile may or may not do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Right {
+    /// Change runs of show, songs, slides and the rest of the library.
+    Slides,
+    /// Use the mixer and the Sound screen.
+    Sound,
+    /// Turn outputs on and off, and give them another layout.
+    SwitchOutputs,
+    /// Set up outputs, layouts, looks and TVs.
+    Outputs,
+    /// Set up timers, messages, actions and Lucerna itself.
+    Setup,
+}
+
+impl Right {
+    /// All of them, in the order to list them.
+    pub const ALL: [Right; 5] = [
+        Right::Slides,
+        Right::Sound,
+        Right::SwitchOutputs,
+        Right::Outputs,
+        Right::Setup,
+    ];
+}
+
+/// Someone who uses Lucerna, or a role such as "Slides volunteer".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileSetting {
+    /// Stable id, never 0.
+    pub id: u32,
+    /// The operator's name for it.
+    pub name: String,
+    /// What it may do besides running the show.
+    pub rights: Vec<Right>,
+}
+
 /// The colors of the operator's window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -717,6 +763,22 @@ impl Default for MixSettings {
     }
 }
 
+impl Settings {
+    /// The profile in use; `None` is full access.
+    pub fn current_profile(&self) -> Option<&ProfileSetting> {
+        self.profiles.iter().find(|p| p.id == self.profile)
+    }
+
+    /// Whether whoever uses Lucerna now may do this.
+    pub fn may(&self, right: Right) -> bool {
+        self.current_profile().is_none_or(|p| {
+            p.rights.contains(&right)
+                // Who sets the outputs up can turn them on, too.
+                || right == Right::SwitchOutputs && p.rights.contains(&Right::Outputs)
+        })
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -750,6 +812,9 @@ impl Default for Settings {
             renamed_layouts: Vec::new(),
             hide_rulers: false,
             theme: ThemeSetting::Dark,
+            profiles: Vec::new(),
+            profile: 0,
+            full_access_pin: String::new(),
             places_in_percent: false,
             prepare_left_hidden: false,
             no_spell_check: false,
@@ -1007,6 +1072,25 @@ mod tests {
             s.events[0].repeat,
             RepeatSetting::Weekly { days: 64, .. }
         ));
+    }
+
+    #[test]
+    fn a_profile_may_do_what_it_has_a_right_to() {
+        let mut s = Settings::default();
+        assert!(Right::ALL.into_iter().all(|r| s.may(r)));
+        s.profiles.push(ProfileSetting {
+            id: 1,
+            name: "Slides".into(),
+            rights: vec![Right::Slides],
+        });
+        assert!(s.may(Right::Setup), "full access until it is picked");
+        s.profile = 1;
+        assert!(s.may(Right::Slides) && !s.may(Right::Setup));
+        assert!(!s.may(Right::SwitchOutputs));
+        s.profiles[0].rights.push(Right::Outputs);
+        assert!(s.may(Right::SwitchOutputs));
+        let text = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
     }
 
     #[test]

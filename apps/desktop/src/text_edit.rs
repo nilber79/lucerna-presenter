@@ -174,6 +174,8 @@ pub struct TextEditor {
     on_slide: Option<(TextBox, f32)>,
     /// How far that box is turned, in degrees, and its size.
     turned: (f32, gpui::Size<Pixels>),
+    /// Whether stars stand for what is typed, as for a PIN.
+    pub(crate) secret: bool,
     /// Where the slide drew the words.
     rows: Vec<CaretRow>,
     /// A click that started the typing, to put the cursor there.
@@ -234,6 +236,7 @@ impl TextEditor {
             bare: false,
             on_slide: None,
             turned: (0.0, gpui::Size::default()),
+            secret: false,
             rows: Vec::new(),
             first_click: None,
             return_focus: None,
@@ -720,11 +723,20 @@ impl TextEditor {
         }
     }
 
+    /// The text as it is drawn: stars, as long as it is, for a PIN.
+    fn shown(&self) -> String {
+        if self.secret {
+            "*".repeat(self.content.len())
+        } else {
+            self.content.clone()
+        }
+    }
+
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if self.on_slide.is_some() {
             return cx.propagate();
         }
-        if !self.selected_range.is_empty() {
+        if !self.selected_range.is_empty() && !self.secret {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -735,7 +747,7 @@ impl TextEditor {
         if self.on_slide.is_some() {
             return cx.propagate();
         }
-        if !self.selected_range.is_empty() {
+        if !self.selected_range.is_empty() && !self.secret {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -1364,7 +1376,7 @@ impl Element for TextElement {
             let text = if empty {
                 editor.placeholder.to_string()
             } else {
-                editor.content.clone()
+                editor.shown()
             };
             // Shaped twice, once to draw and once to keep for the mouse
             // and the arrow keys; the second comes from GPUI's cache.

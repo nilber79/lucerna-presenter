@@ -59,6 +59,7 @@ mod platform_windows;
 mod pointer_guard;
 mod prepare;
 mod present;
+mod profiles;
 mod remote;
 mod replace_page;
 mod ribbon;

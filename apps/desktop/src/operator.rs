@@ -667,6 +667,7 @@ impl Render for OperatorWindow {
         ));
         self.viewport = window.viewport_size();
         self.follow_theme(window, cx);
+        self.keep_to_rights(cx);
         self.follow_live(cx);
         self.previews_moving.set(false);
         self.ui.fields.borrow_mut().clear();

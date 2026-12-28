@@ -6,6 +6,7 @@ use gpui::{
 };
 use lucerna_core::{Cursor, Item, ItemKind};
 use lucerna_media::SourceKind;
+use lucerna_storage::settings::Right;
 
 use crate::{
     docks::Dock,
@@ -154,15 +155,15 @@ impl OperatorWindow {
         }
         let mut area = area.child(
             header
-                .child(
+                .children(self.may(Right::Slides, cx).then(|| {
                     icon_button("edit-item", "pencil", "Edit in Prepare", false, true).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.leave_bench(cx);
                             this.screen = Screen::Prepare;
                             cx.notify();
                         }),
-                    ),
-                )
+                    )
+                }))
                 .child(self.view_controls(cx)),
         );
         if item.song.is_some() {

@@ -4,6 +4,7 @@
 
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Command, OverlayKind};
+use lucerna_storage::settings::Right;
 
 use crate::{
     arrange::{Arranged, hidden_note},
@@ -637,19 +638,23 @@ impl OperatorWindow {
                     .min_h_0()
                     .scrolls("side-list")
                     .child(list)
-                    .children(section.map(|section| {
-                        div()
-                            .id("side-setup")
-                            .py_2()
-                            .text_size(px(12.0))
-                            .text_color(theme::mist())
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(theme::soft_white()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.go_to(section, cx);
-                            }))
-                            .child("Set these up\u{2026}")
-                    })),
+                    .children(
+                        section
+                            .filter(|_| self.may(Right::Setup, cx))
+                            .map(|section| {
+                                div()
+                                    .id("side-setup")
+                                    .py_2()
+                                    .text_size(px(12.0))
+                                    .text_color(theme::mist())
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(theme::soft_white()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.go_to(section, cx);
+                                    }))
+                                    .child("Set these up\u{2026}")
+                            }),
+                    ),
             )
     }
 

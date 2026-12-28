@@ -6,7 +6,7 @@ use gpui::{
     Context, Div, ElementId, Focusable, FontWeight, MouseButton, Stateful, Window, div, img,
     prelude::*, px,
 };
-use lucerna_storage::shows::ShowEntry;
+use lucerna_storage::{settings::Right, shows::ShowEntry};
 
 use crate::{
     icons::icon,
@@ -282,10 +282,15 @@ impl OperatorWindow {
 
     /// Whether the outputs are locked against changes by hand.
     pub(crate) fn outputs_locked(&self, cx: &gpui::App) -> bool {
-        self.settings.read(cx).get().outputs_locked
+        let settings = self.settings.read(cx).get();
+        settings.outputs_locked || !settings.may(Right::SwitchOutputs)
     }
 
     pub(crate) fn toggle_outputs_lock(&mut self, cx: &mut Context<Self>) {
+        if !self.may(Right::SwitchOutputs, cx) {
+            let said = "This profile can\u{2019}t change the outputs.";
+            return self.document.update(cx, |d, cx| d.tell(said.into(), cx));
+        }
         self.settings.update(cx, |s, cx| {
             s.update(|s| s.outputs_locked = !s.outputs_locked, cx)
         });
@@ -299,7 +304,11 @@ impl OperatorWindow {
         change: impl FnOnce(&mut crate::outputs::Outputs, &mut Context<crate::outputs::Outputs>),
     ) {
         if self.outputs_locked(cx) {
-            let said = "The outputs are locked. The lock at the top right unlocks them.";
+            let said = if self.may(Right::SwitchOutputs, cx) {
+                "The outputs are locked. The lock at the top right unlocks them."
+            } else {
+                "This profile can\u{2019}t change the outputs."
+            };
             self.document.update(cx, |d, cx| d.tell(said.into(), cx));
         } else {
             self.outputs.update(cx, change);
@@ -371,6 +380,7 @@ impl OperatorWindow {
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let button = self.update_screens_button(cx);
         let wide = self.wide_bar();
+        let profile = self.profile_button(wide, cx);
         // The button takes their place, so that the tabs stay put.
         let room = button.is_none() || f32::from(self.viewport.width) >= 1360.0;
         let document = self.document.read(cx);
@@ -428,6 +438,10 @@ impl OperatorWindow {
 
         let mut tabs = div().flex().gap_1().ml_3();
         for screen in Screen::ALL {
+            // Prepare shows what is on the bench, which may be a layout.
+            if !self.may_open(screen, cx) {
+                continue;
+            }
             let active = self.screen == screen;
             tabs = tabs.child(
                 div()
@@ -470,6 +484,7 @@ impl OperatorWindow {
         let rest = 660.0 + if wide { SWITCHER.1 + 60.0 } else { SWITCHER.0 };
         let rest = rest + if button.is_some() { 150.0 } else { 0.0 };
         let rest = rest + if self.has_equipment(cx) { 46.0 } else { 0.0 };
+        let rest = rest + if profile.is_some() { 150.0 } else { 0.0 };
         let wanted: f32 = outputs
             .iter()
             .map(|o| 52.0 + 7.0 * o.name.chars().count() as f32)
@@ -501,7 +516,9 @@ impl OperatorWindow {
 
         // Nobody updates during a service.
         let update = match self.updates.read(cx).known() {
-            Known::Newer(newer) if !self.on_screens(cx) => Some(newer.version.clone()),
+            Known::Newer(newer) if !self.on_screens(cx) && self.may(Right::Setup, cx) => {
+                Some(newer.version.clone())
+            }
             _ => None,
         };
         let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();
@@ -558,6 +575,7 @@ impl OperatorWindow {
             .children(self.all_outputs_button(cx))
             .child(self.lock_button(cx))
             .child(pills)
+            .children(profile)
             .children(room.then(|| {
                 div()
                     .text_size(px(16.0))
@@ -593,6 +611,9 @@ impl OperatorWindow {
     /// type.
     pub(crate) fn new_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ui.popover = None;
+        if !self.document.update(cx, |d, cx| d.may_change(cx)) {
+            return cx.notify();
+        }
         self.design = None;
         self.selected_item = 0;
         self.document.update(cx, |d, cx| d.start_new(cx));
@@ -637,6 +658,7 @@ impl OperatorWindow {
 
     /// The switcher: find a run of show and open it.
     pub(crate) fn switcher(&self, cx: &mut Context<Self>) -> Div {
+        let changes = self.may(Right::Slides, cx);
         let query = self.show_search.read(cx).text().to_string();
         let open = self.document.read(cx).path().map(|p| p.to_path_buf());
         let groups = self.switcher_shows(cx);
@@ -719,11 +741,11 @@ impl OperatorWindow {
                     .border_color(theme::line_strong())
                     .flex()
                     .gap_2()
-                    .child(
+                    .children(changes.then(|| {
                         push_button("switch-new", Some("plus"), "New", false)
                             .flex_1()
-                            .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
-                    )
+                            .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx)))
+                    }))
                     .child(
                         push_button("switch-file", None, "Open a file\u{2026}", false)
                             .flex_1()
@@ -733,15 +755,15 @@ impl OperatorWindow {
                                 cx.notify();
                             })),
                     )
-                    .child(
+                    .children(changes.then(|| {
                         push_button("switch-all", None, "See all", false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.go_to(crate::library_screen::Section::Shows, cx);
-                            })),
-                    ),
+                            }))
+                    })),
             )
-            .child(self.version_row(cx))
+            .children(self.may(Right::Setup, cx).then(|| self.version_row(cx)))
     }
 
     /// This version, and whether there is a newer one.

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui::{Context, Div, ElementId, ExternalPaths, MouseButton, div, prelude::*, px, relative};
-use lucerna_storage::settings::SoundPad;
+use lucerna_storage::settings::{Right, SoundPad};
 
 use crate::{
     background_bar::clock,
@@ -42,12 +42,12 @@ impl OperatorWindow {
                      drag them here.",
                 )
             }))
-            .child(
+            .children(self.may(Right::Setup, cx).then(|| {
                 div().flex().child(
                     push_button("add-sounds", Some("plus"), "Add sounds", false)
                         .on_click(cx.listener(|this, _, _, cx| this.choose_sounds(cx))),
-                ),
-            )
+                )
+            }))
     }
 
     fn sound_pad(&self, index: usize, pad: &SoundPad, cx: &mut Context<Self>) -> impl IntoElement {
@@ -154,6 +154,9 @@ impl OperatorWindow {
         at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
+        if !self.may_set_up(cx) {
+            return;
+        }
         let title = name.to_string();
         let name = name.to_string();
         let rows = vec![
@@ -178,6 +181,9 @@ impl OperatorWindow {
     }
 
     fn move_sound(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if !self.may_set_up(cx) {
+            return;
+        }
         self.settings.update(cx, |s, cx| {
             s.update(
                 |s| {
@@ -223,6 +229,9 @@ impl OperatorWindow {
     }
 
     fn add_sounds(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if !self.may_set_up(cx) {
+            return;
+        }
         let (sounds, others): (Vec<_>, Vec<_>) = paths
             .into_iter()
             .partition(|p| is_audio(&p.to_string_lossy()));

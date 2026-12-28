@@ -4,6 +4,7 @@
 
 use gpui::{Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px};
 use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Reach, Song, SongPart};
+use lucerna_storage::settings::Right;
 
 use crate::{
     icons::icon,
@@ -423,6 +424,14 @@ impl OperatorWindow {
             }
             ItemKind::Header => {}
         }
+        // The first entry shows or plays it; the others change something.
+        if !self.may(Right::Slides, cx) {
+            rows.truncate(1);
+            if !rows.is_empty() {
+                self.open_context(at, title, rows, cx);
+            }
+            return;
+        }
         // An action's and a playlist's name are their own.
         if matches!(item.kind, ItemKind::Slides | ItemKind::Header) {
             rows.push(context_row(
@@ -512,7 +521,7 @@ impl OperatorWindow {
             .items_center()
             .justify_between()
             .child(heading("Run of show").flex_1())
-            .child(
+            .children(self.may(Right::Slides, cx).then(|| {
                 icon_button(
                     "add-row",
                     "plus",
@@ -526,8 +535,8 @@ impl OperatorWindow {
                     this.show_search.update(cx, |e, cx| e.set_text("", cx));
                     let handle = gpui::Focusable::focus_handle(this.show_search.read(cx), cx);
                     window.focus(&handle, cx);
-                })),
-            )
+                }))
+            }))
     }
 
     /// Adds `item` below the selected row and selects it.

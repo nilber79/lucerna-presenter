@@ -60,6 +60,8 @@ pub(crate) enum Popover {
     Cells,
     /// The place whose weather slides show.
     Weather,
+    /// The profiles to change to.
+    Profiles,
 }
 
 /// The tabs at the bottom right of Present.
@@ -151,6 +153,12 @@ pub(crate) enum Field {
     TemplateName(String),
     /// The name of a layer in the designer, by its place.
     LayerName(usize),
+    /// The name of a profile.
+    ProfileName(u32),
+    /// The PIN to change to full access.
+    ProfilePin,
+    /// A new PIN for full access.
+    FullAccessPin,
     /// The name of the selected text box, on the right.
     BoxName,
     /// What a box goes by to show.
@@ -228,6 +236,12 @@ pub(crate) struct UiState {
     pub(crate) replace: crate::replace_page::Replace,
     /// Lists only what has this tag.
     pub show_tag: Option<String>,
+    /// Whether the PIN for full access is being asked for.
+    pub(crate) profile_asked: bool,
+    /// Whether the one typed last was wrong.
+    pub(crate) profile_wrong: bool,
+    /// What came of a new PIN.
+    pub(crate) pin_note: Option<String>,
     pub picked_id: Option<u32>,
     /// The TVs picked together with Ctrl or Shift.
     pub(crate) picked_tvs: Vec<u32>,
@@ -627,6 +641,9 @@ pub(crate) fn menu_row(
 impl OperatorWindow {
     /// Opens `popover`, or closes it if it is open.
     pub(crate) fn toggle_popover(&mut self, popover: Popover, cx: &mut Context<Self>) {
+        if self.ui.popover.as_ref() != Some(&popover) && !self.may_pop(&popover, cx) {
+            return;
+        }
         if popover == Popover::AddRow {
             self.read_media_names(cx);
         }
@@ -775,6 +792,7 @@ impl OperatorWindow {
             Popover::Search => self.search_popover(cx),
             Popover::Cells => self.cells_popover(cx),
             Popover::Weather => self.weather_popover(cx),
+            Popover::Profiles => self.profiles_popover(cx),
         };
         Some(
             div()
@@ -1199,9 +1217,11 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) {
         let bare = matches!(field, Field::Number(_) | Field::Cell(..));
+        let secret = matches!(field, Field::ProfilePin | Field::FullAccessPin);
         self.ui.field = Some(field);
         self.field_editor.update(cx, |e, cx| {
             e.bare = bare;
+            e.secret = secret;
             e.set_text(value, cx);
             e.select_everything(cx);
         });

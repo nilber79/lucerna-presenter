@@ -16,6 +16,7 @@ use lucerna_core::{
 use lucerna_storage::{
     library::{self, Entry},
     recovery::{self, Recovered},
+    settings::Right,
     shows::{self, ShowEntry},
     templates,
 };
@@ -336,6 +337,9 @@ impl Document {
 
     /// Gives the run of show in `path` a new name: its file is renamed.
     pub fn rename_show(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         let stem = shows::file_stem(name);
         if name.trim().is_empty() || path.file_stem().is_some_and(|s| s == stem.as_str()) {
             return;
@@ -378,6 +382,9 @@ impl Document {
         change: impl FnOnce(&mut Presentation),
         cx: &mut Context<Self>,
     ) {
+        if !self.may_change(cx) {
+            return;
+        }
         if self.path.as_deref() == Some(path) {
             self.edit(cx, change);
             self.flush(cx);
@@ -396,6 +403,9 @@ impl Document {
 
     /// Makes a copy of the run of show in `path` and returns its file.
     pub fn copy_show(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if !self.may_change(cx) {
+            return None;
+        }
         if self.path.as_deref() == Some(path) {
             self.flush(cx);
         }
@@ -423,6 +433,9 @@ impl Document {
     /// Deletes the run of show in `path` (its file goes to Lucerna's
     /// Deleted folder). The open one can't be deleted.
     pub fn delete_show(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         if self.path.as_deref() == Some(path) {
             self.message = said("That run of show is open. Open another one first.".into());
         } else if let Err(error) = shows::discard(path, &folders::deleted()) {
@@ -480,6 +493,9 @@ impl Document {
 
     /// Replaces the presentation with a new, untitled one.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         let presentation = Presentation::new(new_id(), "New run of show", Vec::new());
         if self.switch_to(presentation, None, cx).is_ok() {
             // It gets its file at once, so it is in every list.
@@ -1107,6 +1123,10 @@ impl Document {
         if self.presentation == before {
             return;
         }
+        if !self.may_change(cx) {
+            self.presentation = before;
+            return;
+        }
         let presentation = self.presentation.clone();
         let command = match cursor {
             Some(cursor) => Command::UpdateAt(presentation, cursor),
@@ -1125,8 +1145,32 @@ impl Document {
         cx.notify();
     }
 
+    /// Whether the profile in use may change what is open. Says so if not.
+    pub fn may_change(&mut self, cx: &mut Context<Self>) -> bool {
+        let right = match self.bench {
+            Some(Bench::Layout(_)) => Right::Outputs,
+            _ => Right::Slides,
+        };
+        let may = self.settings.read(cx).get().may(right);
+        if !may {
+            self.tell(
+                "This profile can\u{2019}t change the run of show or the library.".into(),
+                cx,
+            );
+        }
+        may
+    }
+
     /// Changes the run of show; the live slide keeps its place.
     pub fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Presentation)) {
+        if self.may_change(cx) {
+            self.take_over(cx, change);
+        }
+    }
+
+    /// As [`Document::edit`], for what comes by itself: changes from the
+    /// library or another computer.
+    fn take_over(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Presentation)) {
         let before = self.presentation.clone();
         change(&mut self.presentation);
         if self.presentation == before {
@@ -1415,6 +1459,9 @@ impl Document {
     /// has none yet, otherwise its name, tags, words and lines per slide go
     /// to the one it came from.
     pub fn save_to_library(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         let Some(item) = self.presentation.items.get(index) else {
             return;
         };
@@ -1474,7 +1521,7 @@ impl Document {
         {
             restyle(&mut fresh, template);
         }
-        self.edit(cx, |p| *p = fresh);
+        self.take_over(cx, |p| *p = fresh);
         cx.notify();
     }
 
@@ -1505,6 +1552,9 @@ impl Document {
     /// Deletes a presentation from the library; its file goes to Lucerna's
     /// Deleted folder.
     pub fn delete_from_library(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         self.message = said(match shows::discard(path, &folders::deleted()) {
             Ok(()) => "Deleted. A copy is in Lucerna\u{2019}s Deleted folder.".into(),
             Err(error) => format!("Could not delete it: {error}"),
@@ -1579,6 +1629,9 @@ impl Document {
     /// separated by commas, and of every item in the run of show made from
     /// it.
     pub fn set_library_tags(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         let tags: Vec<String> = text
             .split(',')
             .map(|t| t.trim().to_string())
@@ -1624,6 +1677,9 @@ impl Document {
     /// Gives a library presentation another name, in the open run of show
     /// too.
     pub fn rename_in_library(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) {
+        if !self.may_change(cx) {
+            return;
+        }
         let mut stored = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
