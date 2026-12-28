@@ -569,6 +569,8 @@ impl OperatorWindow {
                     .id("clear-all")
                     .flex_1()
                     .min_w(px(66.0))
+                    .px_1()
+                    .whitespace_nowrap()
                     .h(px(38.0))
                     .flex()
                     .items_center()

@@ -789,6 +789,7 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child({
                         let path = path.clone();
@@ -1432,22 +1433,28 @@ pub(crate) fn parse_date(text: &str, today: jiff::civil::Date) -> Option<String>
             "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
         ];
         let w = w.to_lowercase();
-        NAMES
-            .iter()
-            .position(|n| w.starts_with(n))
+        crate::language::month(&w)
+            .or_else(|| NAMES.iter().position(|n| w.starts_with(n)))
             .map(|i| i as i16 + 1)
     };
-    // "Sun, Dec 27": the day of the week says nothing new.
-    let words: Vec<&str> = words
+    // "Sun, Dec 27": the day of the week says nothing new. In Spanish it can
+    // look like a month ("mar", for Tuesday), and then it comes first.
+    let mut words: Vec<&str> = words
         .into_iter()
         .filter(|w| number(w).is_some() || month(w).is_some())
         .collect();
+    if words.iter().filter(|w| month(w).is_some()).count() > 1 {
+        words.remove(0);
+    }
     let (year, month, day) = match words.as_slice() {
         [y, m, d] if y.len() == 4 => (number(y), number(m)?, number(d)?),
         [a, b, rest @ ..] => {
             let (m, d) = match (month(a), month(b)) {
                 (Some(m), _) => (m, number(b)?),
                 (_, Some(m)) => (m, number(a)?),
+                // 27/12 is the same day as 12/27.
+                _ if number(a)? > 12 => (number(b)?, number(a)?),
+                _ if crate::language::day_first() => (number(b)?, number(a)?),
                 _ => (number(a)?, number(b)?),
             };
             let year = match rest {

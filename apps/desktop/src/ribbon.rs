@@ -1278,7 +1278,7 @@ impl OperatorWindow {
                 1.0 / step,
                 cx,
             ))
-            .child(self.dropdown("design-zoom", shown, 84.0, zooms, cx))
+            .child(self.dropdown("design-zoom", shown, 100.0, zooms, cx))
             .child(button(
                 "zoom-in",
                 t("Zoom in (Ctrl and the wheel)"),
@@ -1307,10 +1307,10 @@ impl OperatorWindow {
                 .child(div().w(px(60.0)).flex().child(self.boxed_field(
                     Field::NextAfter(None),
                     &crate::slide_menu::next_after_text(s.cue.next_after_ms),
-                    t("Off"),
+                    t("Off##next slide"),
                     cx,
                 )))
-                .child(label("seconds")),
+                .child(label(t("seconds"))),
             div()
                 .gap_2()
                 .child(label(t("Play sound")))

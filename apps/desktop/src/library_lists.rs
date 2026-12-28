@@ -99,7 +99,9 @@ pub(crate) fn parse_seconds(text: &str) -> Option<f64> {
 
 /// "10:30", "10:30 pm" or "7pm" as seconds after midnight.
 pub(crate) fn parse_time(text: &str) -> Option<u32> {
-    let text = text.trim().to_lowercase().replace('.', "");
+    let text = text
+        .to_lowercase()
+        .replace(|c: char| c == '.' || c.is_whitespace(), "");
     let (digits, half) = match text.strip_suffix("pm") {
         Some(rest) => (rest.trim(), Some(true)),
         None => match text.strip_suffix("am") {
@@ -126,7 +128,11 @@ fn length_text(seconds: u32) -> String {
 
 /// The first letter of a day's name, for a narrow button.
 fn first_letter(day: &'static str) -> String {
-    t(day).chars().take(1).collect()
+    t(day)
+        .chars()
+        .take(1)
+        .flat_map(char::to_uppercase)
+        .collect()
 }
 
 impl OperatorWindow {
@@ -149,8 +155,8 @@ impl OperatorWindow {
                 }
             };
             let length = match timer.kind {
-                TimerKind::Countdown(s) => Some((length_text(s), "from")),
-                TimerKind::Until(s) => Some((time_of_day(s), "until")),
+                TimerKind::Countdown(s) => Some((length_text(s), t("from"))),
+                TimerKind::Until(s) => Some((time_of_day(s), t("until"))),
                 TimerKind::CountUp => None,
             };
             let until = matches!(timer.kind, TimerKind::Until(_));

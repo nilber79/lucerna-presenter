@@ -58,10 +58,12 @@ pub fn choose(code: Option<&str>) {
     }
 }
 
-/// `english` in the language of the interface.
+/// `english` in the language of the interface. A word with two meanings that
+/// other languages tell apart says which one after `##`: "Cut##transition".
 pub fn t(english: &'static str) -> &'static str {
     let now = NOW.read().ok().and_then(|n| *n);
-    now.and_then(|n| n.get(english)).map_or(english, |s| s)
+    now.and_then(|n| n.get(english))
+        .map_or_else(|| english.split("##").next().unwrap_or(english), |s| s)
 }
 
 /// As [`t`], for a text with places such as `{name}` or `{}` to fill with
@@ -130,6 +132,20 @@ pub fn date(at: impl Into<DateTime>, pattern: &'static str) -> String {
         .replace("%a", t(crate::actions_screen::DAYS[day]))
         .replace("%p", if at.hour() < 12 { t("AM") } else { t("PM") });
     at.strftime(&named).to_string()
+}
+
+/// The month a word starts with ("dic", "diciembre"), counted from 0, in the
+/// language of the interface.
+pub fn month(word: &str) -> Option<usize> {
+    let word = word.to_lowercase();
+    SHORT_MONTHS
+        .iter()
+        .position(|m| word.starts_with(&t(m).to_lowercase()))
+}
+
+/// Whether the language of the interface writes the day before the month.
+pub fn day_first() -> bool {
+    t("%b %-d").starts_with("%-d")
 }
 
 const MONTHS: [&str; 12] = [

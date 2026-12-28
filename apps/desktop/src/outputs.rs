@@ -1170,9 +1170,9 @@ fn name_displays(list: &mut [DisplayInfo]) {
                         t("left of")
                     }
                 } else if dy >= 0.0 {
-                    "below"
+                    t("below")
                 } else {
-                    "above"
+                    t("above")
                 };
                 tf("Display {side} main", &[&side])
             }

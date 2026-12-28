@@ -77,10 +77,17 @@ pub(crate) fn shown(press: &str, any_program: bool) -> String {
     let number = parts.next().unwrap_or_default();
     match kind {
         "program" if any_program => tf("MIDI programs, channel {channel}", &[&channel]),
-        kind => tf(
-            "MIDI {kind} {number}, channel {channel}",
-            &[&kind, &number, &channel],
-        ),
+        kind => {
+            let kind = match kind {
+                "program" => t("program"),
+                "control" => t("control"),
+                _ => t("note"),
+            };
+            tf(
+                "MIDI {kind} {number}, channel {channel}",
+                &[&kind, &number, &channel],
+            )
+        }
     }
 }
 
@@ -195,17 +202,19 @@ impl OperatorWindow {
         match there {
             Some(to) => self.live.update(cx, |l, cx| l.show(to, cx)),
             None => {
-                let kind = if what == "item_number" {
-                    "item"
-                } else {
-                    "slide"
-                };
                 self.document.update(cx, |d, cx| {
                     d.tell(
-                        tf(
-                            "MIDI asked for {kind} {number}, which isn't there.",
-                            &[&kind, &number],
-                        ),
+                        if what == "item_number" {
+                            tf(
+                                "MIDI asked for item {number}, which isn't there.",
+                                &[&number],
+                            )
+                        } else {
+                            tf(
+                                "MIDI asked for slide {number}, which isn't there.",
+                                &[&number],
+                            )
+                        },
                         cx,
                     )
                 });

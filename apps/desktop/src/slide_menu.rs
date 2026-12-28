@@ -248,10 +248,10 @@ impl OperatorWindow {
                 .child(self.boxed_field(
                     Field::NextAfter(Some(cursor)),
                     &next_after_text(slide.cue.next_after_ms),
-                    t("Off"),
+                    t("Off##next slide"),
                     cx,
                 ))
-                .child(detail("seconds"))
+                .child(detail(t("seconds")))
                 .child(crate::present::info(
                     "slide-next-info",
                     t("How long the slide stays up: 7, 0.01 or 1:30. Leave it empty to stay until \

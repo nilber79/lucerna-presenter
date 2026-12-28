@@ -318,7 +318,7 @@ impl OperatorWindow {
                         t("a chart or diagram").to_string()
                     } else {
                         tf("{n} charts or diagrams", &[&n])
-                    }), &(if *n == 1 { "it" } else { "them" })]))
+                    }), &(if *n == 1 { t("it") } else { t("them") })]))
             }))
             .when(!outcome.skipped.is_empty(), |d| {
                 d.child(

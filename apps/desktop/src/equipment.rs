@@ -334,11 +334,11 @@ impl Equipment {
             let Some(screen) = screen(&tv) else {
                 let command = if on { tv.on_command } else { tv.off_command };
                 let problem = if command == 0 {
-                    let which = if on { "on" } else { "off" };
-                    Some(tf(
-                        "Choose the command that turns {} {which}",
-                        &[&tv.name, &which],
-                    ))
+                    Some(if on {
+                        tf("Choose the command that turns {} on", &[&tv.name])
+                    } else {
+                        tf("Choose the command that turns {} off", &[&tv.name])
+                    })
                 } else {
                     self.send(command, cx)
                 };

@@ -613,8 +613,7 @@ impl OperatorWindow {
         let picture = outputs.picture(&output);
         let on_display = drag.on_display;
         let (mut across, mut down) = (vec![0.0], vec![0.0]);
-        let length;
-        if on_display {
+        let length = if on_display {
             let display = outputs
                 .displays()
                 .iter()
@@ -627,7 +626,7 @@ impl OperatorWindow {
                 across.extend([s.at[0], s.at[0] + s.width as i32].map(|v| v as f32));
                 down.extend([s.at[1], s.at[1] + slices::height(s) as i32].map(|v| v as f32));
             }
-            length = (slice.width as f32, slices::height(slice) as f32);
+            (slice.width as f32, slices::height(slice) as f32)
         } else {
             across.push(picture.0 as f32);
             down.push(picture.1 as f32);
@@ -636,8 +635,8 @@ impl OperatorWindow {
                 across.extend([x, x + w].map(|v| v as f32));
                 down.extend([y, y + h].map(|v| v as f32));
             }
-            length = (slice.from[2] as f32, slice.from[3] as f32);
-        }
+            (slice.from[2] as f32, slice.from[3] as f32)
+        };
         let x = slices::snapped(x, length.0, &across, drag.scale).round();
         let y = slices::snapped(y, length.1, &down, drag.scale).round();
         let change = move |list: &mut Vec<SliceSetting>, _: &mut _| {

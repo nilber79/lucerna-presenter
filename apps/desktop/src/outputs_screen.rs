@@ -20,7 +20,7 @@ pub(crate) const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
 
 pub(crate) fn fade_label(ms: u32) -> String {
     match ms {
-        0 => t("Cut").into(),
+        0 => t("Cut##transition").into(),
         ms => tf("Fade {} s", &[&(f64::from(ms) / 1000.0)]),
     }
 }
