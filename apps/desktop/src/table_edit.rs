@@ -303,7 +303,7 @@ impl OperatorWindow {
     }
 
     /// The cell at a place in the window.
-    fn cell_at(&self, element: &Element, at: Point<Pixels>) -> Option<(usize, usize)> {
+    pub(crate) fn cell_at(&self, element: &Element, at: Point<Pixels>) -> Option<(usize, usize)> {
         let data = table_in(element)?;
         let canvas = self.design.as_ref()?.canvas_bounds();
         let (width, height) = (f32::from(canvas.size.width), f32::from(canvas.size.height));
@@ -429,6 +429,20 @@ impl OperatorWindow {
                 self.open_cell(index, (rows.len(), 0), None, cx);
             }
             None => self.open_cell(index, (row, column), None, cx),
+        }
+    }
+
+    /// Enter in a cell: on to the one below, if there is one.
+    fn cell_below(&mut self, cx: &mut Context<Self>) {
+        let Some((index, range)) = self.picked_cells(cx) else {
+            return;
+        };
+        let Some((_, element)) = self.picked_table(cx) else {
+            return;
+        };
+        let rows = table_in(&element).map(sheets::rows).unwrap_or_default();
+        if range.rows.1 + 1 < DataBox::shape_of(&rows).0 {
+            self.open_cell(index, (range.rows.1 + 1, range.columns.0), None, cx);
         }
     }
 
@@ -585,7 +599,7 @@ impl OperatorWindow {
 
     /// Changes the table and goes on typing in the cell that was typed in,
     /// if one was: its words may be elsewhere now.
-    fn and_go_on(
+    pub(crate) fn and_go_on(
         &mut self,
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Self, &mut Context<Self>),
@@ -610,7 +624,7 @@ impl OperatorWindow {
     // Rows, columns and lines.
 
     /// Adds a row or column before or after the selected cells.
-    fn insert_lines(&mut self, column: bool, after: bool, cx: &mut Context<Self>) {
+    pub(crate) fn insert_lines(&mut self, column: bool, after: bool, cx: &mut Context<Self>) {
         self.commit_typing(cx);
         let range = self.picked_cells(cx).map(|(_, range)| range);
         self.edit_selected(cx, |e| {
@@ -649,7 +663,7 @@ impl OperatorWindow {
     }
 
     /// Takes out the rows or columns of the selected cells.
-    fn remove_picked_lines(&mut self, column: bool, cx: &mut Context<Self>) {
+    pub(crate) fn remove_picked_lines(&mut self, column: bool, cx: &mut Context<Self>) {
         self.commit_typing(cx);
         let Some((_, range)) = self.picked_cells(cx) else {
             return;
@@ -1064,9 +1078,7 @@ impl OperatorWindow {
                 }))
             })
         };
-        let join = own && cells.is_some_and(|r| !r.is_one() && !data.table.merged.contains(&r));
-        let split =
-            own && cells.is_some_and(|r| r.each().any(|(r, c)| data.merged_at(r, c).is_some()));
+        let (join, split) = self.can_merge(data, cx);
         tools(
             "Rows and columns",
             div()
@@ -1086,16 +1098,7 @@ impl OperatorWindow {
                         join,
                     )
                     .when(join, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_picked_cells(cx, |d, range| d.merge(range));
-                            if let Some((_, range)) = this.picked_cells(cx)
-                                && let Some(pick) =
-                                    this.design.as_mut().and_then(|d| d.cells.as_mut())
-                            {
-                                pick.from = (range.rows.0, range.columns.0);
-                                pick.to = pick.from;
-                            }
-                        }))
+                        d.on_click(cx.listener(|this, _, _, cx| this.merge_picked(cx)))
                     }),
                 ),
             div()
@@ -1121,14 +1124,49 @@ impl OperatorWindow {
                         split,
                     )
                     .when(split, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| {
-                            this.and_go_on(cx, |this, cx| {
-                                this.edit_picked_cells(cx, |d, range| d.split(range))
-                            })
-                        }))
+                        d.on_click(cx.listener(|this, _, _, cx| this.split_picked(cx)))
                     }),
                 ),
         )
+    }
+
+    /// Whether the selected cells can be merged, and whether there are
+    /// merged ones among them.
+    pub(crate) fn can_merge(&self, data: &DataBox, cx: &App) -> (bool, bool) {
+        let own = data.file.is_empty();
+        let Some((_, cells)) = self.picked_cells(cx).filter(|_| own) else {
+            return (false, false);
+        };
+        (
+            !cells.is_one() && !data.table.merged.contains(&cells),
+            cells.each().any(|(r, c)| data.merged_at(r, c).is_some()),
+        )
+    }
+
+    pub(crate) fn merge_picked(&mut self, cx: &mut Context<Self>) {
+        self.edit_picked_cells(cx, |d, range| d.merge(range));
+        if let Some((_, range)) = self.picked_cells(cx)
+            && let Some(pick) = self.design.as_mut().and_then(|d| d.cells.as_mut())
+        {
+            pick.from = (range.rows.0, range.columns.0);
+            pick.to = pick.from;
+        }
+    }
+
+    pub(crate) fn split_picked(&mut self, cx: &mut Context<Self>) {
+        self.and_go_on(cx, |this, cx| {
+            this.edit_picked_cells(cx, |d, range| d.split(range))
+        })
+    }
+
+    /// Back from the cells to the table as a whole.
+    pub(crate) fn leave_cells(&mut self, cx: &mut Context<Self>) {
+        self.commit_typing(cx);
+        if let Some(design) = self.design.as_mut()
+            && design.cells.take().is_some()
+        {
+            design.editing_words = None;
+        }
     }
 
     /// Which rows and columns stand out.
@@ -1388,12 +1426,14 @@ impl OperatorWindow {
         tools("Row and column size", part(false, cx), part(true, cx))
     }
 
-    /// Tab and Shift+Tab while a cell is typed in. True when that was it.
+    /// Tab, Shift+Tab and Enter while a cell is typed in. True when that was
+    /// it.
     pub(crate) fn cell_event(&mut self, event: EditorEvent, cx: &mut Context<Self>) -> bool {
-        let EditorEvent::Tab(forward) = event else {
-            return false;
-        };
-        self.next_cell(forward, cx);
+        match event {
+            EditorEvent::Tab(forward) => self.next_cell(forward, cx),
+            EditorEvent::Entered if self.design_words.read(cx).in_table => self.cell_below(cx),
+            _ => return false,
+        }
         true
     }
 }

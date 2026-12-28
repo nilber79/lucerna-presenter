@@ -9,6 +9,7 @@ use gpui::{
 use lucerna_storage::{settings::Right, shows::ShowEntry};
 
 use crate::{
+    bar_plan::{Parts, Plan},
     icons::icon,
     library_screen::Section,
     operator::{OperatorWindow, Screen},
@@ -23,9 +24,6 @@ use crate::{
 /// Height of the top bar.
 pub(crate) const BAR_HEIGHT: f32 = 52.0;
 
-/// Width of the run-of-show switcher in a narrow and in a wide window.
-const SWITCHER: (f32, f32) = (150.0, 236.0);
-
 /// The light of an output: gold while it is on.
 fn light(on: bool) -> Div {
     div()
@@ -34,6 +32,17 @@ fn light(on: bool) -> Div {
         .rounded_full()
         .when(on, |d| d.bg(theme::warm_gold()))
         .when(!on, |d| d.border_1().border_color(theme::mist()))
+}
+
+/// Whether an output is on, and what its switch says.
+fn pill_text(output: &OutputInfo) -> (bool, String) {
+    let name = output.name.clone();
+    match output.status {
+        Status::Off => (false, name),
+        Status::Opening => (false, format!("{name} opening")),
+        Status::Live(_) => (true, name),
+        Status::Lost => (false, format!("{name} lost")),
+    }
 }
 
 /// The switch of something that is on or off, an output or a TV: its light
@@ -72,9 +81,70 @@ pub(crate) fn power_pill(
 }
 
 impl OperatorWindow {
-    /// Whether the window has room for everything in the top bar.
-    fn wide_bar(&self) -> bool {
-        f32::from(self.viewport.width) >= 1240.0
+    /// What the top bar has room for.
+    fn bar_plan(
+        &self,
+        outputs: &[OutputInfo],
+        clock: &str,
+        updates: bool,
+        cx: &Context<Self>,
+    ) -> Plan {
+        let wide = |text: &str, size: f32, weight: FontWeight| -> f32 {
+            let mut font = gpui::font(theme::FONT);
+            font.weight = weight;
+            let system = cx.text_system();
+            let font = system.resolve_font(&font);
+            // A little more, since letters are placed on whole pixels.
+            text.chars()
+                .map(|c| f32::from(system.layout_width(font, px(size), c)) + 0.2)
+                .sum()
+        };
+        let settings = self.settings.read(cx).get();
+        let tabs: Vec<_> = Screen::ALL
+            .into_iter()
+            .filter(|s| self.may_open(*s, cx))
+            .map(|s| wide(s.label(), 14.0, FontWeight::SEMIBOLD))
+            .collect();
+        let limits = settings.current_profile();
+        // Of all outputs on every screen, so that the tabs don't move when
+        // another one is opened.
+        let count = self.outputs.read(cx).list().len();
+        let parts = Parts {
+            tabs: (tabs.iter().sum(), tabs.len()),
+            button: 52.0 + wide("Update screens", 14.0, FontWeight::MEDIUM),
+            waits: self.screens_wait(cx),
+            state: if self.document.read(cx).is_closed() {
+                0.0
+            } else {
+                // The longest it says.
+                wide("Saving\u{2026}", 12.0, FontWeight::NORMAL)
+            },
+            profile: 8.0
+                + wide(
+                    limits.map_or(crate::profiles::FULL, |p| &p.name),
+                    12.0,
+                    FontWeight::NORMAL,
+                )
+                .min(110.0),
+            pills: outputs
+                .iter()
+                .map(|o| 50.0 + wide(&pill_text(o).1, 12.0, FontWeight::NORMAL))
+                .sum(),
+            few: 50.0 + wide(&format!("{count} of {count} on"), 12.0, FontWeight::MEDIUM),
+            clock: wide(clock, 16.0, FontWeight::SEMIBOLD),
+            // The search and the lock.
+            icons: 2 + usize::from(updates) + usize::from(self.has_equipment(cx)),
+            all_outputs: self.can_switch_all(cx),
+            profiles: !settings.profiles.is_empty(),
+            limited: limits.is_some(),
+        };
+        Plan::for_width(f32::from(self.viewport.width), &parts)
+    }
+
+    /// Whether there are several outputs to turn on and off together.
+    fn can_switch_all(&self, cx: &Context<Self>) -> bool {
+        let outputs = self.outputs.read(cx).list();
+        outputs.iter().filter(|o| o.target.is_some()).count() >= 2
     }
 
     /// Whether people see something now: an output is on and has something to
@@ -111,9 +181,11 @@ impl OperatorWindow {
     }
 
     /// The button that puts edits on the screens, while there are any.
-    fn update_screens_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn update_screens_button(&self, named: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.screens_wait(cx).then(|| {
-            push_button("update-screens", Some("refresh-cw"), "Update screens", true)
+            let name = if named { "Update screens" } else { "" };
+            push_button("update-screens", Some("refresh-cw"), name, true)
+                .when(!named, |d| d.w(px(34.0)).px_0().gap_0())
                 .tooltip(|_, cx| {
                     tooltip_view(
                         "The screens still show what was there before your edits. \
@@ -197,13 +269,7 @@ impl OperatorWindow {
 
     /// An output's name with a light: a click turns it on or off.
     fn output_pill(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Stateful<Div> {
-        let name = output.name.clone();
-        let (on, text) = match output.status {
-            Status::Off => (false, name),
-            Status::Opening => (false, format!("{name} opening")),
-            Status::Live(_) => (true, name),
-            Status::Lost => (false, format!("{name} lost")),
-        };
+        let (on, text) = pill_text(output);
         let button = div()
             .id(ElementId::Name(format!("pill-{}", output.id).into()))
             .flex()
@@ -245,11 +311,11 @@ impl OperatorWindow {
     /// they are all on. Only with more than one: a single output has its own
     /// button.
     fn all_outputs_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let mut ready = self.outputs.read(cx).list();
-        ready.retain(|o| o.target.is_some());
-        if ready.len() < 2 {
+        if !self.can_switch_all(cx) {
             return None;
         }
+        let mut ready = self.outputs.read(cx).list();
+        ready.retain(|o| o.target.is_some());
         let off: Vec<_> = ready
             .iter()
             .filter(|o| matches!(o.status, Status::Off))
@@ -374,15 +440,23 @@ impl OperatorWindow {
         for output in &outputs {
             list = list.child(self.output_pill(output, cx));
         }
-        list
+        // The bar leaves this one out when it has little room.
+        list.children(self.all_outputs_button(cx))
     }
 
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
-        let button = self.update_screens_button(cx);
-        let wide = self.wide_bar();
-        let profile = self.profile_button(wide, cx);
-        // The button takes their place, so that the tabs stay put.
-        let room = button.is_none() || f32::from(self.viewport.width) >= 1360.0;
+        let outputs = self.bar_outputs(cx);
+        let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();
+        // Nobody updates during a service.
+        let update = match self.updates.read(cx).known() {
+            Known::Newer(newer) if !self.on_screens(cx) && self.may(Right::Setup, cx) => {
+                Some(newer.version.clone())
+            }
+            _ => None,
+        };
+        let plan = self.bar_plan(&outputs, &clock, update.is_some(), cx);
+        let button = self.update_screens_button(plan.button_named, cx);
+        let profile = self.profile_button(plan.profile_named, cx);
         let document = self.document.read(cx);
         let closed = document.is_closed();
         let name = if closed {
@@ -397,12 +471,11 @@ impl OperatorWindow {
         } else {
             ("Saved", theme::mist())
         };
-        let document_saving = !closed && document.dirty();
         let open = self.ui.popover == Some(Popover::Switcher);
         let name_button = div()
             .id("show-switcher")
             .h(px(38.0))
-            .w(px(if wide { SWITCHER.1 } else { SWITCHER.0 }))
+            .w(px(plan.switcher))
             .flex_none()
             .flex()
             .items_center()
@@ -436,7 +509,7 @@ impl OperatorWindow {
             )
             .child(icon("chevron-down", 16.0, theme::mist()));
 
-        let mut tabs = div().flex().gap_1().ml_3();
+        let mut tabs = div().flex().flex_none().gap_1().ml_3();
         for screen in Screen::ALL {
             // Prepare shows what is on the bench, which may be a layout.
             if !self.may_open(screen, cx) {
@@ -446,7 +519,7 @@ impl OperatorWindow {
             tabs = tabs.child(
                 div()
                     .id(ElementId::Name(format!("tab-{}", screen.label()).into()))
-                    .px_3()
+                    .px(px(plan.tab_pad))
                     .py(px(7.0))
                     .rounded_md()
                     .cursor_pointer()
@@ -478,18 +551,7 @@ impl OperatorWindow {
             );
         }
 
-        let outputs = self.bar_outputs(cx);
-        // Room for the logo, the tabs, the search, the clock and the gaps.
-        let width = f32::from(self.viewport.width);
-        let rest = 660.0 + if wide { SWITCHER.1 + 60.0 } else { SWITCHER.0 };
-        let rest = rest + if button.is_some() { 150.0 } else { 0.0 };
-        let rest = rest + if self.has_equipment(cx) { 46.0 } else { 0.0 };
-        let rest = rest + if profile.is_some() { 150.0 } else { 0.0 };
-        let wanted: f32 = outputs
-            .iter()
-            .map(|o| 52.0 + 7.0 * o.name.chars().count() as f32)
-            .sum();
-        let pills = if rest + wanted <= width {
+        let pills = if plan.pills || outputs.is_empty() {
             outputs
                 .iter()
                 .fold(div().flex().flex_none().gap_2(), |row, output| {
@@ -514,21 +576,12 @@ impl OperatorWindow {
             )
         };
 
-        // Nobody updates during a service.
-        let update = match self.updates.read(cx).known() {
-            Known::Newer(newer) if !self.on_screens(cx) && self.may(Right::Setup, cx) => {
-                Some(newer.version.clone())
-            }
-            _ => None,
-        };
-        let clock = jiff::Zoned::now().strftime("%-I:%M").to_string();
-
         div()
             .h(px(BAR_HEIGHT))
             .flex_none()
             .flex()
             .items_center()
-            .gap_3()
+            .gap(px(plan.gap))
             .px_4()
             .bg(theme::deep_navy())
             .border_b_1()
@@ -536,6 +589,7 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_2()
                     .child(img(self.logo[usize::from(theme::is_light())].clone()).size(px(28.0))),
@@ -564,7 +618,7 @@ impl OperatorWindow {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
             )
-            .children((room && (wide || document_saving)).then(|| {
+            .children(plan.state.then(|| {
                 div()
                     .flex_none()
                     .text_size(px(12.0))
@@ -572,16 +626,17 @@ impl OperatorWindow {
                     .child(state)
             }))
             .children(self.equipment_button(cx))
-            .children(self.all_outputs_button(cx))
+            .children(self.all_outputs_button(cx).filter(|_| plan.all_outputs))
             .child(self.lock_button(cx))
             .child(pills)
             .children(profile)
-            .children(room.then(|| {
+            .child(
                 div()
+                    .flex_none()
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(clock)
-            }))
+                    .child(clock),
+            )
     }
 
     /// Opens the run-of-show switcher with the keyboard in its search box.

@@ -106,6 +106,34 @@ impl Rules {
     }
 }
 
+/// How far from an output the pointer stays while it moves a window. It is
+/// drawn to the right of and below its place, and over the output then.
+#[cfg(any(windows, test))]
+const ARROW: i32 = 48;
+
+#[cfg(any(windows, test))]
+impl Rules {
+    /// The same as [`Self::instead`], for a pointer that moves a window.
+    fn instead_with_window(&self, from: (i32, i32), to: (i32, i32)) -> Option<(i32, i32)> {
+        let kept = self.instead(from, to);
+        let (x, y) = kept.unwrap_or(to);
+        let along = |at: i32, start: i32, end: i32| (start - ARROW..end).contains(&at);
+        for area in &self.off {
+            let away = if along(x, area.left, area.left) && along(y, area.top, area.bottom) {
+                (area.left - ARROW - 1, y)
+            } else if along(y, area.top, area.top) && along(x, area.left, area.right) {
+                (x, area.top - ARROW - 1)
+            } else {
+                continue;
+            };
+            if self.allows(away) {
+                return Some(away);
+            }
+        }
+        kept
+    }
+}
+
 /// Watches the mouse by the rules given last.
 #[derive(Default)]
 pub struct Guard {
@@ -145,9 +173,10 @@ mod system {
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
-                CallNextHookEx, GetCursorPos, GetMessageW, HC_ACTION, MSG, MSLLHOOKSTRUCT,
-                PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetCursorPos, SetWindowsHookExW,
-                UnhookWindowsHookEx, WH_MOUSE_LL, WM_MOUSEMOVE, WM_QUIT,
+                CallNextHookEx, GUI_INMOVESIZE, GUITHREADINFO, GetCursorPos, GetGUIThreadInfo,
+                GetMessageW, HC_ACTION, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW,
+                PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx,
+                WH_MOUSE_LL, WM_MOUSEMOVE, WM_QUIT,
             },
         },
     };
@@ -174,7 +203,26 @@ mod system {
     /// What to do instead of a move to `to`, by the rules.
     fn instead(to: (i32, i32)) -> Option<(i32, i32)> {
         let rules = RULES.lock().ok()?;
-        rules.as_ref()?.instead(pointer()?, to)
+        let rules = rules.as_ref()?;
+        let from = pointer()?;
+        if moves_a_window() {
+            rules.instead_with_window(from, to)
+        } else {
+            rules.instead(from, to)
+        }
+    }
+
+    /// Whether a window, of any program, is being moved or resized.
+    fn moves_a_window() -> bool {
+        let mut about = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `about` lives on this stack frame and says its size; 0 asks
+        // for the thread of the window in front.
+        #[allow(unsafe_code)]
+        let known = unsafe { GetGUIThreadInfo(0, &raw mut about) };
+        known.is_ok() && about.flags.contains(GUI_INMOVESIZE)
     }
 
     pub fn set(rules: Rules) {
@@ -432,6 +480,23 @@ mod tests {
         assert_eq!(rules().instead((99, 60), (101, 70)), Some((99, 70)));
         // To a display that isn't kept free.
         assert_eq!(rules().instead((50, 5), (50, -5)), None);
+    }
+
+    #[test]
+    fn a_window_is_moved_no_closer_than_the_pointer_is_wide() {
+        let rules = rules();
+        // Its arrow would be drawn over the output's left side.
+        assert_eq!(
+            rules.instead_with_window((40, 50), (90, 60)),
+            Some((51, 60))
+        );
+        assert_eq!(
+            rules.instead_with_window((51, 60), (130, 60)),
+            Some((51, 60))
+        );
+        assert_eq!(rules.instead_with_window((20, 50), (40, 60)), None);
+        // At the display above, which ends beside the output.
+        assert_eq!(rules.instead_with_window((20, -90), (90, -90)), None);
     }
 
     #[test]

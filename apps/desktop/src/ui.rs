@@ -73,8 +73,6 @@ pub(crate) enum SideTab {
     Messages,
     Overlays,
     Sounds,
-    /// When that add-on is on.
-    Metronome,
 }
 
 /// A name or value typed in place.
@@ -315,6 +313,8 @@ pub(crate) struct ContextMenu {
     /// What it is about, above its rows.
     title: SharedString,
     rows: Rc<Vec<ContextRow>>,
+    /// Whether the editor's tools are above the rows.
+    pub(crate) tools: bool,
 }
 
 /// A line between two groups of a right-click menu.
@@ -700,13 +700,27 @@ impl OperatorWindow {
             at,
             title: title.into(),
             rows: Rc::new(rows),
+            tools: false,
         });
         cx.notify();
     }
 
+    /// Closes the right-click menu, and nothing else, if one is open.
+    pub(crate) fn close_context(&mut self, cx: &mut Context<Self>) {
+        if self.ui.context.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
     /// The open right-click menu.
     pub(crate) fn context_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ContextMenu { at, title, rows } = self.ui.context.clone()?;
+        let ContextMenu {
+            at,
+            title,
+            rows,
+            tools,
+        } = self.ui.context.clone()?;
         let mut list = div()
             .id("context-menu")
             .min_w(px(180.0))
@@ -735,7 +749,12 @@ impl OperatorWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::mist())
                     .child(title),
-            );
+            )
+            .children(if tools {
+                self.editor_menu_tools(cx)
+            } else {
+                None
+            });
         for (n, (icon_name, label, _)) in rows.iter().enumerate() {
             if label.is_empty() {
                 list = list.child(div().h(px(1.0)).my_1().bg(theme::line_strong()));

@@ -37,7 +37,7 @@ pub(crate) enum RibbonTab {
 }
 
 /// Where new words go.
-const NEW_WORDS: Rect = Rect {
+pub(crate) const NEW_WORDS: Rect = Rect {
     x: 0.2,
     y: 0.4,
     width: 0.6,

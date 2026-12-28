@@ -25,7 +25,7 @@ use crate::{
 const PIN_LENGTH: usize = 4;
 
 /// What full access is called.
-const FULL: &str = "Full access";
+pub(crate) const FULL: &str = "Full access";
 
 /// What a right allows, in words.
 fn about(right: Right) -> (&'static str, &'static str) {
@@ -133,19 +133,16 @@ impl OperatorWindow {
     /// any.
     pub(crate) fn profile_button(
         &self,
-        wide: bool,
+        named: bool,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let settings = self.settings.read(cx).get();
         if settings.profiles.is_empty() {
             return None;
         }
-        let now_limited = settings.current_profile().is_some();
         let name = settings
             .current_profile()
             .map_or(FULL.to_string(), |p| p.name.clone());
-        // With every tab in the bar there is no room for it in a small window.
-        let named = wide && (now_limited || self.viewport.width >= px(1360.0));
         let tip = format!("Profile: {name}. Click to change to another.");
         let open = self.ui.popover == Some(Popover::Profiles);
         Some(

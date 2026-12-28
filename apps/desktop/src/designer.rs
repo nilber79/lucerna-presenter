@@ -742,7 +742,7 @@ impl OperatorWindow {
             if self.chosen_words(cx).is_some() {
                 "Home changes the selected words."
             } else if range.is_one() || self.one_cell(cx).is_some() {
-                "Tab goes to the next cell. Drag over cells, or Shift+click, to select more. Esc selects \
+                "Tab goes to the next cell, Enter to the one below. Drag over cells, or Shift+click, to select more. Esc selects \
                  the whole table."
             } else {
                 "Home changes the words of the selected cells, and Table their color, borders and size."

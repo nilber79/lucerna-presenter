@@ -3,7 +3,10 @@
 
 use std::path::PathBuf;
 
-use gpui::{Context, Div, ElementId, ExternalPaths, MouseButton, div, prelude::*, px, relative};
+use gpui::{
+    Context, Div, ElementId, ExternalPaths, MouseButton, SharedString, Stateful, div, prelude::*,
+    px, relative,
+};
 use lucerna_storage::settings::{Right, SoundPad};
 
 use crate::{
@@ -16,6 +19,46 @@ use crate::{
     ui::{Field, context_line, context_row, detail, push_button},
 };
 
+/// The frame of a sound button, marked while it plays.
+pub(crate) fn pad_frame(id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .relative()
+        .flex_1()
+        .min_w(px(130.0))
+        .max_w(px(220.0))
+        .h(px(46.0))
+        .px_3()
+        .flex()
+        .items_center()
+        .gap_2()
+        .overflow_hidden()
+        .rounded_md()
+        .border_1()
+        .border_color(if on {
+            theme::warm_gold()
+        } else {
+            theme::line_strong()
+        })
+        .bg(theme::raised())
+        .text_size(px(13.0))
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme::mist()))
+}
+
+/// The picture of a sound button: what a click does.
+pub(crate) fn pad_icon(on: bool) -> impl IntoElement {
+    icon(
+        if on { "square" } else { "play" },
+        16.0,
+        if on {
+            theme::warm_gold()
+        } else {
+            theme::mist()
+        },
+    )
+}
+
 /// A sound button being dragged to a new place.
 #[derive(Clone)]
 struct PadDrag(usize, String);
@@ -23,7 +66,8 @@ struct PadDrag(usize, String);
 impl OperatorWindow {
     /// The Sounds tab.
     pub(crate) fn sound_pads(&self, cx: &mut Context<Self>) -> Div {
-        let pads = self.settings.read(cx).get().sound_pads.clone();
+        let settings = self.settings.read(cx).get();
+        let (pads, metronome) = (settings.sound_pads.clone(), settings.metronome.on);
         let mut grid = div().flex().flex_wrap().gap_2().pt_1();
         for (index, pad) in pads.iter().enumerate() {
             grid = grid.child(self.sound_pad(index, pad, cx));
@@ -35,6 +79,10 @@ impl OperatorWindow {
             .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
                 this.add_sounds(dropped.paths().to_vec(), cx);
             }))
+            // Beside the scroll bar.
+            .pr_1()
+            .children(metronome.then(|| self.metronome_pad(cx).mt_1()))
+            .children(self.metronome_settings(cx))
             .child(grid)
             .children(pads.is_empty().then(|| {
                 detail(
@@ -43,10 +91,18 @@ impl OperatorWindow {
                 )
             }))
             .children(self.may(Right::Setup, cx).then(|| {
-                div().flex().child(
-                    push_button("add-sounds", Some("plus"), "Add sounds", false)
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_sounds(cx))),
-                )
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        push_button("add-sounds", Some("plus"), "Add sounds", false)
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_sounds(cx))),
+                    )
+                    .children((!metronome).then(|| {
+                        push_button("add-metronome", Some("metronome"), "Add metronome", false)
+                            .on_click(cx.listener(|this, _, _, cx| this.turn_metronome(true, cx)))
+                    }))
             }))
     }
 
@@ -77,30 +133,8 @@ impl OperatorWindow {
         } else {
             div().flex_1().min_w_0().truncate().child(pad.name.clone())
         };
-        div()
-            .id(ElementId::Name(format!("pad-{id}").into()))
-            .relative()
-            .flex_1()
-            .min_w(px(130.0))
-            .max_w(px(220.0))
-            .h(px(46.0))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_2()
-            .overflow_hidden()
-            .rounded_md()
-            .border_1()
-            .border_color(if on {
-                theme::warm_gold()
-            } else {
-                theme::line_strong()
-            })
-            .bg(theme::raised())
-            .text_size(px(13.0))
+        pad_frame(format!("pad-{id}"), on)
             .when(missing, |d| d.text_color(theme::slate()))
-            .cursor_pointer()
-            .hover(|s| s.border_color(theme::mist()))
             .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.ui.field != Some(Field::SoundName(id)) {
@@ -133,15 +167,7 @@ impl OperatorWindow {
                     .w(relative(gone))
                     .bg(theme::warm_gold())
             }))
-            .child(icon(
-                if on { "square" } else { "play" },
-                16.0,
-                if on {
-                    theme::warm_gold()
-                } else {
-                    theme::mist()
-                },
-            ))
+            .child(pad_icon(on))
             .child(label)
             .children((on && !length.is_zero()).then(|| detail(clock(length.saturating_sub(at)))))
     }

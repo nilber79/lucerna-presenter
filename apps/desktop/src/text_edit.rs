@@ -87,6 +87,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Newline, ctx),
         KeyBinding::new("ctrl-enter", SoftNewline, ctx),
         KeyBinding::new("shift-enter", SoftNewline, ctx),
+        KeyBinding::new("alt-enter", SoftNewline, ctx),
         KeyBinding::new("escape", Done, ctx),
         KeyBinding::new("tab", NextField, ctx),
         KeyBinding::new("shift-tab", PreviousField, ctx),
@@ -187,7 +188,7 @@ pub struct TextEditor {
     /// and Escape are for that then.
     pub(crate) choosing: bool,
     /// Whether the words typed on the slide are a cell's: Tab goes to the
-    /// next one then.
+    /// next one then, and Enter to the one below.
     pub(crate) in_table: bool,
     /// Whether Enter leaves the keyboard here.
     stays: bool,
@@ -590,9 +591,12 @@ impl TextEditor {
         offset.max(start + level)
     }
 
-    /// Ctrl+Enter or Shift+Enter: a new row in the same line of a list.
+    /// Ctrl+Enter, Shift+Enter or Alt+Enter: a new row in the same line of a
+    /// list, or a new line in a table's cell.
     fn soft_newline(&mut self, _: &SoftNewline, window: &mut Window, cx: &mut Context<Self>) {
-        if self.in_list() {
+        if self.in_table {
+            self.break_line(window, cx);
+        } else if self.in_list() {
             self.replace_text_in_range(None, SOFT_BREAK.encode_utf8(&mut [0; 4]), window, cx);
         } else {
             self.newline(&Newline, window, cx);
@@ -633,6 +637,21 @@ impl TextEditor {
         if self.choosing {
             return cx.emit(EditorEvent::Entered);
         }
+        if self.in_table {
+            return cx.emit(EditorEvent::Entered);
+        }
+        if self.multiline {
+            self.break_line(window, cx);
+        } else {
+            cx.emit(EditorEvent::Entered);
+            if !self.stays {
+                self.finish(window, cx);
+            }
+        }
+    }
+
+    /// Starts a new line where the cursor is.
+    fn break_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.in_list() && self.selected_range.is_empty() {
             let at = self.cursor_offset();
             let (start, level) = self.level_at(at);
@@ -644,14 +663,7 @@ impl TextEditor {
             let next = format!("\n{}", "\t".repeat(tabs));
             return self.replace_text_in_range(None, &next, window, cx);
         }
-        if self.multiline {
-            self.replace_text_in_range(None, "\n", window, cx);
-        } else {
-            cx.emit(EditorEvent::Entered);
-            if !self.stays {
-                self.finish(window, cx);
-            }
-        }
+        self.replace_text_in_range(None, "\n", window, cx);
     }
 
     fn next_field(&mut self, _: &NextField, window: &mut Window, cx: &mut Context<Self>) {

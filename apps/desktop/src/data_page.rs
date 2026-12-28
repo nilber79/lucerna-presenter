@@ -213,22 +213,25 @@ impl OperatorWindow {
             .children(sheets::trouble(&data.file).map(|why| {
                 detail(format!("{why} The slide shows the last cells.")).text_color(theme::alert())
             }))
-            .child(
-                push_button(
-                    "data-cells",
-                    Some("table"),
-                    if data.file.is_empty() {
-                        "Edit all cells"
-                    } else {
-                        "See the cells"
-                    },
-                    false,
+            // A table's cells are typed in on the slide.
+            .when(chart, |d| {
+                d.child(
+                    push_button(
+                        "data-cells",
+                        Some("table"),
+                        if data.file.is_empty() {
+                            "Edit all cells"
+                        } else {
+                            "See the cells"
+                        },
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ui.popover = Some(Popover::Cells);
+                        cx.notify();
+                    })),
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.ui.popover = Some(Popover::Cells);
-                    cx.notify();
-                })),
-            )
+            })
             // The rest of a table is in the ribbon.
             .when(chart, |d| {
                 d.child(

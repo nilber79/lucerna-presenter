@@ -1,9 +1,12 @@
 //! The metronome: a click for the musicians on its own strip of the mixer,
-//! its tab in Present, and the page in Setup that turns add-ons on.
+//! its button among the sounds in Present, and the page in Setup that turns add-ons on.
 
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Div, Entity, FontWeight, Subscription, Task, div, prelude::*, px};
+use gpui::{
+    Context, Div, Entity, FontWeight, MouseButton, Stateful, Subscription, Task, div, prelude::*,
+    px,
+};
 use lucerna_media::{Beat, Click, MIXES, SourceKind};
 use lucerna_storage::settings::{MetronomeSetting, Right, Settings};
 
@@ -14,10 +17,11 @@ use crate::{
     live::Live,
     media::Media,
     operator::OperatorWindow,
-    present::info,
+    present::{info, tooltip_view},
     settings::AppSettings,
+    sound_pads::{pad_frame, pad_icon},
     theme,
-    ui::{choice, detail, push_button, switch},
+    ui::{choice, context_line, context_row, detail, push_button, switch},
 };
 
 /// How often the beat shown is looked at.
@@ -71,6 +75,8 @@ pub struct Metronome {
     settings: Entity<AppSettings>,
     click: Option<Click>,
     taps: Vec<Instant>,
+    /// Whether its settings are open under the sound buttons.
+    open: bool,
     /// The row on the screens and its song's tempo, as last taken.
     song: Option<(usize, Option<u32>)>,
     _tick: Task<()>,
@@ -94,6 +100,7 @@ impl Metronome {
             settings,
             click: None,
             taps: Vec::new(),
+            open: false,
             song: None,
             _tick: Task::ready(()),
             _watch: watch,
@@ -226,7 +233,7 @@ fn heard_in(settings: &Settings) -> Vec<String> {
         .collect()
 }
 
-/// A line of the tab: what it is, and its control.
+/// A line of its settings: what it is, and its control.
 fn line(name: &'static str) -> Div {
     div()
         .flex()
@@ -237,31 +244,113 @@ fn line(name: &'static str) -> Div {
 }
 
 impl OperatorWindow {
-    /// The Metronome tab in Present.
-    pub(crate) fn metronome_tab(&self, cx: &mut Context<Self>) -> Div {
-        let settings = self.settings.read(cx).get().clone();
-        let setting = &settings.metronome;
-        let running = self.metronome.read(cx).running();
-        let now = self.metronome.read(cx).now();
-        let mut dots = div().flex().flex_wrap().items_center().gap_1();
-        for n in 0..setting.bar.max(1) {
-            let on = now == Some(n);
-            dots = dots.child(
-                div()
-                    .size(px(if n == 0 { 14.0 } else { 11.0 }))
-                    .rounded_full()
-                    .bg(if on {
+    /// Adds the metronome to the sounds, or takes it away.
+    pub(crate) fn turn_metronome(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.may_set_up(cx) {
+            self.metronome.update(cx, |m, cx| {
+                m.open = on;
+                m.change(|m| m.on = on, cx)
+            });
+        }
+    }
+
+    /// Its button among the sounds: a click starts and stops it.
+    pub(crate) fn metronome_pad(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let setting = &self.settings.read(cx).get().metronome;
+        let (tempo, bar) = (setting.tempo, setting.bar.max(1));
+        let metronome = self.metronome.read(cx);
+        let (running, now, open) = (metronome.running(), metronome.now(), metronome.open);
+        let turn_open = |this: &mut Self, cx: &mut Context<Self>| {
+            this.metronome.update(cx, |m, cx| {
+                m.open = !m.open;
+                cx.notify();
+            })
+        };
+        // One piece for each beat of the bar.
+        let beats = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(3.0))
+            .flex()
+            .gap(px(2.0))
+            .children((0..bar).map(|n| {
+                div().flex_1().h_full().when(now == Some(n), |d| {
+                    d.bg(if n == 0 {
                         theme::warm_gold()
                     } else {
-                        theme::line_strong()
-                    }),
-            );
+                        theme::soft_gold()
+                    })
+                })
+            }));
+        pad_frame("pad-metronome", running)
+            // Alone in its row: it says more than the others.
+            .flex_none()
+            .w_full()
+            .max_w_full()
+            .tooltip(move |_, cx| {
+                tooltip_view(
+                    if running {
+                        "Click to stop the metronome"
+                    } else {
+                        "Click to start the metronome. Right-click for more."
+                    }
+                    .into(),
+                    cx,
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let problem = this.metronome.update(cx, |m, cx| m.run(!running, cx));
+                if let Some(problem) = problem {
+                    this.document.update(cx, |d, cx| d.tell(problem, cx));
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    let rows = vec![
+                        context_row(
+                            "sliders-horizontal",
+                            if open { "Close settings" } else { "Settings" },
+                            move |this, _, cx| turn_open(this, cx),
+                        ),
+                        context_line(),
+                        context_row("trash-2", "Remove the button", |this, _, cx| {
+                            this.turn_metronome(false, cx)
+                        }),
+                    ];
+                    this.open_context(e.position, "Metronome", rows, cx);
+                }),
+            )
+            .children(running.then_some(beats))
+            .child(pad_icon(running))
+            .child(div().flex_1().min_w_0().truncate().child("Metronome"))
+            .child(detail(tempo.to_string()))
+            .child(
+                div()
+                    .id("metronome-settings")
+                    .flex_none()
+                    .p_1()
+                    .mr(px(-6.0))
+                    .rounded_sm()
+                    .hover(|s| s.bg(theme::line()))
+                    .tooltip(|_, cx| tooltip_view("Tempo and other settings".into(), cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        turn_open(this, cx)
+                    }))
+                    .child(icon("sliders-horizontal", 15.0, theme::mist())),
+            )
+    }
+
+    /// Its settings, under the sound buttons while they are open.
+    pub(crate) fn metronome_settings(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.settings.read(cx).get().metronome.on || !self.metronome.read(cx).open {
+            return None;
         }
-        let (picture, name) = if running {
-            ("square", "Stop")
-        } else {
-            ("play", "Start")
-        };
+        let settings = self.settings.read(cx).get().clone();
+        let setting = &settings.metronome;
         let splits = [
             "Every beat",
             "Twice a beat",
@@ -279,29 +368,13 @@ impl OperatorWindow {
             })
             .collect();
         let heard = heard_in(&settings);
-        div()
+        let settings_card = div()
             .flex()
             .flex_col()
             .gap_3()
-            .pt_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        push_button("metronome-run", Some(picture), name, !running).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                let problem =
-                                    this.metronome.update(cx, |m, cx| m.run(!running, cx));
-                                if let Some(problem) = problem {
-                                    this.document.update(cx, |d, cx| d.tell(problem, cx));
-                                }
-                            }),
-                        ),
-                    )
-                    .child(dots),
-            )
+            .pb_3()
+            .border_b_1()
+            .border_color(theme::line_strong())
             .child(
                 line("Tempo")
                     .child(self.stepper(
@@ -318,7 +391,7 @@ impl OperatorWindow {
                         push_button("metronome-tap", None, "Tap", false)
                             .h(px(30.0))
                             .on_mouse_down(
-                                gpui::MouseButton::Left,
+                                MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
                                     this.metronome.update(cx, |m, cx| m.tap(cx))
                                 }),
@@ -406,7 +479,8 @@ impl OperatorWindow {
                 detail("Heard in no mix.")
             } else {
                 detail(format!("Heard in {}.", heard.join(", ")))
-            })
+            });
+        Some(settings_card)
     }
 
     /// The page in Setup with what can be turned on besides.
@@ -435,15 +509,15 @@ impl OperatorWindow {
                             .min_w_0()
                             .child(div().font_weight(FontWeight::MEDIUM).child("Metronome"))
                             .child(detail(
-                                "A click for the musicians, in the mixes you pick. It adds a tab \
-                                 at the right in Present and a strip in the mixer.",
+                                "A click for the musicians, in the mixes you pick. It adds a \
+                                 button to Sounds in Present and a strip in the mixer.",
                             )),
                     )
                     .child(
                         switch("add-on-metronome", if on { "On" } else { "Off" }, on).on_click(
                             cx.listener(|this, _, _, cx| {
-                                this.metronome
-                                    .update(cx, |m, cx| m.change(|m| m.on ^= true, cx))
+                                let on = this.settings.read(cx).get().metronome.on;
+                                this.turn_metronome(!on, cx)
                             }),
                         ),
                     ),

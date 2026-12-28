@@ -678,7 +678,7 @@ impl OperatorWindow {
         pasted
     }
 
-    fn select_all(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
         self.commit_typing(cx);
         let len = self.design_slide(cx).map_or(0, |s| s.elements.len());
         if let Some(design) = self.design.as_mut() {
@@ -1420,6 +1420,10 @@ impl OperatorWindow {
         } else {
             root
         };
+        // Escape closes an open right-click menu before it does anything else.
+        let root = root
+            .capture_action(cx.listener(|this, _: &Deselect, _, cx| this.close_context(cx)))
+            .capture_action(cx.listener(|this, _: &text_edit::Done, _, cx| this.close_context(cx)));
         root.on_action(cx.listener(|this, _: &NudgeLeft, _, cx| this.nudge(-NUDGE, 0.0, cx)))
             .on_action(cx.listener(|this, _: &NudgeRight, _, cx| this.nudge(NUDGE, 0.0, cx)))
             .on_action(cx.listener(|this, _: &NudgeUp, _, cx| this.nudge(0.0, -NUDGE, cx)))
@@ -1620,6 +1624,7 @@ impl OperatorWindow {
                     cx.stop_propagation();
                 }),
             )
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::open_editor_menu))
             .child(tracker)
             .children(self.guide_grips(canvas, cx));
         for (index, element) in s.elements.iter().enumerate() {
@@ -1640,6 +1645,8 @@ impl OperatorWindow {
                     .when(turn == 0.0, |d| {
                         d.hover(|d| d.border_1().border_color(theme::line_strong()))
                     })
+                    // Also where it hangs over the slide's edge.
+                    .on_mouse_down(MouseButton::Right, cx.listener(Self::open_editor_menu))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -1985,7 +1992,7 @@ impl OperatorWindow {
     }
 
     /// Whether a place in the window is on a box that is turned.
-    fn is_on(&self, b: Rect, turn: f32, at: Point<Pixels>) -> bool {
+    pub(crate) fn is_on(&self, b: Rect, turn: f32, at: Point<Pixels>) -> bool {
         let Some(design) = self.design.as_ref() else {
             return false;
         };
