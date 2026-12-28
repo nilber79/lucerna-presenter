@@ -203,10 +203,10 @@ pub fn sender(format: &Format) -> Result<Box<dyn Receiver>> {
 }
 
 impl Receiver for Sender {
-    fn send(&mut self, picture: &Picture) {
+    fn send(&mut self, picture: &Picture) -> Result<()> {
         let (width, height) = self.format.size;
         if picture.bytes.len() != width as usize * height as usize * 4 {
-            return;
+            return Ok(());
         }
         let frame = VideoFrame {
             width: width as c_int,
@@ -217,8 +217,8 @@ impl Receiver for Sender {
                 (true, false) => *b"RGBX",
                 (true, true) => *b"RGBA",
             }),
-            rate: self.format.fps as c_int,
-            per: 1,
+            rate: self.format.rate.0 as c_int,
+            per: self.format.rate.1 as c_int,
             aspect: 0.0,
             lines: PROGRESSIVE,
             timecode: TIME_BY_NDI,
@@ -230,6 +230,7 @@ impl Receiver for Sender {
         // SAFETY: The bytes are as many as the frame says, and this call is
         // done with them when it returns.
         unsafe { (self.ndi.send)(self.sender, &frame) }
+        Ok(())
     }
 
     fn watchers(&mut self) -> u32 {

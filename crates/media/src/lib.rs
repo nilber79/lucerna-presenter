@@ -25,6 +25,8 @@ mod click;
 #[cfg(feature = "gstreamer")]
 pub use click::{Beat, Click};
 #[cfg(feature = "gstreamer")]
+pub mod decklink;
+#[cfg(feature = "gstreamer")]
 mod gst;
 mod link;
 #[cfg(feature = "gstreamer")]

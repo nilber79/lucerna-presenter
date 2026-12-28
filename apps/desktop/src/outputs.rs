@@ -20,12 +20,12 @@ use gpui::{
 };
 
 use lucerna_storage::settings::{
-    BlendSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, NdiSetting, OutputSetting,
-    Settings, SliceSetting,
+    BlendSetting, DeckLinkSetting, DisplaySetting, KeySetting, LookOutput, LookSetting, NdiSetting,
+    OutputSetting, Settings, SliceSetting,
 };
 
 use crate::{
-    feed::{self, Format},
+    feed::{self, Format, State, To, Way},
     live::Live,
     media::Media,
     output_window::OutputWindow,
@@ -87,6 +87,7 @@ struct Output {
     blend: BlendSetting,
     key: Option<KeySetting>,
     ndi: Option<NdiSetting>,
+    decklink: Option<DeckLinkSetting>,
     /// Its window on each display it is on, by the display's key; empty
     /// while it is off.
     screens: Vec<(String, Status)>,
@@ -105,10 +106,12 @@ impl Output {
         }
     }
 
-    /// The displays it goes on, and the network.
+    /// The displays it goes on, and what else it is sent to.
     fn places(&self) -> Vec<String> {
-        let network = self.ndi.iter().map(|_| NETWORK.to_string());
-        self.displays().into_iter().chain(network).collect()
+        let ndi = self.ndi.as_ref().map(|_| Way::Ndi);
+        let card = self.decklink.as_ref().map(|_| Way::DeckLink);
+        let ways = [ndi, card].into_iter().flatten().map(|w| w.key().into());
+        self.displays().into_iter().chain(ways).collect()
     }
 
     /// Where it is in its lifecycle: on if it is on anywhere.
@@ -134,9 +137,6 @@ impl Output {
         }
     }
 }
-
-/// Stands for the network where the key of a display is wanted.
-pub const NETWORK: &str = "ndi";
 
 /// Screen shapes and sizes an output can use; `None` is the display's own.
 pub const RESOLUTIONS: [Option<(u32, u32)>; 4] = [
@@ -181,8 +181,12 @@ pub struct OutputInfo {
     pub key: Option<KeySetting>,
     /// How it goes over the network with NDI, if it does.
     pub ndi: Option<NdiSetting>,
+    /// The Blackmagic card or box it goes to, if any.
+    pub decklink: Option<DeckLinkSetting>,
     /// How many watch it over the network.
     pub watchers: u32,
+    /// What went wrong with sending it somewhere.
+    pub troubles: Vec<(Way, String)>,
     /// The displays it goes on.
     pub displays: Vec<String>,
     /// Where it is in its lifecycle.
@@ -198,7 +202,24 @@ impl OutputInfo {
 
     /// Whether it has somewhere to go: a display or the network.
     pub fn has_place(&self) -> bool {
-        self.target.is_some() || self.ndi.is_some()
+        self.target.is_some() || self.ndi.is_some() || self.decklink.is_some()
+    }
+
+    /// What went wrong with sending it one way.
+    pub fn trouble(&self, way: Way) -> Option<&String> {
+        self.troubles
+            .iter()
+            .find(|(w, _)| *w == way)
+            .map(|(_, t)| t)
+    }
+
+    /// Whether the picture that goes a way leaves out what is behind the
+    /// slides.
+    pub fn is_clear(&self, way: Way) -> bool {
+        match way {
+            Way::Ndi => self.ndi.as_ref().is_some_and(|n| n.clear),
+            Way::DeckLink => self.decklink.as_ref().is_some_and(|d| d.key),
+        }
     }
 
     /// Whether its slides show without what is behind them.
@@ -226,8 +247,10 @@ pub struct Outputs {
     outputs: Vec<Output>,
     /// The output that shows a test grid instead of its picture.
     grid: Option<OutputId>,
-    /// How many watch the outputs over the network.
-    watchers: HashMap<OutputId, u32>,
+    /// How sending the outputs somewhere goes.
+    feeds: HashMap<(OutputId, Way), State>,
+    /// The names of the Blackmagic cards and boxes.
+    cards: Vec<String>,
     log: VecDeque<String>,
     _displays_observer: Subscription,
     _layouts_observer: Subscription,
@@ -275,6 +298,7 @@ impl Outputs {
                     blend: BlendSetting::default(),
                     key: None,
                     ndi: None,
+                    decklink: None,
                     screens: Vec::new(),
                 },
                 Output {
@@ -288,6 +312,7 @@ impl Outputs {
                     blend: BlendSetting::default(),
                     key: None,
                     ndi: None,
+                    decklink: None,
                     screens: Vec::new(),
                 },
             ]
@@ -312,6 +337,7 @@ impl Outputs {
                     blend: o.blend,
                     key: o.key,
                     ndi: o.ndi,
+                    decklink: o.decklink,
                     screens: Vec::new(),
                 })
                 .collect()
@@ -323,7 +349,8 @@ impl Outputs {
             timers,
             outputs,
             grid: None,
-            watchers: HashMap::new(),
+            feeds: HashMap::new(),
+            cards: Vec::new(),
             displays,
             log: VecDeque::new(),
             _displays_observer: observer,
@@ -339,6 +366,9 @@ impl Outputs {
             "Found {} display(s): {summary}",
             this.displays.len()
         ));
+        if this.settings.read(cx).get().decklink {
+            this.look_for_cards(cx);
+        }
         this
     }
 
@@ -400,7 +430,12 @@ impl Outputs {
                 blend: o.blend.clone(),
                 key: o.key.clone(),
                 ndi: o.ndi.clone(),
-                watchers: self.watchers.get(&o.id).copied().unwrap_or(0),
+                decklink: o.decklink.clone(),
+                watchers: self.feeds.get(&(o.id, Way::Ndi)).map_or(0, |f| f.watchers),
+                troubles: [Way::Ndi, Way::DeckLink]
+                    .into_iter()
+                    .filter_map(|way| Some((way, self.feeds.get(&(o.id, way))?.trouble.clone()?)))
+                    .collect(),
                 displays: o.displays(),
                 status: o.status(),
             })
@@ -475,23 +510,84 @@ impl Outputs {
         cx.notify();
     }
 
-    /// How an output goes over the network, or `None` if it doesn't.
-    pub fn feed_format(&self, id: OutputId) -> Option<Format> {
-        let ndi = self.find(id)?.ndi.clone()?;
+    /// Sends an output to a Blackmagic card, changes how, or stops.
+    pub fn set_decklink(
+        &mut self,
+        id: OutputId,
+        decklink: Option<DeckLinkSetting>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(output) = self.find_mut(id) {
+            output.decklink = decklink;
+        }
+        self.save(cx);
+        self.settle(id, cx);
+        cx.notify();
+    }
+
+    /// The names of the Blackmagic cards and boxes found last.
+    pub fn cards(&self) -> &[String] {
+        &self.cards
+    }
+
+    /// Looks for Blackmagic cards and boxes.
+    pub fn look_for_cards(&mut self, cx: &mut Context<Self>) {
+        let look = cx
+            .background_executor()
+            .spawn(async { lucerna_media::decklink::decklinks() });
+        cx.spawn(async move |this, cx| {
+            let found = look.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.cards = found;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// How an output goes one way, or `None` if it doesn't.
+    pub fn feed_format(&self, id: OutputId, way: Way) -> Option<Format> {
         let output = self.list().into_iter().find(|o| o.id == id)?;
-        let (width, height) = self.picture(&output);
-        Some(Format {
-            name: format!("Lucerna {}", output.name),
-            // Video on the network keeps the colors of two pixels together.
-            size: (width.max(2) & !1, height.max(2) & !1),
-            fps: ndi.fps,
-            clear: ndi.clear,
+        let name = format!("Lucerna {}", output.name);
+        let clear = output.is_clear(way);
+        Some(match way {
+            Way::Ndi => {
+                let ndi = output.ndi.as_ref()?;
+                let (width, height) = self.picture(&output);
+                Format {
+                    name,
+                    // Video on the network keeps the colors of two pixels
+                    // together.
+                    size: (width.max(2) & !1, height.max(2) & !1),
+                    rate: (ndi.fps, 1),
+                    clear,
+                    to: To::Ndi,
+                }
+            }
+            Way::DeckLink => {
+                let set = output.decklink.as_ref()?;
+                let signal = lucerna_media::decklink::signal_called(&set.signal);
+                Format {
+                    name,
+                    size: signal.size,
+                    rate: signal.rate,
+                    clear,
+                    to: To::DeckLink(set.card.clone(), signal),
+                }
+            }
         })
     }
 
-    /// Remembers how many watch an output over the network.
-    pub fn set_watchers(&mut self, id: OutputId, watchers: u32, cx: &mut Context<Self>) {
-        self.watchers.insert(id, watchers);
+    /// Remembers how sending an output one way goes.
+    pub fn set_feed_state(&mut self, id: OutputId, way: Way, state: State, cx: &mut Context<Self>) {
+        if let Some(trouble) = &state.trouble
+            && let Some(output) = self.find(id)
+        {
+            let name = output.name.clone();
+            self.note(format!("{name}: {trouble}"));
+        }
+        self.feeds.insert((id, way), state);
         cx.notify();
     }
 
@@ -569,6 +665,7 @@ impl Outputs {
             blend: BlendSetting::default(),
             key: None,
             ndi: None,
+            decklink: None,
             screens: Vec::new(),
         });
         self.save(cx);
@@ -753,6 +850,7 @@ impl Outputs {
                 blend: o.blend.clone(),
                 key: o.key.clone(),
                 ndi: o.ndi.clone(),
+                decklink: o.decklink.clone(),
             })
             .collect()
     }
@@ -838,8 +936,8 @@ impl Outputs {
                 }
             }
             let on = self.find(wanted.id).is_some_and(|o| !o.screens.is_empty());
-            let network = now.ndi.is_some();
-            if on != wanted.on && (target.is_some() || network) {
+            let elsewhere = now.ndi.is_some() || now.decklink.is_some();
+            if on != wanted.on && (target.is_some() || elsewhere) {
                 self.toggle(wanted.id, cx);
             }
         }
@@ -876,8 +974,8 @@ impl Outputs {
             return;
         };
         let name = output.name.clone();
-        if key == NETWORK {
-            self.open_on_network(id, cx);
+        if let Some(way) = Way::of(&key) {
+            self.open_feed(id, way, cx);
             return;
         }
         let Some(display) = self.displays.iter().find(|d| d.key == key).cloned() else {
@@ -913,28 +1011,29 @@ impl Outputs {
         cx.notify();
     }
 
-    /// Opens the window nobody sees whose pictures go over the network.
-    fn open_on_network(&mut self, id: OutputId, cx: &mut Context<Self>) {
+    /// Opens the window nobody sees whose pictures are sent somewhere.
+    fn open_feed(&mut self, id: OutputId, way: Way, cx: &mut Context<Self>) {
         let Some(output) = self.find_mut(id) else {
             return;
         };
-        output.set_screen(NETWORK, Status::Opening);
+        output.set_screen(way.key(), Status::Opening);
         let name = output.name.clone();
-        self.note(format!("{name}: starting on the network"));
+        self.feeds.remove(&(id, way));
+        self.note(format!("{name}: starting to send ({})", way.key()));
         let (live, media) = (self.live.clone(), self.media.clone());
         let (outputs, timers) = (cx.entity(), self.timers.clone());
         let options = feed::window_options(cx);
         let task = cx.open_window(options, move |window, cx| {
-            let place = (id, NETWORK.to_string());
+            let place = (id, way.key().to_string());
             cx.new(|cx| OutputWindow::new(place, live, media, outputs, timers, window, cx))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await.map(AnyWindowHandle::from);
             let window = result.as_ref().ok().copied();
-            this.update(cx, |this, cx| this.opened(id, NETWORK, result, cx))
+            this.update(cx, |this, cx| this.opened(id, way.key(), result, cx))
                 .ok();
             if let Some(window) = window {
-                feed::run(id, window, this, crate::ndi::sender, cx).await;
+                feed::run(id, way, window, this, cx).await;
             }
         })
         .detach();
@@ -1086,7 +1185,7 @@ impl Outputs {
                 continue;
             };
             let name = output.name.clone();
-            if key == NETWORK {
+            if Way::of(&key).is_some() {
                 continue;
             }
             let connected = self.displays.iter().any(|d| d.key == key);
@@ -1463,6 +1562,7 @@ mod tests {
             blend: BlendSetting::default(),
             key: None,
             ndi: None,
+            decklink: None,
         };
         let mut settings = Settings {
             displays: vec![DisplaySetting {

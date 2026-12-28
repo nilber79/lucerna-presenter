@@ -10,10 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anyhow::Result;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, CapturedFrame, DevicePixels, FrameCapture, WeakEntity,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, size,
 };
+
+use lucerna_media::decklink::Signal;
 
 use crate::outputs::{OutputId, Outputs};
 
@@ -31,17 +34,72 @@ pub struct Format {
     pub name: String,
     /// Its size in pixels.
     pub size: (u32, u32),
-    /// Pictures per second.
-    pub fps: u32,
+    /// Pictures in a number of seconds.
+    pub rate: (u32, u32),
     /// Whether what is behind the slides is see-through.
     pub clear: bool,
+    /// Where it goes.
+    pub to: To,
+}
+
+/// Ways to send an output other than to a display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Way {
+    /// Over the network.
+    Ndi,
+    /// To a Blackmagic card or box.
+    DeckLink,
+}
+
+impl Way {
+    /// What stands for it where the key of a display is wanted.
+    pub fn key(self) -> &'static str {
+        match self {
+            Way::Ndi => "ndi",
+            Way::DeckLink => "decklink",
+        }
+    }
+
+    /// The way that `key` stands for.
+    pub fn of(key: &str) -> Option<Self> {
+        [Way::Ndi, Way::DeckLink]
+            .into_iter()
+            .find(|w| w.key() == key)
+    }
+}
+
+/// Where pictures go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum To {
+    /// On the network.
+    Ndi,
+    /// To a Blackmagic card, with the signal it is to give.
+    DeckLink(String, Signal),
+}
+
+impl To {
+    fn open(&self, format: &Format) -> Result<Box<dyn Receiver>> {
+        match self {
+            To::Ndi => crate::ndi::sender(format),
+            To::DeckLink(card, signal) => crate::decklink::card(card, *signal, format),
+        }
+    }
+}
+
+/// How sending goes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    /// How many are watching.
+    pub watchers: u32,
+    /// What went wrong.
+    pub trouble: Option<String>,
 }
 
 /// A picture to send.
 #[derive(Default)]
 pub struct Picture {
     /// Its rows, four bytes per pixel, with nothing between them. Colors are
-    /// not multiplied by their alpha.
+    /// only multiplied by their alpha if the receiver asks for that.
     pub bytes: Vec<u8>,
     /// Whether a pixel is red, green, blue, alpha, instead of blue, green,
     /// red, alpha.
@@ -51,9 +109,15 @@ pub struct Picture {
 /// Something that takes pictures.
 pub trait Receiver {
     /// Sends a picture.
-    fn send(&mut self, picture: &Picture);
+    fn send(&mut self, picture: &Picture) -> Result<()>;
     /// How many are watching.
     fn watchers(&mut self) -> u32;
+    /// Whether it wants every picture on time, also if it is the same one.
+    /// Such things lay pictures over cameras with colors that are already
+    /// multiplied by their alpha.
+    fn repeats(&self) -> bool {
+        false
+    }
 }
 
 /// The pictures on their way to the thread that sends them.
@@ -64,6 +128,7 @@ struct Shared {
     spare: Mutex<Vec<Vec<u8>>>,
     stopped: AtomicBool,
     watchers: AtomicU32,
+    trouble: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -112,15 +177,20 @@ impl Drop for Sending {
 
 impl Sending {
     /// Starts a thread that sends to what `open` makes there.
-    fn start(format: Format, open: Open) -> Self {
+    fn start(format: Format) -> Self {
         let shared = Arc::<Shared>::default();
         let (tell, next) = async_channel::bounded(1);
         let (to_send, sent_format) = (shared.clone(), format.clone());
         std::thread::Builder::new()
             .name("feed".into())
-            .spawn(move || match open(&sent_format) {
-                Ok(receiver) => keep_sending(receiver, &sent_format, &to_send, &tell),
-                Err(error) => eprintln!("{}: {error:#}", sent_format.name),
+            .spawn(move || {
+                let sent = sent_format
+                    .to
+                    .open(&sent_format)
+                    .and_then(|receiver| keep_sending(receiver, &sent_format, &to_send, &tell));
+                // Noted before `tell` goes, which ends the waiting for it.
+                *lock(&to_send.trouble) = sent.err().map(|e| format!("{e:#}"));
+                drop(tell);
             })
             .map_err(|error| eprintln!("no thread for {}: {error}", format.name))
             .ok();
@@ -139,17 +209,16 @@ impl Sending {
     }
 }
 
-/// Makes what takes the pictures.
-pub type Open = fn(&Format) -> anyhow::Result<Box<dyn Receiver>>;
-
 /// Keeps the time: sends the newest picture and asks for the next one.
 fn keep_sending(
     mut receiver: Box<dyn Receiver>,
     format: &Format,
     shared: &Shared,
     tell: &async_channel::Sender<()>,
-) {
-    let step = Duration::from_secs(1) / format.fps.max(1);
+) -> Result<()> {
+    let (pictures, seconds) = format.rate;
+    let step = Duration::from_secs(seconds.into()) / pictures.max(1);
+    let repeats = receiver.repeats();
     let mut due = Instant::now();
     let mut shown: Option<Picture> = None;
     let mut sent = Instant::now();
@@ -157,12 +226,12 @@ fn keep_sending(
         let watchers = receiver.watchers();
         shared.watchers.store(watchers, Ordering::Release);
         if tell.try_send(()).is_err_and(|e| e.is_closed()) {
-            return;
+            return Ok(());
         }
         let newest = lock(&shared.newest).take();
         let is_new = newest.is_some();
         if let Some(mut newest) = newest {
-            if format.clear {
+            if format.clear && !repeats {
                 divide_by_alpha(&mut newest.bytes);
             }
             if let Some(old) = shown.replace(newest) {
@@ -171,9 +240,9 @@ fn keep_sending(
         }
         if let Some(picture) = shown
             .as_ref()
-            .filter(|_| is_new || sent.elapsed() >= REPEAT)
+            .filter(|_| is_new || repeats || sent.elapsed() >= REPEAT)
         {
-            receiver.send(picture);
+            receiver.send(picture)?;
             sent = Instant::now();
         }
         due += if watchers == 0 { LOOK } else { step };
@@ -182,6 +251,7 @@ fn keep_sending(
         due = due.max(now);
         std::thread::sleep(due - now);
     }
+    Ok(())
 }
 
 /// Takes the alpha out of the colors, which the graphics card multiplied
@@ -229,32 +299,35 @@ pub fn window_options(cx: &App) -> WindowOptions {
 /// Sends the pictures of an output's window until that is closed.
 pub async fn run(
     id: OutputId,
+    way: Way,
     window: AnyWindowHandle,
     outputs: WeakEntity<Outputs>,
-    open: Open,
     cx: &mut AsyncApp,
 ) {
     let mut sending: Option<Sending> = None;
-    let mut watchers = 0;
+    let mut state = State::default();
     loop {
-        let Ok(Some(format)) = outputs.read_with(cx, |o, _| o.feed_format(id)) else {
+        let Ok(Some(format)) = outputs.read_with(cx, |o, _| o.feed_format(id, way)) else {
             return;
         };
         // Another name, size or speed needs a new start.
         if sending.as_ref().is_none_or(|s| s.format != format) {
             // The old one goes first: two can't have the same name.
             drop(sending.take());
-            sending = Some(Sending::start(format, open));
+            sending = Some(Sending::start(format));
         }
         let Some(now) = &sending else { return };
-        let was = watchers;
-        watchers = now.shared.watchers.load(Ordering::Acquire);
-        if was != watchers
-            && outputs
-                .update(cx, |o, cx| o.set_watchers(id, watchers, cx))
-                .is_err()
-        {
-            return;
+        let watchers = now.shared.watchers.load(Ordering::Acquire);
+        if state.watchers != watchers || (watchers > 0 && state.trouble.is_some()) {
+            state = State {
+                watchers,
+                trouble: None,
+            };
+            let told = state.clone();
+            let known = outputs.update(cx, |o, cx| o.set_feed_state(id, way, told, cx));
+            if known.is_err() {
+                return;
+            }
         }
         let drawn = window.update(cx, |_, window, cx| {
             window.capture_frame(&now.capture, cx);
@@ -263,11 +336,22 @@ pub async fn run(
             return;
         }
         if now.next.recv().await.is_err() {
-            // What takes the pictures is gone, for example because NDI was
-            // removed. Closing the output ends this.
+            // What takes the pictures is gone. Say why, and try again in a
+            // while; closing the output ends this.
+            let trouble = lock(&now.shared.trouble).take();
+            let new = State {
+                watchers: 0,
+                trouble,
+            };
+            if state != new {
+                state = new.clone();
+                outputs
+                    .update(cx, |o, cx| o.set_feed_state(id, way, new, cx))
+                    .ok();
+            }
+            sending = None;
             let wait = cx.background_executor().timer(Duration::from_secs(5));
             wait.await;
-            sending = None;
         }
     }
 }
@@ -301,9 +385,10 @@ mod tests {
     fn it_sends_the_newest_picture_and_stops() {
         struct Count(Arc<AtomicU32>);
         impl Receiver for Count {
-            fn send(&mut self, picture: &Picture) {
+            fn send(&mut self, picture: &Picture) -> Result<()> {
                 assert_eq!(picture.bytes, [9, 9, 9, 9]);
                 self.0.fetch_add(1, Ordering::AcqRel);
+                Ok(())
             }
             fn watchers(&mut self) -> u32 {
                 1
@@ -312,8 +397,9 @@ mod tests {
         let format = Format {
             name: "Test".into(),
             size: (1, 1),
-            fps: 100,
+            rate: (100, 1),
             clear: false,
+            to: To::Ndi,
         };
         let shared = Arc::<Shared>::default();
         shared.take(&CapturedFrame {
@@ -331,7 +417,7 @@ mod tests {
         assert!(next.recv_blocking().is_ok());
         assert!(next.recv_blocking().is_ok());
         shared.stopped.store(true, Ordering::Release);
-        thread.join().unwrap();
+        thread.join().unwrap().unwrap();
         assert!(sent.load(Ordering::Acquire) >= 1);
         assert_eq!(shared.watchers.load(Ordering::Acquire), 1);
     }

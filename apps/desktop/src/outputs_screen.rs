@@ -3,10 +3,12 @@
 
 use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
-use lucerna_storage::settings::{KeySetting, NdiSetting};
+use lucerna_media::decklink::{SIGNALS, signal_called};
+use lucerna_storage::settings::{DeckLinkSetting, KeySetting, NdiSetting};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
+    feed::Way,
     library_screen::labeled,
     matte::{self, Matte},
     operator::OperatorWindow,
@@ -511,7 +513,7 @@ impl OperatorWindow {
             (None, _) if output.target.is_some() => {
                 Some(t("Its display isn\u{2019}t connected").to_string())
             }
-            (None, _) if output.ndi.is_some() => None,
+            (None, _) if output.has_place() => None,
             (None, _) => Some(t("Choose a display to turn it on").to_string()),
             (Some(_), None) => None,
             (Some(d), Some((w, h))) => {
@@ -649,6 +651,99 @@ impl OperatorWindow {
             .children(about.map(|a| detail(a).pl(px(PICTURE + Columns::GAP))))
             .children(self.key_line(output, cx))
             .children(self.ndi_line(output, cx))
+            .children(self.decklink_line(output, cx))
+    }
+
+    /// The Blackmagic card or box an output goes to, while the add-on is on.
+    fn decklink_line(&self, output: &OutputInfo, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.settings.read(cx).get().decklink {
+            return None;
+        }
+        let id = output.id;
+        let set = move |this: &mut Self, new: Option<DeckLinkSetting>, cx: &mut Context<Self>| {
+            this.change_outputs(cx, |o, cx| o.set_decklink(id, new, cx));
+        };
+        let now = output.decklink.clone();
+        let cards = self.outputs.read(cx).cards().to_vec();
+        let mut choices = vec![choice(t("None##card"), move |this: &mut Self, _, cx| {
+            set(this, None, cx);
+        })];
+        choices.extend(cards.iter().map(|card| {
+            let wanted = DeckLinkSetting {
+                card: card.clone(),
+                ..now.clone().unwrap_or_default()
+            };
+            choice(card.clone(), move |this: &mut Self, _, cx| {
+                set(this, Some(wanted.clone()), cx);
+            })
+        }));
+        let name = match &now {
+            None => t("None##card").to_string(),
+            Some(now) => now.card.clone(),
+        };
+        let how = now.map(|now| {
+            let signals = SIGNALS.map(|signal| {
+                let wanted = DeckLinkSetting {
+                    signal: signal.id.into(),
+                    ..now.clone()
+                };
+                choice(signal.name, move |this: &mut Self, _, cx| {
+                    set(this, Some(wanted.clone()), cx);
+                })
+            });
+            let turned = DeckLinkSetting {
+                key: !now.key,
+                ..now.clone()
+            };
+            let trouble = if !cards.contains(&now.card) {
+                Some(t("Not connected").to_string())
+            } else {
+                output.trouble(Way::DeckLink).cloned()
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(Columns::GAP))
+                .child(self.dropdown(
+                    format!("output-signal-{id}"),
+                    signal_called(&now.signal).name,
+                    130.0,
+                    signals.into(),
+                    cx,
+                ))
+                .child(
+                    switch(
+                        format!("output-card-key-{id}"),
+                        t("Key on its second connector"),
+                        now.key,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        set(this, Some(turned.clone()), cx);
+                    })),
+                )
+                .children(trouble.map(detail))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(Columns::GAP))
+                .pl(px(PICTURE + Columns::GAP))
+                .child(detail(t("Blackmagic device")))
+                .child(self.dropdown(format!("output-card-{id}"), name, 190.0, choices, cx))
+                .child(crate::present::info(
+                    "output-card-about",
+                    t(
+                        "Gives this output to a DeckLink card or an UltraStudio. Pick the signal \
+                         your video switcher is set to. A device with two connectors for a key \
+                         gives the words on one and the key on the other, without backgrounds: \
+                         use both in a linear key and turn on Pre Multiplied Key. Sound \
+                         isn\u{2019}t sent.",
+                    ),
+                ))
+                .children(how),
+        )
     }
 
     /// Whether and how an output goes over the network, while the add-on is

@@ -104,6 +104,8 @@ pub struct Settings {
     pub fill_and_key: bool,
     /// Whether outputs can go over the network with NDI.
     pub ndi: bool,
+    /// Whether outputs can go to Blackmagic cards.
+    pub decklink: bool,
     /// Whether plans can come from Planning Center.
     pub planning_center: bool,
     /// Tags of templates and layouts, by what they are and their name
@@ -695,6 +697,21 @@ pub struct OutputSetting {
     /// How it goes over the network with NDI, if it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ndi: Option<NdiSetting>,
+    /// The Blackmagic card or box it goes to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decklink: Option<DeckLinkSetting>,
+}
+
+/// How an output goes to a Blackmagic card or box.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeckLinkSetting {
+    /// The name of the card.
+    pub card: String,
+    /// The signal it gives, such as "1080p5994"; empty for the usual one.
+    pub signal: String,
+    /// Whether it gives a key on its second connector.
+    pub key: bool,
 }
 
 /// How an output goes over the network with NDI.
@@ -980,6 +997,7 @@ impl Default for Settings {
             metronome: MetronomeSetting::default(),
             fill_and_key: false,
             ndi: false,
+            decklink: false,
             planning_center: false,
             playlists: Vec::new(),
             messages: Vec::new(),

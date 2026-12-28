@@ -18,6 +18,7 @@ mod commands_page;
 mod companion_part;
 mod crash;
 mod data_page;
+mod decklink;
 mod demo;
 mod design_pages;
 mod designer;

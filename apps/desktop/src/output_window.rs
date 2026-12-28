@@ -11,11 +11,12 @@ use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude
 use lucerna_core::{AudienceView, Cursor, LiveSnapshot, MediaRef};
 
 use crate::{
+    feed::Way,
     layout_view::{self, Inputs, Motion},
     live::Live,
     matte::{self, Matte},
     media::Media,
-    outputs::{NETWORK, OutputId, Outputs},
+    outputs::{OutputId, Outputs},
     slices_view,
     slide::Backdrop,
     theme::output as theme,
@@ -217,8 +218,8 @@ impl Render for OutputWindow {
         let timers = self.timers.read(cx).list();
         let grid = self.outputs.read(cx).grid() == Some(self.id);
         let is_key = output.is_key_on(&self.display);
-        let ndi = output.ndi.as_ref().filter(|_| self.display == NETWORK);
-        let clear = ndi.is_some_and(|n| n.clear);
+        let way = Way::of(&self.display);
+        let clear = way.is_some_and(|way| output.is_clear(way));
         let draw = |screen| {
             layout_view::draw(
                 &layout,
@@ -231,7 +232,7 @@ impl Render for OutputWindow {
                     output: Some(self.id),
                     moving: true,
                     marks: Some(&marks),
-                    bare: match ndi {
+                    bare: match way {
                         Some(_) => clear,
                         None => output.is_bare(),
                     },
@@ -247,7 +248,7 @@ impl Render for OutputWindow {
             .justify_center()
             .overflow_hidden()
             .when(!clear, |d| d.bg(theme::output_black()));
-        if output.slices.is_empty() || ndi.is_some() {
+        if output.slices.is_empty() || way.is_some() {
             let screen = layout_view::screen_size(area, output.resolution);
             root = if is_key {
                 let key = matte::while_on(true, || draw(screen));
@@ -274,7 +275,7 @@ impl Render for OutputWindow {
                 },
             ));
         }
-        if let Some(lines) = overlay.filter(|_| !is_key && ndi.is_none()) {
+        if let Some(lines) = overlay.filter(|_| !is_key && way.is_none()) {
             root = root.child(overlay_box(lines));
         }
         root

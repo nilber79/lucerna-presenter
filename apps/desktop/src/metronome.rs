@@ -585,6 +585,61 @@ impl OperatorWindow {
         )
     }
 
+    /// The card of giving outputs to Blackmagic devices.
+    fn blackmagic_card(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.settings.read(cx).get().decklink;
+        let turn = switch("add-on-decklink", if on { t("On") } else { t("Off") }, on).on_click(
+            cx.listener(|this, _, _, cx| {
+                if !this.may_set_up(cx) {
+                    return;
+                }
+                let on = this.settings.read(cx).get().decklink;
+                this.outputs.update(cx, |o, cx| {
+                    if !on {
+                        o.look_for_cards(cx);
+                        return;
+                    }
+                    // No card keeps giving a picture.
+                    for output in o.list().into_iter().filter(|o| o.decklink.is_some()) {
+                        o.set_decklink(output.id, None, cx);
+                    }
+                });
+                this.settings
+                    .update(cx, |s, cx| s.update(|s| s.decklink = !on, cx));
+                cx.notify();
+            }),
+        );
+        let card = add_on(
+            "tv",
+            t("Blackmagic output"),
+            t(
+                "Gives outputs to a DeckLink card or an UltraStudio, for SDI and video switchers. \
+                 It adds a line to each output in Outputs.",
+            ),
+            turn,
+        );
+        let cards = self.outputs.read(cx).cards();
+        let found = on.then(|| {
+            if cards.is_empty() {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(t(
+                        "No device found. It needs Blackmagic\u{2019}s own free Desktop Video \
+                         software. After installing it or connecting a device, start Lucerna again.",
+                    )))
+                    .child(
+                        push_button("decklink-get", Some("external-link"), t("Get it"), true)
+                            .on_click(|_, _, cx| cx.open_url(crate::decklink::SOFTWARE)),
+                    )
+            } else {
+                detail(tf("Found: {}", &[&cards.join(", ")]))
+            }
+        });
+        card.children(found)
+    }
+
     /// The page in Setup with what can be turned on besides.
     pub(crate) fn add_ons_section(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let on = self.settings.read(cx).get().metronome.on;
@@ -608,6 +663,7 @@ impl OperatorWindow {
             ))
             .child(self.key_card(cx))
             .child(self.ndi_card(cx))
+            .child(self.blackmagic_card(cx))
             .children(planning)
     }
 }
