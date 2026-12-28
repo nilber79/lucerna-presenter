@@ -31,10 +31,11 @@ struct Offer {
 }
 
 /// The mixer strips by the name steps keep, with the name shown.
-const STRIPS: [(&str, &str); 4] = [
+const STRIPS: [(&str, &str); 5] = [
     ("video", "Video"),
     ("music", "Music"),
     ("web", "Web"),
+    ("click", "Metronome"),
     ("main", "Main"),
 ];
 
@@ -114,6 +115,11 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
                     "volume-x",
                     Step::Mute("music".into(), true),
                 ),
+                offer(
+                    "Start or stop the metronome",
+                    "metronome",
+                    Step::Metronome(true),
+                ),
             ],
         ),
         (
@@ -185,6 +191,27 @@ pub(crate) fn step_icon(step: &Step) -> &'static str {
         .flat_map(|(_, offers)| offers)
         .find(|o| std::mem::discriminant(&o.step) == std::mem::discriminant(step))
         .map_or("zap", |o| o.icon)
+}
+
+/// What steps can do with the add-ons that are on.
+fn catalog_for(
+    settings: &lucerna_storage::settings::Settings,
+) -> impl Iterator<Item = (&'static str, Vec<Offer>)> {
+    let metronome = settings.metronome.on;
+    catalog().into_iter().map(move |(group, mut offers)| {
+        offers.retain(|o| metronome || !matches!(o.step, Step::Metronome(_)));
+        (group, offers)
+    })
+}
+
+/// The strips to choose from.
+fn strips(
+    settings: &lucerna_storage::settings::Settings,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let metronome = settings.metronome.on;
+    STRIPS
+        .into_iter()
+        .filter(move |(key, _)| metronome || *key != "click")
 }
 
 fn strip_name(id: &str) -> &'static str {
@@ -391,6 +418,8 @@ impl OperatorWindow {
                 format!("Turn {} all the way down", strip_name(strip))
             }
             Step::SetFader(strip, db) => format!("Set {} to {db} dB", strip_name(strip)),
+            Step::Metronome(true) => "Start the metronome".into(),
+            Step::Metronome(false) => "Stop the metronome".into(),
             Step::Mute(strip, true) => format!("Mute {}", strip_name(strip)),
             Step::Mute(strip, false) => format!("Unmute {}", strip_name(strip)),
             Step::StartTimer(_) => format!("Start {name}"),
@@ -594,7 +623,7 @@ impl OperatorWindow {
             .iter()
             .map(|a| (a.name.clone(), Step::RunAction(a.id)))
             .collect();
-        for (group, offers) in catalog() {
+        for (group, offers) in catalog_for(self.settings.read(cx).get()) {
             let offers = offers
                 .into_iter()
                 // Its own slide stays up, and nobody is asked to go on.
@@ -774,12 +803,10 @@ impl OperatorWindow {
                 .keys()
                 .map(|n| pick(n.clone(), Step::SetVariable(n.clone(), value.clone())))
                 .collect(),
-            Step::SetFader(_, db) => STRIPS
-                .iter()
+            Step::SetFader(_, db) => strips(settings)
                 .map(|(k, name)| pick(name.to_string(), Step::SetFader(k.to_string(), *db)))
                 .collect(),
-            Step::Mute(_, on) => STRIPS
-                .iter()
+            Step::Mute(_, on) => strips(settings)
                 .map(|(k, name)| pick(name.to_string(), Step::Mute(k.to_string(), *on)))
                 .collect(),
             _ => return None,
@@ -831,6 +858,7 @@ impl OperatorWindow {
         }
         let toggled = match step {
             Step::Black(on) => Some((*on, Step::Black(!on))),
+            Step::Metronome(on) => Some((*on, Step::Metronome(!on))),
             Step::Mute(s, on) => Some((*on, Step::Mute(s.clone(), !on))),
             Step::TimerOnScreen(t, on) => Some((*on, Step::TimerOnScreen(*t, !on))),
             Step::OverlayOn(o, on) => Some((*on, Step::OverlayOn(*o, !on))),
@@ -1100,7 +1128,7 @@ impl OperatorWindow {
                     .flex()
                     .child(crate::ui::search_box(&self.show_search)),
             );
-        for (group, offers) in catalog() {
+        for (group, offers) in catalog_for(self.settings.read(cx).get()) {
             let offers: Vec<Offer> = offers
                 .into_iter()
                 .filter(|o| {

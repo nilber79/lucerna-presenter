@@ -73,6 +73,8 @@ pub(crate) enum SideTab {
     Messages,
     Overlays,
     Sounds,
+    /// When that add-on is on.
+    Metronome,
 }
 
 /// A name or value typed in place.

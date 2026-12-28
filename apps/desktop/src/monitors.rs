@@ -589,13 +589,22 @@ impl OperatorWindow {
         let chosen = self.ui.side_tab;
         // Only the open one says its name, so the bar can be narrow.
         let mut tabs = tab_row();
+        let metronome = self.settings.read(cx).get().metronome.on;
+        let chosen = match chosen {
+            SideTab::Metronome if !metronome => SideTab::Timers,
+            chosen => chosen,
+        };
         for (which, picture, name) in [
             (SideTab::Timers, "timer", "Timers"),
             (SideTab::Actions, "zap", "Actions"),
             (SideTab::Messages, "message-square", "Messages"),
             (SideTab::Overlays, "layers", "Overlays"),
             (SideTab::Sounds, "volume-2", "Sounds"),
-        ] {
+            (SideTab::Metronome, "metronome", "Metronome"),
+        ]
+        .into_iter()
+        .filter(|(which, ..)| metronome || *which != SideTab::Metronome)
+        {
             tabs = tabs.child(
                 tab(
                     format!("side-{name}"),
@@ -607,7 +616,9 @@ impl OperatorWindow {
                     if chosen == which {
                         d.flex_grow(2.5)
                     } else {
-                        d.tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                        d.px_1()
+                            .gap_0()
+                            .tooltip(move |_, cx| tooltip_view(name.into(), cx))
                     }
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -623,6 +634,7 @@ impl OperatorWindow {
             SideTab::Overlays => (self.overlay_rows(cx), Some(Section::Overlays)),
             // Set up right there.
             SideTab::Sounds => (self.sound_pads(cx), None),
+            SideTab::Metronome => (self.metronome_tab(cx), None),
         };
         div()
             .flex_1()

@@ -64,6 +64,7 @@ fn openlyrics(name: &str, root: Node) -> Option<Item> {
     song.details.copyright = child_text(properties, "copyright");
     song.details.ccli = child_text(properties, "ccliNo");
     song.details.key = child_text(properties, "key");
+    song.details.tempo = child_text(properties, "tempo");
     song.tags = list(properties, "themes", "theme");
     let lyrics = child(root, "lyrics")?;
     let mut done: Vec<String> = Vec::new();
@@ -142,6 +143,7 @@ fn opensong(name: &str, root: Node) -> Option<Item> {
     song.details.copyright = child_text(root, "copyright");
     song.details.ccli = child_text(root, "ccli");
     song.details.key = child_text(root, "key");
+    song.details.tempo = child_text(root, "tempo");
     song.tags = child_text(root, "theme")
         .split(';')
         .map(|t| t.trim().to_string())
@@ -215,6 +217,7 @@ fn quelea(name: &str, root: Node) -> Option<Item> {
     song.details.author = child_text(root, "author");
     song.details.ccli = child_text(root, "ccli");
     song.details.key = child_text(root, "key");
+    song.details.tempo = child_text(root, "tempo");
     let line: Vec<String> = ["copyright", "year", "publisher"]
         .iter()
         .map(|key| child_text(root, key))

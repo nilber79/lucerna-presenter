@@ -69,17 +69,25 @@ pub enum SourceKind {
     Audio,
     /// Web pages.
     Web,
+    /// The metronome.
+    Click,
 }
 
 impl SourceKind {
     /// Every kind, in mixer order.
-    pub const ALL: [SourceKind; 3] = [SourceKind::Video, SourceKind::Audio, SourceKind::Web];
+    pub const ALL: [SourceKind; 4] = [
+        SourceKind::Video,
+        SourceKind::Audio,
+        SourceKind::Web,
+        SourceKind::Click,
+    ];
 
     fn key(self) -> &'static str {
         match self {
             SourceKind::Video => "video",
             SourceKind::Audio => "audio",
             SourceKind::Web => "web",
+            SourceKind::Click => "click",
         }
     }
 
@@ -89,6 +97,7 @@ impl SourceKind {
             SourceKind::Video => "Video",
             SourceKind::Audio => "Music",
             SourceKind::Web => "Web pages",
+            SourceKind::Click => "Metronome",
         }
     }
 }
@@ -728,6 +737,11 @@ pub(crate) struct MixerInput {
     allow(dead_code, reason = "planar packets come only from web pages")
 )]
 impl MixerInput {
+    /// How long the mixer has been running, by its own clock.
+    pub fn running_time(&self) -> Option<Duration> {
+        self.pipeline.current_running_time().map(Duration::from)
+    }
+
     /// How many channels each push must have.
     pub fn channels(&self) -> usize {
         self.channels

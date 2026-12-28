@@ -41,7 +41,8 @@ impl Channel {
             Channel::Source(SourceKind::Video) => 0,
             Channel::Source(SourceKind::Web) => 1,
             Channel::Source(SourceKind::Audio) => 2,
-            Channel::Mix(index) => 3 + index,
+            Channel::Source(SourceKind::Click) => 3,
+            Channel::Mix(index) => 4 + index,
         }
     }
 
@@ -58,6 +59,7 @@ impl Channel {
             Channel::Source(SourceKind::Video) => (s.strips.video.volume, s.strips.video.muted),
             Channel::Source(SourceKind::Audio) => (s.strips.audio.volume, s.strips.audio.muted),
             Channel::Source(SourceKind::Web) => (s.strips.web.volume, s.strips.web.muted),
+            Channel::Source(SourceKind::Click) => (s.strips.click.volume, s.strips.click.muted),
             Channel::Mix(0) => (s.volume, s.muted),
             Channel::Mix(index) => {
                 let mix = s.mix(index - 1);
@@ -71,6 +73,7 @@ impl Channel {
             Channel::Source(SourceKind::Video) => s.strips.video.volume = volume,
             Channel::Source(SourceKind::Audio) => s.strips.audio.volume = volume,
             Channel::Source(SourceKind::Web) => s.strips.web.volume = volume,
+            Channel::Source(SourceKind::Click) => s.strips.click.volume = volume,
             Channel::Mix(0) => s.volume = volume,
             Channel::Mix(index) => s.mix_mut(index - 1).volume = volume,
         }
@@ -81,6 +84,7 @@ impl Channel {
             Channel::Source(SourceKind::Video) => s.strips.video.muted ^= true,
             Channel::Source(SourceKind::Audio) => s.strips.audio.muted ^= true,
             Channel::Source(SourceKind::Web) => s.strips.web.muted ^= true,
+            Channel::Source(SourceKind::Click) => s.strips.click.muted ^= true,
             Channel::Mix(0) => s.muted ^= true,
             Channel::Mix(index) => s.mix_mut(index - 1).muted ^= true,
         }
@@ -112,7 +116,7 @@ impl OperatorWindow {
         let listed = media.devices().map(<[AudioDevice]>::to_vec);
 
         let mut sources = div().flex().gap_2();
-        for kind in SourceKind::ALL {
+        for kind in crate::metronome::sources(&settings) {
             sources = sources.child(self.strip(Channel::Source(kind), &settings, &listed, cx));
         }
         let mut mixes = div().flex().gap_2();
@@ -255,6 +259,7 @@ impl OperatorWindow {
                             SourceKind::Video => "Videos on slides",
                             SourceKind::Audio => "Playlists and sounds",
                             SourceKind::Web => "Pages on slides",
+                            SourceKind::Click => "For the musicians",
                         }),
                 );
             }
@@ -844,12 +849,24 @@ fn meter(peak: Option<f64>) -> Div {
 }
 
 impl OperatorWindow {
-    /// Which mixes a source goes to, one button each.
+    /// Which mixes a source goes to, under their heading.
     fn sends(&self, kind: SourceKind, width: f32, settings: &Settings) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .child(small_label("Output To"))
+            .child(self.send_buttons(kind, width, settings))
+    }
+
+    /// Which mixes a source goes to, one button each.
+    pub(crate) fn send_buttons(&self, kind: SourceKind, width: f32, settings: &Settings) -> Div {
         let level = match kind {
             SourceKind::Video => &settings.strips.video,
             SourceKind::Audio => &settings.strips.audio,
             SourceKind::Web => &settings.strips.web,
+            SourceKind::Click => &settings.strips.click,
         };
         let number = Channel::Source(kind).number();
         let mut row = div().w(px(width)).flex().flex_wrap().gap_1();
@@ -871,6 +888,7 @@ impl OperatorWindow {
                             SourceKind::Video => &mut s.strips.video,
                             SourceKind::Audio => &mut s.strips.audio,
                             SourceKind::Web => &mut s.strips.web,
+                            SourceKind::Click => &mut s.strips.click,
                         };
                         strip.set_send(index, !on);
                     }),
@@ -878,13 +896,7 @@ impl OperatorWindow {
                 .w(px((width - 4.0) / 2.0)),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .child(small_label("Output To"))
-            .child(row)
+        row
     }
 
     /// A strip as the Mixer in Present shows it: a source with where it goes,
@@ -927,7 +939,7 @@ impl OperatorWindow {
     pub(crate) fn mixer_popover(&self, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
         let mut strips = div().flex().gap_2();
-        for kind in SourceKind::ALL {
+        for kind in crate::metronome::sources(&settings) {
             strips = strips.child(self.small_strip(Channel::Source(kind), cx));
         }
         strips = strips.child(div().w(px(1.0)).bg(theme::line_strong()));

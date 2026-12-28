@@ -143,6 +143,9 @@ pub struct DetailsData {
     pub ccli: String,
     /// The key.
     pub key: String,
+    /// The tempo, in beats a minute.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tempo: String,
     /// Where the credits show: "", "first" or "last".
     pub credits: String,
 }
@@ -508,6 +511,7 @@ impl ItemData {
                     copyright: song.details.copyright.clone(),
                     ccli: song.details.ccli.clone(),
                     key: song.details.key.clone(),
+                    tempo: song.details.tempo.clone(),
                     credits: match song.details.credits {
                         Credits::Hidden => "",
                         Credits::First => "first",
@@ -584,6 +588,7 @@ impl ItemData {
                     copyright: song.details.copyright,
                     ccli: song.details.ccli,
                     key: song.details.key,
+                    tempo: song.details.tempo,
                     credits: match song.details.credits.as_str() {
                         "first" => Credits::First,
                         "last" => Credits::Last,

@@ -21,6 +21,10 @@ mod card;
 #[cfg(all(windows, feature = "gstreamer"))]
 pub use card::CardPixels;
 #[cfg(feature = "gstreamer")]
+mod click;
+#[cfg(feature = "gstreamer")]
+pub use click::{Beat, Click};
+#[cfg(feature = "gstreamer")]
 mod gst;
 #[cfg(feature = "gstreamer")]
 mod live;

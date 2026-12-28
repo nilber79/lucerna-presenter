@@ -40,6 +40,7 @@ mod looks_page;
 mod media;
 mod media_library;
 mod messages;
+mod metronome;
 mod midi_part;
 mod monitors;
 mod music;
@@ -195,6 +196,9 @@ fn main() -> std::process::ExitCode {
                 )
             });
             let music = cx.new(|cx| music::Music::new(media.clone(), settings.clone(), cx));
+            let metronome = cx.new(|cx| {
+                metronome::Metronome::new(media.clone(), live.clone(), settings.clone(), cx)
+            });
             variables::follow_music(&music, &live, &settings, cx);
             variables::follow_times(&media, &music, &live, cx);
             let equipment = cx.new(|cx| {
@@ -208,6 +212,7 @@ fn main() -> std::process::ExitCode {
                         timers: timers.clone(),
                         settings: settings.clone(),
                         music: music.clone(),
+                        metronome: metronome.clone(),
                         outputs: outputs.clone(),
                         document: document.clone(),
                         equipment: equipment.clone(),
@@ -304,6 +309,7 @@ fn main() -> std::process::ExitCode {
                             sequences,
                             equipment,
                             music,
+                            metronome,
                             usage,
                             updates,
                         },

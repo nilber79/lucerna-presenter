@@ -71,9 +71,11 @@ pub enum Step {
     NextSong,
     /// Fade the music out and stop it.
     StopMusic,
-    /// Move a fader ("video", "music", "web" or "main") to this many dB;
+    /// Move a fader ("video", "music", "web", "click" or "main") to this many dB;
     /// -60 is silent.
     SetFader(String, i32),
+    /// Start the metronome, or stop it.
+    Metronome(bool),
     /// Mute a strip, or unmute it.
     Mute(String, bool),
     /// Start a timer (by id) from the beginning.

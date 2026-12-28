@@ -51,6 +51,7 @@ pub fn to_step_setting(s: &Step) -> StepSetting {
         Step::Black(on) => step("black", u64::from(*on), 0, ""),
         Step::StartLoop(folder) => step("start_loop", 0, 0, folder),
         Step::StopLoop => step("stop_loop", 0, 0, ""),
+        Step::Metronome(on) => step("metronome", u64::from(*on), 0, ""),
         Step::StartTimer(id) => step("start_timer", u64::from(*id), 0, ""),
         Step::TimerOnScreen(id, on) => step("timer_on_screen", u64::from(*id), u64::from(*on), ""),
         Step::SetVariable(name, value) => StepSetting {
@@ -107,6 +108,7 @@ pub fn to_step(s: &StepSetting) -> Option<Step> {
         "black" => Step::Black(s.a != 0),
         "start_loop" => Step::StartLoop(s.text.clone()),
         "stop_loop" => Step::StopLoop,
+        "metronome" => Step::Metronome(s.a != 0),
         "start_timer" => Step::StartTimer(s.a as u32),
         "timer_on_screen" => Step::TimerOnScreen(s.a as u32, s.b != 0),
         "set_variable" => Step::SetVariable(s.text.clone(), s.value.clone()),

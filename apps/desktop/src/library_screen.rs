@@ -48,6 +48,8 @@ pub(crate) enum Section {
     Appearance,
     /// Who may change what.
     Profiles,
+    /// What can be turned on besides.
+    AddOns,
     Files,
     /// The displays and what Lucerna sends to each.
     Outputs,
@@ -104,6 +106,7 @@ const SETUP: Groups = &[
             Section::Appearance,
             Section::Shortcuts,
             Section::Profiles,
+            Section::AddOns,
             Section::Files,
         ],
     ),
@@ -152,6 +155,7 @@ impl Section {
             Section::Shortcuts => "Shortcuts",
             Section::Appearance => "Appearance",
             Section::Profiles => "Profiles",
+            Section::AddOns => "Add-ons",
             Section::Files => "Files",
             Section::Outputs => "Outputs",
             Section::SavedLooks => "Looks",
@@ -182,6 +186,7 @@ impl Section {
             Section::Shortcuts => "keyboard",
             Section::Appearance => "sun",
             Section::Profiles => "user-round",
+            Section::AddOns => "puzzle",
             Section::Files => "folder",
             Section::Outputs => "monitor",
             Section::SavedLooks => "layers",
@@ -422,6 +427,7 @@ impl OperatorWindow {
             Section::Files => self.files_section(cx).into_any_element(),
             Section::Appearance => self.appearance_section(window, cx).into_any_element(),
             Section::Profiles => self.profiles_section(cx).into_any_element(),
+            Section::AddOns => self.add_ons_section(cx).into_any_element(),
             Section::Usage => self.usage_section(cx).into_any_element(),
             Section::Shortcuts => self.shortcuts_section(cx).into_any_element(),
             Section::Outputs => self.outputs_section(cx).into_any_element(),
@@ -509,6 +515,7 @@ impl OperatorWindow {
             | Section::Replace
             | Section::Usage
             | Section::Shortcuts
+            | Section::AddOns
             | Section::Appearance
             | Section::Files
             | Section::Browsers => {

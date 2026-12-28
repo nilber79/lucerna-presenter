@@ -1208,6 +1208,7 @@ impl OperatorWindow {
             ("Copyright", &details.copyright),
             ("CCLI number", &details.ccli),
             ("Key", &details.key),
+            ("Tempo (beats a minute)", &details.tempo),
         ]
         .into_iter()
         .enumerate()
@@ -1317,7 +1318,8 @@ impl OperatorWindow {
                 Field::SongDetail(0) => s.details.author = text,
                 Field::SongDetail(1) => s.details.copyright = text,
                 Field::SongDetail(2) => s.details.ccli = text,
-                Field::SongDetail(_) => s.details.key = text,
+                Field::SongDetail(3) => s.details.key = text,
+                Field::SongDetail(_) => s.details.tempo = text,
                 _ => {}
             })
         });

@@ -154,6 +154,7 @@ fn detail(song: &mut Builder, line: &str) -> bool {
         "copyright" => song.details.copyright = value,
         "ccli" | "ccli song" | "ccli number" | "ccli song number" => song.details.ccli = value,
         "key" => song.details.key = value,
+        "tempo" | "bpm" => song.details.tempo = value,
         "tags" => song.tags = tags(&value),
         _ => return false,
     }

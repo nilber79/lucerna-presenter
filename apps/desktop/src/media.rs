@@ -424,6 +424,7 @@ impl Media {
             (SourceKind::Video, &self.setup.strips.video),
             (SourceKind::Audio, &self.setup.strips.audio),
             (SourceKind::Web, &self.setup.strips.web),
+            (SourceKind::Click, &self.setup.strips.click),
         ] {
             mixer.set_strip(
                 kind,

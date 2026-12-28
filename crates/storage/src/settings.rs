@@ -98,6 +98,8 @@ pub struct Settings {
     pub playlists: Vec<PlaylistSetting>,
     /// The buttons that each play a short sound.
     pub sound_pads: Vec<SoundPad>,
+    /// The metronome.
+    pub metronome: MetronomeSetting,
     /// Tags of templates and layouts, by what they are and their name
     /// ("template:Welcome") or id ("layout:slides").
     pub design_tags: std::collections::BTreeMap<String, Vec<String>>,
@@ -679,7 +681,7 @@ pub struct DisplaySetting {
 }
 
 /// One mixer strip's fader, mute and sends.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StripSettings {
     /// Videos.
@@ -688,6 +690,59 @@ pub struct StripSettings {
     pub audio: StripSetting,
     /// Web pages.
     pub web: StripSetting,
+    /// The metronome. It is for the musicians, so it isn't sent to Main
+    /// until someone asks for that.
+    pub click: StripSetting,
+}
+
+impl Default for StripSettings {
+    fn default() -> Self {
+        Self {
+            video: StripSetting::default(),
+            audio: StripSetting::default(),
+            web: StripSetting::default(),
+            click: StripSetting {
+                sends: vec![false],
+                ..StripSetting::default()
+            },
+        }
+    }
+}
+
+/// The metronome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MetronomeSetting {
+    /// Whether Lucerna shows it at all.
+    pub on: bool,
+    /// Beats a minute.
+    pub tempo: u32,
+    /// Beats in a bar.
+    pub bar: u32,
+    /// Whether the first beat of a bar sounds higher.
+    pub accent: bool,
+    /// Clicks in a beat.
+    pub split: u32,
+    /// Whether it takes the tempo of the song on the screens.
+    pub follow: bool,
+}
+
+impl MetronomeSetting {
+    /// The slowest and the fastest tempo.
+    pub const TEMPOS: std::ops::RangeInclusive<u32> = 30..=300;
+}
+
+impl Default for MetronomeSetting {
+    fn default() -> Self {
+        Self {
+            on: false,
+            tempo: 100,
+            bar: 4,
+            accent: true,
+            split: 1,
+            follow: true,
+        }
+    }
 }
 
 /// A strip's fader, mute and which mixes it is sent to.
@@ -824,6 +879,7 @@ impl Default for Settings {
             song_fields: Vec::new(),
             songs: Vec::new(),
             sound_pads: Vec::new(),
+            metronome: MetronomeSetting::default(),
             playlists: Vec::new(),
             messages: Vec::new(),
             overlays: Vec::new(),
@@ -945,6 +1001,7 @@ impl Settings {
             &mut self.strips.video,
             &mut self.strips.audio,
             &mut self.strips.web,
+            &mut self.strips.click,
         ] {
             strip.set_send(index, false);
         }

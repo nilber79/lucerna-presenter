@@ -31,7 +31,7 @@ icons! {
     "presentation" "qr-code" "redo-2" "refresh-cw" "repeat" "rotate-ccw" "rotate-cw" "save" "search" "send" "send-to-back"
     "settings" "shuffle" "skip-back" "skip-forward" "slash" "sliders-horizontal"
     "smartphone" "spline" "square" "square-play" "sun" "tag" "text-cursor-input" "timer"
-    "trash-2" "triangle-alert" "tv" "type" "underline" "undo-2" "ungroup" "upload" "variable" "table" "user-round"
+    "trash-2" "triangle-alert" "tv" "type" "underline" "undo-2" "ungroup" "upload" "variable" "table" "user-round" "puzzle" "metronome"
     "clipboard-paste" "clipboard-type" "panel-left-close" "panel-left-open" "ruler"
     "chart-bar" "chart-column" "chart-line" "chart-pie" "cloud-sun" "scissors" "sparkles" "spell-check" "bring-forward" "send-backward"
     "corners" "fill" "format-clear" "guides" "indent-less" "indent-more" "letter-outline"

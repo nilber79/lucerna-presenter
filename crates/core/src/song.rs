@@ -98,11 +98,25 @@ pub struct SongDetails {
     pub ccli: String,
     /// The key it is sung in.
     pub key: String,
+    /// How fast it goes, in beats a minute, as it was written: "72" or
+    /// "72 BPM".
+    pub tempo: String,
     /// Where the credits show.
     pub credits: Credits,
 }
 
 impl SongDetails {
+    /// The beats a minute, if the tempo has a number.
+    pub fn beats(&self) -> Option<u32> {
+        let digits: String = self
+            .tempo
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok().filter(|beats| *beats > 0)
+    }
+
     /// The credits as shown on a slide.
     pub fn line(&self) -> String {
         let mut parts = Vec::new();
@@ -959,6 +973,21 @@ pub fn moved_index(index: usize, from: usize, to: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tempo_is_a_number_among_words() {
+        let beats = |tempo: &str| {
+            SongDetails {
+                tempo: tempo.into(),
+                ..Default::default()
+            }
+            .beats()
+        };
+        assert_eq!(beats("72"), Some(72));
+        assert_eq!(beats("Moderate, 96 BPM"), Some(96));
+        assert_eq!(beats("Slowly"), None);
+        assert_eq!(beats("0"), None);
+    }
 
     #[test]
     fn credits_get_their_own_slide_and_design() {

@@ -20,6 +20,7 @@ use crate::{
     equipment::Equipment,
     live::Live,
     media::Media,
+    metronome::Metronome,
     music::Music,
     outputs::{Outputs, Status},
     settings::AppSettings,
@@ -36,6 +37,7 @@ pub struct Doers {
     pub timers: Entity<Timers>,
     pub settings: Entity<AppSettings>,
     pub music: Entity<Music>,
+    pub metronome: Entity<Metronome>,
     pub outputs: Entity<Outputs>,
     pub document: Entity<Document>,
     pub equipment: Entity<Equipment>,
@@ -57,6 +59,7 @@ pub struct Sequences {
     timers: Entity<Timers>,
     settings: Entity<AppSettings>,
     music: Entity<Music>,
+    metronome: Entity<Metronome>,
     outputs: Entity<Outputs>,
     document: Entity<Document>,
     equipment: Entity<Equipment>,
@@ -99,6 +102,7 @@ impl Sequences {
             timers,
             settings,
             music,
+            metronome,
             outputs,
             document,
             equipment,
@@ -135,6 +139,7 @@ impl Sequences {
             timers,
             settings,
             music,
+            metronome,
             outputs,
             document,
             equipment,
@@ -666,6 +671,9 @@ impl Sequences {
             Step::TvInput(id, hdmi) => {
                 return self.equipment.update(cx, |e, cx| e.set_input(id, hdmi, cx));
             }
+            Step::Metronome(on) => {
+                return self.metronome.update(cx, |m, cx| m.run(on, cx));
+            }
             Step::RunAction(id) => {
                 // An action running itself, or two running each other,
                 // would never stop: one that is running isn't started again.
@@ -713,6 +721,7 @@ impl Sequences {
                     "video" => change(&mut s.strips.video.volume, &mut s.strips.video.muted),
                     "music" => change(&mut s.strips.audio.volume, &mut s.strips.audio.muted),
                     "web" => change(&mut s.strips.web.volume, &mut s.strips.web.muted),
+                    "click" => change(&mut s.strips.click.volume, &mut s.strips.click.muted),
                     _ => change(&mut s.volume, &mut s.muted),
                 },
                 cx,
@@ -1043,6 +1052,7 @@ mod tests {
                 },
                 Step::SetFader("music".into(), -20),
                 Step::Mute("main".into(), true),
+                Step::Metronome(true),
                 Step::PlayPlaylist(3),
                 Step::OutputOn(2, true),
                 Step::SetLayout(2, "custom:Band".into()),

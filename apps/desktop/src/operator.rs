@@ -82,6 +82,8 @@ pub struct OperatorWindow {
     pub(crate) midi: crate::midi_part::Midi,
     /// The music layer.
     pub(crate) music: Entity<crate::music::Music>,
+    /// The click for the musicians.
+    pub(crate) metronome: Entity<crate::metronome::Metronome>,
     /// What was shown when.
     pub(crate) usage: Entity<crate::usage::Usage>,
     pub(crate) updates: Entity<crate::updates::Updates>,
@@ -172,7 +174,7 @@ pub struct OperatorWindow {
     /// until the operator leaves the box, so half-typed lines never reach
     /// the audience.
     pub(crate) words_pending: bool,
-    _observers: [Subscription; 25],
+    _observers: [Subscription; 26],
     _ticker: Task<()>,
     _clock: Task<()>,
 }
@@ -202,6 +204,8 @@ pub struct Parts {
     pub sequences: Entity<crate::sequences::Sequences>,
     /// The music layer.
     pub music: Entity<crate::music::Music>,
+    /// The click for the musicians.
+    pub metronome: Entity<crate::metronome::Metronome>,
     /// Commands, TVs and projectors.
     pub equipment: Entity<crate::equipment::Equipment>,
     /// The usage log.
@@ -229,6 +233,7 @@ impl OperatorWindow {
             sequences,
             equipment,
             music,
+            metronome,
             usage,
             updates,
         } = parts;
@@ -329,6 +334,7 @@ impl OperatorWindow {
             }),
             cx.observe(&bench, |_, _, cx| cx.notify()),
             cx.observe(&music, |_, _, cx| cx.notify()),
+            cx.observe(&metronome, |_, _, cx| cx.notify()),
             cx.observe(&equipment, |this, _, cx| {
                 this.take_companion_values(cx);
                 cx.notify()
@@ -374,6 +380,7 @@ impl OperatorWindow {
             midi: Default::default(),
             equipment,
             music,
+            metronome,
             usage,
             updates,
             bench,

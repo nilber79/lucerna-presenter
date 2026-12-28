@@ -5,7 +5,6 @@ use gpui::{
     Context, Div, ElementId, FontWeight, Hsla, Render, Stateful, Window, div, prelude::*, px,
 };
 use lucerna_core::{Cursor, Item, ItemKind};
-use lucerna_media::SourceKind;
 use lucerna_storage::settings::Right;
 
 use crate::{
@@ -352,8 +351,7 @@ impl OperatorWindow {
         let message = self.document.read(cx).message().map(str::to_string);
         let mut meters = div().flex().flex_none().items_center();
         let open = self.ui.popover == Some(Popover::Mixer);
-        for channel in SourceKind::ALL
-            .into_iter()
+        for channel in crate::metronome::sources(&settings)
             .map(Channel::Source)
             .chain([Channel::Mix(0)])
         {
