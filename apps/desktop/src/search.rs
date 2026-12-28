@@ -1,6 +1,7 @@
 //! One search box for everything: the open run of show, the library, media,
 //! playlists, actions, timers and messages.
 
+use crate::language::{t, tf};
 use std::path::PathBuf;
 
 use gpui::{Context, Div, ElementId, Focusable, FontWeight, Window, div, prelude::*, px};
@@ -92,11 +93,11 @@ impl OperatorWindow {
             for (index, item) in items.iter().enumerate() {
                 if fits(&item.name) {
                     here.push(Found {
-                        group: "In this run of show",
+                        group: t("In this run of show"),
                         icon: crate::run_list::row_icon(item),
                         name: item.name.clone(),
                         about: String::new(),
-                        does: "Go to",
+                        does: t("Go to"),
                         act: Act::Go(Cursor::new(index, 0)),
                     });
                 }
@@ -106,11 +107,11 @@ impl OperatorWindow {
                     let text = lucerna_core::layout::slide_text(s, None).replace('\n', " ");
                     if here.len() < EACH && fits(&text) {
                         here.push(Found {
-                            group: "In this run of show",
+                            group: t("In this run of show"),
                             icon: crate::run_list::row_icon(item),
                             name: text,
-                            about: format!("{}, slide {}", item.name, slide + 1),
-                            does: "Go to",
+                            about: tf("{}, slide {}", &[&item.name, &(slide + 1)]),
+                            does: t("Go to"),
                             act: Act::Go(Cursor::new(index, slide)),
                         });
                     }
@@ -126,7 +127,7 @@ impl OperatorWindow {
             .collect();
         library.sort_by_key(|(rank, _)| *rank);
         out.extend(library.into_iter().take(EACH).map(|(_, e)| Found {
-            group: "Library",
+            group: t("Library"),
             icon: if e.kind == "Song" {
                 "music"
             } else {
@@ -134,17 +135,17 @@ impl OperatorWindow {
             },
             name: e.name.clone(),
             about: e.first_line.clone(),
-            does: "Add to run of show",
+            does: t("Add to run of show"),
             act: Act::Add(e.path.clone()),
         }));
 
         if let Some(found) = crate::scripture::look(&query, false, cx) {
             out.push(Found {
-                group: "Scripture",
+                group: t("Scripture"),
                 icon: "book-open",
                 name: found.label.clone(),
                 about: found.text(),
-                does: "Show",
+                does: t("Show"),
                 act: Act::Do(Step::ShowPassage(query.clone())),
             });
         }
@@ -166,10 +167,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|a| {
                     step(
-                        "Actions",
+                        t("Actions"),
                         "zap",
                         a.name.clone(),
-                        "Run",
+                        t("Run"),
                         Step::RunAction(a.id),
                     )
                 }),
@@ -182,10 +183,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|p| {
                     step(
-                        "Playlists",
+                        t("Playlists"),
                         "list-video",
                         p.name.clone(),
-                        "Play",
+                        t("Play"),
                         Step::PlayPlaylist(p.id),
                     )
                 }),
@@ -200,7 +201,7 @@ impl OperatorWindow {
                 .map(|p| {
                     let name = media_name(&p);
                     if crate::music::is_audio(&p) {
-                        step("Media", "volume-2", name, "Play", Step::PlaySound(p))
+                        step(t("Media"), "volume-2", name, t("Play"), Step::PlaySound(p))
                     } else {
                         let kind = if crate::media::is_image(&p) {
                             "image"
@@ -208,10 +209,10 @@ impl OperatorWindow {
                             "video"
                         };
                         step(
-                            "Media",
+                            t("Media"),
                             kind,
                             name,
-                            "Show as background",
+                            t("Show as background"),
                             Step::PlayBackground(p),
                         )
                     }
@@ -222,9 +223,17 @@ impl OperatorWindow {
                 .read(cx)
                 .list()
                 .into_iter()
-                .filter(|t| fits(&t.name))
+                .filter(|timer| fits(&timer.name))
                 .take(EACH)
-                .map(|t| step("Timers", "timer", t.name, "Start", Step::StartTimer(t.id))),
+                .map(|timer| {
+                    step(
+                        t("Timers"),
+                        "timer",
+                        timer.name,
+                        t("Start"),
+                        Step::StartTimer(timer.id),
+                    )
+                }),
         );
         out.extend(
             settings
@@ -234,10 +243,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|m| {
                     step(
-                        "Messages",
+                        t("Messages"),
                         "message-square",
                         m.name.clone(),
-                        "Show",
+                        t("Show"),
                         Step::ShowMessage(m.id),
                     )
                 }),
@@ -250,10 +259,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|o| {
                     step(
-                        "Overlays",
+                        t("Overlays"),
                         "layers",
                         o.name.clone(),
-                        "Show",
+                        t("Show"),
                         Step::OverlayOn(o.id, true),
                     )
                 }),
@@ -266,10 +275,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|c| {
                     step(
-                        "Commands",
+                        t("Commands"),
                         "send",
                         c.name.clone(),
-                        "Send",
+                        t("Send"),
                         Step::SendCommand(c.id),
                     )
                 }),
@@ -282,10 +291,10 @@ impl OperatorWindow {
                 .take(EACH)
                 .map(|l| {
                     step(
-                        "Looks",
+                        t("Looks"),
                         "layers",
                         l.name.clone(),
-                        "Use",
+                        t("Use"),
                         Step::UseLook(l.id),
                     )
                 }),
@@ -297,7 +306,7 @@ impl OperatorWindow {
                 .filter(|s| s.matches(&query))
                 .take(EACH)
                 .map(|s| Found {
-                    group: "Runs of show",
+                    group: t("Runs of show"),
                     icon: "calendar",
                     name: s.name.clone(),
                     about: s
@@ -305,7 +314,7 @@ impl OperatorWindow {
                         .as_deref()
                         .map(crate::shell::show_date)
                         .unwrap_or_default(),
-                    does: "Open",
+                    does: t("Open"),
                     act: Act::Open(s.path.clone()),
                 }),
         );
@@ -359,9 +368,9 @@ impl OperatorWindow {
         if found.is_empty() {
             list = list.child(
                 detail(if typed {
-                    "Nothing matches."
+                    t("Nothing matches.")
                 } else {
-                    "Type part of a name, or words from a song."
+                    t("Type part of a name, or words from a song.")
                 })
                 .p_3(),
             );

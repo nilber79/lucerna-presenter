@@ -1,6 +1,7 @@
 //! The pieces of the designer's ribbon: its buttons, menus and colors. What
 //! is on which tab is in `ribbon.rs`.
 
+use crate::language::{t, tf};
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px,
 };
@@ -195,9 +196,9 @@ impl OperatorWindow {
     ) -> Stateful<Div> {
         let to = next_size(look.size * FULL.1, larger);
         let tip = if larger {
-            "Larger text"
+            t("Larger text")
         } else {
-            "Smaller text"
+            t("Smaller text")
         };
         tool(id, id, tip, false, usable).when(usable, |d| {
             d.on_click(cx.listener(move |this, _, _, cx| this.set_text_size(to, cx)))
@@ -207,7 +208,7 @@ impl OperatorWindow {
     /// The line around the letters, under its colors.
     pub(crate) fn outline_width(&self, style: &TextStyle, cx: &mut Context<Self>) -> Div {
         line(
-            "Width",
+            t("Width"),
             self.stepper(
                 "outline-width",
                 (style.outline_width * 100.0, 1.0),
@@ -229,7 +230,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_2()
             .child(line(
-                "Distance",
+                t("Distance"),
                 self.stepper(
                     "shadow-distance",
                     (style.shadow_distance * 100.0, 1.0),
@@ -243,9 +244,9 @@ impl OperatorWindow {
                     },
                 ),
             ))
-            .child(detail(
+            .child(detail(t(
                 "A black shadow can\u{2019}t be seen on a black slide. Pick another color there.",
-            ))
+            )))
     }
 
     pub(crate) fn spacing_menu(&self, style: &TextStyle, cx: &mut Context<Self>) -> AnyElement {
@@ -267,7 +268,7 @@ impl OperatorWindow {
             .gap_2()
             .child(offers)
             .child(line(
-                "Line spacing",
+                t("Line spacing"),
                 self.stepper(
                     "line-spacing",
                     (style.line_spacing, 0.05),
@@ -316,11 +317,11 @@ impl OperatorWindow {
         let open = self.ui.menu.as_deref() == Some("box-shape");
         let border_width = border.filter(|(_, color)| color.is_some()).map(|_| {
             line(
-                "Width",
+                t("Width"),
                 self.stepper(
                     "box-border-width",
                     (width * FULL.1, 1.0),
-                    format!("{:.0} px", width * FULL.1),
+                    tf("{} px", &[&format!("{:.0}", width * FULL.1)]),
                     cx,
                     |this, to, cx| {
                         let to = (to / FULL.1).clamp(1.0 / FULL.1, 0.2);
@@ -337,9 +338,9 @@ impl OperatorWindow {
             see.map(|see| {
                 line(
                     if is_text {
-                        "Background opacity"
+                        t("Background opacity")
                     } else {
-                        "Opacity"
+                        t("Opacity")
                     },
                     self.stepper(
                         "box-opacity",
@@ -372,11 +373,11 @@ impl OperatorWindow {
             .children(opacity(cx))
             .children(corners.map(|corners| {
                 line(
-                    "Round corners",
+                    t("Round corners"),
                     self.stepper(
                         "box-corners",
                         (corners * FULL.1, 5.0),
-                        format!("{:.0} px", corners * FULL.1),
+                        tf("{} px", &[&format!("{:.0}", corners * FULL.1)]),
                         cx,
                         |this, to, cx| {
                             let to = (to / FULL.1).clamp(0.0, 0.5);
@@ -392,11 +393,11 @@ impl OperatorWindow {
             }))
             .children(padding.map(|padding| {
                 line(
-                    "Padding",
+                    t("Padding"),
                     self.stepper(
                         "box-padding",
                         (padding * FULL.1, 5.0),
-                        format!("{:.0} px", padding * FULL.1),
+                        tf("{} px", &[&format!("{:.0}", padding * FULL.1)]),
                         cx,
                         |this, to, cx| {
                             this.edit_text(cx, |t| t.style.padding = (to / FULL.1).clamp(0.0, 0.3))
@@ -408,12 +409,12 @@ impl OperatorWindow {
         let fill_usable = fill.is_some();
         let border_usable = border.is_some();
         tools(
-            "Box",
+            t("Box"),
             div()
                 .child(self.color_tool(
                     "box-fill",
                     fill.unwrap_or((HexTarget::BoxFill, None)),
-                    ("Background color", Some("fill")),
+                    (t("Background color"), Some("fill")),
                     fill_usable,
                     under_fill,
                     cx,
@@ -421,7 +422,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "box-border",
                     border.unwrap_or((HexTarget::BoxBorder, None)),
-                    ("Border: color and width", Some("square")),
+                    (t("Border: color and width"), Some("square")),
                     border_usable,
                     border_width,
                     cx,
@@ -431,7 +432,7 @@ impl OperatorWindow {
                 menu_tool(
                     "box-shape-button",
                     "corners",
-                    "Opacity, round corners and padding",
+                    t("Opacity, round corners and padding"),
                     (false, open),
                     some,
                 ),
@@ -522,7 +523,7 @@ impl OperatorWindow {
         if !usable {
             return div().w(px(120.0)).opacity(0.4).child(self.dropdown(
                 "no-font",
-                "Font",
+                t("Font"),
                 120.0,
                 Vec::new(),
                 cx,
@@ -590,7 +591,7 @@ impl OperatorWindow {
                 .when(usable, |d| {
                     d.cursor_text()
                         .tooltip(|_, cx| {
-                            tooltip_view("Text size. Click to type a number".into(), cx)
+                            tooltip_view(t("Text size. Click to type a number").into(), cx)
                         })
                         .on_click(cx.listener({
                             let shown = shown.clone();
@@ -778,7 +779,7 @@ impl OperatorWindow {
             )
             .child(match current {
                 Some(c) => c.to_hex(),
-                None => "None".into(),
+                None => t("None").into(),
             });
         self.color_drop(id, target, current, button, true, None, cx)
     }
@@ -841,7 +842,7 @@ impl OperatorWindow {
                     .items_center()
                     .gap_2()
                     .text_size(px(12.0))
-                    .child(div().text_color(theme::mist()).child("Code"))
+                    .child(div().text_color(theme::mist()).child(t("Code")))
                     .child(self.boxed_field(
                         Field::ColorCode(target),
                         &current.map(Color::to_hex).unwrap_or_default(),
@@ -850,7 +851,7 @@ impl OperatorWindow {
                     ))
                     .child(div().flex_1())
                     .children(none.then(|| {
-                        crate::ui::pill(format!("{id}-none"), "No color", current.is_none())
+                        crate::ui::pill(format!("{id}-none"), t("No color"), current.is_none())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.ui.menu = None;
                                 this.apply_color(target, None, cx);

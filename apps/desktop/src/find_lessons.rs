@@ -2,6 +2,7 @@
 //! and lesson. A lesson becomes a presentation, with its videos and
 //! pictures downloaded and its words as stage notes.
 
+use crate::language::{t, tf};
 use std::sync::Arc;
 
 use gpui::{Context, Div, ElementId, FontWeight, Task, div, prelude::*, px};
@@ -88,7 +89,8 @@ impl OperatorWindow {
         }
         let work = cx.background_spawn(async {
             let answer = fetch::ask(ALL, &[], None, None)?;
-            online::lessons(&answer).ok_or_else(|| "The answer can\u{2019}t be read.".to_string())
+            online::lessons(&answer)
+                .ok_or_else(|| t("The answer can\u{2019}t be read.").to_string())
         });
         lessons.why_not = None;
         lessons.asking = Some(cx.spawn(async move |this, cx| {
@@ -132,7 +134,7 @@ impl OperatorWindow {
             let asked = id.clone();
             let work = cx.background_spawn(async move {
                 let answer = fetch::ask(&format!("{PLAN}{asked}"), &[], None, None)?;
-                online::lesson(&answer).ok_or_else(|| "This lesson can\u{2019}t be read.".into())
+                online::lesson(&answer).ok_or_else(|| t("This lesson can\u{2019}t be read.").into())
             });
             self.ui.find_media.lessons.asking = Some(cx.spawn(async move |this, cx| {
                 let answer: Result<Lesson, String> = work.await;
@@ -198,7 +200,7 @@ impl OperatorWindow {
                             return Ok(());
                         }
                         std::fs::create_dir_all(&to)
-                            .map_err(|e| format!("Could not make the folder: {e}"))?;
+                            .map_err(|e| tf("Could not make the folder: {e}", &[&e]))?;
                         fetch::download(&address, &path, &progress)
                     })
                     .await;
@@ -232,15 +234,19 @@ impl OperatorWindow {
 
     fn add_lesson(&mut self, lesson: &Lesson, files: &[String], cx: &mut Context<Self>) {
         let mut item = lesson.item(files);
-        item.tags = vec!["Lesson".into()];
+        item.tags = vec![t("Lesson").into()];
         item.library_id = Some(format!("{:016x}", crate::document::new_id()));
         let name = &lesson.name;
         let told = match library::add_new(&folders::library(), &[item]) {
-            Ok((added, _)) if added.is_empty() => {
-                format!("\u{201c}{name}\u{201d} was in your library already.")
-            }
-            Ok(_) => format!("\u{201c}{name}\u{201d} is in your library, under Presentations."),
-            Err(why) => format!("Could not write to the library: {why}"),
+            Ok((added, _)) if added.is_empty() => tf(
+                "\u{201c}{name}\u{201d} was in your library already.",
+                &[&name],
+            ),
+            Ok(_) => tf(
+                "\u{201c}{name}\u{201d} is in your library, under Presentations.",
+                &[&name],
+            ),
+            Err(why) => tf("Could not write to the library: {why}", &[&why]),
         };
         self.ui.find_media.done = Some(told);
         self.document.update(cx, |d, cx| d.reload_library(cx));
@@ -260,10 +266,12 @@ impl OperatorWindow {
                 .flex_col()
                 .items_start()
                 .gap_3()
-                .child(detail(why_not.unwrap_or_else(|| "Looking\u{2026}".into())))
+                .child(detail(
+                    why_not.unwrap_or_else(|| t("Looking\u{2026}").into()),
+                ))
                 .when(failed, |d| {
                     d.child(
-                        push_button("lessons-again", None, "Try again", false)
+                        push_button("lessons-again", None, t("Try again"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.load_lessons(cx))),
                     )
                 });
@@ -283,10 +291,10 @@ impl OperatorWindow {
         if !typed.is_empty() {
             ways = matching(&all, &typed);
             list = list.child(detail(match ways.len() {
-                0 => format!("No lesson is about \u{201c}{typed}\u{201d}."),
-                n if n > MOST => format!("The first {MOST} of {n}"),
-                1 => "1 found".into(),
-                n => format!("{n} found"),
+                0 => tf("No lesson is about \u{201c}{typed}\u{201d}.", &[&typed]),
+                n if n > MOST => tf("The first {MOST} of {n}", &[&MOST, &n]),
+                1 => t("1 found").into(),
+                n => tf("{n} found", &[&n]),
             }));
             ways.truncate(MOST);
         } else if way.len() < 4 {
@@ -350,7 +358,7 @@ impl OperatorWindow {
         let mut beside = None;
         if planned {
             if waiting {
-                list = list.child(detail("Looking\u{2026}"));
+                list = list.child(detail(t("Looking\u{2026}")));
             }
             list = list.children(why_not.map(detail));
             if let Some((_, lesson)) = self.ui.find_media.lessons.plan.clone() {
@@ -379,7 +387,7 @@ impl OperatorWindow {
                     );
                 }
                 if lesson.shown.is_empty() {
-                    list = list.child(detail("This one has no videos or pictures."));
+                    list = list.child(detail(t("This one has no videos or pictures.")));
                 }
                 let image = along(&all, &way[..3]).last().map(|l| l.image.clone());
                 beside = Some(self.lesson_side(&lesson, &image.unwrap_or_default(), height, cx));
@@ -391,7 +399,7 @@ impl OperatorWindow {
     /// Where the operator is, each step a click back.
     fn lesson_trail(&self, trail: &[&Branch], cx: &mut Context<Self>) -> Div {
         let mut line = div().flex().flex_none().flex_wrap().items_center().gap_1();
-        let names = ["All programs"]
+        let names = [t("All programs")]
             .into_iter()
             .chain(trail.iter().map(|b| b.name.as_str()));
         for (n, name) in names.enumerate() {
@@ -442,26 +450,29 @@ impl OperatorWindow {
                     .font_weight(FontWeight::MEDIUM)
                     .child(lesson.name.clone()),
             )
-            .child(detail(format!(
+            .child(detail(tf(
                 "{count} slide{}, {} of video",
-                if count == 1 { "" } else { "s" },
-                length(seconds)
+                &[
+                    &count,
+                    &(if count == 1 { "" } else { "s" }),
+                    &length(seconds),
+                ],
             )))
             .when(count > 0, |d| {
                 d.child(
-                    push_button("lesson-get", Some("download"), "Add to library", !busy)
+                    push_button("lesson-get", Some("download"), t("Add to library"), !busy)
                         .when(busy, |d| d.opacity(0.5))
                         .on_click(cx.listener(|this, _, _, cx| this.keep_lesson(cx))),
                 )
-                .child(detail(
+                .child(detail(t(
                     "Downloads the videos and pictures and makes a presentation of them. What the \
                      leaders say and do is in the stage notes.",
-                ))
+                )))
             })
             .when(!lesson.about.is_empty(), |d| {
                 d.child(detail(lesson.about.clone()))
             })
-            .child(detail("From Lessons.church, by ChurchApps."))
+            .child(detail(t("From Lessons.church, by ChurchApps.")))
     }
 }
 

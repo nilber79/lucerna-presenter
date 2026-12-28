@@ -2,6 +2,7 @@
 //! and typed in right on the slide, the lines between them are dragged, and
 //! the Table tab of the ribbon has the rest.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     AnyElement, App, ClipboardItem, Context, CursorStyle, Div, ElementId, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Window, div, prelude::*, px,
@@ -86,12 +87,12 @@ enum Lines {
 const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
 
 const DESIGNS: [(TableDesign, &str); 6] = [
-    (TableDesign::Shaded, "Shaded"),
-    (TableDesign::Tinted, "Tinted"),
-    (TableDesign::Grid, "Grid"),
-    (TableDesign::Lines, "Lines"),
-    (TableDesign::Light, "Light"),
-    (TableDesign::Plain, "Plain"),
+    (TableDesign::Shaded, tr!("Shaded")),
+    (TableDesign::Tinted, tr!("Tinted")),
+    (TableDesign::Grid, tr!("Grid")),
+    (TableDesign::Lines, tr!("Lines")),
+    (TableDesign::Light, tr!("Light")),
+    (TableDesign::Plain, tr!("Plain")),
 ];
 
 /// The table in an element, when it is one and not a chart.
@@ -181,10 +182,10 @@ pub(crate) fn format_cells(
 /// What the color of a table is in its design.
 fn color_says(look: &TableLook) -> &'static str {
     match look.design {
-        TableDesign::Tinted => "Color of the heading row and, lighter, the other rows",
-        TableDesign::Lines => "Color of the heading\u{2019}s words and the line below it",
-        TableDesign::Plain => "Color of the design (this one has none)",
-        _ => "Color of the heading row",
+        TableDesign::Tinted => t("Color of the heading row and, lighter, the other rows"),
+        TableDesign::Lines => t("Color of the heading\u{2019}s words and the line below it"),
+        TableDesign::Plain => t("Color of the design (this one has none)"),
+        _ => t("Color of the heading row"),
     }
 }
 
@@ -1070,7 +1071,7 @@ impl OperatorWindow {
             let tip = if some {
                 tip.to_string()
             } else {
-                format!("{tip}: click in a cell first")
+                tf("{tip}: click in a cell first", &[&tip])
             };
             tool(id, id, tip, false, can).when(can, |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
@@ -1080,19 +1081,19 @@ impl OperatorWindow {
         };
         let (join, split) = self.can_merge(data, cx);
         tools(
-            "Rows and columns",
+            t("Rows and columns"),
             div()
-                .child(add("row-above", "Insert a row above", false, false))
-                .child(add("row-below", "Insert a row below", false, true))
-                .child(take("row-delete", "Delete the row", false, high > 1))
+                .child(add("row-above", t("Insert a row above"), false, false))
+                .child(add("row-below", t("Insert a row below"), false, true))
+                .child(take("row-delete", t("Delete the row"), false, high > 1))
                 .child(
                     tool(
                         "cells-merge",
                         "cells-merge",
                         if join {
-                            "Merge the selected cells"
+                            t("Merge the selected cells")
                         } else {
-                            "Merge cells: drag over the cells first"
+                            t("Merge cells: drag over the cells first")
                         },
                         false,
                         join,
@@ -1104,22 +1105,27 @@ impl OperatorWindow {
             div()
                 .child(add(
                     "column-left",
-                    "Insert a column to the left",
+                    t("Insert a column to the left"),
                     true,
                     false,
                 ))
                 .child(add(
                     "column-right",
-                    "Insert a column to the right",
+                    t("Insert a column to the right"),
                     true,
                     true,
                 ))
-                .child(take("column-delete", "Delete the column", true, wide > 1))
+                .child(take(
+                    "column-delete",
+                    t("Delete the column"),
+                    true,
+                    wide > 1,
+                ))
                 .child(
                     tool(
                         "cells-split",
                         "cells-split",
-                        "Split merged cells",
+                        t("Split merged cells"),
                         false,
                         split,
                     )
@@ -1178,19 +1184,22 @@ impl OperatorWindow {
         };
         let look = &data.table;
         tools(
-            "Style options",
+            t("Style options"),
             div()
-                .child(one("table-heading", "Heading row", data.heading, |d| {
+                .child(one("table-heading", t("Heading row"), data.heading, |d| {
                     d.heading = !d.heading
                 }))
-                .child(one("table-first", "First column", look.first_column, |d| {
-                    d.table.first_column = !d.table.first_column
-                })),
+                .child(one(
+                    "table-first",
+                    t("First column"),
+                    look.first_column,
+                    |d| d.table.first_column = !d.table.first_column,
+                )),
             div()
-                .child(one("table-last", "Total row", look.last_row, |d| {
+                .child(one("table-last", t("Total row"), look.last_row, |d| {
                     d.table.last_row = !d.table.last_row
                 }))
-                .child(one("table-banded", "Banded rows", look.banded, |d| {
+                .child(one("table-banded", t("Banded rows"), look.banded, |d| {
                     d.table.banded = !d.table.banded
                 })),
         )
@@ -1243,7 +1252,7 @@ impl OperatorWindow {
                 .when(on, |d| d.bg(theme::selected()))
                 .cursor_pointer()
                 .hover(|s| s.border_color(theme::mist()))
-                .tooltip(move |_, cx| tooltip_view(name.into(), cx))
+                .tooltip(move |_, cx| tooltip_view(t(name).into(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_data(cx, |d| d.table.design = design)
                 }))
@@ -1252,7 +1261,7 @@ impl OperatorWindow {
         let changed = !data.table.cells.is_empty();
         let [a, b, c, d, e, f] = samples;
         tools(
-            "Table design",
+            t("Table design"),
             div()
                 .gap_1()
                 .child(a)
@@ -1270,7 +1279,7 @@ impl OperatorWindow {
                 tool(
                     "table-clear",
                     "format-clear",
-                    "Clear formatting: every cell looks like the design again",
+                    t("Clear formatting: every cell looks like the design again"),
                     false,
                     changed,
                 )
@@ -1291,14 +1300,14 @@ impl OperatorWindow {
         let fill = data.table.cells.get(&first).and_then(|l| l.fill);
         let pen = self.ui.pen;
         let kinds = [
-            ("All borders", Lines::All, true),
-            ("Outside borders", Lines::Outside, true),
-            ("Inside borders", Lines::Inside, true),
-            ("Top border", Lines::One(Side::Top), true),
-            ("Bottom border", Lines::One(Side::Bottom), true),
-            ("Left border", Lines::One(Side::Left), true),
-            ("Right border", Lines::One(Side::Right), true),
-            ("No borders", Lines::All, false),
+            (t("All borders"), Lines::All, true),
+            (t("Outside borders"), Lines::Outside, true),
+            (t("Inside borders"), Lines::Inside, true),
+            (t("Top border"), Lines::One(Side::Top), true),
+            (t("Bottom border"), Lines::One(Side::Bottom), true),
+            (t("Left border"), Lines::One(Side::Left), true),
+            (t("Right border"), Lines::One(Side::Right), true),
+            (t("No borders"), Lines::All, false),
         ];
         let mut choices: Vec<_> = kinds
             .into_iter()
@@ -1313,17 +1322,17 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        choices.push(choice("As in the design", |this: &mut Self, _, cx| {
+        choices.push(choice(t("As in the design"), |this: &mut Self, _, cx| {
             this.edit_picked_cells(cx, |d, range| draw_lines(d, range, Lines::All, None))
         }));
         let open = self.ui.menu.as_deref() == Some("cell-borders");
         tools(
-            "Cells",
+            t("Cells"),
             div()
                 .child(self.color_tool(
                     "cell-fill",
                     (HexTarget::CellFill, fill.filter(|c| c.a > 0)),
-                    ("Fill color of the cells", Some("fill")),
+                    (t("Fill color of the cells"), Some("fill")),
                     true,
                     None,
                     cx,
@@ -1333,7 +1342,7 @@ impl OperatorWindow {
                     menu_tool(
                         "cell-borders-button",
                         "borders",
-                        "Borders of the selected cells",
+                        t("Borders of the selected cells"),
                         (false, open),
                         true,
                     ),
@@ -1343,7 +1352,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "cell-line",
                     (HexTarget::CellLine, Some(pen.color)),
-                    ("Border color", Some("pencil")),
+                    (t("Border color"), Some("pencil")),
                     true,
                     None,
                     cx,
@@ -1351,11 +1360,11 @@ impl OperatorWindow {
             div().child(
                 div()
                     .id("border-width-tip")
-                    .tooltip(|_, cx| tooltip_view("Border width".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Border width").into(), cx))
                     .child(self.stepper(
                         "border-width",
                         (pen.width, 1.0),
-                        format!("{:.0} px", pen.width),
+                        tf("{} px", &[&format!("{:.0}", pen.width)]),
                         cx,
                         |this, to, cx| {
                             this.ui.pen.width = to.round().clamp(1.0, 40.0);
@@ -1376,17 +1385,17 @@ impl OperatorWindow {
             let (id, name, icon, tip, now) = if column {
                 (
                     "column-width",
-                    "Width",
+                    t("Width"),
                     "columns-even",
-                    "Make the columns the same width",
+                    t("Make the columns the same width"),
                     data.column_shares(&rows)[first.1] * bounds.width * FULL.0,
                 )
             } else {
                 (
                     "row-height",
-                    "Height",
+                    t("Height"),
                     "rows-even",
-                    "Make the rows the same height",
+                    t("Make the rows the same height"),
                     data.row_shares(&rows)[first.0] * bounds.height * FULL.1,
                 )
             };
@@ -1401,7 +1410,7 @@ impl OperatorWindow {
                 .child(self.stepper(
                     id,
                     (now, 5.0),
-                    format!("{now:.0} px"),
+                    tf("{now} px", &[&format!("{:.0}", now)]),
                     cx,
                     move |this, to, cx| this.size_lines(column, to, cx),
                 ))
@@ -1423,7 +1432,7 @@ impl OperatorWindow {
                     },
                 )))
         };
-        tools("Row and column size", part(false, cx), part(true, cx))
+        tools(t("Row and column size"), part(false, cx), part(true, cx))
     }
 
     /// Tab, Shift+Tab and Enter while a cell is typed in. True when that was

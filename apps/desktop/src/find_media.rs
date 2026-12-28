@@ -2,6 +2,7 @@
 //! from Lessons.church. What is picked is downloaded into the operator's
 //! own files, so it plays without the internet.
 
+use crate::language::{t, tf};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -164,7 +165,7 @@ fn look(asked: &Asked, page: usize, key: &str) -> Result<Vec<Found>, String> {
     }
     let answer = fetch::ask(address, &query, header, Some(key))?;
     online::found(asked.place, asked.videos, &answer)
-        .ok_or_else(|| "The answer can\u{2019}t be read.".into())
+        .ok_or_else(|| t("The answer can\u{2019}t be read.").into())
 }
 
 impl OperatorWindow {
@@ -396,7 +397,7 @@ impl OperatorWindow {
             let (progress, file, address) = (progress.clone(), file.clone(), found.file.clone());
             async move {
                 std::fs::create_dir_all(folder())
-                    .map_err(|e| format!("Could not make the folder: {e}"))?;
+                    .map_err(|e| tf("Could not make the folder: {e}", &[&e]))?;
                 fetch::download(&address, &file, &progress)
             }
         });
@@ -410,7 +411,7 @@ impl OperatorWindow {
                         this.look_what_is_here();
                         this.show_download(folder(), Some(file), cx);
                         this.ui.find_media.done = Some(
-                            "It is in your media, in the folder \u{201c}Media\u{201d}.".into(),
+                            t("It is in your media, in the folder \u{201c}Media\u{201d}.").into(),
                         );
                     }
                     Err(_) if stopped.is_stopped() => {}
@@ -438,7 +439,7 @@ impl OperatorWindow {
             let progress = download.progress.clone();
             let mut words = download.progress.words();
             if let Some((n, all)) = download.step {
-                words = format!("file {n} of {all}, {words}");
+                words = tf("file {n} of {all}, {words}", &[&n, &all, &words]);
             }
             return Some(
                 div()
@@ -452,10 +453,10 @@ impl OperatorWindow {
                         div()
                             .min_w_0()
                             .truncate()
-                            .child(format!("{}: {words}", download.name)),
+                            .child(tf("{}: {words}", &[&download.name, &words])),
                     )
                     .child(
-                        push_button("download-stop", None, "Stop", false)
+                        push_button("download-stop", None, t("Stop"), false)
                             .on_click(cx.listener(move |_, _, _, _| progress.stop())),
                     ),
             );
@@ -504,8 +505,8 @@ impl OperatorWindow {
         let videos = self.ui.find_media.videos;
         let mut kinds = div().flex().flex_none();
         for (id, picture, tip, on) in [
-            ("find-pictures", "image", "Pictures", false),
-            ("find-videos", "video", "Videos", true),
+            ("find-pictures", "image", t("Pictures"), false),
+            ("find-videos", "video", t("Videos"), true),
         ] {
             kinds = kinds.child(icon_button(id, picture, tip, videos == on, true).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -542,7 +543,7 @@ impl OperatorWindow {
                     .child(search_box(&self.online_search))
                     .when(stock.is_some(), |d| {
                         d.child(kinds).child(
-                            push_button("find-media-look", Some("search"), "Search", false)
+                            push_button("find-media-look", Some("search"), t("Search"), false)
                                 .on_click(cx.listener(|this, _, _, cx| this.look_for_media(cx))),
                         )
                     }),
@@ -555,7 +556,7 @@ impl OperatorWindow {
                     .gap_3()
                     .child(div().flex_1().min_w_0().children(self.download_line(cx)))
                     .child(
-                        push_button("find-media-close", None, "Close", false).on_click(
+                        push_button("find-media-close", None, t("Close"), false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;
                                 cx.notify();
@@ -581,23 +582,24 @@ impl OperatorWindow {
                     div()
                         .text_size(px(18.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Connect {name}")),
+                        .child(tf("Connect {name}", &[&name])),
                 )
-                .child(format!(
+                .child(tf(
                     "{name} has free pictures and videos. It wants to know who is asking, so it \
-                         gives everyone a key of their own, which is free too."
+                         gives everyone a key of their own, which is free too.",
+                    &[&name],
                 ))
                 .child(match place {
-                    Place::Pixabay => {
+                    Place::Pixabay => t(
                         "1. Open the page and sign in, or make a free account.\n2. On the same \
                          page, look for \u{201c}Your API key\u{201d} in the first table and copy \
-                         the key after it.\n3. Paste it here and press Enter."
-                    }
-                    Place::Pexels => {
+                         the key after it.\n3. Paste it here and press Enter.",
+                    ),
+                    Place::Pexels => t(
                         "1. Open the page and sign in, or make a free account.\n2. Choose \
                          \u{201c}Your API Key\u{201d} and copy the key.\n3. Paste it here and \
-                         press Enter."
-                    }
+                         press Enter.",
+                    ),
                 })
                 .child(
                     div()
@@ -608,7 +610,7 @@ impl OperatorWindow {
                             push_button(
                                 "key-page",
                                 Some("external-link"),
-                                format!("Open {name}"),
+                                tf("Open {name}", &[&name]),
                                 true,
                             )
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(page))),
@@ -616,7 +618,7 @@ impl OperatorWindow {
                         .child(self.boxed_field(
                             Field::MediaKey(place),
                             "",
-                            "Paste the key here",
+                            t("Paste the key here"),
                             cx,
                         )),
                 ),
@@ -644,13 +646,13 @@ impl OperatorWindow {
                         cx.notify();
                     }))
                     .children(one.seconds.map(|s| badge(length(s)).left_1()))
-                    .when(here, |d| d.child(badge("Downloaded".into()).right_1())),
+                    .when(here, |d| d.child(badge(t("Downloaded").into()).right_1())),
             );
         }
         let finds = &self.ui.find_media.finds;
         let typed = self.online_search.read(cx).text().trim().to_string();
         let end = if finds.asking.is_some() {
-            Some(detail("Looking\u{2026}").into_any_element())
+            Some(detail(t("Looking\u{2026}")).into_any_element())
         } else if let Some(why) = &finds.why_not {
             let place = from.place();
             Some(
@@ -660,11 +662,11 @@ impl OperatorWindow {
                     .gap_3()
                     .child(detail(why.clone()))
                     .child(
-                        push_button("find-media-again", None, "Try again", false)
+                        push_button("find-media-again", None, t("Try again"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.more_media(cx))),
                     )
                     .child(
-                        push_button("find-media-key", None, "Use another key", false).on_click(
+                        push_button("find-media-key", None, t("Use another key"), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 if let Some(place) = place {
                                     this.media_key_typed(place, String::new(), cx);
@@ -677,14 +679,19 @@ impl OperatorWindow {
             )
         } else if finds.asked.is_none() {
             Some(
-                detail("Type what you need, such as sunrise or cross, and press Enter.")
-                    .into_any_element(),
+                detail(t(
+                    "Type what you need, such as sunrise or cross, and press Enter.",
+                ))
+                .into_any_element(),
             )
         } else if found.is_empty() {
-            Some(detail(format!("Nothing found for \u{201c}{typed}\u{201d}.")).into_any_element())
+            Some(
+                detail(tf("Nothing found for \u{201c}{typed}\u{201d}.", &[&typed]))
+                    .into_any_element(),
+            )
         } else if !finds.all {
             Some(
-                push_button("find-media-more", Some("plus"), "Show more", false)
+                push_button("find-media-more", Some("plus"), t("Show more"), false)
                     .on_click(cx.listener(|this, _, _, cx| this.more_media(cx)))
                     .into_any_element(),
             )
@@ -720,7 +727,7 @@ impl OperatorWindow {
         };
         let mut about = format!("{} \u{00d7} {}", found.size.0, found.size.1);
         if let Some(seconds) = found.seconds {
-            about = format!("{}, {about}", length(seconds));
+            about = tf("{}, {about}", &[&length(seconds), &about]);
         }
         let picture = self.online_picture(&found.preview, cx);
         side("found-media-side", height)
@@ -732,7 +739,7 @@ impl OperatorWindow {
             )
             .child(
                 div()
-                    .child(detail(format!("By {} on {}", found.by, from.name())))
+                    .child(detail(tf("By {} on {}", &[&found.by, &from.name()])))
                     .child(detail(about)),
             )
             .child(if here {
@@ -741,10 +748,10 @@ impl OperatorWindow {
                     .items_center()
                     .gap_2()
                     .child(icon("check", 16.0, theme::meter_green()))
-                    .child("In your media")
+                    .child(t("In your media"))
                     .into_any_element()
             } else {
-                push_button("found-media-get", Some("download"), "Download", !busy)
+                push_button("found-media-get", Some("download"), t("Download"), !busy)
                     .when(busy, |d| d.opacity(0.5))
                     .on_click(cx.listener(|this, _, _, cx| this.download_media(cx)))
                     .into_any_element()
@@ -753,7 +760,7 @@ impl OperatorWindow {
                 push_button(
                     "found-media-page",
                     Some("external-link"),
-                    "Its web page",
+                    t("Its web page"),
                     false,
                 )
                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&page))),
@@ -763,8 +770,8 @@ impl OperatorWindow {
                     "found-media-place",
                     None,
                     match from {
-                        From::Pexels => "Photos and videos provided by Pexels",
-                        _ => "Pictures and videos from Pixabay",
+                        From::Pexels => t("Photos and videos provided by Pexels"),
+                        _ => t("Pictures and videos from Pixabay"),
                     },
                     false,
                 )

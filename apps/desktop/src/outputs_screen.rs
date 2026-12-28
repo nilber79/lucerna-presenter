@@ -1,6 +1,7 @@
 //! The Outputs screen: the displays this computer has, the outputs and how
 //! each is set, and access from phones and browsers.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, point, prelude::*, px, size};
 use qrcodegen::{QrCode, QrCodeEcc};
 
@@ -19,8 +20,8 @@ pub(crate) const FADES: [u32; 7] = [0, 200, 300, 500, 800, 1200, 2000];
 
 pub(crate) fn fade_label(ms: u32) -> String {
     match ms {
-        0 => "Cut".into(),
-        ms => format!("Fade {} s", f64::from(ms) / 1000.0),
+        0 => t("Cut").into(),
+        ms => tf("Fade {} s", &[&(f64::from(ms) / 1000.0)]),
     }
 }
 
@@ -96,12 +97,12 @@ impl Columns {
             .flex()
             .gap(px(Self::GAP))
             .children(before.map(|w| div().w(px(w)).flex_none()))
-            .child(cell(self.name, "Output"))
+            .child(cell(self.name, t("Output")))
             .when(self.extra > 0.0, |d| d.child(cell(self.extra, extra)))
-            .child(cell(self.display, "On display"))
-            .child(cell(self.layout, "Layout"))
-            .child(cell(self.size, "Drawn at"))
-            .child(cell(self.fade, "Between slides"))
+            .child(cell(self.display, t("On display")))
+            .child(cell(self.layout, t("Layout")))
+            .child(cell(self.size, t("Drawn at")))
+            .child(cell(self.fade, t("Between slides")))
     }
 }
 
@@ -181,7 +182,7 @@ impl OperatorWindow {
         icon_button(
             format!("code-{remote}"),
             "qr-code",
-            "Show a code to scan with a phone",
+            t("Show a code to scan with a phone"),
             self.ui.popover == Some(Popover::Code(remote)),
             true,
         )
@@ -196,16 +197,18 @@ impl OperatorWindow {
         let left = (f32::from(self.viewport.width) - width) / 2.0;
         let (title, page, about) = if remote {
             (
-                "Phone remote",
+                t("Phone remote"),
                 format!("#pin={pin}"),
-                "Scan it with a phone on this network. It connects without asking for the PIN, \
+                t(
+                    "Scan it with a phone on this network. It connects without asking for the PIN, \
                  so show it only to people who may run the show.",
+                ),
             )
         } else {
             (
-                "Stage screen",
+                t("Stage screen"),
                 "stage".to_string(),
-                "Scan it with a phone or tablet on this network to see the stage screen there.",
+                t("Scan it with a phone or tablet on this network to see the stage screen there."),
             )
         };
         float()
@@ -246,7 +249,9 @@ impl OperatorWindow {
         );
         let mut rows = div().flex().flex_col().gap_2();
         if outputs.is_empty() {
-            rows = rows.child(detail("No outputs. Add one to show slides on a display."));
+            rows = rows.child(detail(t(
+                "No outputs. Add one to show slides on a display.",
+            )));
         } else {
             rows = rows.child(columns.names(Some(PICTURE), "").px(px(13.0)));
         }
@@ -264,13 +269,13 @@ impl OperatorWindow {
                         .flex_col()
                         .gap_3()
                         .child(
-                            title("Outputs", "What Lucerna sends to each display.")
+                            title(t("Outputs"), t("What Lucerna sends to each display."))
                                 .children(
                                     crate::pointer_guard::POSSIBLE.then(|| self.mouse_switch(cx)),
                                 )
                                 .children(cfg!(windows).then(|| self.card_switch(cx)))
                                 .child(
-                                    push_button("add-output", Some("plus"), "Add output", false)
+                                    push_button("add-output", Some("plus"), t("Add output"), false)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.change_outputs(cx, |o, cx| {
                                                 o.add(cx);
@@ -293,18 +298,20 @@ impl OperatorWindow {
             .items_center()
             .gap_2()
             .child(
-                switch("keep-mouse-off", "Keep the mouse off outputs", on).on_click(cx.listener(
-                    |this, _, _, cx| {
+                switch("keep-mouse-off", t("Keep the mouse off outputs"), on).on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.settings.update(cx, |s, cx| {
                             s.update(|s| s.keep_mouse_off = !s.keep_mouse_off, cx)
                         });
-                    },
-                )),
+                    }),
+                ),
             )
             .child(crate::present::info(
                 "keep-mouse-off-about",
-                "While an output is on, the mouse stops at the edge of its display. \
+                t(
+                    "While an output is on, the mouse stops at the edge of its display. \
                  The display with this window is always left free.",
+                ),
             ))
     }
 
@@ -316,17 +323,21 @@ impl OperatorWindow {
             .items_center()
             .gap_2()
             .child(
-                switch("video-on-card", "4K video", on).on_click(cx.listener(|this, _, _, cx| {
-                    this.settings.update(cx, |s, cx| {
-                        s.update(|s| s.video_on_card = !s.video_on_card, cx)
-                    });
-                })),
+                switch("video-on-card", t("4K video"), on).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.video_on_card = !s.video_on_card, cx)
+                        });
+                    },
+                )),
             )
             .child(crate::present::info(
                 "video-on-card-about",
-                "Sends video straight from the graphics card to the outputs, which 4K at \
+                t(
+                    "Sends video straight from the graphics card to the outputs, which 4K at \
                  60 frames per second needs. Turn it off if video flickers or stays black. \
                  It counts from the next video on.",
+                ),
             ))
     }
 
@@ -367,14 +378,14 @@ impl OperatorWindow {
                 .iter()
                 .any(|d| d.key == display.key);
             let system = if cfg!(windows) {
-                format!("Windows display {}", display.number)
+                tf("Windows display {}", &[&display.number])
             } else {
-                format!("Display {}", display.number)
+                tf("Display {}", &[&display.number])
             };
             let scale = w / f32::from(display.bounds.size.width).max(1.0);
             let mut about = format!("{} \u{00d7} {}", display.pixels.0, display.pixels.1);
             if (scale - 1.0).abs() > 0.01 {
-                about.push_str(&format!(", scaled {:.0}%", scale * 100.0));
+                about.push_str(&tf(", scaled {}%", &[&format!("{:.0}", scale * 100.0)]));
             }
             let picture = match showing {
                 Some(output) => self.output_canvas(Some(output), area, cx),
@@ -416,14 +427,14 @@ impl OperatorWindow {
                             .child(self.field(
                                 Field::DisplayName(display.key.clone()),
                                 &display.name,
-                                "Name this display",
+                                t("Name this display"),
                                 cx,
                             )),
                     )
                     .child(detail(match showing {
-                        Some(output) => format!("{system}, showing {}", output.name),
+                        Some(output) => tf("{system}, showing {}", &[&system, &output.name]),
                         None if display.primary && !given => {
-                            format!("{system}, where this window usually is")
+                            tf("{system}, where this window usually is", &[&system])
                         }
                         None => system,
                     }))
@@ -436,12 +447,12 @@ impl OperatorWindow {
             .gap_3()
             .child(
                 title(
-                    "Displays",
-                    "The screens your computer sees. Click a name to change it; Lucerna remembers \
-                     it.",
+                    t("Displays"),
+                    t("The screens your computer sees. Click a name to change it; Lucerna remembers \
+                     it."),
                 )
                 .child(
-                    push_button("show-numbers", None, "Show numbers on screens", false).on_click(
+                    push_button("show-numbers", None, t("Show numbers on screens"), false).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.outputs.update(cx, |o, cx| o.show_numbers(cx));
                         }),
@@ -466,14 +477,14 @@ impl OperatorWindow {
                 let missing = missing.filter(|key| !displays.iter().any(|d| &d.key == *key));
                 match missing.count() {
                     0 => None,
-                    1 => Some("One of its displays isn\u{2019}t connected".to_string()),
-                    n => Some(format!("{n} of its displays aren\u{2019}t connected")),
+                    1 => Some(t("One of its displays isn\u{2019}t connected").to_string()),
+                    n => Some(tf("{n} of its displays aren\u{2019}t connected", &[&n])),
                 }
             }
             (None, _) if output.target.is_some() => {
-                Some("Its display isn\u{2019}t connected".to_string())
+                Some(t("Its display isn\u{2019}t connected").to_string())
             }
-            (None, _) => Some("Choose a display to turn it on".to_string()),
+            (None, _) => Some(t("Choose a display to turn it on").to_string()),
             (Some(_), None) => None,
             (Some(d), Some((w, h))) => {
                 let fit = (d.pixels.0 as f32 / w as f32).min(d.pixels.1 as f32 / h as f32);
@@ -482,9 +493,9 @@ impl OperatorWindow {
                     (h as f32 * fit).round() as u32,
                 );
                 (fw.abs_diff(d.pixels.0) >= 2 || fh.abs_diff(d.pixels.1) >= 2).then(|| {
-                    format!(
+                    tf(
                         "Uses {fw} \u{00d7} {fh} of a {} \u{00d7} {} screen, black around it",
-                        d.pixels.0, d.pixels.1
+                        &[&fw, &fh, &d.pixels.0, &d.pixels.1],
                     )
                 })
             }
@@ -504,19 +515,19 @@ impl OperatorWindow {
             })
             .collect();
         screens.push(choice(
-            "Slices and blending\u{2026}",
+            t("Slices and blending\u{2026}"),
             move |this: &mut Self, _, cx| this.open_slices(id, cx),
         ));
         let on = match (sliced, output.displays.len()) {
-            (0, _) => display.map_or("Choose a display".into(), |d| d.name.clone()),
-            (n, 1) => format!("{n} slices"),
-            (n, on) => format!("{n} slices, {on} displays"),
+            (0, _) => display.map_or(t("Choose a display").into(), |d| d.name.clone()),
+            (n, 1) => tf("{n} slices", &[&n]),
+            (n, on) => tf("{n} slices, {on} displays", &[&n, &on]),
         };
         let layouts = crate::layouts::all(cx);
         let layout_name = layouts
             .iter()
             .find(|l| l.id == output.layout)
-            .map_or("Slides".to_string(), |l| l.name.clone());
+            .map_or(t("Slides").to_string(), |l| l.name.clone());
         let mut layouts: Vec<_> = layouts
             .into_iter()
             .map(|l| {
@@ -525,9 +536,10 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        layouts.push(choice("Edit layouts\u{2026}", |this: &mut Self, _, cx| {
-            this.go_to(crate::library_screen::Section::Layouts, cx)
-        }));
+        layouts.push(choice(
+            t("Edit layouts\u{2026}"),
+            |this: &mut Self, _, cx| this.go_to(crate::library_screen::Section::Layouts, cx),
+        ));
         let sizes = RESOLUTIONS
             .into_iter()
             .map(|r| {
@@ -567,7 +579,7 @@ impl OperatorWindow {
                             .flex_none()
                             .flex()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(self.field(Field::OutputName(id), &output.name, "Name", cx)),
+                            .child(self.field(Field::OutputName(id), &output.name, t("Name"), cx)),
                     )
                     .child(self.dropdown(
                         format!("output-display-{id}"),
@@ -601,7 +613,7 @@ impl OperatorWindow {
                     .child(self.output_switch(output, cx))
                     .child(self.delete_button(
                         format!("output-remove-{id}"),
-                        "Remove this output",
+                        t("Remove this output"),
                         cx,
                         move |this, cx| this.change_outputs(cx, |o, cx| o.remove(id, cx)),
                     )),
@@ -619,12 +631,12 @@ impl OperatorWindow {
             .flex_col()
             .gap_2()
             .child(title(
-                "Phones and browsers",
-                "Run the show from a phone, Stream Deck or Companion, or show a stage screen in any \
-                 browser on the same network.",
+                t("Phones and browsers"),
+                t("Run the show from a phone, Stream Deck or Companion, or show a stage screen in any \
+                 browser on the same network."),
             ))
             .child(
-                switch("remote-toggle", "Let them connect", on).on_click(cx.listener(
+                switch("remote-toggle", t("Let them connect"), on).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.settings.update(cx, |s, cx| {
                             s.update(
@@ -657,7 +669,7 @@ impl OperatorWindow {
                     .id(ElementId::Name(format!("copy-{a}").into()))
                     .cursor_pointer()
                     .hover(|s| s.text_color(theme::soft_gold()))
-                    .tooltip(|_, cx| tooltip_view("Click to copy".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Click to copy").into(), cx))
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
                     })
@@ -665,17 +677,17 @@ impl OperatorWindow {
             };
             col = col
                 .child(labeled(
-                    "Phone remote",
+                    t("Phone remote"),
                     with_code(address(main.clone()), self.code_button(true, cx)),
                 ))
                 .child(labeled(
-                    "Stage screen",
+                    t("Stage screen"),
                     with_code(
                         address(format!("{main}/stage")),
                         self.code_button(false, cx),
                     ),
                 ))
-                .child(labeled("For programs", address(format!("{main}/api"))))
+                .child(labeled(t("For programs"), address(format!("{main}/api"))))
                 .children(ports.0.map(|port| {
                     let host = main.rsplit_once(':').map_or(main.as_str(), |(h, _)| h);
                     labeled(
@@ -684,7 +696,7 @@ impl OperatorWindow {
                     )
                 }))
                 .child(labeled(
-                    "PIN",
+                    t("PIN"),
                     div()
                         .flex()
                         .items_center()
@@ -697,10 +709,10 @@ impl OperatorWindow {
                                 .child(settings.remote_pin.clone()),
                         )
                         .child(
-                            push_button("remote-new-pin", None, "New PIN", false)
+                            push_button("remote-new-pin", None, t("New PIN"), false)
                                 .tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Phones that knew the old one will ask for the new one."
+                                        t("Phones that knew the old one will ask for the new one.")
                                             .into(),
                                         cx,
                                     )
@@ -719,7 +731,7 @@ impl OperatorWindow {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(switch("remote-osc", "Take OSC messages", osc).on_click(
+                        .child(switch("remote-osc", t("Take OSC messages"), osc).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.settings.update(cx, |s, cx| {
                                     s.update(|s| s.osc_enabled = !s.osc_enabled, cx)
@@ -728,13 +740,15 @@ impl OperatorWindow {
                         ))
                         .child(crate::present::info(
                             "osc-info",
-                            "For lighting desks, Companion and show control. OSC has no PIN: \
+                            t(
+                                "For lighting desks, Companion and show control. OSC has no PIN: \
                              anyone on this network can send it.",
+                            ),
                         ))
                         .children(
                             ports
                                 .1
-                                .map(|port| crate::ui::detail(format!("UDP port {port}"))),
+                                .map(|port| crate::ui::detail(tf("UDP port {port}", &[&port]))),
                         ),
                 );
         }

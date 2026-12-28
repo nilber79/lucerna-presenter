@@ -1,6 +1,7 @@
 //! Lists the operator puts in their own order: a handle to drag each row
 //! by, and an eye that leaves a row out of Present.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, Stateful, div, prelude::*, px};
 
 use crate::{
@@ -72,7 +73,7 @@ impl OperatorWindow {
                     .py_2()
                     .pr_1()
                     .cursor_grab()
-                    .tooltip(|_, cx| tooltip_view("Drag to change the order".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Drag to change the order").into(), cx))
                     .on_drag(RowDrag { list, from: index }, move |_, _, _, cx| {
                         let name = ghost.clone();
                         cx.new(|_| Ghost(name))
@@ -109,9 +110,9 @@ pub(crate) fn listed_button(id: impl Into<gpui::SharedString>, hidden: bool) -> 
         id,
         if hidden { "eye-off" } else { "eye" },
         if hidden {
-            "Left out of Present. Click to list it there."
+            t("Left out of Present. Click to list it there.")
         } else {
-            "Listed in Present. Click to leave it out."
+            t("Listed in Present. Click to leave it out.")
         },
         false,
         true,
@@ -126,7 +127,7 @@ pub(crate) fn hidden_note(hidden: usize) -> Option<Div> {
             .pt_2()
             .text_size(px(12.0))
             .text_color(theme::slate())
-            .child(format!("{hidden} hidden"))
+            .child(tf("{hidden} hidden", &[&hidden]))
     })
 }
 

@@ -2,6 +2,7 @@
 //! or cut up for the panels of an LED wall. The output and its slices are
 //! picked at the left, moved in the middle, and set in numbers at the right.
 
+use crate::language::{t, tf};
 use gpui::{
     Context, Div, ElementId, FontWeight, MouseButton, Pixels, Point, Stateful, div, prelude::*, px,
     size,
@@ -137,9 +138,9 @@ impl OperatorWindow {
             .cloned();
         self.ui.slicing.output = picked.as_ref().map(|o| o.id);
         let Some(output) = picked else {
-            return div().size_full().p_6().child(detail(
+            return div().size_full().p_6().child(detail(t(
                 "No outputs yet. Add one on the Outputs page first, then come back here.",
-            ));
+            )));
         };
         let last = output.slices.len().saturating_sub(1);
         self.ui.slicing.slice = self.ui.slicing.slice.min(last);
@@ -181,9 +182,9 @@ impl OperatorWindow {
         for output in outputs {
             let (id, here) = (output.id, output.id == picked.id);
             let count = match output.slices.len() {
-                0 => "Whole".to_string(),
-                1 => "1 slice".to_string(),
-                n => format!("{n} slices"),
+                0 => t("Whole").to_string(),
+                1 => t("1 slice").to_string(),
+                n => tf("{n} slices", &[&n]),
             };
             list = list.child(
                 row(format!("slices-of-{id}"), here && output.slices.is_empty())
@@ -226,17 +227,17 @@ impl OperatorWindow {
                     .text_color(theme::mist())
                     .on_click(cx.listener(move |this, _, _, cx| this.add_slice(id, cx)))
                     .child(icon("plus", 14.0, theme::mist()))
-                    .child("Add a slice"),
+                    .child(t("Add a slice")),
             );
         }
         pick_side("slices")
             .child(
                 page(
-                    "Slices",
-                    "A slice is a part of an output\u{2019}s picture with a place of its own. Use \
+                    t("Slices"),
+                    t("A slice is a part of an output\u{2019}s picture with a place of its own. Use \
                      slices to spread one picture over several projectors, or to send parts of it \
                      to the panels of an LED wall. The preview in Present keeps showing the whole \
-                     picture.",
+                     picture."),
                 )
                 .px_4(),
             )
@@ -251,7 +252,7 @@ impl OperatorWindow {
             id,
             |list, _| {
                 if let Some(mut slice) = list.get(from).or(list.first()).cloned() {
-                    slice.name = format!("Slice {}", list.len() + 1);
+                    slice.name = tf("Slice {}", &[&(list.len() + 1)]);
                     list.push(slice);
                 }
                 at = list.len().saturating_sub(1);
@@ -296,15 +297,15 @@ impl OperatorWindow {
                 .child(detail(about))
         };
         let mut blend = card(
-            "One picture on several projectors",
-            "They stand side by side and overlap a little. Lucerna fades the edges that overlap, \
-             so they look like one."
+            t("One picture on several projectors"),
+            t("They stand side by side and overlap a little. Lucerna fades the edges that overlap, \
+             so they look like one.")
                 .into(),
         );
         if screens.len() < 2 {
-            blend = blend.child(detail(
+            blend = blend.child(detail(t(
                 "Connect two or more projectors besides the display with this window.",
-            ));
+            )));
         }
         for count in 2..=screens.len().min(4) {
             let some = screens[..count].to_vec();
@@ -312,7 +313,7 @@ impl OperatorWindow {
                 push_button(
                     format!("blend-{count}"),
                     None,
-                    format!("Use {count} projectors"),
+                    tf("Use {count} projectors", &[&count]),
                     count == screens.len(),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -323,13 +324,15 @@ impl OperatorWindow {
             );
         }
         let mut panels = card(
-            "Parts of the picture on an LED wall",
-            "Cut the picture into pieces and place each one where the wall\u{2019}s controller \
-             expects it."
-                .into(),
+            t("Parts of the picture on an LED wall"),
+            t(
+                "Cut the picture into pieces and place each one where the wall\u{2019}s controller \
+             expects it.",
+            )
+            .into(),
         );
         panels = match own {
-            None => panels.child(detail("Choose a display for this output first.")),
+            None => panels.child(detail(t("Choose a display for this output first."))),
             Some((key, size)) => {
                 let mut row = div().flex().gap_2();
                 for count in [2u32, 3, 4] {
@@ -338,7 +341,7 @@ impl OperatorWindow {
                         push_button(
                             format!("pieces-{count}"),
                             None,
-                            format!("{count} pieces"),
+                            tf("{count} pieces", &[&count]),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -358,10 +361,10 @@ impl OperatorWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(output.name.clone()),
             )
-            .child(detail(
+            .child(detail(t(
                 "The whole picture is on one display. To spread it out or cut it up, start with \
                  one of these. Everything can be changed afterward.",
-            ))
+            )))
             .child(div().flex().flex_wrap().gap_4().child(blend).child(panels))
     }
 
@@ -455,7 +458,7 @@ impl OperatorWindow {
             .child(self.output_switch(output, cx))
             .child(div().flex_1())
             .child(
-                switch("slices-grid", "Test grid", grid).on_click(cx.listener(
+                switch("slices-grid", t("Test grid"), grid).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.change_outputs(cx, |o, cx| o.set_grid((!grid).then_some(id), cx))
                     },
@@ -463,13 +466,15 @@ impl OperatorWindow {
             )
             .child(info(
                 "slices-grid-info",
-                "Shows a grid with the name of each slice in place of the picture, to line the \
+                t(
+                    "Shows a grid with the name of each slice in place of the picture, to line the \
                  projectors up: where they overlap, the lines have to lie on top of each other. \
                  It goes away when you leave this page.",
+                ),
             ))
             .child(self.sure_button(
                 "slices-none",
-                ("trash-2", "Remove all slices", "Remove?"),
+                ("trash-2", t("Remove all slices"), t("Remove?")),
                 cx,
                 move |this, cx| {
                     this.change_outputs(cx, |o, cx| {
@@ -496,23 +501,23 @@ impl OperatorWindow {
             )
             .children(self.locked_note(cx))
             .child(head)
-            .child(heading(format!("The picture, {} \u{00d7} {}", picture.0, picture.1)).pt_1())
+            .child(heading(tf("The picture, {} \u{00d7} {}", &[&picture.0, &picture.1])).pt_1())
             .child(canvas)
-            .child(heading("On the displays").pt_3())
+            .child(heading(t("On the displays")).pt_3())
             .child(on)
             .children((missing > 0).then(|| {
                 detail(match missing {
-                    1 => "One of its displays isn\u{2019}t connected.".to_string(),
-                    n => format!("{n} of its displays aren\u{2019}t connected."),
+                    1 => t("One of its displays isn\u{2019}t connected.").to_string(),
+                    n => tf("{n} of its displays aren\u{2019}t connected.", &[&n]),
                 })
                 .text_color(theme::soft_gold())
             }))
             .children(unplaced.then(|| {
-                detail("A slice has no display yet. Pick one at the right.")
+                detail(t("A slice has no display yet. Pick one at the right."))
                     .text_color(theme::soft_gold())
             }))
             .children((grid && output.status == Status::Off).then(|| {
-                detail("The output is off. Turn it on to see the grid.")
+                detail(t("The output is off. Turn it on to see the grid."))
                     .text_color(theme::soft_gold())
             }))
     }
@@ -686,8 +691,8 @@ impl OperatorWindow {
             .collect();
         let shown = match (display, &slice.display) {
             (Some(d), _) => d.name.clone(),
-            (None, Some(_)) => "Not connected".into(),
-            (None, None) => "Choose a display".into(),
+            (None, Some(_)) => t("Not connected").into(),
+            (None, None) => t("Choose a display").into(),
         };
         let number =
             |name: &str, value: i64, cx: &mut Context<Self>, set: fn(&mut SliceSetting, f32)| {
@@ -719,13 +724,13 @@ impl OperatorWindow {
                             .child(self.field(
                                 Field::SliceName(id, index),
                                 &slice.name,
-                                "Name",
+                                t("Name"),
                                 cx,
                             )),
                     )
                     .child(self.delete_button(
                         format!("slice-remove-{index}"),
-                        "Remove this slice",
+                        t("Remove this slice"),
                         cx,
                         move |this, cx| {
                             let change = |list: &mut Vec<SliceSetting>, _| {
@@ -737,38 +742,38 @@ impl OperatorWindow {
                         },
                     )),
             )
-            .child(heading("Part of the picture"))
+            .child(heading(t("Part of the picture")))
             .child(labeled(
-                "Left",
+                t("Left"),
                 number("left", x, cx, |s, v| s.from[0] = v.max(0.0) as u32),
             ))
             .child(labeled(
-                "Top",
+                t("Top"),
                 number("top", y, cx, |s, v| s.from[1] = v.max(0.0) as u32),
             ))
             .child(labeled(
-                "Width",
+                t("Width"),
                 number("width", w, cx, |s, v| s.from[2] = v.max(0.0) as u32),
             ))
             .child(labeled(
-                "Height",
+                t("Height"),
                 number("height", h, cx, |s, v| s.from[3] = v.max(0.0) as u32),
             ))
-            .child(heading("Where it is shown").pt_2())
+            .child(heading(t("Where it is shown")).pt_2())
             .child(labeled(
-                "Display",
+                t("Display"),
                 self.dropdown("slice-display", shown, 170.0, choices, cx),
             ))
             .child(labeled(
-                "Left",
+                t("Left"),
                 number("at-left", slice.at[0].into(), cx, |s, v| s.at[0] = v as i32),
             ))
             .child(labeled(
-                "Top",
+                t("Top"),
                 number("at-top", slice.at[1].into(), cx, |s, v| s.at[1] = v as i32),
             ))
             .child(labeled(
-                "Width",
+                t("Width"),
                 div()
                     .flex()
                     .items_center()
@@ -778,13 +783,13 @@ impl OperatorWindow {
                     }))
                     .children(display.map(|d| {
                         let (across, down) = d.pixels;
-                        icon_button("slice-fill", "maximize", "Fill the display", false, true)
+                        icon_button("slice-fill", "maximize", t("Fill the display"), false, true)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_slice(id, index, |s| fit(s, (across, down)), cx);
                             }))
                     })),
             ))
-            .child(labeled("Height", slices::height(slice).to_string()));
+            .child(labeled(t("Height"), slices::height(slice).to_string()));
         col.child(self.all_slices(output, picture, cx))
     }
 
@@ -800,10 +805,10 @@ impl OperatorWindow {
             .pt_4()
             .border_t_1()
             .border_color(theme::line_strong())
-            .child(heading("All slices"));
+            .child(heading(t("All slices")));
         if let Some(overlap) = slices::overlap(&output.slices) {
             col = col.child(labeled(
-                "Overlap",
+                t("Overlap"),
                 div()
                     .flex()
                     .items_center()
@@ -817,8 +822,8 @@ impl OperatorWindow {
                     ))
                     .child(info(
                         "slices-overlap-info",
-                        "How many pixels neighbors share. Turn on the test grid and change this \
-                         until the lines of both projectors lie on top of each other.",
+                        t("How many pixels neighbors share. Turn on the test grid and change this \
+                         until the lines of both projectors lie on top of each other."),
                     )),
             ));
         }
@@ -828,7 +833,7 @@ impl OperatorWindow {
                 .items_center()
                 .gap_2()
                 .child(
-                    switch("slices-blend", "Fade where slices overlap", on).on_click(cx.listener(
+                    switch("slices-blend", t("Fade where slices overlap"), on).on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.change_outputs(cx, |o, cx| {
                                 o.change_slices(id, true, |_, blend| blend.on = !on, cx)
@@ -838,14 +843,14 @@ impl OperatorWindow {
                 )
                 .child(info(
                     "slices-blend-info",
-                    "Two projectors on the same spot are twice as bright. With this on, each one \
+                    t("Two projectors on the same spot are twice as bright. With this on, each one \
                      fades out toward its edge, so the spot is as bright as the rest. LED walls \
-                     don\u{2019}t need it.",
+                     don\u{2019}t need it."),
                 )),
         );
         if on {
             col = col.child(labeled(
-                "Fade curve",
+                t("Fade curve"),
                 div()
                     .flex()
                     .items_center()
@@ -864,8 +869,8 @@ impl OperatorWindow {
                     ))
                     .child(info(
                         "slices-curve-info",
-                        "The gamma of the projectors, usually 2.2. If the overlap is darker than \
-                         the rest, use a higher number, and if it is brighter, a lower one.",
+                        t("The gamma of the projectors, usually 2.2. If the overlap is darker than \
+                         the rest, use a higher number, and if it is brighter, a lower one."),
                     )),
             ));
         }
@@ -895,15 +900,17 @@ impl OperatorWindow {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(heading("Size of the picture"))
+                .child(heading(t("Size of the picture")))
                 .child(info(
                     "slices-size-info",
-                    "How large the whole picture is, in pixels. Slides fill it, so for a wide \
+                    t(
+                        "How large the whole picture is, in pixels. Slides fill it, so for a wide \
                      picture use a layout or backgrounds made for that shape.",
+                    ),
                 )),
         )
-        .child(size("Width", picture.0, true, cx))
-        .child(size("Height", picture.1, false, cx))
+        .child(size(t("Width"), picture.0, true, cx))
+        .child(size(t("Height"), picture.1, false, cx))
     }
 
     /// Gives all slices of a row the same overlap. The picture gets as wide

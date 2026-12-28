@@ -3,6 +3,7 @@
 //! drag, a level meter and a mute button. Below the desk: the live slide's
 //! own trim and the sound timing.
 
+use crate::language::{t, tf};
 use gpui::{
     App, Context, DispatchPhase, Div, ElementId, FontWeight, HitboxBehavior, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, canvas, div, prelude::*, px,
@@ -48,7 +49,7 @@ impl Channel {
 
     pub(crate) fn name(self, s: &Settings) -> String {
         match self {
-            Channel::Source(kind) => kind.label().to_string(),
+            Channel::Source(kind) => t(kind.label()).to_string(),
             Channel::Mix(index) => s.mix_name(index),
         }
     }
@@ -127,24 +128,26 @@ impl OperatorWindow {
         let desk = div()
             .flex()
             .gap_6()
-            .child(group(crate::ui::heading("Sources"), sources))
+            .child(group(crate::ui::heading(t("Sources")), sources))
             .child(div().w(px(1.0)).bg(theme::line()))
             .child(group(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(crate::ui::heading("Mixes"))
+                    .child(crate::ui::heading(t("Mixes")))
                     .child(crate::present::info(
                         "mixes-info",
-                        "A mix is one set of sound for one place, such as the room or a \
+                        t(
+                            "A mix is one set of sound for one place, such as the room or a \
                          recording, on its own device. Under each source, pick the mixes it \
                          plays in. Click a mix\u{2019}s name to change it.",
+                        ),
                     ))
                     .child(div().flex_1())
                     .when(!full, |d| {
                         d.child(
-                            push_button("add-mix", Some("plus"), "Add mix", false).on_click({
+                            push_button("add-mix", Some("plus"), t("Add mix"), false).on_click({
                                 let add = self.on_settings(|s| s.add_mix(MIXES));
                                 move |_, _, cx| add(cx)
                             }),
@@ -155,12 +158,12 @@ impl OperatorWindow {
 
         let mut warnings = div().flex().flex_col().gap_1();
         if !has_mixer {
-            warnings = warnings.child(note(
+            warnings = warnings.child(note(t(
                 "The mixer didn't start, so sound plays straight to the Main device.",
-            ));
+            )));
         }
         if listed.is_none() {
-            warnings = warnings.child(note("Looking for audio devices…"));
+            warnings = warnings.child(note(t("Looking for audio devices…")));
         }
 
         div()
@@ -178,8 +181,8 @@ impl OperatorWindow {
                     .justify_between()
                     .child(
                         crate::outputs_screen::title(
-                            "Sound",
-                            "How loud each kind of sound is, and which devices it plays on.",
+                            t("Sound"),
+                            t("How loud each kind of sound is, and which devices it plays on."),
                         )
                         .flex_1(),
                     )
@@ -187,7 +190,7 @@ impl OperatorWindow {
                         crate::ui::push_button(
                             "device-refresh",
                             Some("refresh-cw"),
-                            "Look for devices again",
+                            t("Look for devices again"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -222,7 +225,7 @@ impl OperatorWindow {
             Channel::Mix(index) => self.field(
                 crate::ui::Field::MixName(index),
                 &settings.mix_name(index),
-                "Name",
+                t("Name"),
                 cx,
             ),
         };
@@ -256,10 +259,10 @@ impl OperatorWindow {
                         .text_size(px(11.0))
                         .text_color(theme::mist())
                         .child(match kind {
-                            SourceKind::Video => "Videos on slides",
-                            SourceKind::Audio => "Playlists and sounds",
-                            SourceKind::Web => "Pages on slides",
-                            SourceKind::Click => "For the musicians",
+                            SourceKind::Video => t("Videos on slides"),
+                            SourceKind::Audio => t("Playlists and sounds"),
+                            SourceKind::Web => t("Pages on slides"),
+                            SourceKind::Click => t("For the musicians"),
                         }),
                 );
             }
@@ -288,13 +291,13 @@ impl OperatorWindow {
                         div()
                             .text_size(px(11.0))
                             .text_color(theme::soft_gold())
-                            .child("Device unplugged: playing on the system default"),
+                            .child(t("Device unplugged: playing on the system default")),
                     );
                 }
                 if index > 0 {
                     strip = strip.child(self.delete_button(
                         format!("mix-remove-{index}"),
-                        "Remove this mix",
+                        t("Remove this mix"),
                         cx,
                         move |this, cx| {
                             this.settings
@@ -483,7 +486,7 @@ impl OperatorWindow {
         let mix = settings.mix_name(index);
         let (device, device_name) = mix_device(settings, index);
         let label = match (&device, device_name) {
-            (None, _) => "System default".to_string(),
+            (None, _) => t("System default").to_string(),
             (Some(_), Some(name)) => name,
             (Some(id), None) => id.clone(),
         };
@@ -504,7 +507,9 @@ impl OperatorWindow {
                 .text_color(theme::mist())
                 .cursor_pointer()
                 .hover(|s| s.border_color(theme::mist()))
-                .tooltip(move |_, cx| tooltip_view(format!("Choose the device {mix} plays on"), cx))
+                .tooltip(move |_, cx| {
+                    tooltip_view(tf("Choose the device {mix} plays on", &[&mix]), cx)
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_sound_menu(SoundMenu::Device(index), cx);
                 }))
@@ -512,7 +517,7 @@ impl OperatorWindow {
                 .child(div().text_size(px(10.0)).child("\u{25be}")),
         );
         if open {
-            let mut choices = vec![(None, None, "System default".to_string())];
+            let mut choices = vec![(None, None, t("System default").to_string())];
             for candidate in listed.iter().flatten() {
                 choices.push((
                     Some(candidate.id.clone()),
@@ -584,14 +589,14 @@ impl OperatorWindow {
                 .hover(|s| s.border_color(theme::mist()))
                 .tooltip(move |_, cx| {
                     tooltip_view(
-                        format!("Which two of the device's outputs {mix} plays on"),
+                        tf("Which two of the device's outputs {mix} plays on", &[&mix]),
                         cx,
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_sound_menu(SoundMenu::Pair(index), cx);
                 }))
-                .child(format!("Outputs {}", pair_label(pair)))
+                .child(tf("Outputs {}", &[&pair_label(pair)]))
                 .child("\u{25be}"),
         );
         if open {
@@ -600,7 +605,7 @@ impl OperatorWindow {
                 menu = menu.child(
                     menu_row(
                         ElementId::Name(format!("sound-pair-{index}-{choice}").into()),
-                        format!("Outputs {}", pair_label(choice)),
+                        tf("Outputs {}", &[&pair_label(choice)]),
                         choice == pair,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -644,9 +649,11 @@ impl OperatorWindow {
             .and_then(|slide| slide.background.clone());
         let replaced = self.media.read(cx).replacement(cx).is_some();
         let mut card = card(
-            "This slide's sound",
-            "Sets only this slide's video or page louder or quieter, before its strip. It is \
+            t("This slide's sound"),
+            t(
+                "Sets only this slide's video or page louder or quieter, before its strip. It is \
              saved with the run of show.",
+            ),
         );
         match (snapshot.shown_cursor(), background, replaced) {
             (Some(cursor), Some(background), false) => {
@@ -662,7 +669,7 @@ impl OperatorWindow {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().w(px(40.0)).child("Trim"))
+                        .child(div().w(px(40.0)).child(t("Trim")))
                         .child(action_button(
                             "trim-down",
                             "−",
@@ -682,16 +689,16 @@ impl OperatorWindow {
                             false,
                             set((trim + 1).min(MediaRef::TRIM_MAX_DB)),
                         ))
-                        .child(action_button("trim-reset", "0 dB", trim == 0, set(0))),
+                        .child(action_button("trim-reset", t("0 dB"), trim == 0, set(0))),
                 );
             }
             (_, _, true) => {
                 card = card.child(small_label(
-                    "A video played with Play now has no trim. Make it a slide's background to give it one.",
+                    t("A video played with Play now has no trim. Make it a slide's background to give it one."),
                 ));
             }
             _ => {
-                card = card.child(small_label("The live slide has no video or page."));
+                card = card.child(small_label(t("The live slide has no video or page.")));
             }
         }
         card
@@ -701,16 +708,16 @@ impl OperatorWindow {
     fn timing_card(&self, settings: &Settings) -> Div {
         let delay = settings.sound_delay_ms;
         let timing = if delay == 0 {
-            "Sound on time".to_string()
+            t("Sound on time").to_string()
         } else if delay > 0 {
-            format!("Sound {delay} ms later")
+            tf("Sound {delay} ms later", &[&delay])
         } else {
-            format!("Sound {} ms earlier", -delay)
+            tf("Sound {} ms earlier", &[&(-delay)])
         };
         card(
-            "Timing",
-            "Play a test video: if the beep comes before the flash, press +. If it comes after, \
-             press \u{2212}.",
+            t("Timing"),
+            t("Play a test video: if the beep comes before the flash, press +. If it comes after, \
+             press \u{2212}."),
         )
         .child(
             div()
@@ -801,7 +808,7 @@ fn volume_at(position: f64) -> f64 {
 /// A volume in dB, as the operator reads it.
 fn level_label(volume: f64) -> String {
     if volume <= 0.0 {
-        return "\u{2212}\u{221e} dB".into();
+        return t("\u{2212}\u{221e} dB").into();
     }
     let db = 60.0 * volume.log10();
     let shown = if db.abs() < 10.0 {
@@ -810,11 +817,11 @@ fn level_label(volume: f64) -> String {
         db.round()
     };
     if shown == 0.0 {
-        "0 dB".into()
+        t("0 dB").into()
     } else if shown > 0.0 {
-        format!("+{shown} dB")
+        tf("+{shown} dB", &[&shown])
     } else {
-        format!("\u{2212}{} dB", -shown)
+        tf("\u{2212}{} dB", &[&(-shown)])
     }
 }
 
@@ -856,7 +863,7 @@ impl OperatorWindow {
             .flex_col()
             .items_center()
             .gap_2()
-            .child(small_label("Output To"))
+            .child(small_label(t("Output To")))
             .child(self.send_buttons(kind, width, settings))
     }
 
@@ -879,9 +886,15 @@ impl OperatorWindow {
                     mix.clone(),
                     on,
                     &if on {
-                        format!("{} goes to {mix}. Click to take it out.", kind.label())
+                        tf(
+                            "{} goes to {mix}. Click to take it out.",
+                            &[&t(kind.label()), &mix],
+                        )
                     } else {
-                        format!("{} doesn't go to {mix}. Click to add it.", kind.label())
+                        tf(
+                            "{} doesn't go to {mix}. Click to add it.",
+                            &[&t(kind.label()), &mix],
+                        )
                     },
                     self.on_settings(move |s| {
                         let strip = match kind {
@@ -960,7 +973,7 @@ impl OperatorWindow {
                 push_button(
                     "open-sound",
                     Some("sliders-horizontal"),
-                    "Open Sound screen",
+                    t("Open Sound screen"),
                     false,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -996,7 +1009,7 @@ impl OperatorWindow {
             .gap_2()
             .tooltip(|_, cx| {
                 tooltip_view(
-                    "Drag up or down to set the level. Double-click for 0 dB.".into(),
+                    t("Drag up or down to set the level. Double-click for 0 dB.").into(),
                     cx,
                 )
             })
@@ -1024,14 +1037,14 @@ impl OperatorWindow {
     fn mute_button(&self, channel: Channel, settings: &Settings, muted: bool) -> Stateful<Div> {
         desk_button(
             ElementId::Name(format!("mute-{}", channel.number()).into()),
-            if muted { "Muted" } else { "Mute" },
+            if muted { t("Muted") } else { t("Mute") },
             muted,
             &if muted {
-                format!("Let {} be heard again", channel.name(settings))
+                tf("Let {} be heard again", &[&channel.name(settings)])
             } else {
-                format!(
+                tf(
                     "Silence {} without moving its fader",
-                    channel.name(settings)
+                    &[&channel.name(settings)],
                 )
             },
             self.on_settings(move |s| channel.toggle_mute(s)),
@@ -1176,9 +1189,9 @@ fn set_mix_device(s: &mut Settings, index: usize, id: Option<String>, name: Opti
 /// A trim for the operator: "0 dB", "+3 dB", "−6 dB".
 fn trim_label(trim_db: i32) -> String {
     match trim_db {
-        0 => "0 dB".into(),
-        db if db > 0 => format!("+{db} dB"),
-        db => format!("−{} dB", -db),
+        0 => t("0 dB").into(),
+        db if db > 0 => tf("+{db} dB", &[&db]),
+        db => tf("−{} dB", &[&(-db)]),
     }
 }
 

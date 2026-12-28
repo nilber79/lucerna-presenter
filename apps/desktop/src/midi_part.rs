@@ -2,6 +2,7 @@
 //! the keyboard's in Shortcuts, and work while any other program is in
 //! front.
 
+use crate::language::{t, tf, tr};
 use gpui::{Context, Div, Task, div, prelude::*, px};
 use lucerna_control::{MidiEvent, MidiKind, MidiListener, MidiPress};
 use lucerna_core::Cursor;
@@ -15,8 +16,8 @@ use crate::{
 
 /// The things only MIDI does: a message that carries a number.
 pub(crate) const BY_NUMBER: [(&str, &str); 2] = [
-    ("slide_number", "Show a slide by its number"),
-    ("item_number", "Show an item by its number"),
+    ("slide_number", tr!("Show a slide by its number")),
+    ("item_number", tr!("Show an item by its number")),
 ];
 
 /// What `what` is, if a number comes with it.
@@ -75,8 +76,11 @@ pub(crate) fn shown(press: &str, any_program: bool) -> String {
     let channel = parts.next().unwrap_or_default();
     let number = parts.next().unwrap_or_default();
     match kind {
-        "program" if any_program => format!("MIDI programs, channel {channel}"),
-        kind => format!("MIDI {kind} {number}, channel {channel}"),
+        "program" if any_program => tf("MIDI programs, channel {channel}", &[&channel]),
+        kind => tf(
+            "MIDI {kind} {number}, channel {channel}",
+            &[&kind, &number, &channel],
+        ),
     }
 }
 
@@ -198,7 +202,10 @@ impl OperatorWindow {
                 };
                 self.document.update(cx, |d, cx| {
                     d.tell(
-                        format!("MIDI asked for {kind} {number}, which isn't there."),
+                        tf(
+                            "MIDI asked for {kind} {number}, which isn't there.",
+                            &[&kind, &number],
+                        ),
                         cx,
                     )
                 });
@@ -209,14 +216,14 @@ impl OperatorWindow {
     /// The fields to put a MIDI message together.
     pub(crate) fn midi_by_hand(&self, message: &ByHand, cx: &mut Context<Self>) -> Div {
         let kinds = [
-            ("note", "Note"),
-            ("control", "Controller"),
-            ("program", "Program"),
+            ("note", t("Note")),
+            ("control", t("Controller")),
+            ("program", t("Program")),
         ];
         let shown = kinds
             .iter()
             .find(|(kind, _)| *kind == message.kind)
-            .map_or("Note", |(_, name)| *name);
+            .map_or(t("Note"), |(_, name)| *name);
         let choices = kinds
             .into_iter()
             .map(|(kind, name)| {
@@ -254,7 +261,7 @@ impl OperatorWindow {
                     },
                 )
             }))
-            .child(named("Channel"))
+            .child(named(t("Channel")))
             .child(self.stepper(
                 "midi-hand-channel",
                 (f32::from(message.channel), 1.0),
@@ -267,7 +274,7 @@ impl OperatorWindow {
                 },
             ))
             .child(
-                push_button("midi-hand-add", Some("check"), "Add", true)
+                push_button("midi-hand-add", Some("check"), t("Add"), true)
                     .h(px(28.0))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(m) = this.ui.midi_by_hand.take() {
@@ -277,7 +284,7 @@ impl OperatorWindow {
                     })),
             )
             .child(
-                push_button("midi-hand-cancel", None, "Cancel", false)
+                push_button("midi-hand-cancel", None, t("Cancel"), false)
                     .h(px(28.0))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.midi_by_hand = None;
@@ -299,12 +306,12 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_2()
-            .child(heading("MIDI devices"));
+            .child(heading(t("MIDI devices")));
         if devices.is_empty() {
-            return list.child(detail(
+            return list.child(detail(t(
                 "None connected. A pad controller or keyboard you plug in shows up here, and so \
                  does another program's MIDI port.",
-            ));
+            )));
         }
         for (n, device) in devices.into_iter().enumerate() {
             let on = !off.contains(&device.name);

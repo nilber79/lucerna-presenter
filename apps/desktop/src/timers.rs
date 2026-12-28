@@ -2,6 +2,7 @@
 //! arithmetic against the app's clock, and shown on outputs whose layout
 //! has a timer box. "On screen" timers also show over the slides.
 
+use crate::language::{t, tf};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Entity, Task};
@@ -360,7 +361,7 @@ impl Timers {
         let id = self.timers.iter().map(|t| t.id).max().unwrap_or(0) + 1;
         self.timers.push(Timer::new(
             id,
-            &format!("Timer {id}"),
+            &tf("Timer {id}", &[&id]),
             TimerKind::Countdown(300),
         ));
         self.save(cx);
@@ -418,12 +419,23 @@ pub fn weekday() -> u8 {
 /// "10:30", for a time of day in seconds after midnight.
 pub fn time_of_day(seconds: u32) -> String {
     let (hour, minute, second) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
-    let half = if hour < 12 { "AM" } else { "PM" };
+    let half = if hour < 12 { t("AM") } else { t("PM") };
     let hour = (hour + 11) % 12 + 1;
     if second == 0 {
-        format!("{hour}:{minute:02} {half}")
+        tf(
+            "{hour}:{minute} {half}",
+            &[&hour, &format!("{:02}", minute), &half],
+        )
     } else {
-        format!("{hour}:{minute:02}:{second:02} {half}")
+        tf(
+            "{hour}:{minute}:{second} {half}",
+            &[
+                &hour,
+                &format!("{:02}", minute),
+                &format!("{:02}", second),
+                &half,
+            ],
+        )
     }
 }
 

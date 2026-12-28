@@ -1,6 +1,7 @@
 //! The Library's actions: lists of steps run with one click, by a slide,
 //! or by themselves at a time or when something ends.
 
+use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 use lucerna_core::{ALL_TVS, Cursor, Sequence, Step, Trigger, may_run_alone};
 
@@ -32,11 +33,11 @@ struct Offer {
 
 /// The mixer strips by the name steps keep, with the name shown.
 const STRIPS: [(&str, &str); 5] = [
-    ("video", "Video"),
-    ("music", "Music"),
-    ("web", "Web"),
-    ("click", "Metronome"),
-    ("main", "Main"),
+    ("video", tr!("Video")),
+    ("music", tr!("Music")),
+    ("web", tr!("Web")),
+    ("click", tr!("Metronome")),
+    ("main", tr!("Main")),
 ];
 
 /// Everything a step can do, in groups.
@@ -44,146 +45,162 @@ fn catalog() -> [(&'static str, Vec<Offer>); 7] {
     let offer = |name, icon, step| Offer { name, icon, step };
     [
         (
-            "Slides",
+            t("Slides"),
             vec![
                 offer(
-                    "Show a slide",
+                    t("Show a slide"),
                     "square-play",
                     Step::ShowRow {
                         row: String::new(),
                         slide: 0,
                     },
                 ),
-                offer("Next slide", "skip-forward", Step::Next),
-                offer("Back a slide", "skip-back", Step::Previous),
-                offer("Clear the slide", "type", Step::ClearSlide),
-                offer("Clear everything", "x", Step::ClearAll),
-                offer("Black on or off", "monitor-off", Step::Black(true)),
+                offer(t("Next slide"), "skip-forward", Step::Next),
+                offer(t("Back a slide"), "skip-back", Step::Previous),
+                offer(t("Clear the slide"), "type", Step::ClearSlide),
+                offer(t("Clear everything"), "x", Step::ClearAll),
+                offer(t("Black on or off"), "monitor-off", Step::Black(true)),
                 offer(
-                    "Open a run of show",
+                    t("Open a run of show"),
                     "calendar",
                     Step::OpenShow(String::new()),
                 ),
                 offer(
-                    "Start a run of show",
+                    t("Start a run of show"),
                     "calendar",
                     Step::StartShow(String::new()),
                 ),
                 offer(
-                    "Show a presentation",
+                    t("Show a presentation"),
                     "file-text",
                     Step::ShowPresentation(String::new()),
                 ),
                 offer(
-                    "Show a Bible passage",
+                    t("Show a Bible passage"),
                     "book-open",
                     Step::ShowPassage("John 3:16".into()),
                 ),
             ],
         ),
         (
-            "Media",
+            t("Media"),
             vec![
-                offer("Play a playlist", "list-video", Step::PlayPlaylist(0)),
+                offer(t("Play a playlist"), "list-video", Step::PlayPlaylist(0)),
                 offer(
-                    "Play a video or picture",
+                    t("Play a video or picture"),
                     "video",
                     Step::PlayBackground(String::new()),
                 ),
                 offer(
-                    "Pause or play the background",
+                    t("Pause or play the background"),
                     "pause",
                     Step::PauseBackground,
                 ),
-                offer("Clear the background", "image", Step::ClearBackground),
+                offer(t("Clear the background"), "image", Step::ClearBackground),
             ],
         ),
         (
-            "Sound",
+            t("Sound"),
             vec![
-                offer("Play a sound", "volume-2", Step::PlaySound(String::new())),
-                offer("Pause or play the music", "pause", Step::PauseMusic),
-                offer("Next song", "skip-forward", Step::NextSong),
-                offer("Fade out the music", "music", Step::StopMusic),
                 offer(
-                    "Set a fader",
+                    t("Play a sound"),
+                    "volume-2",
+                    Step::PlaySound(String::new()),
+                ),
+                offer(t("Pause or play the music"), "pause", Step::PauseMusic),
+                offer(t("Next song"), "skip-forward", Step::NextSong),
+                offer(t("Fade out the music"), "music", Step::StopMusic),
+                offer(
+                    t("Set a fader"),
                     "sliders-horizontal",
                     Step::SetFader("music".into(), -10),
                 ),
                 offer(
-                    "Mute or unmute",
+                    t("Mute or unmute"),
                     "volume-x",
                     Step::Mute("music".into(), true),
                 ),
                 offer(
-                    "Start or stop the metronome",
+                    t("Start or stop the metronome"),
                     "metronome",
                     Step::Metronome(true),
                 ),
             ],
         ),
         (
-            "Timers",
+            t("Timers"),
             vec![
-                offer("Start a timer", "play", Step::StartTimer(0)),
-                offer("Pause or go on with a timer", "pause", Step::PauseTimer(0)),
-                offer("Reset a timer", "timer", Step::ResetTimer(0)),
+                offer(t("Start a timer"), "play", Step::StartTimer(0)),
                 offer(
-                    "Show a timer to the audience",
+                    t("Pause or go on with a timer"),
+                    "pause",
+                    Step::PauseTimer(0),
+                ),
+                offer(t("Reset a timer"), "timer", Step::ResetTimer(0)),
+                offer(
+                    t("Show a timer to the audience"),
                     "monitor",
                     Step::TimerOnScreen(0, true),
                 ),
             ],
         ),
         (
-            "Screens",
+            t("Screens"),
             vec![
-                offer("Show a message", "message-square", Step::ShowMessage(0)),
-                offer("Take messages off", "eye-off", Step::HideMessages),
+                offer(t("Show a message"), "message-square", Step::ShowMessage(0)),
+                offer(t("Take messages off"), "eye-off", Step::HideMessages),
                 offer(
-                    "Show or take off an overlay",
+                    t("Show or take off an overlay"),
                     "layers",
                     Step::OverlayOn(0, true),
                 ),
-                offer("Take overlays off", "eye-off", Step::HideOverlays),
+                offer(t("Take overlays off"), "eye-off", Step::HideOverlays),
                 offer(
-                    "Turn an output on or off",
+                    t("Turn an output on or off"),
                     "monitor",
                     Step::OutputOn(0, true),
                 ),
-                offer("Change the look", "layers", Step::UseLook(0)),
+                offer(t("Change the look"), "layers", Step::UseLook(0)),
                 offer(
-                    "Change an output\u{2019}s layout",
+                    t("Change an output\u{2019}s layout"),
                     "layout-dashboard",
                     Step::SetLayout(0, lucerna_core::DEFAULT_LAYOUT.into()),
                 ),
             ],
         ),
         (
-            "Equipment",
+            t("Equipment"),
             vec![
-                offer("Send a command", "send", Step::SendCommand(0)),
-                offer("Turn a TV on or off", "tv", Step::TvOn(0, true)),
-                offer("Set a TV\u{2019}s input", "tv", Step::TvInput(0, 1)),
+                offer(t("Send a command"), "send", Step::SendCommand(0)),
+                offer(t("Turn a TV on or off"), "tv", Step::TvOn(0, true)),
+                offer(t("Set a TV\u{2019}s input"), "tv", Step::TvInput(0, 1)),
             ],
         ),
         (
-            "Other",
+            t("Other"),
             vec![
-                offer("Wait", "clock", Step::Wait(5)),
-                offer("Wait for me to go on", "circle", Step::WaitForGo),
+                offer(t("Wait"), "clock", Step::Wait(5)),
+                offer(t("Wait for me to go on"), "circle", Step::WaitForGo),
                 offer(
-                    "Set a variable",
+                    t("Set a variable"),
                     "variable",
                     Step::SetVariable(String::new(), String::new()),
                 ),
-                offer("Run another action", "zap", Step::RunAction(0)),
+                offer(t("Run another action"), "zap", Step::RunAction(0)),
             ],
         ),
     ]
 }
 
-pub(crate) const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const DAYS: [&str; 7] = [
+    tr!("Mon"),
+    tr!("Tue"),
+    tr!("Wed"),
+    tr!("Thu"),
+    tr!("Fri"),
+    tr!("Sat"),
+    tr!("Sun"),
+];
 
 pub(crate) fn step_icon(step: &Step) -> &'static str {
     catalog()
@@ -218,7 +235,7 @@ fn strip_name(id: &str) -> &'static str {
     STRIPS
         .iter()
         .find(|(k, _)| *k == id)
-        .map_or("Main", |(_, name)| name)
+        .map_or(t("Main"), |(_, name)| t(name))
 }
 
 /// What a list of steps belongs to.
@@ -235,7 +252,7 @@ pub(crate) enum Home {
 }
 
 /// "Clear everything", for a slide: it stays up itself.
-const ELSE: &str = "Clear everything else";
+const ELSE: &str = tr!("Clear everything else");
 
 /// The list of steps to add to a slide, as the menu that is open.
 pub(crate) const ADD_STEP: &str = "slide-step-add";
@@ -264,27 +281,30 @@ fn has_controls(step: &Step) -> bool {
 /// What a calendar event can do: anything that starts something.
 pub(crate) fn event_steps() -> Vec<(&'static str, Step)> {
     vec![
-        ("Run an action", Step::RunAction(0)),
-        ("Show a presentation", Step::ShowPresentation(String::new())),
-        ("Start a run of show", Step::StartShow(String::new())),
+        (t("Run an action"), Step::RunAction(0)),
         (
-            "Open a run of show, showing nothing yet",
+            t("Show a presentation"),
+            Step::ShowPresentation(String::new()),
+        ),
+        (t("Start a run of show"), Step::StartShow(String::new())),
+        (
+            t("Open a run of show, showing nothing yet"),
             Step::OpenShow(String::new()),
         ),
-        ("Play a playlist", Step::PlayPlaylist(0)),
-        ("Show an overlay", Step::OverlayOn(0, true)),
-        ("Show a message", Step::ShowMessage(0)),
-        ("Change the look", Step::UseLook(0)),
+        (t("Play a playlist"), Step::PlayPlaylist(0)),
+        (t("Show an overlay"), Step::OverlayOn(0, true)),
+        (t("Show a message"), Step::ShowMessage(0)),
+        (t("Change the look"), Step::UseLook(0)),
         (
-            "Change an output\u{2019}s layout",
+            t("Change an output\u{2019}s layout"),
             Step::SetLayout(0, lucerna_core::DEFAULT_LAYOUT.into()),
         ),
-        ("Turn an output on or off", Step::OutputOn(0, true)),
-        ("Turn a TV on or off", Step::TvOn(0, true)),
-        ("Set a TV\u{2019}s input", Step::TvInput(0, 1)),
-        ("Send a command", Step::SendCommand(0)),
-        ("Fade out the music", Step::StopMusic),
-        ("Clear everything", Step::ClearAll),
+        (t("Turn an output on or off"), Step::OutputOn(0, true)),
+        (t("Turn a TV on or off"), Step::TvOn(0, true)),
+        (t("Set a TV\u{2019}s input"), Step::TvInput(0, 1)),
+        (t("Send a command"), Step::SendCommand(0)),
+        (t("Fade out the music"), Step::StopMusic),
+        (t("Clear everything"), Step::ClearAll),
     ]
 }
 
@@ -335,7 +355,7 @@ impl OperatorWindow {
                     .iter()
                     .find(|c| c.id == *id)
                     .map(|c| c.name.clone()),
-                Step::TvOn(ALL_TVS, _) | Step::TvInput(ALL_TVS, _) => Some("all TVs".into()),
+                Step::TvOn(ALL_TVS, _) | Step::TvInput(ALL_TVS, _) => Some(t("all TVs").into()),
                 Step::TvOn(id, _) | Step::TvInput(id, _) => settings
                     .tvs
                     .iter()
@@ -365,7 +385,7 @@ impl OperatorWindow {
                 | Step::PlaySound(path) => (!path.is_empty()).then(|| media_name(path)),
                 _ => return None,
             }
-            .unwrap_or_else(|| "(choose)".into()),
+            .unwrap_or_else(|| t("(choose)").into()),
         )
     }
 
@@ -378,7 +398,7 @@ impl OperatorWindow {
     /// What a slide's own step does: clearing leaves the slide itself up.
     pub(crate) fn slide_step_label(&self, step: &Step, cx: &Context<Self>) -> String {
         match step {
-            Step::ClearAll => ELSE.into(),
+            Step::ClearAll => t(ELSE).into(),
             step => self.step_label(step, cx),
         }
     }
@@ -390,63 +410,67 @@ impl OperatorWindow {
             Step::ShowSlide { item, slide } => {
                 let presentation = self.document.read(cx).presentation();
                 match presentation.items.get(*item) {
-                    Some(i) => format!("Show {}, slide {}", i.name, slide + 1),
-                    None => format!("Show slide {} of row {}", slide + 1, item + 1),
+                    Some(i) => tf("Show {}, slide {}", &[&i.name, &(slide + 1)]),
+                    None => tf("Show slide {} of row {}", &[&(slide + 1), &(item + 1)]),
                 }
             }
-            Step::ShowRow { slide, .. } => format!("Show {name}, slide {}", slide + 1),
-            Step::OpenShow(_) => format!("Open {name}"),
-            Step::StartShow(_) => format!("Start the run of show {name}"),
-            Step::ShowPresentation(_) => format!("Show {name}"),
-            Step::ShowPassage(reference) => format!("Show {reference}"),
-            Step::Next => "Next slide".into(),
-            Step::Previous => "Back a slide".into(),
-            Step::ClearSlide => "Clear the slide".into(),
-            Step::ClearBackground | Step::StopLoop => "Clear the background".into(),
-            Step::ClearAll => "Clear everything".into(),
-            Step::Black(true) => "Black on".into(),
-            Step::Black(false) => "Black off".into(),
-            Step::StartLoop(folder) => format!("Play the folder {}", media_name(folder)),
+            Step::ShowRow { slide, .. } => tf("Show {name}, slide {}", &[&name, &(slide + 1)]),
+            Step::OpenShow(_) => tf("Open {name}", &[&name]),
+            Step::StartShow(_) => tf("Start the run of show {name}", &[&name]),
+            Step::ShowPresentation(_) => tf("Show {name}", &[&name]),
+            Step::ShowPassage(reference) => tf("Show {reference}", &[&reference]),
+            Step::Next => t("Next slide").into(),
+            Step::Previous => t("Back a slide").into(),
+            Step::ClearSlide => t("Clear the slide").into(),
+            Step::ClearBackground | Step::StopLoop => t("Clear the background").into(),
+            Step::ClearAll => t("Clear everything").into(),
+            Step::Black(true) => t("Black on").into(),
+            Step::Black(false) => t("Black off").into(),
+            Step::StartLoop(folder) => tf("Play the folder {}", &[&media_name(folder)]),
             Step::PlayBackground(_) | Step::PlayPlaylist(_) | Step::PlaySound(_) => {
-                format!("Play {name}")
+                tf("Play {name}", &[&name])
             }
-            Step::PauseBackground => "Pause or play the background".into(),
-            Step::PauseMusic => "Pause or play the music".into(),
-            Step::NextSong => "Next song".into(),
-            Step::StopMusic => "Fade out the music".into(),
+            Step::PauseBackground => t("Pause or play the background").into(),
+            Step::PauseMusic => t("Pause or play the music").into(),
+            Step::NextSong => t("Next song").into(),
+            Step::StopMusic => t("Fade out the music").into(),
             Step::SetFader(strip, db) if *db <= -60 => {
-                format!("Turn {} all the way down", strip_name(strip))
+                tf("Turn {} all the way down", &[&strip_name(strip)])
             }
-            Step::SetFader(strip, db) => format!("Set {} to {db} dB", strip_name(strip)),
-            Step::Metronome(true) => "Start the metronome".into(),
-            Step::Metronome(false) => "Stop the metronome".into(),
-            Step::Mute(strip, true) => format!("Mute {}", strip_name(strip)),
-            Step::Mute(strip, false) => format!("Unmute {}", strip_name(strip)),
-            Step::StartTimer(_) => format!("Start {name}"),
-            Step::PauseTimer(_) => format!("Pause or go on with {name}"),
-            Step::ResetTimer(_) => format!("Reset {name}"),
-            Step::TimerOnScreen(_, true) => format!("Show {name} to the audience"),
-            Step::TimerOnScreen(_, false) => format!("Take {name} off the screens"),
-            Step::ShowMessage(_) => format!("Show the message {name}"),
-            Step::HideMessages => "Take messages off".into(),
-            Step::OverlayOn(_, true) => format!("Show the overlay {name}"),
-            Step::OverlayOn(_, false) => format!("Take the overlay {name} off"),
-            Step::HideOverlays => "Take overlays off".into(),
-            Step::OutputOn(_, true) => format!("Turn {name} on"),
-            Step::OutputOn(_, false) => format!("Turn {name} off"),
-            Step::SetLayout(_, layout) => {
-                format!("Give {name} the layout {}", self.layout_name(layout, cx))
-            }
-            Step::UseLook(_) => format!("Change to the look {name}"),
-            Step::SendCommand(_) => format!("Send {name}"),
-            Step::TvOn(_, true) => format!("Turn {name} on"),
-            Step::TvOn(_, false) => format!("Turn {name} off"),
-            Step::TvInput(_, hdmi) => format!("Put {name} on HDMI {hdmi}"),
-            Step::RunAction(_) => format!("Run {name}"),
-            Step::SetVariable(_, value) => format!("Set {{{name}}} to \u{201c}{value}\u{201d}"),
-            Step::Wait(1) => "Wait 1 second".into(),
-            Step::Wait(seconds) => format!("Wait {seconds} seconds"),
-            Step::WaitForGo => "Wait for me to go on".into(),
+            Step::SetFader(strip, db) => tf("Set {} to {db} dB", &[&strip_name(strip), &db]),
+            Step::Metronome(true) => t("Start the metronome").into(),
+            Step::Metronome(false) => t("Stop the metronome").into(),
+            Step::Mute(strip, true) => tf("Mute {}", &[&strip_name(strip)]),
+            Step::Mute(strip, false) => tf("Unmute {}", &[&strip_name(strip)]),
+            Step::StartTimer(_) => tf("Start {name}", &[&name]),
+            Step::PauseTimer(_) => tf("Pause or go on with {name}", &[&name]),
+            Step::ResetTimer(_) => tf("Reset {name}", &[&name]),
+            Step::TimerOnScreen(_, true) => tf("Show {name} to the audience", &[&name]),
+            Step::TimerOnScreen(_, false) => tf("Take {name} off the screens", &[&name]),
+            Step::ShowMessage(_) => tf("Show the message {name}", &[&name]),
+            Step::HideMessages => t("Take messages off").into(),
+            Step::OverlayOn(_, true) => tf("Show the overlay {name}", &[&name]),
+            Step::OverlayOn(_, false) => tf("Take the overlay {name} off", &[&name]),
+            Step::HideOverlays => t("Take overlays off").into(),
+            Step::OutputOn(_, true) => tf("Turn {name} on", &[&name]),
+            Step::OutputOn(_, false) => tf("Turn {name} off", &[&name]),
+            Step::SetLayout(_, layout) => tf(
+                "Give {name} the layout {}",
+                &[&name, &self.layout_name(layout, cx)],
+            ),
+            Step::UseLook(_) => tf("Change to the look {name}", &[&name]),
+            Step::SendCommand(_) => tf("Send {name}", &[&name]),
+            Step::TvOn(_, true) => tf("Turn {name} on", &[&name]),
+            Step::TvOn(_, false) => tf("Turn {name} off", &[&name]),
+            Step::TvInput(_, hdmi) => tf("Put {name} on HDMI {hdmi}", &[&name, &hdmi]),
+            Step::RunAction(_) => tf("Run {name}", &[&name]),
+            Step::SetVariable(_, value) => tf(
+                "Set {{{name}}} to \u{201c}{value}\u{201d}",
+                &[&name, &value],
+            ),
+            Step::Wait(1) => t("Wait 1 second").into(),
+            Step::Wait(seconds) => tf("Wait {seconds} seconds", &[&seconds]),
+            Step::WaitForGo => t("Wait for me to go on").into(),
         }
     }
 
@@ -529,7 +553,7 @@ impl OperatorWindow {
                                 icon_button(
                                     format!("slide-step-remove-{index}"),
                                     "x",
-                                    "Remove this",
+                                    t("Remove this"),
                                     false,
                                     true,
                                 )
@@ -567,7 +591,7 @@ impl OperatorWindow {
                 .when(!open, |d| {
                     d.tooltip(|_, cx| {
                         crate::present::tooltip_view(
-                            "Done from the top each time the slide comes on".into(),
+                            t("Done from the top each time the slide comes on").into(),
                             cx,
                         )
                     })
@@ -579,9 +603,9 @@ impl OperatorWindow {
                 }))
                 .child(icon("plus", 15.0, theme::mist()))
                 .child(div().flex_1().child(if steps.is_empty() {
-                    "Add a step"
+                    t("Add a step")
                 } else {
-                    "Add another step"
+                    t("Add another step")
                 }))
                 .child(icon("chevron-down", 14.0, theme::mist())),
         );
@@ -638,18 +662,18 @@ impl OperatorWindow {
             groups.push((group, offers));
         }
         // The screens come first, with clearing what was there before.
-        if let Some(at) = groups.iter().position(|(name, _)| *name == "Screens") {
+        if let Some(at) = groups.iter().position(|(name, _)| *name == t("Screens")) {
             let mut screens = groups.remove(at);
             let layout = |(_, step): &(String, Step)| matches!(step, Step::SetLayout(..));
             if let Some(at) = screens.1.iter().position(layout) {
                 let offer = screens.1.remove(at);
                 screens.1.insert(0, offer);
             }
-            screens.1.insert(0, (ELSE.into(), Step::ClearAll));
+            screens.1.insert(0, (t(ELSE).into(), Step::ClearAll));
             groups.insert(0, screens);
         }
         if !actions.is_empty() {
-            groups.insert(1.min(groups.len()), ("Your actions", actions));
+            groups.insert(1.min(groups.len()), (t("Your actions"), actions));
         }
         groups
     }
@@ -784,7 +808,7 @@ impl OperatorWindow {
                             .iter()
                             .map(|g| pick(g.name.clone(), step(g.id))),
                     )
-                    .chain([pick("All TVs".into(), step(ALL_TVS))])
+                    .chain([pick(t("All TVs").into(), step(ALL_TVS))])
                     .collect()
             }
             Step::RunAction(_) => self
@@ -819,7 +843,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Play".into()),
+            prompt: Some(t("Play").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -851,7 +875,9 @@ impl OperatorWindow {
         if let Some(choices) = self.step_choices(home, index, step, cx) {
             let shown = match step {
                 Step::SetFader(strip, _) | Step::Mute(strip, _) => strip_name(strip).to_string(),
-                _ => self.name_of(step, cx).unwrap_or_else(|| "(choose)".into()),
+                _ => self
+                    .name_of(step, cx)
+                    .unwrap_or_else(|| t("(choose)").into()),
             };
             controls =
                 controls.child(self.dropdown(format!("step-{index}"), shown, 126.0, choices, cx));
@@ -871,7 +897,7 @@ impl OperatorWindow {
                 controls.child(
                     switch(
                         format!("step-on-{index}"),
-                        if on { "On" } else { "Off" },
+                        if on { t("On") } else { t("Off") },
                         on,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -885,7 +911,7 @@ impl OperatorWindow {
                 controls.child(self.stepper(
                     format!("step-n-{index}"),
                     (seconds as f32, 1.0),
-                    format!("{seconds} s"),
+                    tf("{seconds} s", &[&seconds]),
                     cx,
                     move |this, to, cx| {
                         let n = to.round().max(1.0) as u32;
@@ -917,7 +943,7 @@ impl OperatorWindow {
                 controls.child(self.stepper(
                     format!("step-n-{index}"),
                     (f32::from(hdmi), 1.0),
-                    format!("HDMI {hdmi}"),
+                    tf("HDMI {hdmi}", &[&hdmi]),
                     cx,
                     move |this, to, cx| {
                         let hdmi = to.round().clamp(1.0, 9.0) as u8;
@@ -930,7 +956,7 @@ impl OperatorWindow {
                 controls.child(self.stepper(
                     format!("step-n-{index}"),
                     (slide as f32 + 1.0, 1.0),
-                    format!("Slide {}", slide + 1),
+                    tf("Slide {}", &[&(slide + 1)]),
                     cx,
                     move |this, to, cx| {
                         let slide = to.round().max(1.0) as usize - 1;
@@ -945,9 +971,9 @@ impl OperatorWindow {
                     format!("step-n-{index}"),
                     (db as f32, 1.0),
                     if db <= -60 {
-                        "Off".to_string()
+                        t("Off").to_string()
                     } else {
-                        format!("{db} dB")
+                        tf("{db} dB", &[&db])
                     },
                     cx,
                     move |this, to, cx| {
@@ -960,7 +986,7 @@ impl OperatorWindow {
                 controls.child(self.field(Field::StepText(home, index), reference, "John 3:16", cx))
             }
             Step::SetVariable(_, value) => {
-                controls.child(self.field(Field::StepText(home, index), value, "Value", cx))
+                controls.child(self.field(Field::StepText(home, index), value, t("Value"), cx))
             }
             Step::PlayBackground(_) | Step::PlaySound(_) => {
                 let sound = matches!(step, Step::PlaySound(_));
@@ -968,7 +994,7 @@ impl OperatorWindow {
                     push_button(
                         format!("step-file-{index}"),
                         Some("folder-open"),
-                        "Choose\u{2026}",
+                        t("Choose\u{2026}"),
                         false,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1038,19 +1064,22 @@ impl OperatorWindow {
                 pick_side("action-from")
                     .child(
                         page(
-                            "Actions",
-                            "Several things done with one click. Run an action from Present, \
+                            t("Actions"),
+                            t(
+                                "Several things done with one click. Run an action from Present, \
                              put it in the run of show, have a slide run it, or give it a time.",
+                            ),
                         )
                         .px_4()
                         .child(div().flex_1())
                         .child(
-                            icon_button("action-new", "plus", "New action", false, true).on_click(
-                                cx.listener(|this, _, window, cx| this.name_new_action(window, cx)),
-                            ),
+                            icon_button("action-new", "plus", t("New action"), false, true)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.name_new_action(window, cx)
+                                })),
                         ),
                     )
-                    .child(self.pick_tabs(("zap", "Actions"), ("plus", "Steps"), cx))
+                    .child(self.pick_tabs(("zap", t("Actions")), ("plus", t("Steps")), cx))
                     .child(if self.ui.from_parts {
                         self.step_catalog(picked.as_ref().map(|a| a.id), cx)
                     } else {
@@ -1069,11 +1098,12 @@ impl OperatorWindow {
                         .items_center()
                         .justify_center()
                         .gap_3()
-                        .child(detail("No actions yet."))
+                        .child(detail(t("No actions yet.")))
                         .child(
-                            push_button("action-first", Some("plus"), "New action", true).on_click(
-                                cx.listener(|this, _, window, cx| this.name_new_action(window, cx)),
-                            ),
+                            push_button("action-first", Some("plus"), t("New action"), true)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.name_new_action(window, cx)
+                                })),
                         ),
                 )
             })
@@ -1084,20 +1114,20 @@ impl OperatorWindow {
         let id = self.sequences.update(cx, |s, cx| s.add(cx));
         self.ui.picked_id = Some(id);
         self.ui.from_parts = true;
-        self.edit_field(Field::ActionName(id), "New action", window, cx);
+        self.edit_field(Field::ActionName(id), t("New action"), window, cx);
     }
 
     /// What runs an action, and how.
     fn action_side(&self, action: &Sequence, cx: &mut Context<Self>) -> Stateful<Div> {
         let (id, in_order) = (action.id, action.in_order);
         side("action-side", 310.0)
-            .child(heading("This action"))
+            .child(heading(t("This action")))
             .child(
-                switch("action-in-order", "Only run in order", in_order)
+                switch("action-in-order", t("Only run in order"), in_order)
                     .tooltip(|_, cx| {
                         crate::present::tooltip_view(
-                            "The steps only run from the top, one after another. No step can be \
-                             run by itself."
+                            t("The steps only run from the top, one after another. No step can be \
+                             run by itself.")
                                 .into(),
                             cx,
                         )
@@ -1285,11 +1315,11 @@ impl OperatorWindow {
                             format!("step-try-{index}"),
                             "play",
                             if step.is_wait() {
-                                "A wait does nothing on its own"
+                                t("A wait does nothing on its own")
                             } else if alone {
-                                "Try this step now"
+                                t("Try this step now")
                             } else {
-                                "This action runs its steps in order only"
+                                t("This action runs its steps in order only")
                             },
                             false,
                             alone,
@@ -1305,7 +1335,7 @@ impl OperatorWindow {
                         icon_button(
                             format!("step-remove-{index}"),
                             "x",
-                            "Remove this step",
+                            t("Remove this step"),
                             false,
                             true,
                         )
@@ -1327,7 +1357,8 @@ impl OperatorWindow {
             );
         }
         if action.steps.is_empty() {
-            steps = steps.child(detail("Click steps under Steps at the left to add them.").p_3());
+            steps =
+                steps.child(detail(t("Click steps under Steps at the left to add them.")).p_3());
         }
         div()
             .id("action-editor")
@@ -1351,13 +1382,13 @@ impl OperatorWindow {
                             .flex()
                             .text_size(px(18.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::ActionName(id), &action.name, "Name", cx)),
+                            .child(self.field(Field::ActionName(id), &action.name, t("Name"), cx)),
                     )
                     .child(
                         push_button(
                             "action-run",
                             Some(if running { "square" } else { "play" }),
-                            if running { "Stop" } else { "Run" },
+                            if running { t("Stop") } else { t("Run") },
                             !running,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1371,7 +1402,7 @@ impl OperatorWindow {
                         })),
                     )
                     .child(
-                        icon_button("action-copy", "copy", "Make a copy", false, true).on_click(
+                        icon_button("action-copy", "copy", t("Make a copy"), false, true).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 let copy = this.sequences.update(cx, |s, cx| s.copy(id, cx));
                                 this.ui.picked_id = copy;
@@ -1390,7 +1421,7 @@ impl OperatorWindow {
                     )
                     .child(self.delete_button(
                         "action-delete",
-                        "Delete this action",
+                        t("Delete this action"),
                         cx,
                         move |this, cx| {
                             this.sequences.update(cx, |s, cx| s.remove(id, cx));
@@ -1437,13 +1468,13 @@ impl OperatorWindow {
                     let name = list
                         .iter()
                         .find(|t| t.id == *timer)
-                        .map_or("(choose)".into(), |t| t.name.clone());
+                        .map_or(t("(choose)").into(), |t| t.name.clone());
                     let choices = list
                         .into_iter()
                         .map(|t| choice(t.name, set(Trigger::TimerEnds(t.id))))
                         .collect();
                     row.child(icon("timer", 16.0, theme::mist()))
-                        .child("When this timer reaches zero:")
+                        .child(t("When this timer reaches zero:"))
                         .child(self.dropdown(format!("trigger-{index}"), name, 180.0, choices, cx))
                 }
                 Trigger::PlaylistEnds(playlist) => {
@@ -1451,20 +1482,20 @@ impl OperatorWindow {
                     let name = list
                         .iter()
                         .find(|p| p.id == *playlist)
-                        .map_or("(choose)".into(), |p| p.name.clone());
+                        .map_or(t("(choose)").into(), |p| p.name.clone());
                     let choices = list
                         .into_iter()
                         .map(|p| choice(p.name, set(Trigger::PlaylistEnds(p.id))))
                         .collect();
                     row.child(icon("list-video", 16.0, theme::mist()))
-                        .child("When this playlist ends:")
+                        .child(t("When this playlist ends:"))
                         .child(self.dropdown(format!("trigger-{index}"), name, 180.0, choices, cx))
                 }
                 Trigger::VideoEnds(path) => row
                     .child(icon("video", 16.0, theme::mist()))
-                    .child("When this video ends:")
+                    .child(t("When this video ends:"))
                     .child(detail(if path.is_empty() {
-                        "(choose)".into()
+                        t("(choose)").into()
                     } else {
                         media_name(path)
                     }))
@@ -1472,7 +1503,7 @@ impl OperatorWindow {
                         push_button(
                             format!("trigger-file-{index}"),
                             Some("folder-open"),
-                            "Choose\u{2026}",
+                            t("Choose\u{2026}"),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1481,14 +1512,14 @@ impl OperatorWindow {
                     ),
                 Trigger::AppStarts => row
                     .child(icon("sun", 16.0, theme::mist()))
-                    .child("When Lucerna starts"),
+                    .child(t("When Lucerna starts")),
             };
             list = list.child(
                 row.child(
                     icon_button(
                         format!("trigger-remove-{index}"),
                         "x",
-                        "Stop running it this way",
+                        t("Stop running it this way"),
                         false,
                         true,
                     )
@@ -1520,25 +1551,25 @@ impl OperatorWindow {
             .first()
             .map_or(0, |p| p.id);
         let choices = vec![
-            add("When a timer reaches zero", Trigger::TimerEnds(timer)),
-            add("When a playlist ends", Trigger::PlaylistEnds(playlist)),
-            add("When a video ends", Trigger::VideoEnds(String::new())),
-            add("When Lucerna starts", Trigger::AppStarts),
+            add(t("When a timer reaches zero"), Trigger::TimerEnds(timer)),
+            add(t("When a playlist ends"), Trigger::PlaylistEnds(playlist)),
+            add(t("When a video ends"), Trigger::VideoEnds(String::new())),
+            add(t("When Lucerna starts"), Trigger::AppStarts),
         ];
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(heading("Runs by itself"))
-            .children(
-                action.triggers.is_empty().then(|| {
-                    detail("Only when you run it, or when a slide or another action does.")
-                }),
-            )
+            .child(heading(t("Runs by itself")))
+            .children(action.triggers.is_empty().then(|| {
+                detail(t(
+                    "Only when you run it, or when a slide or another action does.",
+                ))
+            }))
             .child(list)
             .child(self.dropdown(
                 "trigger-add",
-                "Add something that runs it",
+                t("Add something that runs it"),
                 230.0,
                 choices,
                 cx,
@@ -1550,7 +1581,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(t("Choose").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await

@@ -1,6 +1,7 @@
 //! The Library's timers, messages, variables and playlists: a row for each,
 //! with everything about it changed in place.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
 use lucerna_core::TimerKind;
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
@@ -123,19 +124,24 @@ fn length_text(seconds: u32) -> String {
     lucerna_core::format_seconds(i64::from(seconds))
 }
 
+/// The first letter of a day's name, for a narrow button.
+fn first_letter(day: &'static str) -> String {
+    t(day).chars().take(1).collect()
+}
+
 impl OperatorWindow {
     pub(crate) fn timers_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let timers = self.timers.read(cx).list();
         let mut list = div().flex().flex_col();
         if timers.is_empty() {
-            list = list.child(detail("No timers yet.").p_3());
+            list = list.child(detail(t("No timers yet.")).p_3());
         }
         for (index, timer) in timers.into_iter().enumerate() {
             let id = timer.id;
             let kind = match timer.kind {
-                TimerKind::Countdown(_) => "Count down",
-                TimerKind::Until(_) => "To a time of day",
-                TimerKind::CountUp => "Count up",
+                TimerKind::Countdown(_) => t("Count down"),
+                TimerKind::Until(_) => t("To a time of day"),
+                TimerKind::CountUp => t("Count up"),
             };
             let set = |kind: TimerKind| {
                 move |this: &mut Self, _: &mut gpui::Window, cx: &mut Context<Self>| {
@@ -153,7 +159,7 @@ impl OperatorWindow {
                     .child(name_cell(200.0).child(self.field(
                         Field::TimerName(id),
                         &timer.name,
-                        "Name",
+                        t("Name"),
                         cx,
                     )))
                     .child(self.dropdown(
@@ -161,9 +167,9 @@ impl OperatorWindow {
                         kind,
                         160.0,
                         vec![
-                            choice("Count down", set(TimerKind::Countdown(300))),
-                            choice("To a time of day", set(TimerKind::Until(10 * 3600))),
-                            choice("Count up", set(TimerKind::CountUp)),
+                            choice(t("Count down"), set(TimerKind::Countdown(300))),
+                            choice(t("To a time of day"), set(TimerKind::Until(10 * 3600))),
+                            choice(t("Count up"), set(TimerKind::CountUp)),
                         ],
                         cx,
                     ))
@@ -194,17 +200,24 @@ impl OperatorWindow {
                     )
                     .children(until.then(|| {
                         let on = !timer.off;
-                        switch(format!("lt-on-{id}"), if on { "On" } else { "Off" }, on).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
-                            }),
+                        switch(
+                            format!("lt-on-{id}"),
+                            if on { t("On") } else { t("Off") },
+                            on,
                         )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
+                        }))
                     }))
                     .children((!until).then(|| {
                         icon_button(
                             format!("lt-run-{id}"),
                             if timer.running { "pause" } else { "play" },
-                            if timer.running { "Pause" } else { "Start" },
+                            if timer.running {
+                                t("Pause")
+                            } else {
+                                t("Start")
+                            },
                             timer.running,
                             true,
                         )
@@ -220,7 +233,7 @@ impl OperatorWindow {
                     )
                     .child(self.delete_button(
                         format!("lt-delete-{id}"),
-                        "Delete this timer",
+                        t("Delete this timer"),
                         cx,
                         move |this, cx| this.timers.update(cx, |t, cx| t.remove(id, cx)),
                     ));
@@ -229,17 +242,19 @@ impl OperatorWindow {
         listing("timers-section")
             .child(
                 page(
-                    "Timers",
-                    "Stage screens show every running timer. In Present you start them and \
+                    t("Timers"),
+                    t(
+                        "Stage screens show every running timer. In Present you start them and \
                      can put them on the audience\u{2019}s screens too. One that counts to a \
                      time of day only does so on the days that are lit, and stops an hour after.",
+                    ),
                 )
                 .child(div().flex_1())
                 .child(
-                    push_button("timer-new", Some("plus"), "New timer", true).on_click(
+                    push_button("timer-new", Some("plus"), t("New timer"), true).on_click(
                         cx.listener(|this, _, window, cx| {
                             let id = this.timers.update(cx, |t, cx| t.add(cx));
-                            this.edit_field(Field::TimerName(id), "New timer", window, cx);
+                            this.edit_field(Field::TimerName(id), t("New timer"), window, cx);
                         }),
                     ),
                 ),
@@ -253,7 +268,7 @@ impl OperatorWindow {
         for (day, name) in crate::actions_screen::DAYS.into_iter().enumerate() {
             let on = days & (1 << day) != 0;
             row = row.child(
-                pill(format!("timer-day-{id}-{day}"), &name[..1], on)
+                pill(format!("timer-day-{id}-{day}"), first_letter(name), on)
                     .px(px(7.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.timers
@@ -271,10 +286,10 @@ impl OperatorWindow {
         let mut list = div().flex().flex_col();
         if variables.is_empty() {
             list = list.child(
-                detail(
+                detail(t(
                     "No variables yet. Make one called Speaker, type {Speaker} on a slide, and \
                      the slide shows its value.",
-                )
+                ))
                 .p_3(),
             );
         }
@@ -285,19 +300,19 @@ impl OperatorWindow {
                     .child(name_cell(200.0).child(self.field(
                         Field::VariableName(name.clone()),
                         &name,
-                        "Name",
+                        t("Name"),
                         cx,
                     )))
                     .child(div().flex_1().min_w_0().flex().child(self.field(
                         Field::VariableValue(name.clone()),
                         &value,
-                        "Empty",
+                        t("Empty"),
                         cx,
                     )))
-                    .child(detail(format!("Type {{{name}}} on a slide")))
+                    .child(detail(tf("Type {{{name}}} on a slide", &[&name])))
                     .child(self.delete_button(
                         format!("variable-delete-{name}"),
-                        "Delete this variable",
+                        t("Delete this variable"),
                         cx,
                         move |this, cx| {
                             crate::variables::remove(&this.live, &this.settings, &gone, cx)
@@ -311,7 +326,7 @@ impl OperatorWindow {
                 .flex()
                 .flex_col()
                 .pt_4()
-                .child(crate::ui::heading("From the music that plays")),
+                .child(crate::ui::heading(t("From the music that plays"))),
             |list, (name, about)| {
                 let value = now.get(&name).cloned().unwrap_or_default();
                 list.child(
@@ -328,27 +343,29 @@ impl OperatorWindow {
                                     div().child(value)
                                 }),
                         )
-                        .child(detail(format!("Type {{{name}}} on a slide"))),
+                        .child(detail(tf("Type {{{name}}} on a slide", &[&name]))),
                 )
             },
         );
         listing("variables-section")
             .child(
                 page(
-                    "Variables",
-                    "A name with a value. Every slide, message and stage screen that says \
+                    t("Variables"),
+                    t(
+                        "A name with a value. Every slide, message and stage screen that says \
                      {Name} shows the value, and changes when it does.",
+                    ),
                 )
                 .child(div().flex_1())
                 .child(
-                    push_button("variable-new", Some("plus"), "New variable", true).on_click(
+                    push_button("variable-new", Some("plus"), t("New variable"), true).on_click(
                         cx.listener(|this, _, window, cx| {
                             let taken = this.live.read(cx).snapshot().variables.clone();
                             let mut n = 1;
-                            let mut name = "New variable".to_string();
+                            let mut name = t("New variable").to_string();
                             while taken.contains_key(&name) {
                                 n += 1;
-                                name = format!("New variable {n}");
+                                name = tf("New variable {n}", &[&n]);
                             }
                             crate::variables::set(&this.live, &this.settings, &name, "", cx);
                             this.edit_field(Field::VariableName(name.clone()), &name, window, cx);
@@ -412,7 +429,7 @@ impl OperatorWindow {
             files: !folder,
             directories: folder,
             multiple: true,
-            prompt: Some("Add to the playlist".into()),
+            prompt: Some(t("Add to the playlist").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -499,25 +516,31 @@ impl OperatorWindow {
                 pick_side("playlist-from")
                     .child(
                         page(
-                            "Playlists",
-                            "Music, videos and pictures from any folder, played one after \
+                            t("Playlists"),
+                            t(
+                                "Music, videos and pictures from any folder, played one after \
                              another. A playlist of only music plays on the Music fader and goes \
                              on under the slides; any other plays on the background.",
+                            ),
                         )
                         .px_4()
                         .child(div().flex_1())
                         .child(
-                            icon_button("playlist-new", "plus", "New playlist", false, true)
+                            icon_button("playlist-new", "plus", t("New playlist"), false, true)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.name_new_playlist(window, cx)
                                 })),
                         ),
                     )
-                    .child(self.pick_tabs(("list-video", "Playlists"), ("image", "Media"), cx))
+                    .child(self.pick_tabs(
+                        ("list-video", t("Playlists")),
+                        ("image", t("Media")),
+                        cx,
+                    ))
                     .child(if self.ui.from_parts {
                         self.media_picker(
-                            "Drag files onto the playlist, or double-click one to add it at the \
-                             end.",
+                            t("Drag files onto the playlist, or double-click one to add it at the \
+                             end."),
                             cx,
                         )
                     } else {
@@ -536,9 +559,9 @@ impl OperatorWindow {
                         .items_center()
                         .justify_center()
                         .gap_3()
-                        .child(detail("No playlists yet."))
+                        .child(detail(t("No playlists yet.")))
                         .child(
-                            push_button("playlist-first", Some("plus"), "New playlist", true)
+                            push_button("playlist-first", Some("plus"), t("New playlist"), true)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.name_new_playlist(window, cx)
                                 })),
@@ -550,9 +573,9 @@ impl OperatorWindow {
     /// Makes a playlist with its name ready to type, and the media beside
     /// it.
     fn name_new_playlist(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        let id = self.new_playlist("New playlist".into(), Vec::new(), cx);
+        let id = self.new_playlist(t("New playlist").into(), Vec::new(), cx);
         self.ui.from_parts = true;
-        self.edit_field(Field::PlaylistName(id), "New playlist", window, cx);
+        self.edit_field(Field::PlaylistName(id), t("New playlist"), window, cx);
     }
 
     /// Adds a file at the end of the open playlist.
@@ -599,18 +622,18 @@ impl OperatorWindow {
                 .child(heading(media_name(&path)).truncate())
                 .children(
                     (!crate::media::is_image(&path) && !crate::music::is_audio(&path))
-                        .then(|| detail("Plays to its end, then the next one starts.")),
+                        .then(|| detail(t("Plays to its end, then the next one starts."))),
                 )
                 .children(crate::media::is_image(&path).then(|| {
                     labeled(
-                        "Shown for",
+                        t("Shown for"),
                         div()
                             .flex()
                             .when(item.seconds.is_none(), |d| d.text_color(theme::mist()))
                             .flex_1()
                             .child(self.boxed_field(
                                 Field::PlaylistItemSeconds(id, index),
-                                &format!("{seconds} s"),
+                                &tf("{seconds} s", &[&seconds]),
                                 "8 s",
                                 cx,
                             )),
@@ -619,18 +642,18 @@ impl OperatorWindow {
                 .children(crate::music::is_audio(&path).then(|| self.song_details(&item.path, cx)))
         });
         side("playlist-side", 310.0)
-            .child(heading("This playlist"))
-            .child(switch("pl-repeat", "Loop", repeat).on_click(
+            .child(heading(t("This playlist")))
+            .child(switch("pl-repeat", t("Loop"), repeat).on_click(
                 cx.listener(move |this, _, _, cx| this.playlist_modes(id, None, Some(!repeat), cx)),
             ))
-            .child(switch("pl-shuffle", "Shuffle", shuffle).on_click(
+            .child(switch("pl-shuffle", t("Shuffle"), shuffle).on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.playlist_modes(id, Some(!shuffle), None, cx)
                 }),
             ))
             .children((!music).then(|| {
                 labeled(
-                    "Each picture",
+                    t("Each picture"),
                     self.stepper(
                         "pl-seconds",
                         (playlist.picture_seconds as f32, 1.0),
@@ -648,12 +671,12 @@ impl OperatorWindow {
             }))
             .children(music.then(|| {
                 labeled(
-                    "Crossfade",
+                    t("Crossfade"),
                     self.stepper(
                         "pl-fade",
                         (playlist.fade_seconds as f32, 1.0),
                         if playlist.fade_seconds == 0 {
-                            "Off".to_string()
+                            t("Off").to_string()
                         } else {
                             format!("{} s", playlist.fade_seconds)
                         },
@@ -780,14 +803,14 @@ impl OperatorWindow {
                         div()
                             .text_size(px(12.0))
                             .text_color(theme::alert())
-                            .child("File is missing")
+                            .child(t("File is missing"))
                     }))
                     .children(image.then(|| detail(seconds)))
                     .children((!music).then(|| {
                         icon_button(
                             format!("pl-play-{index}"),
                             "play",
-                            "Play from here",
+                            t("Play from here"),
                             false,
                             true,
                         )
@@ -812,7 +835,7 @@ impl OperatorWindow {
                         icon_button(
                             format!("pl-remove-{index}"),
                             "x",
-                            "Take it out of the playlist",
+                            t("Take it out of the playlist"),
                             false,
                             true,
                         )
@@ -835,7 +858,10 @@ impl OperatorWindow {
         }
         if playlist.items.is_empty() {
             items = items.child(
-                detail("Drag files here from Media at the left, or use the buttons above.").p_4(),
+                detail(t(
+                    "Drag files here from Media at the left, or use the buttons above.",
+                ))
+                .p_4(),
             );
         }
         div()
@@ -865,13 +891,18 @@ impl OperatorWindow {
                             .flex()
                             .text_size(px(18.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::PlaylistName(id), &playlist.name, "Name", cx)),
+                            .child(self.field(
+                                Field::PlaylistName(id),
+                                &playlist.name,
+                                t("Name"),
+                                cx,
+                            )),
                     )
                     .child(
                         push_button(
                             "playlist-play",
                             Some(if playing { "square" } else { "play" }),
-                            if playing { "Stop" } else { "Play" },
+                            if playing { t("Stop") } else { t("Play") },
                             !playing,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -886,7 +917,7 @@ impl OperatorWindow {
                     )
                     .child(self.delete_button(
                         "playlist-delete",
-                        "Delete this playlist. The files stay where they are.",
+                        t("Delete this playlist. The files stay where they are."),
                         cx,
                         move |this, cx| {
                             this.settings.update(cx, |s, cx| {
@@ -904,12 +935,13 @@ impl OperatorWindow {
                     .items_center()
                     .gap_4()
                     .child(
-                        push_button("pl-add-files", Some("plus"), "Files\u{2026}", false).on_click(
-                            cx.listener(move |this, _, _, cx| this.add_to_playlist(id, false, cx)),
-                        ),
+                        push_button("pl-add-files", Some("plus"), t("Files\u{2026}"), false)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.add_to_playlist(id, false, cx)
+                            })),
                     )
                     .child(
-                        push_button("pl-add-folder", Some("folder"), "Folder\u{2026}", false)
+                        push_button("pl-add-folder", Some("folder"), t("Folder\u{2026}"), false)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.add_to_playlist(id, true, cx)
                             })),

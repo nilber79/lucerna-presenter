@@ -1,6 +1,7 @@
 //! The bottom of Present: what plays on the background and the music
 //! layers, with the controls each needs.
 
+use crate::language::{t, tf};
 use std::time::Duration;
 
 use gpui::{Context, Div, ElementId, FontWeight, ObjectFit, div, img, prelude::*, px};
@@ -44,12 +45,12 @@ pub(crate) fn file_icon(path: &str) -> &'static str {
 /// A web address, or a file's name without its folder and extension.
 pub(crate) fn media_name(path: &str) -> String {
     if path.starts_with("data:") {
-        "Built-in web page".into()
+        t("Built-in web page").into()
     } else if let Some(name) = path.strip_prefix(lucerna_media::CAMERA) {
         name.to_string()
     } else if let Some(screen) = path.strip_prefix(crate::media::SCREEN) {
-        let name = screen.split_once('#').map_or("Screen", |(_, name)| name);
-        format!("What is on {name}")
+        let name = screen.split_once('#').map_or(t("Screen"), |(_, name)| name);
+        tf("What is on {name}", &[&name])
     } else if path.contains("://") {
         crate::web_pages::name(path)
     } else {
@@ -74,11 +75,11 @@ impl OperatorWindow {
                 push_button(
                     "play-playlist",
                     Some("list-video"),
-                    if quiet { "Play a playlist" } else { "" },
+                    if quiet { t("Play a playlist") } else { "" },
                     false,
                 )
                 .tooltip(|_, cx| {
-                    tooltip_view("Play a playlist of videos, pictures or music".into(), cx)
+                    tooltip_view(t("Play a playlist of videos, pictures or music").into(), cx)
                 })
                 .on_click(
                     cx.listener(|this, _, _, cx| this.toggle_popover(Popover::Playlists, cx)),
@@ -125,11 +126,11 @@ impl OperatorWindow {
                 None => d.child(icon(file_icon(&status.path), 16.0, theme::mist())),
             });
         let under = match &status.playlist {
-            Some(p) => format!("{}, {} of {}", p.name, p.position, p.count),
+            Some(p) => tf("{}, {} of {}", &[&p.name, &p.position, &p.count]),
             None => match (status.at, status.length) {
-                (Some(at), Some(length)) => format!("{} of {}", clock(at), clock(length)),
-                _ if status.sign_in => "Not signed in".into(),
-                _ => "Background".into(),
+                (Some(at), Some(length)) => tf("{} of {}", &[&clock(at), &clock(length)]),
+                _ if status.sign_in => t("Not signed in").into(),
+                _ => t("Background").into(),
             },
         };
         let lyric = lucerna_media::is_lyric_video(&status.path);
@@ -140,7 +141,7 @@ impl OperatorWindow {
         let mut buttons = div().flex().items_center();
         if status.sign_in {
             buttons = buttons.child(
-                crate::ui::push_button("bg-sign-in", None, "Sign in", true).on_click(
+                crate::ui::push_button("bg-sign-in", None, t("Sign in"), true).on_click(
                     cx.listener(|this, _, window, cx| this.sign_in_to_songselect(window, cx)),
                 ),
             );
@@ -150,7 +151,7 @@ impl OperatorWindow {
                 icon_button(
                     "bg-back",
                     "skip-back",
-                    "The one before in the playlist",
+                    t("The one before in the playlist"),
                     false,
                     true,
                 )
@@ -161,8 +162,8 @@ impl OperatorWindow {
         }
         if linked == Some(lucerna_media::Linked::Pages) {
             for (id, picture, tip, forward) in [
-                ("bg-page-back", "chevron-left", "The page before", false),
-                ("bg-page-on", "chevron-right", "The next page", true),
+                ("bg-page-back", "chevron-left", t("The page before"), false),
+                ("bg-page-on", "chevron-right", t("The next page"), true),
             ] {
                 buttons = buttons.child(icon_button(id, picture, tip, false, true).on_click(
                     cx.listener(move |this, _, _, cx| {
@@ -176,7 +177,7 @@ impl OperatorWindow {
                 icon_button(
                     "bg-pause",
                     if status.paused { "play" } else { "pause" },
-                    if status.paused { "Play" } else { "Pause" },
+                    if status.paused { t("Play") } else { t("Pause") },
                     status.paused,
                     true,
                 )
@@ -190,7 +191,7 @@ impl OperatorWindow {
                 icon_button(
                     "bg-next",
                     "skip-forward",
-                    "The next one in the playlist",
+                    t("The next one in the playlist"),
                     false,
                     true,
                 )
@@ -206,10 +207,10 @@ impl OperatorWindow {
                     "bg-repeat",
                     "repeat",
                     match (list.is_some(), repeat) {
-                        (true, true) => "Loop is on: starts over after the last one",
-                        (true, false) => "Loop is off: stops after the last one",
-                        (false, true) => "Loop is on: the video starts over",
-                        (false, false) => "Loop is off: the video plays once",
+                        (true, true) => t("Loop is on: starts over after the last one"),
+                        (true, false) => t("Loop is off: stops after the last one"),
+                        (false, true) => t("Loop is on: the video starts over"),
+                        (false, false) => t("Loop is off: the video plays once"),
                     },
                     repeat,
                     true,
@@ -227,9 +228,9 @@ impl OperatorWindow {
                     "bg-shuffle",
                     "shuffle",
                     if shuffle {
-                        "Shuffle is on"
+                        t("Shuffle is on")
                     } else {
-                        "Shuffle is off"
+                        t("Shuffle is off")
                     },
                     shuffle,
                     true,
@@ -273,9 +274,12 @@ impl OperatorWindow {
     fn music_controls(&self, status: MusicStatus, cx: &mut Context<Self>) -> Div {
         let list = status.count > 1;
         let under = if list {
-            format!("{}, {} of {}", status.name, status.position, status.count)
+            tf(
+                "{}, {} of {}",
+                &[&status.name, &status.position, &status.count],
+            )
         } else {
-            format!("{} of {}", clock(status.at), clock(status.length))
+            tf("{} of {}", &[&clock(status.at), &clock(status.length)])
         };
         let (paused, repeat, shuffle) = (status.paused, status.repeat, status.shuffle);
         let mut buttons = div().flex().items_center();
@@ -284,7 +288,7 @@ impl OperatorWindow {
                 icon_button(
                     "music-back",
                     "skip-back",
-                    "Back to the start of the song, or the song before",
+                    t("Back to the start of the song, or the song before"),
                     false,
                     true,
                 )
@@ -295,7 +299,7 @@ impl OperatorWindow {
             icon_button(
                 "music-pause",
                 if paused { "play" } else { "pause" },
-                if paused { "Play" } else { "Pause" },
+                if paused { t("Play") } else { t("Pause") },
                 paused,
                 true,
             )
@@ -306,18 +310,19 @@ impl OperatorWindow {
         if list {
             buttons = buttons
                 .child(
-                    icon_button("music-next", "skip-forward", "Next song", false, true).on_click(
-                        cx.listener(|this, _, _, cx| this.music.update(cx, |m, cx| m.next(cx))),
-                    ),
+                    icon_button("music-next", "skip-forward", t("Next song"), false, true)
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.music.update(cx, |m, cx| m.next(cx))),
+                        ),
                 )
                 .child(
                     icon_button(
                         "music-repeat",
                         "repeat",
                         if repeat {
-                            "Loop is on: starts over after the last song"
+                            t("Loop is on: starts over after the last song")
                         } else {
-                            "Loop is off: stops after the last song"
+                            t("Loop is off: stops after the last song")
                         },
                         repeat,
                         true,
@@ -332,9 +337,9 @@ impl OperatorWindow {
                         "music-shuffle",
                         "shuffle",
                         if shuffle {
-                            "Shuffle is on"
+                            t("Shuffle is on")
                         } else {
-                            "Shuffle is off"
+                            t("Shuffle is off")
                         },
                         shuffle,
                         true,
@@ -349,7 +354,7 @@ impl OperatorWindow {
             icon_button(
                 "music-stop",
                 "square",
-                "Fade out and stop the music",
+                t("Fade out and stop the music"),
                 false,
                 true,
             )
@@ -409,7 +414,7 @@ impl OperatorWindow {
             .scrolls_over("play-lists");
         if playlists.is_empty() {
             list = list.child(
-                detail("No playlists yet. Make one in Library, under Playlists.")
+                detail(t("No playlists yet. Make one in Library, under Playlists."))
                     .px_3()
                     .py_2(),
             );
@@ -438,7 +443,7 @@ impl OperatorWindow {
             .child(list)
             .child(div().h(px(1.0)).my_1().bg(theme::line_strong()))
             .child(
-                crate::ui::menu_row("play-list-edit", "pencil", "Edit playlists").on_click(
+                crate::ui::menu_row("play-list-edit", "pencil", t("Edit playlists")).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.go_to(crate::library_screen::Section::Playlists, cx)
                     }),
@@ -482,7 +487,7 @@ fn seek_line(id: &'static str, place: f64) -> gpui::Stateful<Div> {
         .flex()
         .items_center()
         .cursor_pointer()
-        .tooltip(|_, cx| tooltip_view("Click to jump there".into(), cx))
+        .tooltip(|_, cx| tooltip_view(t("Click to jump there").into(), cx))
         .child(
             div()
                 .w_full()

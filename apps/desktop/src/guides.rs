@@ -2,6 +2,7 @@
 //! things snap to. Each slide has its own, and those of its template. Only
 //! the operator sees them.
 
+use crate::language::{t, tf};
 use gpui::{
     Bounds, Context, Div, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Stateful, TextAlign, TextRun, Window, div, fill, point, prelude::*, px, size,
@@ -288,10 +289,10 @@ impl OperatorWindow {
                 d.tooltip(move |_, cx| {
                     tooltip_view(
                         if top {
-                            "Drag down from here for a guide across the slide. Things snap to it."
+                            t("Drag down from here for a guide across the slide. Things snap to it.")
                         } else {
-                            "Drag to the right from here for a guide down the slide. Things snap \
-                             to it."
+                            t("Drag to the right from here for a guide down the slide. Things snap \
+                             to it.")
                         }
                         .into(),
                         cx,
@@ -372,7 +373,10 @@ impl OperatorWindow {
                 };
                 grip.when(self.ui.guide_drag.is_none(), |d| {
                     d.tooltip(|_, cx| {
-                        tooltip_view("Drag it, or drag it off the slide to remove it".into(), cx)
+                        tooltip_view(
+                            t("Drag it, or drag it off the slide to remove it").into(),
+                            cx,
+                        )
                     })
                 })
                 .on_mouse_down(
@@ -430,7 +434,7 @@ impl OperatorWindow {
                     .border_1()
                     .border_color(theme::line_strong())
                     .text_size(px(12.0))
-                    .child(format!("{:.0} px", drag.at * full)),
+                    .child(tf("{} px", &[&format!("{:.0}", drag.at * full)])),
             );
         }
         lines

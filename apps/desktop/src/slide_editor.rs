@@ -2,6 +2,7 @@
 //! and shapes are placed and changed on a canvas, with a panel of settings
 //! for whatever is selected, and undo and redo for every change.
 
+use crate::language::{t, tf};
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
@@ -85,8 +86,8 @@ pub(crate) fn words_of(elements: &[Element]) -> String {
         return words.join("\n");
     }
     match elements {
-        [_] => "1 thing from a slide".into(),
-        many => format!("{} things from a slide", many.len()),
+        [_] => t("1 thing from a slide").into(),
+        many => tf("{} things from a slide", &[&many.len()]),
     }
 }
 
@@ -864,7 +865,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Add a picture".into()),
+            prompt: Some(t("Add a picture").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -1847,7 +1848,7 @@ impl OperatorWindow {
                                 .when(!turning, |d| {
                                     d.tooltip(|_, cx| {
                                         crate::present::tooltip_view(
-                                            "Drag to rotate. Hold Shift for steps of 15\u{00b0}."
+                                            t("Drag to rotate. Hold Shift for steps of 15\u{00b0}.")
                                                 .into(),
                                             cx,
                                         )

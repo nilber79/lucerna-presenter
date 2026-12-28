@@ -3,6 +3,7 @@
 //! live in their own modules; the panels for media, sound and outputs are
 //! here, carried over from the test panel until they get their own design.
 
+use crate::language::{t, tf};
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
@@ -57,12 +58,12 @@ impl Screen {
     /// The tab's name.
     pub fn label(self) -> &'static str {
         match self {
-            Screen::Present => "Present",
-            Screen::Prepare => "Prepare",
-            Screen::Library => "Library",
-            Screen::Setup => "Setup",
-            Screen::Sound => "Sound",
-            Screen::Outputs => "Outputs",
+            Screen::Present => t("Present"),
+            Screen::Prepare => t("Prepare"),
+            Screen::Library => t("Library"),
+            Screen::Setup => t("Setup"),
+            Screen::Sound => t("Sound"),
+            Screen::Outputs => t("Outputs"),
         }
     }
 }
@@ -474,7 +475,7 @@ impl OperatorWindow {
         };
         let mut buttons = div().flex().flex_wrap().gap_2().child(action_button(
             "open-video",
-            "Open video…",
+            t("Open video…"),
             false,
             {
                 let media = media.clone();
@@ -485,7 +486,7 @@ impl OperatorWindow {
         {
             buttons = buttons.child(action_button(
                 "web-from-clipboard",
-                "Show copied web address",
+                t("Show copied web address"),
                 false,
                 {
                     let media = media.clone();
@@ -508,7 +509,7 @@ impl OperatorWindow {
             let document = self.document.clone();
             buttons = buttons.child(action_button(
                 "set-background",
-                "Keep on this slide",
+                t("Keep on this slide"),
                 false,
                 move |cx| {
                     document.update(cx, |d, cx| d.set_background(cursor, opened.clone(), cx));
@@ -519,19 +520,19 @@ impl OperatorWindow {
             let document = self.document.clone();
             buttons = buttons.child(action_button(
                 "remove-background",
-                "Remove from this slide",
+                t("Remove from this slide"),
                 false,
                 move |cx| document.update(cx, |d, cx| d.remove_background(cursor, cx)),
             ));
         }
         buttons = buttons
-            .child(action_button("overlay", "Measurements (F9)", overlay, {
+            .child(action_button("overlay", t("Measurements (F9)"), overlay, {
                 let media = media.clone();
                 move |cx| media.update(cx, |m, cx| m.toggle_overlay(cx))
             }))
             .child(action_button(
                 "copy-measurements",
-                "Copy measurements",
+                t("Copy measurements"),
                 false,
                 {
                     let media = media.clone();
@@ -542,12 +543,12 @@ impl OperatorWindow {
                 },
             ));
         let status = match (&playing, replacement) {
-            (Some(path), true) => format!("Behind every slide: {}", short(path)),
-            (Some(path), false) => format!("Playing: {}", short(path)),
-            (None, true) => "Loading…".into(),
-            (None, false) => "No video on the live slide".into(),
+            (Some(path), true) => tf("Behind every slide: {}", &[&short(path)]),
+            (Some(path), false) => tf("Playing: {}", &[&short(path)]),
+            (None, true) => t("Loading…").into(),
+            (None, false) => t("No video on the live slide").into(),
         };
-        let mut col = section("Video").child(buttons).child(
+        let mut col = section(t("Video")).child(buttons).child(
             div()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
@@ -592,7 +593,7 @@ impl OperatorWindow {
                 .flex_col()
                 .gap_1()
                 .occlude()
-                .child(crate::ui::heading("How the video plays (F9)"))
+                .child(crate::ui::heading(t("How the video plays (F9)")))
                 .children(
                     lines
                         .into_iter()
@@ -604,20 +605,21 @@ impl OperatorWindow {
                         .flex()
                         .gap_2()
                         .child(
-                            crate::ui::push_button("numbers-copy", Some("copy"), "Copy", true)
+                            crate::ui::push_button("numbers-copy", Some("copy"), t("Copy"), true)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                         text.clone(),
                                     ));
                                     this.document.update(cx, |d, cx| {
-                                        d.tell("Copied. Paste it where you need it.".into(), cx)
+                                        d.tell(t("Copied. Paste it where you need it.").into(), cx)
                                     });
                                 })),
                         )
                         .child(
-                            crate::ui::push_button("numbers-close", None, "Close", false).on_click(
-                                move |_, _, cx| close.update(cx, |m, cx| m.toggle_overlay(cx)),
-                            ),
+                            crate::ui::push_button("numbers-close", None, t("Close"), false)
+                                .on_click(move |_, _, cx| {
+                                    close.update(cx, |m, cx| m.toggle_overlay(cx))
+                                }),
                         ),
                 ),
         )
@@ -635,7 +637,7 @@ impl OperatorWindow {
     pub(crate) fn display_log(&self, cx: &Context<Self>) -> Div {
         let outputs = self.outputs.read(cx);
         let handle = self.outputs.clone();
-        let mut col = section("Displays").child(
+        let mut col = section(t("Displays")).child(
             div()
                 .flex()
                 .justify_between()
@@ -644,11 +646,11 @@ impl OperatorWindow {
                     div()
                         .text_size(px(11.0))
                         .text_color(theme::slate())
-                        .child("Sizes are in scaled pixels"),
+                        .child(t("Sizes are in scaled pixels")),
                 )
                 .child(action_button(
                     "copy-log",
-                    "Copy list and log",
+                    t("Copy list and log"),
                     false,
                     move |cx| {
                         let text = handle.read(cx).report();
@@ -669,7 +671,7 @@ impl OperatorWindow {
                 .mt_1()
                 .text_size(px(11.0))
                 .text_color(theme::slate())
-                .child("Event log"),
+                .child(t("Event log")),
         );
         for line in outputs.log() {
             col = col.child(
@@ -685,9 +687,9 @@ impl OperatorWindow {
 
 impl Render for OperatorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_window_title(&format!(
+        window.set_window_title(&tf(
             "{} \u{2014} Lucerna Presenter",
-            self.document.read(cx).display_name()
+            &[&self.document.read(cx).display_name()],
         ));
         self.viewport = window.viewport_size();
         self.follow_theme(window, cx);
@@ -822,7 +824,7 @@ impl OperatorWindow {
 /// addresses thousands of characters long.
 pub(crate) fn short(path: &str) -> String {
     if path.starts_with("data:") {
-        "built-in web page".into()
+        t("built-in web page").into()
     } else if path.chars().count() > 120 {
         format!("{}…", path.chars().take(120).collect::<String>())
     } else {
@@ -836,7 +838,7 @@ fn open_video(media: Entity<Media>, cx: &mut gpui::App) {
         files: true,
         directories: false,
         multiple: false,
-        prompt: Some("Play behind slides".into()),
+        prompt: Some(t("Play behind slides").into()),
     });
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = paths.await
@@ -901,15 +903,15 @@ pub(crate) fn media_tag() -> Div {
 /// Says what is behind a slide: VIDEO, IMAGE or WEB.
 pub(crate) fn video_tag(path: &str) -> gpui::Stateful<Div> {
     let label = if crate::media::is_image(path) {
-        "IMAGE"
+        t("IMAGE")
     } else if path.starts_with(lucerna_media::CAMERA) {
-        "CAMERA"
+        t("CAMERA")
     } else if path.starts_with(crate::media::SCREEN) {
-        "SCREEN"
+        t("SCREEN")
     } else if path.contains("://") || path.starts_with("data:") {
         crate::web_pages::tag(path)
     } else {
-        "VIDEO"
+        t("VIDEO")
     };
     let name = crate::background_bar::media_name(path);
     media_tag()

@@ -1,5 +1,6 @@
 //! The custom variables of Bitfocus Companion that a command sets.
 
+use crate::language::t;
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
 use lucerna_storage::settings::{CommandSetting, CompanionVariable};
 
@@ -21,17 +22,21 @@ impl OperatorWindow {
         let id = command.id;
         let mut part = div().flex().flex_col().gap_2().pt_2().child(
             told(
-                div().font_weight(FontWeight::SEMIBOLD).child("Variables"),
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t("Variables")),
                 "companion-variables",
-                "Custom variables of Companion that this command sets, before it presses the \
+                t(
+                    "Custom variables of Companion that this command sets, before it presses the \
                  button. Add one by its name in Companion, and its value now comes over. Change \
                  it to what the command shall send. A Lucerna variable in braces, such as \
                  {Speaker}, sends its value.",
+                ),
             )
             .max_w(px(630.0))
             .child(div().flex_1())
             .child(
-                icon_button("companion-add", "plus", "Add a variable", false, true).on_click(
+                icon_button("companion-add", "plus", t("Add a variable"), false, true).on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.finish_typing(cx);
                         let mut at = 0;
@@ -62,7 +67,7 @@ impl OperatorWindow {
                         self.boxed_field(
                             Field::CompanionName(id, at),
                             &variable.name,
-                            "Its name in Companion",
+                            t("Its name in Companion"),
                             cx,
                         )
                         .max_w(px(200.0)),
@@ -70,14 +75,14 @@ impl OperatorWindow {
                     .child(self.boxed_field(
                         Field::CompanionValue(id, at),
                         &variable.value,
-                        "Empty",
+                        t("Empty"),
                         cx,
                     ))
                     .child(
                         icon_button(
                             format!("companion-get-{at}"),
                             "refresh-cw",
-                            "Refresh value",
+                            t("Refresh value"),
                             false,
                             !name.is_empty(),
                         )
@@ -92,7 +97,7 @@ impl OperatorWindow {
                         icon_button(
                             format!("companion-remove-{at}"),
                             "x",
-                            "Leave it out of this command",
+                            t("Leave it out of this command"),
                             false,
                             true,
                         )

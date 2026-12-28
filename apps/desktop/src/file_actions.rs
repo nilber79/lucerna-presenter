@@ -1,6 +1,8 @@
 //! Opening files, "Save as…", and what happens when the app closes.
 //! Changes save by themselves (see `Document::flush`).
 
+use crate::language;
+use crate::language::{t, tf};
 use gpui::{App, Entity, PromptLevel, Window};
 use lucerna_storage::recovery;
 
@@ -33,11 +35,12 @@ pub fn save_then(
     let why = document.read(cx).message().unwrap_or_default().to_string();
     let answer = window.prompt(
         PromptLevel::Warning,
-        "The run of show could not be saved",
-        Some(&format!(
-            "{why} A recovery copy is offered the next time Lucerna starts."
+        t("The run of show could not be saved"),
+        Some(&tf(
+            "{why} A recovery copy is offered the next time Lucerna starts.",
+            &[&why],
         )),
-        &["Close anyway", "Cancel"],
+        &[t("Close anyway"), t("Cancel")],
         cx,
     );
     cx.spawn(async move |cx| {
@@ -81,21 +84,21 @@ pub fn offer_recovery(document: Entity<Document>, window: &mut Window, cx: &mut 
     let newest = found.remove(0);
     let when = jiff::Timestamp::from_second(newest.saved_at as i64)
         .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%A %-d %B at %-I:%M %p")
-                .to_string()
+            let at = t.to_zoned(jiff::tz::TimeZone::system()).datetime();
+            language::date(at, language::tr!("%A, %B %-d at %-I:%M %p"))
         })
         .unwrap_or_default();
     let answer = window.prompt(
         PromptLevel::Warning,
-        &format!(
+        &tf(
             "Lucerna closed without saving \u{201c}{}\u{201d}",
-            newest.presentation.name
+            &[&newest.presentation.name],
         ),
-        Some(&format!(
-            "Changes autosaved {when} can be restored. Restore them?"
+        Some(&tf(
+            "Changes autosaved {when} can be restored. Restore them?",
+            &[&when],
         )),
-        &["Restore", "Discard"],
+        &[t("Restore"), t("Discard")],
         cx,
     );
     cx.spawn(async move |cx| {

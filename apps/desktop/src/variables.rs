@@ -2,6 +2,7 @@
 //! `{name}`. The live engine holds them; every change is also saved in the
 //! settings, so they are there after a restart.
 
+use crate::language::{t, tf, tr};
 use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 use gpui::{App, AppContext as _, Entity};
@@ -18,10 +19,10 @@ pub const MUSIC_CREDITS: &str = "Music credits";
 /// How long what plays is, and how long it has left. The left ones count
 /// down every second.
 const PLACES: [(&str, &str); 4] = [
-    ("Media length", "How long the video on the screens is"),
-    ("Media time left", "How long that video still plays"),
-    ("Music length", "How long the song that plays is"),
-    ("Music time left", "How long that song still plays"),
+    ("Media length", tr!("How long the video on the screens is")),
+    ("Media time left", tr!("How long that video still plays")),
+    ("Music length", tr!("How long the song that plays is")),
+    ("Music time left", tr!("How long that song still plays")),
 ];
 
 /// How often the times above are looked at.
@@ -131,18 +132,18 @@ pub fn own(settings: &Settings) -> Vec<(String, String)> {
         .into_iter()
         .map(|name| {
             let about = match name.as_str() {
-                "Title" => "The song that plays".to_string(),
-                "Artist" => "Who plays it".into(),
-                "Album" => "The album it is on".into(),
-                own => format!("{own} of the song that plays"),
+                "Title" => t("The song that plays").to_string(),
+                "Artist" => t("Who plays it").into(),
+                "Album" => t("The album it is on").into(),
+                own => tf("{own} of the song that plays", &[&own]),
             };
             (song_details::variable(&name), about)
         })
         .collect();
-    let line = "Title, artist and album in one line".into();
+    let line = t("Title, artist and album in one line").into();
     all.insert(3, (MUSIC_CREDITS.into(), line));
     let more = PLACES.into_iter().chain(crate::weather::NAMES);
-    all.extend(more.map(|(name, about)| (name.to_string(), about.to_string())));
+    all.extend(more.map(|(name, about)| (name.to_string(), t(about).to_string())));
     all
 }
 

@@ -3,6 +3,7 @@
 //! time or until taken off. A message looks like the template chosen for
 //! it; without one, its words sit in a bar at the bottom.
 
+use crate::language::t;
 use std::{sync::Arc, time::Duration};
 
 use gpui::{App, Entity, Global};
@@ -149,7 +150,7 @@ pub fn show_changes(live: &Entity<Live>, settings: &Entity<AppSettings>, cx: &mu
 /// The bar as a template: how a message without one looks on the audience's
 /// screens or on the stage, and what a new template for messages starts as.
 pub(crate) fn bar_template(name: &str, stage: bool) -> Template {
-    let mut slide = bar("Your message goes here", stage);
+    let mut slide = bar(t("Your message goes here"), stage);
     slide.elements[1].slot = Some(Slot::Placeholder(MESSAGE.into()));
     Template::from_slide(name, &slide)
 }
@@ -208,8 +209,8 @@ pub fn show(
 ) -> Option<String> {
     let Some((shown, stays)) = find(settings, kind, id, cx) else {
         return Some(match kind {
-            OverlayKind::Message => "That message was deleted".into(),
-            OverlayKind::Design => "That overlay was deleted".into(),
+            OverlayKind::Message => t("That message was deleted").into(),
+            OverlayKind::Design => t("That overlay was deleted").into(),
         });
     };
     live.update(cx, |l, cx| l.apply(Command::ShowOverlay(shown), cx));

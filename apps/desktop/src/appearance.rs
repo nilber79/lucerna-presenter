@@ -1,28 +1,34 @@
 //! Light or dark: the page in Setup where it is chosen, and what decides it
 //! for each picture of the window. What outputs show doesn't change with it.
 
+use crate::language::{LANGUAGES, t, tr};
 use gpui::{Context, Div, Stateful, Window, WindowAppearance, div, prelude::*, px};
 use lucerna_storage::settings::ThemeSetting;
 
 use crate::{
-    library_lists::listing, library_screen::page, operator::OperatorWindow, theme, ui::detail,
+    library_lists::listing,
+    library_screen::page,
+    operator::OperatorWindow,
+    present::info,
+    theme,
+    ui::{choice, detail, heading},
 };
 
 const CHOICES: [(ThemeSetting, &str, &str); 3] = [
     (
         ThemeSetting::Dark,
-        "Dark",
-        "Easy on the eyes in a dim booth",
+        tr!("Dark"),
+        tr!("Easy on the eyes in a dim booth"),
     ),
     (
         ThemeSetting::Light,
-        "Light",
-        "Easier to read in a bright room",
+        tr!("Light"),
+        tr!("Easier to read in a bright room"),
     ),
     (
         ThemeSetting::System,
-        "Same as the computer",
-        "Changes when the computer does",
+        tr!("Same as the computer"),
+        tr!("Changes when the computer does"),
     ),
 ];
 
@@ -52,6 +58,7 @@ impl OperatorWindow {
         let now = self.settings.read(cx).get().theme;
         let mut cards = div().flex().flex_wrap().gap_4();
         for (theme, name, about) in CHOICES {
+            let (name, about) = (t(name), t(about));
             let light = match theme {
                 ThemeSetting::Dark => false,
                 ThemeSetting::Light => true,
@@ -88,12 +95,61 @@ impl OperatorWindow {
         }
         listing("appearance")
             .child(page(
-                "Appearance",
-                "Colors of this window, and the font new text starts with. The colors don\u{2019}t change \
-                 your slides or what the outputs show.",
+                t("Appearance"),
+                t("Colors and language of this window, and the font new text starts with. The colors don\u{2019}t change \
+                 your slides or what the outputs show."),
             ))
             .child(cards)
+            .child(self.language_row(cx))
             .child(self.new_font_row(cx))
+    }
+
+    /// Where the language of the interface is chosen.
+    fn language_row(&self, cx: &mut Context<Self>) -> Div {
+        let own = |code: Option<&str>| match code {
+            None => t("Same as the computer").to_string(),
+            Some(code) => LANGUAGES
+                .iter()
+                .find(|l| l.code == code)
+                .map_or("English", |l| l.name)
+                .to_string(),
+        };
+        let codes = [None, Some("en")];
+        let choices = codes
+            .into_iter()
+            .chain(LANGUAGES.iter().map(|l| Some(l.code)))
+            .map(|code| {
+                choice(own(code), move |this: &mut Self, _, cx| {
+                    let code = code.map(str::to_string);
+                    crate::language::choose(code.as_deref());
+                    this.settings
+                        .update(cx, |s, cx| s.update(|s| s.language = code, cx));
+                    cx.refresh_windows();
+                })
+            })
+            .collect();
+        let now = own(self.settings.read(cx).get().language.as_deref());
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(heading(t("Language")))
+                    .child(info(
+                        "language-info",
+                        t(
+                            "The language of Lucerna itself. Your songs, slides and names stay as \
+                             you wrote them. If a word reads wrong, please \
+                             report it on Lucerna\u{2019}s page on GitHub.",
+                        ),
+                    )),
+            )
+            .child(self.dropdown("language", now, 260.0, choices, cx))
     }
 }
 

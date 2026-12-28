@@ -1,6 +1,7 @@
 //! The font for new text: chosen in Setup, Appearance, and put into what is
 //! made from then on. What was there before keeps its look.
 
+use crate::language::t;
 use gpui::{App, Context, Div, div, prelude::*, px};
 use lucerna_core::{Element, ElementKind, Item};
 
@@ -100,13 +101,15 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(heading("Font for new text"))
+                    .child(heading(t("Font for new text")))
                     .child(info(
                         "new-font",
-                        "New text boxes, tables, presentations, songs, templates and Bible \
+                        t(
+                            "New text boxes, tables, presentations, songs, templates and Bible \
                          passages start with this font. What you have already stays as it is, and \
                          a template keeps its own font. Any font that is installed on this \
                          computer is in the list.",
+                        ),
                     )),
             )
             .child(self.dropdown(
@@ -120,7 +123,7 @@ impl OperatorWindow {
                 div()
                     .text_size(px(12.0))
                     .text_color(theme::soft_gold())
-                    .child("That font isn\u{2019}t installed on this computer.")
+                    .child(t("That font isn\u{2019}t installed on this computer."))
             }))
     }
 }

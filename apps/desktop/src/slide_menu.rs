@@ -1,6 +1,7 @@
 //! The right-click menu of a slide in Present: what takes the show on to
 //! the next slide, and what happens when the slide comes on.
 
+use crate::language::t;
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, Pixels, Point, SharedString, Stateful, div,
     prelude::*, px,
@@ -181,7 +182,7 @@ impl OperatorWindow {
                     .child(crate::present::describe_slide(&presentation, cursor)),
             )
             .child(div().p_1().child(
-                menu_row("slide-menu-edit", "pencil", "Edit in Prepare").on_click(cx.listener(
+                menu_row("slide-menu-edit", "pencil", t("Edit in Prepare")).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.ui.slide_menu = None;
                         this.leave_bench(cx);
@@ -214,12 +215,12 @@ impl OperatorWindow {
         song: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut group = group().child(heading("Go to the next slide"));
+        let mut group = group().child(heading(t("Go to the next slide")));
         // A song's background belongs to the whole song.
         if let Some(media) = slide.background.as_ref().filter(|m| ends(m) && !song) {
             let on = next_at_end(media);
             group = group.child(
-                switch("slide-next-video", "When the video ends", on)
+                switch("slide-next-video", t("When the video ends"), on)
                     .h(px(28.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change_show_slide(cursor, cx, |s| set_next_at_end(s, !on))
@@ -229,7 +230,7 @@ impl OperatorWindow {
         if slide.cue.audio.is_some() {
             let on = slide.cue.next_after_sound;
             group = group.child(
-                switch("slide-next-sound", "When the sound ends", on)
+                switch("slide-next-sound", t("When the sound ends"), on)
                     .h(px(28.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change_show_slide(cursor, cx, |s| s.cue.next_after_sound = !on)
@@ -243,18 +244,18 @@ impl OperatorWindow {
                 .gap_2()
                 .h(px(28.0))
                 .child(icon("timer", 15.0, theme::mist()))
-                .child("After")
+                .child(t("After"))
                 .child(self.boxed_field(
                     Field::NextAfter(Some(cursor)),
                     &next_after_text(slide.cue.next_after_ms),
-                    "Off",
+                    t("Off"),
                     cx,
                 ))
                 .child(detail("seconds"))
                 .child(crate::present::info(
                     "slide-next-info",
-                    "How long the slide stays up: 7, 0.01 or 1:30. Leave it empty to stay until \
-                     you click.",
+                    t("How long the slide stays up: 7, 0.01 or 1:30. Leave it empty to stay until \
+                     you click."),
                 )),
         )
     }
@@ -267,7 +268,7 @@ impl OperatorWindow {
             Some(Opened::Transitions) => {
                 let now = slide.cue.fade_ms;
                 choices.push((
-                    "As the presentation".into(),
+                    t("As the presentation").into(),
                     now.is_none(),
                     Box::new(|s| s.cue.fade_ms = None),
                 ));
@@ -316,16 +317,16 @@ impl OperatorWindow {
             list
         };
         let mut group = group()
-            .child(heading("When it comes on"))
+            .child(heading(t("When it comes on")))
             .child(self.slide_steps(Home::Slide(cursor), &slide.cue.steps, cx));
         group = group.child(self.file_line(
             "slide-menu-sound",
             "music",
-            "Play sound",
+            t("Play sound"),
             slide.cue.audio.as_deref(),
             cx,
             move |this, cx| {
-                this.choose_file("Play with the slide", cx, move |this, path, cx| {
+                this.choose_file(t("Play with the slide"), cx, move |this, path, cx| {
                     this.change_show_slide(cursor, cx, |s| s.cue.audio = Some(path))
                 })
             },
@@ -339,9 +340,9 @@ impl OperatorWindow {
         let fade = slide
             .cue
             .fade_ms
-            .map_or("As the presentation".into(), fade_label);
+            .map_or(t("As the presentation").into(), fade_label);
         group = group.child(
-            opener("slide-menu-fade", "blend", "Transition", fade).on_click(
+            opener("slide-menu-fade", "blend", t("Transition"), fade).on_click(
                 cx.listener(|this, _, _, cx| this.toggle_slide_list(Opened::Transitions, cx)),
             ),
         );
@@ -360,18 +361,18 @@ impl OperatorWindow {
     ) -> Div {
         group()
             .child(heading(if song {
-                "Behind the whole song"
+                t("Behind the whole song")
             } else {
-                "Behind it"
+                t("Behind it")
             }))
             .child(self.file_line(
                 "slide-menu-background",
                 "image",
-                "Background",
+                t("Background"),
                 slide.background.as_ref().map(|b| b.path.as_str()),
                 cx,
                 move |this, cx| {
-                    this.choose_file("Put behind the slide", cx, move |this, path, cx| {
+                    this.choose_file(t("Put behind the slide"), cx, move |this, path, cx| {
                         this.change_show_slide(cursor, cx, |s| {
                             s.background = Some(MediaRef::looping(path))
                         })
@@ -420,7 +421,7 @@ impl OperatorWindow {
                             .truncate()
                             .text_right()
                             .text_color(theme::mist())
-                            .child(path.map_or("Choose\u{2026}".into(), |p| {
+                            .child(path.map_or(t("Choose\u{2026}").into(), |p| {
                                 crate::background_bar::media_name(p)
                             })),
                     ),
@@ -437,7 +438,7 @@ impl OperatorWindow {
                     .rounded_sm()
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::line()))
-                    .tooltip(|_, cx| crate::present::tooltip_view("Take it away".into(), cx))
+                    .tooltip(|_, cx| crate::present::tooltip_view(t("Take it away").into(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| remove(this, cx)))
                     .child(icon("x", 14.0, theme::mist()))
             }))

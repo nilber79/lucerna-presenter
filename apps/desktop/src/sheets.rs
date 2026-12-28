@@ -2,6 +2,7 @@
 //! address. Files are looked at every two seconds and addresses every
 //! minute, so what is on the screens follows them.
 
+use crate::language::t;
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -111,31 +112,31 @@ pub(crate) fn read(file: &str) -> Result<Rows, String> {
             .header("User-Agent", "Lucerna-Presenter")
             .call()
             .map_err(|why| match why {
-                ureq::Error::StatusCode(401 | 403) => "It isn't shared with everyone.".into(),
-                ureq::Error::StatusCode(404) => "There is nothing at this address.".to_string(),
-                _ => "No answer from this address.".into(),
+                ureq::Error::StatusCode(401 | 403) => t("It isn't shared with everyone.").into(),
+                ureq::Error::StatusCode(404) => t("There is nothing at this address.").to_string(),
+                _ => t("No answer from this address.").into(),
             })?;
         let mut body = answer.body_mut().as_reader().take(LARGEST);
         body.read_to_end(&mut bytes)
-            .map_err(|_| "The answer broke off.")?;
+            .map_err(|_| t("The answer broke off."))?;
     } else {
-        let file = std::fs::File::open(file).map_err(|_| "The file can't be opened.")?;
+        let file = std::fs::File::open(file).map_err(|_| t("The file can't be opened."))?;
         file.take(LARGEST)
             .read_to_end(&mut bytes)
-            .map_err(|_| "The file can't be read.")?;
+            .map_err(|_| t("The file can't be read."))?;
     }
     // Older programs write a byte for each letter.
     let text = String::from_utf8(bytes)
         .unwrap_or_else(|old| old.as_bytes().iter().map(|b| char::from(*b)).collect());
     if text.contains('\0') || text.starts_with("PK") {
-        return Err("This isn't a CSV file.".into());
+        return Err(t("This isn't a CSV file.").into());
     }
     if text.trim_start().starts_with('<') {
-        return Err("This is a web page, not a CSV file.".into());
+        return Err(t("This is a web page, not a CSV file.").into());
     }
     let mut rows = cells_from_text(&text);
     if rows.is_empty() {
-        return Err("There are no cells in it.".into());
+        return Err(t("There are no cells in it.").into());
     }
     rows.truncate(MOST_ROWS);
     for row in &mut rows {

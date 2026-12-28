@@ -2,6 +2,7 @@
 //! playlists and actions under their headings. Present and Prepare show the
 //! same list; rows drag to a new place in both.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Render, Stateful, Window, div, prelude::*, px};
 use lucerna_core::{Command, Cursor, Item, ItemKind, MediaRef, Reach, Song, SongPart};
 use lucerna_storage::settings::Right;
@@ -92,26 +93,26 @@ impl OperatorWindow {
     fn row_detail(&self, item: &Item, cx: &Context<Self>) -> String {
         let reach = match item.reach {
             Reach::Run => "",
-            Reach::RunOn => ", goes on",
-            Reach::Skip => ", by hand",
+            Reach::RunOn => t(", goes on"),
+            Reach::Skip => t(", by hand"),
         };
         match item.kind {
             ItemKind::Header => String::new(),
             ItemKind::Action(id) => {
                 let sequences = self.sequences.read(cx);
                 match sequences.list().iter().find(|s| s.id == id) {
-                    None => "This action isn\u{2019}t on this computer".into(),
+                    None => t("This action isn\u{2019}t on this computer").into(),
                     Some(s) => match sequences.run_of(id) {
-                        Some(_) => "Action, running".into(),
-                        None if s.steps.len() == 1 => format!("Action, 1 step{reach}"),
-                        None => format!("Action, {} steps{reach}", s.steps.len()),
+                        Some(_) => t("Action, running").into(),
+                        None if s.steps.len() == 1 => tf("Action, 1 step{reach}", &[&reach]),
+                        None => tf("Action, {} steps{reach}", &[&s.steps.len(), &reach]),
                     },
                 }
             }
-            ItemKind::Playlist(_) => format!("Playlist{reach}"),
-            ItemKind::Slides if item.is_video() => "Video".into(),
-            ItemKind::Slides if item.slides.len() == 1 => "1 slide".into(),
-            ItemKind::Slides => format!("{} slides", item.slides.len()),
+            ItemKind::Playlist(_) => tf("Playlist{reach}", &[&reach]),
+            ItemKind::Slides if item.is_video() => t("Video").into(),
+            ItemKind::Slides if item.slides.len() == 1 => t("1 slide").into(),
+            ItemKind::Slides => tf("{} slides", &[&item.slides.len()]),
         }
     }
 
@@ -130,7 +131,11 @@ impl OperatorWindow {
             });
         }
         if presentation.items.is_empty() {
-            list = list.child(detail("Empty. Use + to add songs and more.").px_2().py_2());
+            list = list.child(
+                detail(t("Empty. Use + to add songs and more."))
+                    .px_2()
+                    .py_2(),
+            );
         }
         // Dropping below the last row puts it at the end.
         let end = presentation.items.len();
@@ -263,9 +268,9 @@ impl OperatorWindow {
                         format!("row-remove-{index}"),
                         "x",
                         if in_sight {
-                            "This is on the screens. Clear the slide before removing it."
+                            t("This is on the screens. Clear the slide before removing it.")
                         } else {
-                            "Remove from the run of show"
+                            t("Remove from the run of show")
                         },
                         false,
                         !in_sight,
@@ -297,13 +302,13 @@ impl OperatorWindow {
                         .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::mist())
-                        .child(self.field(Field::RowName(index), &item.name, "Heading", cx)),
+                        .child(self.field(Field::RowName(index), &item.name, t("Heading"), cx)),
                 )
                 .children(remove);
         }
         let run = match item.kind {
             ItemKind::Action(_) | ItemKind::Playlist(_) => Some(
-                icon_button(format!("row-run-{index}"), "play", "Run", false, true)
+                icon_button(format!("row-run-{index}"), "play", t("Run"), false, true)
                     .size(px(28.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -368,7 +373,7 @@ impl OperatorWindow {
             ItemKind::Slides => {
                 rows.push(context_row(
                     "play",
-                    "Show the first slide",
+                    t("Show the first slide"),
                     move |this, _, cx| {
                         this.selected_item = index;
                         this.live
@@ -377,7 +382,7 @@ impl OperatorWindow {
                 ));
                 rows.push(context_row(
                     "pencil",
-                    "Edit in Prepare",
+                    t("Edit in Prepare"),
                     move |this, _, cx| {
                         this.leave_bench(cx);
                         this.selected_item = index;
@@ -388,14 +393,14 @@ impl OperatorWindow {
             }
             ItemKind::Action(_) | ItemKind::Playlist(_) => {
                 let run = match item.kind {
-                    ItemKind::Action(_) => "Run it",
-                    _ => "Play it",
+                    ItemKind::Action(_) => t("Run it"),
+                    _ => t("Play it"),
                 };
                 rows.push(context_row("play", run, move |this, _, cx| {
                     this.selected_item = index;
                     this.run_row_now(index, cx)
                 }));
-                rows.push(context_row("pencil", "Edit", move |this, _, cx| {
+                rows.push(context_row("pencil", t("Edit"), move |this, _, cx| {
                     let (section, id) = match item.kind {
                         ItemKind::Action(id) => (Section::Actions, id),
                         ItemKind::Playlist(id) => (Section::Playlists, id),
@@ -406,9 +411,9 @@ impl OperatorWindow {
                 }));
                 rows.push(context_line());
                 for (reach, label) in [
-                    (Reach::Run, "Next runs it, then waits"),
-                    (Reach::RunOn, "Next runs it and goes on"),
-                    (Reach::Skip, "Next passes it, run by hand"),
+                    (Reach::Run, t("Next runs it, then waits")),
+                    (Reach::RunOn, t("Next runs it and goes on")),
+                    (Reach::Skip, t("Next passes it, run by hand")),
                 ] {
                     let on = item.reach == reach;
                     rows.push(context_row(
@@ -437,9 +442,9 @@ impl OperatorWindow {
             rows.push(context_row(
                 "text-cursor-input",
                 if kept {
-                    "Rename, in the library too"
+                    t("Rename, in the library too")
                 } else {
-                    "Rename"
+                    t("Rename")
                 },
                 move |this, window, cx| this.edit_field(Field::RowName(index), &rename, window, cx),
             ));
@@ -448,11 +453,11 @@ impl OperatorWindow {
             let item = item.clone();
             rows.push(context_row(
                 "download",
-                "Save as PDF",
+                t("Save as PDF"),
                 move |this, _, cx| this.print_item(&item, cx),
             ));
         }
-        rows.push(context_row("copy", "Duplicate", move |this, _, cx| {
+        rows.push(context_row("copy", t("Duplicate"), move |this, _, cx| {
             let copy = this
                 .document
                 .read(cx)
@@ -468,7 +473,7 @@ impl OperatorWindow {
         if item.kind == ItemKind::Slides && !kept {
             rows.push(context_row(
                 "save",
-                "Keep in the library",
+                t("Keep in the library"),
                 move |this, _, cx| {
                     this.document
                         .update(cx, |d, cx| d.save_to_library(index, cx))
@@ -477,19 +482,19 @@ impl OperatorWindow {
         }
         rows.push(context_line());
         if index > 0 {
-            rows.push(context_row("arrow-up", "Move up", move |this, _, cx| {
+            rows.push(context_row("arrow-up", t("Move up"), move |this, _, cx| {
                 this.move_row(index, index - 1, cx)
             }));
         }
         if index + 1 < count {
             rows.push(context_row(
                 "arrow-down",
-                "Move down",
+                t("Move down"),
                 move |this, _, cx| this.move_row(index, index + 1, cx),
             ));
         }
         rows.push(context_line());
-        rows.push(context_row("trash-2", "Remove", move |this, _, cx| {
+        rows.push(context_row("trash-2", t("Remove"), move |this, _, cx| {
             this.remove_row(index, cx)
         }));
         self.open_context(at, title, rows, cx);
@@ -520,12 +525,12 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .justify_between()
-            .child(heading("Run of show").flex_1())
+            .child(heading(t("Run of show")).flex_1())
             .children(self.may(Right::Slides, cx).then(|| {
                 icon_button(
                     "add-row",
                     "plus",
-                    "Add to the run of show, below the selected row",
+                    t("Add to the run of show, below the selected row"),
                     self.ui.popover == Some(Popover::AddRow),
                     true,
                 )
@@ -564,9 +569,9 @@ impl OperatorWindow {
             let item = video_item(path);
             self.document
                 .update(cx, |d, cx| d.add_item(after, item, cx));
-            format!("Added \u{201c}{name}\u{201d} to the run of show.")
+            tf("Added \u{201c}{name}\u{201d} to the run of show.", &[&name])
         } else {
-            "A sound can\u{2019}t be a row of its own. Drop it on a slide, or make a playlist."
+            t("A sound can\u{2019}t be a row of its own. Drop it on a slide, or make a playlist.")
                 .to_string()
         };
         self.document.update(cx, |d, cx| d.tell(said, cx));
@@ -583,8 +588,8 @@ impl OperatorWindow {
         let after = self.after_selected(cx);
         let at = self.document.update(cx, |d, cx| {
             if song {
-                let song = Song::new(vec![SongPart::new("Verse 1", "")]);
-                d.add_song(after, "New song".into(), song, cx)
+                let song = Song::new(vec![SongPart::new(t("Verse 1"), "")]);
+                d.add_song(after, t("New song").into(), song, cx)
             } else {
                 d.add_slides(after, cx)
             }
@@ -606,7 +611,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Add videos".into()),
+            prompt: Some(t("Add videos").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -717,11 +722,13 @@ impl OperatorWindow {
         if !any {
             found = found.child(
                 detail(match kind {
-                    _ if !query.trim().is_empty() => "Nothing matches.",
-                    AddKind::Library => "The library is empty.",
-                    AddKind::Media => "No videos or pictures yet. Add a folder in Library, Media.",
-                    AddKind::Actions => "No actions yet. Make them in Setup, Actions.",
-                    AddKind::Playlists => "No playlists yet. Make them in Library, Playlists.",
+                    _ if !query.trim().is_empty() => t("Nothing matches."),
+                    AddKind::Library => t("The library is empty."),
+                    AddKind::Media => {
+                        t("No videos or pictures yet. Add a folder in Library, Media.")
+                    }
+                    AddKind::Actions => t("No actions yet. Make them in Setup, Actions."),
+                    AddKind::Playlists => t("No playlists yet. Make them in Library, Playlists."),
                 })
                 .px_3()
                 .py_2(),
@@ -729,10 +736,10 @@ impl OperatorWindow {
         }
         let mut tabs = tab_row();
         for (which, picture, name) in [
-            (AddKind::Library, "folder-open", "Library"),
-            (AddKind::Media, "video", "Media"),
-            (AddKind::Actions, "zap", "Actions"),
-            (AddKind::Playlists, "list-video", "Playlists"),
+            (AddKind::Library, "folder-open", t("Library")),
+            (AddKind::Media, "video", t("Media")),
+            (AddKind::Actions, "zap", t("Actions")),
+            (AddKind::Playlists, "list-video", t("Playlists")),
         ] {
             tabs = tabs.child(
                 tab(
@@ -763,35 +770,37 @@ impl OperatorWindow {
             .child(div().p_1().child(search_box(&self.show_search)))
             .child(found)
             .child(div().h(px(1.0)).my_1().bg(theme::line_strong()))
-            .child(heading("Or make something new").px_3().py_1())
+            .child(heading(t("Or make something new")).px_3().py_1())
             .child(
-                menu_row("add-new-song", "music", "New song")
+                menu_row("add-new-song", "music", t("New song"))
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(true, cx))),
             )
             .child(
-                menu_row("add-find-song", "globe", "Find a song online\u{2026}").on_click(
+                menu_row("add-find-song", "globe", t("Find a song online\u{2026}")).on_click(
                     cx.listener(|this, _, window, cx| this.open_find_song(true, window, cx)),
                 ),
             )
             .child(
-                menu_row("add-new-slides", "file-text", "New presentation")
+                menu_row("add-new-slides", "file-text", t("New presentation"))
                     .on_click(cx.listener(|this, _, _, cx| this.add_new(false, cx))),
             )
             .child(
-                menu_row("add-video", "video", "Video from another folder\u{2026}")
+                menu_row("add-video", "video", t("Video from another folder\u{2026}"))
                     .on_click(cx.listener(|this, _, _, cx| this.add_video_row(cx))),
             )
             .child(
                 menu_row(
                     "add-pictures",
                     "image",
-                    "Slides from a folder of pictures\u{2026}",
+                    t("Slides from a folder of pictures\u{2026}"),
                 )
                 .tooltip(|_, cx| {
                     tooltip_view(
-                        "Makes a slide of each picture (SLIDE1.png, SLIDE2.png\u{2026}). When \
-                             a picture file changes, its slide shows the new picture."
-                            .into(),
+                        t(
+                            "Makes a slide of each picture (SLIDE1.png, SLIDE2.png\u{2026}). When \
+                             a picture file changes, its slide shows the new picture.",
+                        )
+                        .into(),
                         cx,
                     )
                 })
@@ -801,10 +810,10 @@ impl OperatorWindow {
                 })),
             )
             .child(
-                menu_row("add-heading", "heading", "Heading").on_click(cx.listener(
+                menu_row("add-heading", "heading", t("Heading")).on_click(cx.listener(
                     |this, _, window, cx| {
-                        let at = this.add_row(Item::row(0, "Heading", ItemKind::Header), cx);
-                        this.edit_field(Field::RowName(at), "Heading", window, cx);
+                        let at = this.add_row(Item::row(0, t("Heading"), ItemKind::Header), cx);
+                        this.edit_field(Field::RowName(at), t("Heading"), window, cx);
                     },
                 )),
             )
@@ -830,7 +839,7 @@ pub(crate) fn video_item(path: &std::path::Path) -> Item {
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Video".into());
+        .unwrap_or_else(|| t("Video").into());
     let mut slide = lucerna_core::Slide::text(1, "");
     slide.elements.clear();
     slide.background = Some(MediaRef {

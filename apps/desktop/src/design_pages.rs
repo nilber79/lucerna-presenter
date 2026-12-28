@@ -1,6 +1,7 @@
 //! The Library's templates and stage layouts, and opening things of the
 //! library in the designer without a run of show.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, Entity, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Cursor, Item, Layout, Slide, Song, SongPart, Template};
 
@@ -109,9 +110,12 @@ impl OperatorWindow {
     fn put_layout_back(&mut self, name: &str, cx: &mut Context<Self>) {
         let said = if crate::layouts::changed(name, cx) {
             self.delete_layout(name, cx);
-            format!("\u{201c}{name}\u{201d} is the original again.")
+            tf("\u{201c}{name}\u{201d} is the original again.", &[&name])
         } else {
-            format!("\u{201c}{name}\u{201d} is the original. It hasn\u{2019}t been changed.")
+            tf(
+                "\u{201c}{name}\u{201d} is the original. It hasn\u{2019}t been changed.",
+                &[&name],
+            )
         };
         self.document.update(cx, |d, cx| d.tell(said, cx));
     }
@@ -130,20 +134,20 @@ impl OperatorWindow {
         let copy = template.clone();
         let (edit, rename, delete) = (name.clone(), name.clone(), name.clone());
         let rows = vec![
-            context_row("pencil", "Edit", move |this, _, cx| {
+            context_row("pencil", t("Edit"), move |this, _, cx| {
                 this.edit_template(&edit, cx)
             }),
-            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+            context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 this.edit_field(Field::TemplateName(rename.clone()), &rename, window, cx)
             }),
-            context_row("copy", "Make a copy", move |this, _, cx| {
-                this.new_template(&format!("{} copy", copy.name), Some(copy.slide.clone()), cx)
+            context_row("copy", t("Make a copy"), move |this, _, cx| {
+                this.new_template(&tf("{} copy", &[&copy.name]), Some(copy.slide.clone()), cx)
             }),
-            context_row("tag", "Edit tags", move |this, window, cx| {
+            context_row("tag", t("Edit tags"), move |this, window, cx| {
                 this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
             }),
             context_line(),
-            context_row("trash-2", "Delete", move |this, _, cx| {
+            context_row("trash-2", t("Delete"), move |this, _, cx| {
                 this.delete_template(&delete, cx)
             }),
         ];
@@ -163,32 +167,36 @@ impl OperatorWindow {
         let tags = self.design_tags(&key, cx).join(", ");
         let name = layout.name.clone();
         let (edit, copy) = (layout.clone(), layout.clone());
-        let mut rows = vec![context_row("pencil", "Edit", move |this, _, cx| {
+        let mut rows = vec![context_row("pencil", t("Edit"), move |this, _, cx| {
             this.edit_layout(&edit.name, cx)
         })];
         if own {
             let rename = name.clone();
             rows.push(context_row(
                 "text-cursor-input",
-                "Rename",
+                t("Rename"),
                 move |this, window, cx| {
                     this.edit_field(Field::LayoutName(rename.clone()), &rename, window, cx)
                 },
             ));
         }
-        rows.push(context_row("copy", "Make a copy", move |this, _, cx| {
+        rows.push(context_row("copy", t("Make a copy"), move |this, _, cx| {
             this.copy_layout(&copy, cx)
         }));
-        rows.push(context_row("tag", "Edit tags", move |this, window, cx| {
-            this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
-        }));
+        rows.push(context_row(
+            "tag",
+            t("Edit tags"),
+            move |this, window, cx| {
+                this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
+            },
+        ));
         rows.push(context_line());
         for output in self.outputs.read(cx).list() {
             let (to, id) = (output.id, layout.id.clone());
             let on = output.layout == layout.id;
             rows.push(context_row(
                 if on { "check" } else { "monitor" },
-                format!("Show it on {}", output.name),
+                tf("Show it on {}", &[&output.name]),
                 move |this, _, cx| this.change_outputs(cx, |o, cx| o.set_layout(to, &id, cx)),
             ));
         }
@@ -197,11 +205,11 @@ impl OperatorWindow {
         let delete = name.clone();
         rows.push(context_line());
         rows.push(if crate::layouts::is_builtin(&name) {
-            context_row("undo-2", "Put the original back", move |this, _, cx| {
+            context_row("undo-2", t("Put the original back"), move |this, _, cx| {
                 this.put_layout_back(&delete, cx)
             })
         } else {
-            context_row("trash-2", "Delete", move |this, _, cx| {
+            context_row("trash-2", t("Delete"), move |this, _, cx| {
                 this.delete_layout(&delete, cx)
             })
         });
@@ -259,7 +267,10 @@ impl OperatorWindow {
         match lucerna_storage::library::open(path) {
             Ok(item) => self.put_on_bench(item, Bench::Presentation, cx),
             Err(error) => self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not open that presentation: {error}"), cx)
+                d.tell(
+                    tf("Could not open that presentation: {error}", &[&error]),
+                    cx,
+                )
             }),
         }
     }
@@ -267,9 +278,13 @@ impl OperatorWindow {
     /// Starts a new song or presentation in the library and opens it.
     pub(crate) fn new_library_item(&mut self, song: bool, cx: &mut Context<Self>) {
         let mut item = if song {
-            Item::song(1, "New song", Song::new(vec![SongPart::new("Verse 1", "")]))
+            Item::song(
+                1,
+                t("New song"),
+                Song::new(vec![SongPart::new(t("Verse 1"), "")]),
+            )
         } else {
-            Item::new(1, "New presentation", vec![Slide::text(1, "")])
+            Item::new(1, t("New presentation"), vec![Slide::text(1, "")])
         };
         let font = crate::new_font::chosen(&self.settings, cx);
         crate::new_font::on_item(&mut item, font.as_deref());
@@ -361,7 +376,7 @@ impl OperatorWindow {
             .find(|t| Some(&t.name) == self.ui.picked_name.as_ref());
         // The bar every message has until it gets a template of its own.
         let bar =
-            messages && self.ui.show_tag.is_none() && BAR.to_lowercase().contains(query.trim());
+            messages && self.ui.show_tag.is_none() && t(BAR).to_lowercase().contains(query.trim());
         let bar_picked = bar && named.is_none();
         let picked = named.or(templates.first().filter(|_| !bar_picked)).cloned();
         let thumb = size(px(CARD), px(CARD / slide::ASPECT));
@@ -369,7 +384,7 @@ impl OperatorWindow {
         if bar {
             let look = crate::messages::bar_template(BAR, false).slide;
             grid = grid.child(
-                card("message-bar".into(), BAR, bar_picked)
+                card("message-bar".into(), t(BAR), bar_picked)
                     .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
                         this.ui.picked_name = None;
                         if e.click_count() >= 2 {
@@ -387,11 +402,11 @@ impl OperatorWindow {
         } else if templates.is_empty() {
             grid = grid.child(detail(
                 if !query.trim().is_empty() || self.ui.show_tag.is_some() {
-                    "Nothing matches."
+                    t("Nothing matches.")
                 } else if verses {
-                    "None yet. A new one has a box for the verses and one for the reference."
+                    t("None yet. A new one has a box for the verses and one for the reference.")
                 } else {
-                    "No templates yet. Make one here, or save any slide as one while you design it."
+                    t("No templates yet. Make one here, or save any slide as one while you design it.")
                 },
             ));
         }
@@ -439,19 +454,19 @@ impl OperatorWindow {
                     .scrolls("templates")
                     .child(self.looks_head(
                         if verses {
-                            "How Bible passages look: a template with a box for the verses and \
+                            t("How Bible passages look: a template with a box for the verses and \
                              one for the reference. Choose which one passages use here or in \
-                             Bibles."
+                             Bibles.")
                         } else if messages {
-                            "How messages look: a template with a box for the message. Choose \
-                             which one a message uses under Look in Setup, Messages."
+                            t("How messages look: a template with a box for the message. Choose \
+                             which one a message uses under Look in Setup, Messages.")
                         } else {
-                            "A design for slides. A Placeholder is a box each slide fills with \
+                            t("A design for slides. A Placeholder is a box each slide fills with \
                              its own words or picture; everything else is the same on every \
                              slide. Change a template and all its slides change. An output shows \
-                             slides in this look while its layout (Outputs, Layouts) is Slides."
+                             slides in this look while its layout (Outputs, Layouts) is Slides.")
                         },
-                        push_button("template-new", Some("plus"), "New template", true).on_click(
+                        push_button("template-new", Some("plus"), t("New template"), true).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 if verses {
                                     this.new_passage_template(cx);
@@ -461,7 +476,7 @@ impl OperatorWindow {
                                     this.new_message_look(false, cx);
                                     return;
                                 }
-                                this.new_template("New template", None, cx);
+                                this.new_template(t("New template"), None, cx);
                                 if let Some(name) = this.ui.picked_name.clone() {
                                     this.edit_template(&name, cx);
                                 }
@@ -479,7 +494,7 @@ impl OperatorWindow {
     /// Makes a template for messages from the bar and opens it.
     fn new_message_look(&mut self, stage: bool, cx: &mut Context<Self>) {
         let look = crate::messages::bar_template("", stage);
-        self.new_template("Message", Some(look.slide), cx);
+        self.new_template(t("Message"), Some(look.slide), cx);
         if let Some(name) = self.ui.picked_name.clone() {
             self.edit_template(&name, cx);
         }
@@ -489,19 +504,19 @@ impl OperatorWindow {
     fn bar_side(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let used = self.messages_in(None, cx);
         let looks = [
-            (false, "bar-audience", "On the audience\u{2019}s screens"),
-            (true, "bar-stage", "On the stage"),
+            (false, "bar-audience", t("On the audience\u{2019}s screens")),
+            (true, "bar-stage", t("On the stage")),
         ];
         side("template-side", 330.0)
             .child(
                 div()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(BAR),
+                    .child(t(BAR)),
             )
-            .child(detail(
+            .child(detail(t(
                 "Comes with Lucerna. A message has this look until you choose another one for it.",
-            ))
+            )))
             .children(looks.map(|(stage, id, title)| {
                 let look = crate::messages::bar_template(BAR, stage).slide;
                 div()
@@ -516,12 +531,12 @@ impl OperatorWindow {
                     ))
                     .child(detail(title))
                     .child(div().flex().child(
-                        push_button(id, Some("copy"), "Make your own from it", false).on_click(
+                        push_button(id, Some("copy"), t("Make your own from it"), false).on_click(
                             cx.listener(move |this, _, _, cx| this.new_message_look(stage, cx)),
                         ),
                     ))
             }))
-            .child(labeled("Used by", detail(used).flex_1().min_w_0()))
+            .child(labeled(t("Used by"), detail(used).flex_1().min_w_0()))
     }
 
     /// The names of the messages shown in a template, or in the built-in bar.
@@ -535,7 +550,7 @@ impl OperatorWindow {
             .map(|m| m.name.as_str())
             .collect();
         if names.is_empty() {
-            "No message yet".into()
+            t("No message yet").into()
         } else {
             names.join(", ")
         }
@@ -579,31 +594,30 @@ impl OperatorWindow {
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
-                    .child(self.field(Field::TemplateName(name.clone()), &name, "Name", cx)),
+                    .child(self.field(Field::TemplateName(name.clone()), &name, t("Name"), cx)),
             )
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("template-edit", Some("pencil"), "Edit", true).on_click(
+                        push_button("template-edit", Some("pencil"), t("Edit"), true).on_click(
                             cx.listener(move |this, _, _, cx| this.edit_template(&edit, cx)),
                         ),
                     )
                     .child(
-                        push_button("template-copy", Some("copy"), "Make a copy", false).on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        push_button("template-copy", Some("copy"), t("Make a copy"), false)
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 this.new_template(
-                                    &format!("{} copy", copy.name),
+                                    &tf("{} copy", &[&copy.name]),
                                     Some(copy.slide.clone()),
                                     cx,
                                 )
-                            }),
-                        ),
+                            })),
                     )
                     .child(self.delete_button(
                         "template-delete",
-                        "Delete it. Slides made from it keep their look.",
+                        t("Delete it. Slides made from it keep their look."),
                         cx,
                         move |this, cx| this.delete_template(&delete, cx),
                     )),
@@ -620,11 +634,11 @@ impl OperatorWindow {
                         backdrop,
                         size(px(width), px(width / slide::ASPECT)),
                     ))
-                    .children((!own_words).then(|| detail("With the words of the selected row")))
+                    .children((!own_words).then(|| detail(t("With the words of the selected row"))))
             }))
             .child(self.design_tags_line(template_key(&name), cx))
             .child(labeled(
-                "Placeholders",
+                t("Placeholders"),
                 detail(
                     match template
                         .placeholders()
@@ -633,7 +647,7 @@ impl OperatorWindow {
                         .collect::<Vec<_>>()
                         .join(", ")
                     {
-                        p if p.is_empty() => "None".to_string(),
+                        p if p.is_empty() => t("None").to_string(),
                         p => p,
                     },
                 )
@@ -643,20 +657,20 @@ impl OperatorWindow {
             .children(verses.then(|| {
                 let chosen = self.settings.read(cx).get().scripture.template == name;
                 let pick = name.clone();
-                switch("template-passages", "Bible passages use it", chosen).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                switch("template-passages", t("Bible passages use it"), chosen).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         let to = if chosen { String::new() } else { pick.clone() };
                         this.choose_passage_template(to, cx)
-                    },
-                ))
+                    }),
+                )
             }))
             .child(labeled(
-                "Used by",
+                t("Used by"),
                 detail(match used {
                     _ if messages => self.messages_in(Some(&name), cx),
-                    0 => "Nothing in this run of show".into(),
-                    1 => "1 item in this run of show".to_string(),
-                    n => format!("{n} items in this run of show"),
+                    0 => t("Nothing in this run of show").into(),
+                    1 => t("1 item in this run of show").to_string(),
+                    n => tf("{n} items in this run of show", &[&n]),
                 }),
             ))
     }
@@ -696,9 +710,9 @@ impl OperatorWindow {
     /// Makes a layout of the operator's own from another one and opens it.
     pub(crate) fn copy_layout(&mut self, from: &Layout, cx: &mut Context<Self>) {
         let name = if from.design.is_some() {
-            format!("{} copy", from.name)
+            tf("{} copy", &[&from.name])
         } else {
-            format!("My {}", from.name.to_lowercase())
+            tf("My {}", &[&from.name.to_lowercase()])
         };
         let name = crate::layouts::free_name(&name, cx);
         let made = Template {
@@ -707,7 +721,7 @@ impl OperatorWindow {
         };
         if let Err(error) = crate::layouts::save(&made, cx) {
             self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not save the layout: {error}"), cx)
+                d.tell(tf("Could not save the layout: {error}", &[&error]), cx)
             });
             return;
         }
@@ -739,7 +753,7 @@ impl OperatorWindow {
             .cloned();
         let mut grid = div().flex().flex_wrap().gap_4();
         if layouts.is_empty() {
-            grid = grid.child(detail("Nothing matches."));
+            grid = grid.child(detail(t("Nothing matches.")));
         }
         for layout in &layouts {
             let id = layout.id.clone();
@@ -779,18 +793,18 @@ impl OperatorWindow {
                     .scrolls("layouts")
                     .child(
                         crate::library_screen::page(
-                            "Layouts",
-                            "What an output shows. \u{201c}Slides\u{201d} shows every slide just as it was \
+                            t("Layouts"),
+                            t("What an output shows. \u{201c}Slides\u{201d} shows every slide just as it was \
                          designed, its template included, and is what an audience usually sees. \
                          The others show the words, notes, timers or clock in their own way, for \
-                         a stage or a stream. Design one like a slide and choose it for an output.",
+                         a stage or a stream. Design one like a slide and choose it for an output."),
                         )
                         .child(crate::ui::search_box(&self.show_search))
                         .child(
-                            push_button("layout-new", Some("plus"), "New layout", true).on_click(
+                            push_button("layout-new", Some("plus"), t("New layout"), true).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     let empty = Layout::custom(
-                                        "New layout",
+                                        t("New layout"),
                                         &Layout::to_design(&lucerna_core::layout("stage-words")),
                                     );
                                     let mut start = empty;
@@ -832,7 +846,7 @@ impl OperatorWindow {
         let title = if own {
             div()
                 .flex()
-                .child(self.field(Field::LayoutName(name.clone()), &name, "Name", cx))
+                .child(self.field(Field::LayoutName(name.clone()), &name, t("Name"), cx))
         } else {
             div().child(name.clone())
         };
@@ -840,7 +854,9 @@ impl OperatorWindow {
             .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
             .children((!layout.purpose.is_empty()).then(|| detail(layout.purpose.clone())))
             .children(back.then(|| {
-                detail("You changed this layout. Right-click it to put the original back.")
+                detail(t(
+                    "You changed this layout. Right-click it to put the original back.",
+                ))
             }))
             .child(
                 div()
@@ -848,20 +864,20 @@ impl OperatorWindow {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        push_button("layout-edit", Some("pencil"), "Edit", true).on_click(
+                        push_button("layout-edit", Some("pencil"), t("Edit"), true).on_click(
                             cx.listener(move |this, _, _, cx| this.edit_layout(&edit.name, cx)),
                         ),
                     )
                     .child(
-                        push_button("layout-copy", Some("copy"), "Make a copy", false).on_click(
+                        push_button("layout-copy", Some("copy"), t("Make a copy"), false).on_click(
                             cx.listener(move |this, _, _, cx| this.copy_layout(&copy, cx)),
                         ),
                     )
                     .children((own || back).then(|| {
                         let looks = if back {
-                            ("undo-2", "Put the original back", "Put it back?")
+                            ("undo-2", t("Put the original back"), t("Put it back?"))
                         } else {
-                            ("trash-2", "Delete it", "Delete?")
+                            ("trash-2", t("Delete it"), t("Delete?"))
                         };
                         self.sure_button("layout-delete", looks, cx, move |this, cx| {
                             this.delete_layout(&delete, cx)
@@ -871,14 +887,14 @@ impl OperatorWindow {
             .child(self.layout_picture(&layout, 290.0, cx))
             .child(self.design_tags_line(layout_key(&layout.id), cx))
             .child(labeled(
-                "Used on",
+                t("Used on"),
                 detail(if used.is_empty() {
-                    "No output yet".into()
+                    t("No output yet").into()
                 } else {
                     used.join(", ")
                 }),
             ))
-            .child(self.dropdown("layout-use", "Use it on\u{2026}", 200.0, choices, cx))
+            .child(self.dropdown("layout-use", t("Use it on\u{2026}"), 200.0, choices, cx))
     }
 
     /// Gives the template, layout or overlay that is being designed another
@@ -1007,7 +1023,7 @@ pub(crate) fn free(name: &str, taken: impl Fn(&str) -> bool) -> String {
         return name.to_string();
     }
     (2..)
-        .map(|n| format!("{name} {n}"))
+        .map(|n| tf("{name} {n}", &[&name, &n]))
         .find(|n| !taken(n))
         .unwrap_or_default()
 }
@@ -1046,7 +1062,7 @@ fn sample() -> std::sync::Arc<lucerna_core::LiveSnapshot> {
     SAMPLE
         .get_or_init(|| {
             let mut now = Slide::text(1, "The words on\nthe screens now");
-            now.stage_notes = "Notes for the stage".into();
+            now.stage_notes = t("Notes for the stage").into();
             let next = Slide::text(2, "The words that\ncome next");
             let mut engine = lucerna_core::Engine::new();
             let show = lucerna_core::Presentation::new(

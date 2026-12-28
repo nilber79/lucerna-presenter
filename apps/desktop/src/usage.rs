@@ -1,6 +1,7 @@
 //! The usage log: notes each presentation that was on an audience screen,
 //! and the Library's page that adds the notes up.
 
+use crate::language::{t, tf, tr};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Div, Entity, FontWeight, Task, div, prelude::*, px};
@@ -147,8 +148,11 @@ impl Usage {
         let times = uses().filter(|u| u.date >= year).count();
         Some(match times {
             0 => show_date(&last.date),
-            1 => format!("{}, once in the past year", show_date(&last.date)),
-            n => format!("{}, {n} times in the past year", show_date(&last.date)),
+            1 => tf("{}, once in the past year", &[&show_date(&last.date)]),
+            n => tf(
+                "{}, {n} times in the past year",
+                &[&show_date(&last.date), &n],
+            ),
         })
     }
 }
@@ -174,10 +178,10 @@ pub(crate) enum Back {
 
 impl Back {
     const ALL: [(Back, &'static str); 4] = [
-        (Back::Month, "Past month"),
-        (Back::HalfYear, "Past 6 months"),
-        (Back::Year, "Past year"),
-        (Back::All, "Since the start"),
+        (Back::Month, tr!("Past month")),
+        (Back::HalfYear, tr!("Past 6 months")),
+        (Back::Year, tr!("Past year")),
+        (Back::All, tr!("Since the start")),
     ];
 
     fn from(self) -> String {
@@ -199,7 +203,7 @@ impl OperatorWindow {
         let mut pills = div().flex().items_center().gap_2();
         for (choice, label) in Back::ALL {
             pills = pills.child(
-                pill(format!("usage-{label}"), label, back == choice).on_click(cx.listener(
+                pill(format!("usage-{label}"), t(label), back == choice).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.ui.usage_back = choice;
                         cx.notify();
@@ -208,9 +212,9 @@ impl OperatorWindow {
             );
         }
         pills = pills.child(div().w(px(16.0)));
-        for (all, label) in [(false, "Songs"), (true, "Everything")] {
+        for (all, label) in [(false, t("Songs")), (true, t("Everything"))] {
             pills = pills.child(
-                pill(format!("usage-{label}"), label, self.ui.usage_all == all).on_click(
+                pill(format!("usage-{label}"), t(label), self.ui.usage_all == all).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.ui.usage_all = all;
                         cx.notify();
@@ -233,11 +237,11 @@ impl OperatorWindow {
                     .child(detail(last).w(px(130.0)))
             };
         let head = cells(
-            heading("Name").into_any_element(),
-            "CCLI number".into(),
-            "Author".into(),
-            "Times".into(),
-            "Last shown".into(),
+            heading(t("Name")).into_any_element(),
+            t("CCLI number").into(),
+            t("Author").into(),
+            t("Times").into(),
+            t("Last shown").into(),
         )
         .py_2()
         .border_b_1()
@@ -251,10 +255,10 @@ impl OperatorWindow {
             .scrolls("usage-list");
         if totals.is_empty() {
             list = list.child(
-                detail(
+                detail(t(
                     "Nothing yet. A song counts once it has been on an audience output for 20 \
                      seconds.",
-                )
+                ))
                 .p_3(),
             );
         }
@@ -285,17 +289,19 @@ impl OperatorWindow {
             .p_5()
             .child(
                 page(
-                    "Song usage",
-                    "What was on the audience's screens, for your CCLI report. Each showing of \
+                    t("Song usage"),
+                    t(
+                        "What was on the audience's screens, for your CCLI report. Each showing of \
                      at least 20 seconds counts once per service. Song numbers and authors \
                      come from the song's details in Prepare.",
+                    ),
                 )
                 .child(div().flex_1())
                 .child(
                     push_button(
                         "usage-export",
                         Some("download"),
-                        "Save as spreadsheet",
+                        t("Save as spreadsheet"),
                         false,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -319,8 +325,8 @@ impl OperatorWindow {
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = path.await {
                 let said = match std::fs::write(&path, text) {
-                    Ok(()) => format!("Saved {}", path.display()),
-                    Err(error) => format!("Could not save it: {error}"),
+                    Ok(()) => tf("Saved {}", &[&path.display()]),
+                    Err(error) => tf("Could not save it: {error}", &[&error]),
                 };
                 let _ = this.update(cx, |this, cx| {
                     this.document.update(cx, |d, cx| d.tell(said, cx));

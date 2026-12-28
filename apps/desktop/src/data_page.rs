@@ -1,6 +1,7 @@
 //! Tables and charts in the designer: adding them, their settings, and the
 //! box their cells are typed in.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     AnyElement, Context, Div, ElementId, PathPromptOptions, Window, div, prelude::*, px, relative,
 };
@@ -17,10 +18,10 @@ use crate::{
 
 /// The kinds of charts, with their icons and names.
 pub(crate) const CHARTS: [(DataLook, &str, &str); 4] = [
-    (DataLook::Columns, "chart-column", "Column chart"),
-    (DataLook::Bars, "chart-bar", "Bar chart"),
-    (DataLook::Line, "chart-line", "Line chart"),
-    (DataLook::Pie, "chart-pie", "Pie chart"),
+    (DataLook::Columns, "chart-column", tr!("Column chart")),
+    (DataLook::Bars, "chart-bar", tr!("Bar chart")),
+    (DataLook::Line, "chart-line", tr!("Line chart")),
+    (DataLook::Pie, "chart-pie", tr!("Pie chart")),
 ];
 
 /// The icon and name of a look.
@@ -28,7 +29,7 @@ pub(crate) fn look_of(look: DataLook) -> (&'static str, &'static str) {
     CHARTS
         .iter()
         .find(|(kind, _, _)| *kind == look)
-        .map_or(("table", "Table"), |(_, icon, name)| (icon, name))
+        .map_or(("table", t("Table")), |(_, icon, name)| (icon, t(name)))
 }
 
 /// The width of a cell in the box, in pixels.
@@ -96,7 +97,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use this CSV file".into()),
+            prompt: Some(t("Use this CSV file").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -145,7 +146,7 @@ impl OperatorWindow {
             row.truncate(MOST_COLUMNS);
         }
         if rows.is_empty() {
-            let told = "Copy the cells in your spreadsheet first, then click Paste cells";
+            let told = t("Copy the cells in your spreadsheet first, then click Paste cells");
             self.document
                 .update(cx, |d, cx| d.tell(told.to_string(), cx));
             return;
@@ -154,42 +155,45 @@ impl OperatorWindow {
     }
 
     pub(crate) fn data_settings(&self, panel: Div, data: &DataBox, cx: &mut Context<Self>) -> Div {
-        let looks = std::iter::once((DataLook::Table, "table", "Table"))
+        let looks = std::iter::once((DataLook::Table, "table", t("Table")))
             .chain(CHARTS)
             .map(|(look, _, name)| {
-                choice(name, move |this: &mut Self, _, cx| {
+                choice(t(name), move |this: &mut Self, _, cx| {
                     this.edit_data(cx, |d| d.look = look)
                 })
             })
             .collect();
         let address = data.file.starts_with("http");
         let from = match data.file.as_str() {
-            "" => "Typed here",
-            _ if address => "Web address",
-            _ => "CSV file",
+            "" => t("Typed here"),
+            _ if address => t("Web address"),
+            _ => t("CSV file"),
         };
         let sources = vec![
-            choice("Typed here", |this: &mut Self, _, cx| this.own_cells(cx)),
-            choice("CSV file\u{2026}", |this: &mut Self, _, cx| {
+            choice(t("Typed here"), |this: &mut Self, _, cx| this.own_cells(cx)),
+            choice(t("CSV file\u{2026}"), |this: &mut Self, _, cx| {
                 this.pick_sheet(cx)
             }),
-            choice("Web address\u{2026}", move |this: &mut Self, window, cx| {
-                if !address {
-                    this.own_cells(cx);
-                    this.edit_data(cx, |d| d.file = "https://".into());
-                }
-                let file = this.picked_data(cx).map(|d| d.file).unwrap_or_default();
-                this.edit_field(Field::SheetAddress, &file, window, cx);
-            }),
+            choice(
+                t("Web address\u{2026}"),
+                move |this: &mut Self, window, cx| {
+                    if !address {
+                        this.own_cells(cx);
+                        this.edit_data(cx, |d| d.file = "https://".into());
+                    }
+                    let file = this.picked_data(cx).map(|d| d.file).unwrap_or_default();
+                    this.edit_field(Field::SheetAddress, &file, window, cx);
+                },
+            ),
         ];
         let chart = data.look != DataLook::Table;
         panel
             .child(line(
-                "Show as",
+                t("Show as"),
                 self.dropdown("data-look", look_of(data.look).1, 150.0, looks, cx),
             ))
             .child(line(
-                "Cells from",
+                t("Cells from"),
                 self.dropdown("data-from", from, 150.0, sources, cx),
             ))
             .when(address, |d| {
@@ -201,9 +205,11 @@ impl OperatorWindow {
                         .child(self.boxed_field(Field::SheetAddress, &data.file, "https://", cx))
                         .child(crate::present::info(
                             "sheet-about",
-                            "The address of a CSV file, or the link to a Google sheet that \
+                            t(
+                                "The address of a CSV file, or the link to a Google sheet that \
                              anyone with the link can see. Lucerna looks for changes every \
                              minute.",
+                            ),
                         )),
                 )
             })
@@ -211,7 +217,8 @@ impl OperatorWindow {
                 d.child(detail(file_name(&data.file)).truncate())
             })
             .children(sheets::trouble(&data.file).map(|why| {
-                detail(format!("{why} The slide shows the last cells.")).text_color(theme::alert())
+                detail(tf("{why} The slide shows the last cells.", &[&why]))
+                    .text_color(theme::alert())
             }))
             // A table's cells are typed in on the slide.
             .when(chart, |d| {
@@ -220,9 +227,9 @@ impl OperatorWindow {
                         "data-cells",
                         Some("table"),
                         if data.file.is_empty() {
-                            "Edit all cells"
+                            t("Edit all cells")
                         } else {
-                            "See the cells"
+                            t("See the cells")
                         },
                         false,
                     )
@@ -235,21 +242,21 @@ impl OperatorWindow {
             // The rest of a table is in the ribbon.
             .when(chart, |d| {
                 d.child(
-                    switch("data-heading", "First row has names", data.heading).on_click(
+                    switch("data-heading", t("First row has names"), data.heading).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.edit_data(cx, |d| d.heading = !d.heading)
                         }),
                     ),
                 )
                 .child(
-                    switch("data-numbers", "Show the numbers", data.numbers).on_click(
+                    switch("data-numbers", t("Show the numbers"), data.numbers).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.edit_data(cx, |d| d.numbers = !d.numbers)
                         }),
                     ),
                 )
                 .child(line(
-                    "First color",
+                    t("First color"),
                     self.color_button("data-color", HexTarget::Data, Some(data.color), cx),
                 ))
             })
@@ -258,7 +265,7 @@ impl OperatorWindow {
     /// The box with the cells of the selected table or chart.
     pub(crate) fn cells_popover(&self, cx: &mut Context<Self>) -> Div {
         let Some(data) = self.picked_data(cx) else {
-            return float().child(detail("Select a table or chart first.").p_4());
+            return float().child(detail(t("Select a table or chart first.")).p_4());
         };
         let rows = sheets::rows(&data);
         let own = data.file.is_empty();
@@ -304,19 +311,19 @@ impl OperatorWindow {
             grid = grid.child(under);
         }
         let about = match (own, data.look) {
-            (false, _) => {
+            (false, _) => t(
                 "These cells come from a file or web address, and are changed there. To change \
-                 them here, set \u{201c}Cells from\u{201d} to \u{201c}Typed here\u{201d}."
-            }
-            (true, DataLook::Table) => "Click a cell to type. Tab goes to the next one.",
-            (true, DataLook::Pie) => {
+                 them here, set \u{201c}Cells from\u{201d} to \u{201c}Typed here\u{201d}.",
+            ),
+            (true, DataLook::Table) => t("Click a cell to type. Tab goes to the next one."),
+            (true, DataLook::Pie) => t(
                 "The first column has the names and the second the numbers. Tab goes to the next \
-                 cell."
-            }
-            (true, _) => {
+                 cell.",
+            ),
+            (true, _) => t(
                 "The first column has the names. Each column after it is a color in the chart. \
-                 Tab goes to the next cell."
-            }
+                 Tab goes to the next cell.",
+            ),
         };
         float()
             .top(px(170.0))
@@ -332,14 +339,14 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .child(
-                        heading(format!(
+                        heading(tf(
                             "Cells of the {}",
-                            look_of(data.look).1.to_lowercase()
+                            &[&look_of(data.look).1.to_lowercase()],
                         ))
                         .flex_1(),
                     )
                     .child(
-                        icon_button("cells-close", "x", "Close", false, true)
+                        icon_button("cells-close", "x", t("Close"), false, true)
                             .size(px(28.0))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;
@@ -356,7 +363,7 @@ impl OperatorWindow {
                         .gap_2()
                         .when(rows.len() < MOST_ROWS, |d| {
                             d.child(
-                                push_button("cells-row", Some("plus"), "Row", false).on_click(
+                                push_button("cells-row", Some("plus"), t("Row"), false).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         this.edit_data(cx, |d| {
                                             let last = d.rows.len();
@@ -368,7 +375,7 @@ impl OperatorWindow {
                         })
                         .when(wide < MOST_COLUMNS, |d| {
                             d.child(
-                                push_button("cells-column", Some("plus"), "Column", false)
+                                push_button("cells-column", Some("plus"), t("Column"), false)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.edit_data(cx, |d| d.insert_line(true, wide, wide - 1))
                                     })),
@@ -378,7 +385,7 @@ impl OperatorWindow {
                             push_button(
                                 "cells-paste",
                                 Some("clipboard-paste"),
-                                "Paste cells from a spreadsheet",
+                                t("Paste cells from a spreadsheet"),
                                 false,
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.paste_cells(cx))),
@@ -435,9 +442,9 @@ impl OperatorWindow {
         take: impl Fn(&mut DataBox) + 'static,
     ) -> AnyElement {
         let what = if id.starts_with("row") {
-            "Delete this row"
+            t("Delete this row")
         } else {
-            "Delete this column"
+            t("Delete this column")
         };
         icon_button(format!("cells-{id}"), "x", what, false, can)
             .size(px(24.0))

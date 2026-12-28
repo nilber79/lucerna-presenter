@@ -2,6 +2,7 @@
 //! play. It has its own strip in the mixer and keeps going whatever the
 //! slides do.
 
+use crate::language::tf;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Entity, Task};
@@ -154,7 +155,7 @@ impl Music {
             .map(|i| i.path.to_string_lossy().into_owned())
             .collect();
         if files.is_empty() {
-            self.last_error = Some(format!("{} has no music", playlist.name));
+            self.last_error = Some(tf("{} has no music", &[&playlist.name]));
             cx.notify();
             return;
         }
@@ -194,7 +195,7 @@ impl Music {
         let route = self.media.read(cx).route();
         match lucerna_media::open_audio(path, &route, 1.0) {
             Ok(player) => self.pads.push((id, player)),
-            Err(error) => self.last_error = Some(format!("{}: {error}", song_name(path))),
+            Err(error) => self.last_error = Some(tf("{}: {error}", &[&song_name(path), &error])),
         }
         cx.notify();
     }
@@ -357,7 +358,7 @@ impl Music {
                     fade_in,
                 });
             }
-            Err(error) => self.last_error = Some(format!("{}: {error}", song_name(&path))),
+            Err(error) => self.last_error = Some(tf("{}: {error}", &[&song_name(&path), &error])),
         }
         cx.notify();
     }

@@ -1,6 +1,7 @@
 //! The Library's Find and replace page: a word changed in every song and
 //! presentation at once, after a look at each line.
 
+use crate::language::{t, tf};
 use std::collections::HashSet;
 
 use gpui::{Context, Div, ElementId, FontWeight, Task, div, prelude::*, px};
@@ -114,8 +115,8 @@ impl OperatorWindow {
         if self.put_words(&after, cx) {
             self.ui.replace.before = Some(before);
             let said = match count {
-                1 => "Replaced in 1 song or presentation".to_string(),
-                n => format!("Replaced in {n} songs and presentations"),
+                1 => t("Replaced in 1 song or presentation").to_string(),
+                n => tf("Replaced in {n} songs and presentations", &[&n]),
             };
             self.document.update(cx, |d, cx| d.tell(said, cx));
         }
@@ -126,7 +127,7 @@ impl OperatorWindow {
         if let Some(before) = self.ui.replace.before.take() {
             self.put_words(&before, cx);
             self.document
-                .update(cx, |d, cx| d.tell("Put the old words back".into(), cx));
+                .update(cx, |d, cx| d.tell(t("Put the old words back").into(), cx));
         }
         self.find_words(cx);
     }
@@ -172,17 +173,17 @@ impl OperatorWindow {
         let times: usize = picked.iter().flat_map(|h| &h.lines).map(|l| l.times).sum();
         let changes = times > 0;
         let verb = if replace.with.is_empty() {
-            "Remove"
+            t("Remove")
         } else {
-            "Replace"
+            t("Replace")
         };
         let button = push_button(
             "replace-now",
             Some("check"),
             match times {
                 0 => verb.to_string(),
-                1 => format!("{verb} 1"),
-                n => format!("{verb} all {n}"),
+                1 => tf("{verb} 1", &[&verb]),
+                n => tf("{verb} all {n}", &[&verb, &n]),
             },
             changes,
         );
@@ -200,9 +201,9 @@ impl OperatorWindow {
             .gap_2()
             .scrolls("replace-list");
         if replace.hits.is_some() && hits.is_empty() {
-            list = list.child(detail(format!(
+            list = list.child(detail(tf(
                 "No song or presentation has \u{201c}{}\u{201d} to change.",
-                find.words
+                &[&find.words],
             )));
         }
         // Each line is a few elements; this many are more than anyone reads.
@@ -210,7 +211,7 @@ impl OperatorWindow {
             list = list.child(self.replace_hit(hit, cx));
         }
         if hits.len() > 200 {
-            list = list.child(detail(format!("And {} more.", hits.len() - 200)));
+            list = list.child(detail(tf("And {} more.", &[&(hits.len() - 200)])));
         }
         div()
             .size_full()
@@ -220,14 +221,16 @@ impl OperatorWindow {
             .p_5()
             .child(
                 page(
-                    "Find and replace",
-                    "Changes a word or a line in every song and presentation of the library, \
+                    t("Find and replace"),
+                    t(
+                        "Changes a word or a line in every song and presentation of the library, \
                      and in the open run of show. You see every line first, and can leave some \
                      as they are. Titles, templates and Bible translations stay the same.",
+                    ),
                 )
                 .child(div().flex_1())
                 .children(replace.before.is_some().then(|| {
-                    push_button("replace-undo", Some("undo-2"), "Undo the last", false)
+                    push_button("replace-undo", Some("undo-2"), t("Undo the last"), false)
                         .on_click(cx.listener(|this, _, _, cx| this.undo_replace(cx)))
                 }))
                 .child(button),
@@ -237,15 +240,20 @@ impl OperatorWindow {
                     .flex()
                     .gap_3()
                     .child(input(
-                        "Find",
-                        self.field(Field::FindWords, &find.words, "Type the words to find", cx),
+                        t("Find"),
+                        self.field(
+                            Field::FindWords,
+                            &find.words,
+                            t("Type the words to find"),
+                            cx,
+                        ),
                     ))
                     .child(input(
-                        "Replace with",
+                        t("Replace with"),
                         self.field(
                             Field::ReplaceWords,
                             &replace.with,
-                            "Type the new words, or leave it empty to remove them",
+                            t("Type the new words, or leave it empty to remove them"),
                             cx,
                         ),
                     )),
@@ -255,7 +263,7 @@ impl OperatorWindow {
                     .flex()
                     .gap_5()
                     .child(
-                        switch("find-case", "Match capitals", find.match_case).on_click(
+                        switch("find-case", t("Match capitals"), find.match_case).on_click(
                             cx.listener(|this, _, _, cx| {
                                 let find = &mut this.ui.replace.find;
                                 find.match_case = !find.match_case;
@@ -264,7 +272,7 @@ impl OperatorWindow {
                         ),
                     )
                     .child(
-                        switch("find-whole", "Whole words only", find.whole_words).on_click(
+                        switch("find-whole", t("Whole words only"), find.whole_words).on_click(
                             cx.listener(|this, _, _, cx| {
                                 let find = &mut this.ui.replace.find;
                                 find.whole_words = !find.whole_words;
@@ -359,7 +367,7 @@ impl OperatorWindow {
                         hit.item
                             .library_id
                             .is_none()
-                            .then(|| detail("only in the open run of show")),
+                            .then(|| detail(t("only in the open run of show"))),
                     ),
             )
             .child(lines)

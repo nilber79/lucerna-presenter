@@ -5,6 +5,7 @@
 //!
 //! It also keeps the numbers for the F9 measurement overlay.
 
+use crate::language::{t, tf};
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -553,7 +554,7 @@ impl Media {
                         ended: false,
                     });
                 }
-                Err(error) => self.last_error = Some(format!("{}: {error}", media.path)),
+                Err(error) => self.last_error = Some(tf("{}: {error}", &[&media.path, &error])),
             }
         }
         cx.notify();
@@ -580,7 +581,7 @@ impl Media {
                     None => lucerna_media::open(&media, &route),
                     Some(Some(area)) => lucerna_media::open_screen(area),
                     Some(None) => Err(lucerna_media::OpenError(
-                        "this display isn\u{2019}t connected".into(),
+                        t("this display isn\u{2019}t connected").into(),
                     )),
                 }
             }
@@ -609,9 +610,9 @@ impl Media {
                         });
                     }
                     Err(error) => {
-                        this.last_error = Some(format!(
+                        this.last_error = Some(tf(
                             "{}: {error}",
-                            crate::background_bar::media_name(&media.path)
+                            &[&crate::background_bar::media_name(&media.path), &error],
                         ));
                         this.retry = Some(Instant::now() + LIVE_RETRY);
                     }
@@ -632,9 +633,12 @@ impl Media {
             && current.media.is_live()
             && let PlayerState::Failed(why) = current.player.state()
         {
-            self.last_error = Some(format!(
+            self.last_error = Some(tf(
                 "{}: {why}",
-                crate::background_bar::media_name(&current.media.path)
+                &[
+                    &crate::background_bar::media_name(&current.media.path),
+                    &why,
+                ],
             ));
             self.current = None;
             self.retry = Some(Instant::now() + LIVE_RETRY);
@@ -697,7 +701,7 @@ impl Media {
             || text.contains(char::is_whitespace)
             || !lucerna_media::web::is_web(&media)
         {
-            self.last_error = Some("Copy a web address first, then click again".into());
+            self.last_error = Some(t("Copy a web address first, then click again").into());
             cx.notify();
             return;
         }
@@ -749,7 +753,7 @@ impl Media {
             }
         }
         let Some(item) = order.current().map(MediaRef::once) else {
-            self.last_error = Some(format!("{} has no videos or pictures", playlist.name));
+            self.last_error = Some(tf("{} has no videos or pictures", &[&playlist.name]));
             cx.notify();
             return;
         };

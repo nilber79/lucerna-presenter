@@ -3,6 +3,7 @@
 //! Edits go to this copy and, through [`Command::Update`], straight to the
 //! engine, so a change to the live slide shows at once.
 
+use crate::language::{t, tf};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -219,7 +220,7 @@ impl Document {
         self.path = None;
         self.reset_counts();
         self.closed = true;
-        self.message = said(format!("Closed {name}"));
+        self.message = said(tf("Closed {name}", &[&name]));
         cx.notify();
     }
 
@@ -258,7 +259,8 @@ impl Document {
                         self.autosaved = self.edits;
                     }
                     Err(error) => {
-                        self.message = said(format!("Could not save to the library: {error}"));
+                        self.message =
+                            said(tf("Could not save to the library: {error}", &[&error]));
                     }
                 }
             }
@@ -290,7 +292,7 @@ impl Document {
                 }
             }
             Err(error) => {
-                self.message = said(format!("Could not save: {error}"));
+                self.message = said(tf("Could not save: {error}", &[&error]));
                 self.keep_recovery();
             }
         }
@@ -368,7 +370,7 @@ impl Document {
                     )
                 });
             }
-            Err(error) => self.message = said(format!("Could not rename it: {error}")),
+            Err(error) => self.message = said(tf("Could not rename it: {error}", &[&error])),
         }
         self.reload_shows(cx);
         cx.notify();
@@ -394,7 +396,7 @@ impl Document {
                 lucerna_storage::save(path, &show)
             });
             if let Err(error) = result {
-                self.message = said(format!("Could not change it: {error}"));
+                self.message = said(tf("Could not change it: {error}", &[&error]));
             }
         }
         self.reload_shows(cx);
@@ -412,7 +414,7 @@ impl Document {
         let name = path.file_stem()?.to_string_lossy().into_owned();
         let to = shows::free_path(
             path.parent().unwrap_or(Path::new("")),
-            &format!("{name} copy"),
+            &tf("{name} copy", &[&name]),
         );
         let result = lucerna_storage::open(path).and_then(|mut show| {
             show.id = lucerna_core::PresentationId(new_id());
@@ -423,7 +425,7 @@ impl Document {
         match result {
             Ok(()) => Some(to),
             Err(error) => {
-                self.message = said(format!("Could not copy it: {error}"));
+                self.message = said(tf("Could not copy it: {error}", &[&error]));
                 cx.notify();
                 None
             }
@@ -437,15 +439,15 @@ impl Document {
             return;
         }
         if self.path.as_deref() == Some(path) {
-            self.message = said("That run of show is open. Open another one first.".into());
+            self.message = said(t("That run of show is open. Open another one first.").into());
         } else if let Err(error) = shows::discard(path, &folders::deleted()) {
-            self.message = said(format!("Could not delete it: {error}"));
+            self.message = said(tf("Could not delete it: {error}", &[&error]));
         } else {
             let gone = path.to_path_buf();
             self.settings.update(cx, |s, cx| {
                 s.update(|s| s.recent.retain(|p| *p != gone), cx)
             });
-            self.message = said("Deleted. A copy is in Lucerna's Deleted folder.".into());
+            self.message = said(t("Deleted. A copy is in Lucerna's Deleted folder.").into());
         }
         self.reload_shows(cx);
         cx.notify();
@@ -521,14 +523,13 @@ impl Document {
                 if missing.is_empty() {
                     String::new()
                 } else {
-                    format!(
+                    tf(
                         "Opened, but {} media file(s) are missing: {}",
-                        missing.len(),
-                        missing.join(", ")
+                        &[&missing.len(), &missing.join(", ")],
                     )
                 }
             }
-            Err(error) => format!("Could not open {}: {error}", path.display()),
+            Err(error) => tf("Could not open {}: {error}", &[&path.display(), &error]),
         });
         cx.notify();
     }
@@ -565,7 +566,7 @@ impl Document {
                 true
             }
             Err(error) => {
-                self.message = said(format!("Could not save: {error}"));
+                self.message = said(tf("Could not save: {error}", &[&error]));
                 false
             }
         };
@@ -586,7 +587,7 @@ impl Document {
                 self.dirty = true;
                 self.recovery_file = Some(file);
                 self.edits = 1;
-                self.message = said("Restored unsaved changes.".into());
+                self.message = said(t("Restored unsaved changes.").into());
             }
             Err(error) => self.message = said(error),
         }
@@ -710,12 +711,14 @@ impl Document {
             |song| {
                 let number = (1..)
                     .find(|n| {
-                        let name = format!("Verse {n}");
+                        let name = tf("Verse {n}", &[&n]);
                         song.parts.iter().all(|p| p.name != name)
                     })
                     .unwrap_or(1);
-                song.parts
-                    .push(lucerna_core::SongPart::new(format!("Verse {number}"), ""));
+                song.parts.push(lucerna_core::SongPart::new(
+                    tf("Verse {number}", &[&number]),
+                    "",
+                ));
                 song.arrangement.push(song.parts.len() - 1);
                 true
             },
@@ -984,7 +987,7 @@ impl Document {
             (i + 1).min(self.presentation.items.len())
         });
         let slides = vec![Slide::text(1, "")];
-        let mut item = Item::new(self.next_item_id(), "New presentation", slides);
+        let mut item = Item::new(self.next_item_id(), t("New presentation"), slides);
         let font = self.new_text_font(cx);
         crate::new_font::on_item(&mut item, font.as_deref());
         let mut added = None;
@@ -1054,7 +1057,7 @@ impl Document {
         let live_item = self.live.read(cx).snapshot().cursor.map(|c| c.item);
         if live_item == Some(index) {
             self.message =
-                said("This is on the screens. Clear the slide first, then remove it.".into());
+                said(t("This is on the screens. Clear the slide first, then remove it.").into());
             cx.notify();
             return;
         }
@@ -1163,7 +1166,7 @@ impl Document {
             }
             Err(error) => {
                 self.presentation = before;
-                self.message = said(format!("Could not make that change: {error}"));
+                self.message = said(tf("Could not make that change: {error}", &[&error]));
             }
         }
         cx.notify();
@@ -1178,7 +1181,7 @@ impl Document {
         let may = self.settings.read(cx).get().may(right);
         if !may {
             self.tell(
-                "This profile can\u{2019}t change the run of show or the library.".into(),
+                t("This profile can\u{2019}t change the run of show or the library.").into(),
                 cx,
             );
         }
@@ -1207,7 +1210,7 @@ impl Document {
             }
             Err(error) => {
                 self.presentation = before;
-                self.message = said(format!("Could not change the slide: {error}"));
+                self.message = said(tf("Could not change the slide: {error}", &[&error]));
             }
         }
         cx.notify();
@@ -1335,7 +1338,7 @@ impl Document {
     /// and redoes every slide and song of the run of show made from it.
     pub fn save_template(&mut self, template: Template, cx: &mut Context<Self>) {
         if let Err(error) = templates::save(&templates_folder(), &template) {
-            self.message = said(format!("Could not save the template: {error}"));
+            self.message = said(tf("Could not save the template: {error}", &[&error]));
             cx.notify();
             return;
         }
@@ -1350,7 +1353,7 @@ impl Document {
         };
         template.name = to.to_string();
         if let Err(error) = templates::rename(&templates_folder(), from, &template) {
-            self.message = said(format!("Could not rename the template: {error}"));
+            self.message = said(tf("Could not rename the template: {error}", &[&error]));
             cx.notify();
             return;
         }
@@ -1375,7 +1378,7 @@ impl Document {
     /// their look.
     pub fn remove_template(&mut self, name: &str, cx: &mut Context<Self>) {
         if let Err(error) = templates::remove(&templates_folder(), name) {
-            self.message = said(format!("Could not delete the template: {error}"));
+            self.message = said(tf("Could not delete the template: {error}", &[&error]));
         }
         self.templates = templates::list(&templates_folder());
         cx.notify();
@@ -1449,7 +1452,7 @@ impl Document {
         let mut item = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = said(format!("Could not open that presentation: {error}"));
+                self.message = said(tf("Could not open that presentation: {error}", &[&error]));
                 cx.notify();
                 return None;
             }
@@ -1466,7 +1469,7 @@ impl Document {
             Some(at)
         });
         if added.is_some() {
-            self.message = said(format!("Added {name}"));
+            self.message = said(tf("Added {name}", &[&name]));
         }
         added
     }
@@ -1528,7 +1531,7 @@ impl Document {
                 }
             }
             Err(error) => {
-                self.message = said(format!("Could not save to the library: {error}"));
+                self.message = said(tf("Could not save to the library: {error}", &[&error]));
             }
         }
         self.library = library::list(&folder);
@@ -1559,7 +1562,7 @@ impl Document {
         let folder = folders::library();
         for item in items {
             if let Err(error) = library::save(&folder, item) {
-                self.message = said(format!("Could not save {}: {error}", item.name));
+                self.message = said(tf("Could not save {}: {error}", &[&item.name, &error]));
                 self.follow_library(None, cx);
                 return false;
             }
@@ -1584,8 +1587,8 @@ impl Document {
             return;
         }
         self.message = said(match shows::discard(path, &folders::deleted()) {
-            Ok(()) => "Deleted. A copy is in Lucerna\u{2019}s Deleted folder.".into(),
-            Err(error) => format!("Could not delete it: {error}"),
+            Ok(()) => t("Deleted. A copy is in Lucerna\u{2019}s Deleted folder.").into(),
+            Err(error) => tf("Could not delete it: {error}", &[&error]),
         });
         self.library = library::list(&folders::library());
         cx.notify();
@@ -1668,7 +1671,7 @@ impl Document {
         let mut stored = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = said(format!("Could not open that presentation: {error}"));
+                self.message = said(tf("Could not open that presentation: {error}", &[&error]));
                 cx.notify();
                 return;
             }
@@ -1679,7 +1682,7 @@ impl Document {
         stored.tags = tags.clone();
         let folder = folders::library();
         if let Err(error) = library::save(&folder, &stored) {
-            self.message = said(format!("Could not save to the library: {error}"));
+            self.message = said(tf("Could not save to the library: {error}", &[&error]));
         }
         self.library = library::list(&folder);
         let id = stored.library_id.clone();
@@ -1711,7 +1714,7 @@ impl Document {
         let mut stored = match library::open(path) {
             Ok(item) => item,
             Err(error) => {
-                self.message = said(format!("Could not open that presentation: {error}"));
+                self.message = said(tf("Could not open that presentation: {error}", &[&error]));
                 cx.notify();
                 return;
             }
@@ -1722,7 +1725,7 @@ impl Document {
         stored.name = name.to_string();
         let folder = folders::library();
         if let Err(error) = library::save(&folder, &stored) {
-            self.message = said(format!("Could not save to the library: {error}"));
+            self.message = said(tf("Could not save to the library: {error}", &[&error]));
         }
         self.library = library::list(&folder);
         let same = |i: &Item| i.library_id == stored.library_id;

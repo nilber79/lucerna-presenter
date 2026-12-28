@@ -1,6 +1,7 @@
 //! The right-click menu in the slide editor: the tools used most for what is
 //! under the pointer. All of them are in the ribbon or the right bar too.
 
+use crate::language::t;
 use gpui::{Context, Div, MouseDownEvent, Stateful, Window, div, prelude::*, px};
 use lucerna_core::{
     DataLook, Element, ElementKind, HAlign, PictureFit, Rect, Slide, TextBox, qr_text,
@@ -26,13 +27,13 @@ const QUICK: [usize; 8] = [0, 7, 8, 10, 11, 12, 13, 14];
 /// What a menu is called, for the thing it is about.
 fn title_of(e: &Element) -> &'static str {
     match &e.kind {
-        _ if e.source.is_some() => "Live box",
-        ElementKind::Text(_) => "Text box",
-        ElementKind::Picture(p) if qr_text(&p.path).is_some() => "QR code",
-        ElementKind::Picture(_) => "Picture",
-        ElementKind::Shape(_) => "Shape",
-        ElementKind::Data(d) if d.look == DataLook::Table => "Table",
-        ElementKind::Data(_) => "Chart",
+        _ if e.source.is_some() => t("Live box"),
+        ElementKind::Text(_) => t("Text box"),
+        ElementKind::Picture(p) if qr_text(&p.path).is_some() => t("QR code"),
+        ElementKind::Picture(_) => t("Picture"),
+        ElementKind::Shape(_) => t("Shape"),
+        ElementKind::Data(d) if d.look == DataLook::Table => t("Table"),
+        ElementKind::Data(_) => t("Chart"),
     }
 }
 
@@ -58,7 +59,7 @@ impl OperatorWindow {
             self.select(None, cx);
             window.focus(&self.focus, cx);
             let rows = self.slide_rows(&slide);
-            return self.open_context(e.position, "Slide", rows, cx);
+            return self.open_context(e.position, t("Slide"), rows, cx);
         };
         let element = &slide.elements[index];
         if table_in(element).is_some() {
@@ -77,7 +78,7 @@ impl OperatorWindow {
         }
         let several = self.picked(cx).len() > 1;
         let title = if several {
-            "Selected things"
+            t("Selected things")
         } else {
             title_of(element)
         };
@@ -90,30 +91,32 @@ impl OperatorWindow {
 
     fn slide_rows(&self, slide: &Slide) -> Vec<ContextRow> {
         let mut rows = vec![
-            context_row("clipboard-paste", "Paste", |this, window, cx| {
+            context_row("clipboard-paste", t("Paste"), |this, window, cx| {
                 this.paste_design(false, window, cx)
             }),
-            context_row("maximize", "Select everything", |this, _, cx| {
+            context_row("maximize", t("Select everything"), |this, _, cx| {
                 this.select_all(cx)
             }),
             context_line(),
-            context_row("type", "Add a text box", |this, _, cx| {
+            context_row("type", t("Add a text box"), |this, _, cx| {
                 this.add_element(ElementKind::Text(TextBox::plain("")), NEW_WORDS, cx)
             }),
-            context_row("image", "Add a picture\u{2026}", |this, _, cx| {
+            context_row("image", t("Add a picture\u{2026}"), |this, _, cx| {
                 this.add_picture(cx)
             }),
             context_line(),
             context_row(
                 "video",
-                "Background video or picture\u{2026}",
+                t("Background video or picture\u{2026}"),
                 |this, _, cx| this.choose_background(cx),
             ),
         ];
         if slide.background.is_some() {
-            rows.push(context_row("x", "Remove the background", |this, _, cx| {
-                this.design_edit(cx, |s, _| s.background = None)
-            }));
+            rows.push(context_row(
+                "x",
+                t("Remove the background"),
+                |this, _, cx| this.design_edit(cx, |s, _| s.background = None),
+            ));
         }
         rows
     }
@@ -133,22 +136,22 @@ impl OperatorWindow {
             .is_some_and(|d| d.editing_words.is_some());
         let mut rows = Vec::new();
         if self.can_copy(cx) {
-            rows.push(context_row("scissors", "Cut", |this, _, cx| {
+            rows.push(context_row("scissors", t("Cut"), |this, _, cx| {
                 this.copy_design(true, cx)
             }));
-            rows.push(context_row("copy", "Copy", |this, _, cx| {
+            rows.push(context_row("copy", t("Copy"), |this, _, cx| {
                 this.copy_design(false, cx)
             }));
         }
         rows.push(context_row(
             "clipboard-paste",
-            "Paste",
+            t("Paste"),
             |this, window, cx| this.paste_design(false, window, cx),
         ));
         if typing {
             rows.push(context_row(
                 "clipboard-type",
-                "Paste as plain text",
+                t("Paste as plain text"),
                 |this, window, cx| this.paste_design(true, window, cx),
             ));
         }
@@ -165,45 +168,49 @@ impl OperatorWindow {
         }
         rows.push(context_line());
         if table_in(element).is_none() || several {
-            rows.push(context_row("plus", "Duplicate", |this, _, cx| {
+            rows.push(context_row("plus", t("Duplicate"), |this, _, cx| {
                 this.duplicate_selected(cx)
             }));
         }
         if !several {
             rows.push(context_row(
                 "bring-to-front",
-                "Bring to front",
+                t("Bring to front"),
                 |this, _, cx| this.restack(None, true, cx),
             ));
             rows.push(context_row(
                 "send-to-back",
-                "Send to back",
+                t("Send to back"),
                 |this, _, cx| this.restack(None, false, cx),
             ));
         }
         let group = |i: &usize| slide.elements.get(*i).and_then(|e| e.group);
         let first = picked.first().and_then(group);
         if first.is_some() && picked.iter().all(|i| group(i) == first) {
-            rows.push(context_row("ungroup", "Ungroup", |this, _, cx| {
+            rows.push(context_row("ungroup", t("Ungroup"), |this, _, cx| {
                 this.ungroup_picked(cx)
             }));
         } else if several {
-            rows.push(context_row("group", "Group", |this, _, cx| {
+            rows.push(context_row("group", t("Group"), |this, _, cx| {
                 this.group_picked(cx)
             }));
         }
         let locked = element.locked;
         rows.push(context_row(
             if locked { "lock-open" } else { "lock" },
-            if locked { "Unlock" } else { "Lock in place" },
+            if locked {
+                t("Unlock")
+            } else {
+                t("Lock in place")
+            },
             move |this, _, cx| this.edit_picked(cx, |e| e.locked = !locked),
         ));
         rows.push(context_row(
             "trash-2",
             if table_in(element).is_some() && !several {
-                "Delete the table"
+                t("Delete the table")
             } else {
-                "Delete"
+                t("Delete")
             },
             |this, window, cx| {
                 // Of a table all of it goes, not only what is in the cells.
@@ -228,15 +235,15 @@ impl OperatorWindow {
             ElementKind::Text(_) if typing => Vec::new(),
             ElementKind::Text(_) => vec![context_row(
                 "pencil",
-                "Edit the words",
+                t("Edit the words"),
                 move |this, window, cx| this.edit_words(index, None, window, cx),
             )],
             ElementKind::Picture(p) if qr_text(&p.path).is_some() => Vec::new(),
             ElementKind::Picture(p) => {
                 let whole = p.fit == PictureFit::Fit;
                 vec![
-                    context_row("image", "Change the picture\u{2026}", |this, _, cx| {
-                        this.choose_file("Use this picture", cx, |this, path, cx| {
+                    context_row("image", t("Change the picture\u{2026}"), |this, _, cx| {
+                        this.choose_file(t("Use this picture"), cx, |this, path, cx| {
                             this.edit_picture(cx, |p| {
                                 p.path = path;
                                 p.crop = Rect::FULL;
@@ -246,9 +253,9 @@ impl OperatorWindow {
                     context_row(
                         "crop",
                         if whole {
-                            "Fill its box"
+                            t("Fill its box")
                         } else {
-                            "Show the whole picture"
+                            t("Show the whole picture")
                         },
                         move |this, _, cx| {
                             this.edit_picture(cx, |p| {
@@ -262,7 +269,7 @@ impl OperatorWindow {
                     ),
                     context_row(
                         "maximize",
-                        "Make it as large as the slide",
+                        t("Make it as large as the slide"),
                         |this, _, cx| {
                             this.edit_selected(cx, |e| {
                                 e.turn = 0.0;
@@ -289,35 +296,46 @@ impl OperatorWindow {
                     })
                 };
                 let mut rows = vec![
-                    add("row-above", "Insert a row above", false, false),
-                    add("row-below", "Insert a row below", false, true),
-                    add("column-left", "Insert a column to the left", true, false),
-                    add("column-right", "Insert a column to the right", true, true),
+                    add("row-above", t("Insert a row above"), false, false),
+                    add("row-below", t("Insert a row below"), false, true),
+                    add("column-left", t("Insert a column to the left"), true, false),
+                    add(
+                        "column-right",
+                        t("Insert a column to the right"),
+                        true,
+                        true,
+                    ),
                     context_line(),
                 ];
                 let (high, wide) = lucerna_core::DataBox::shape_of(&d.rows);
                 if high > 1 {
-                    rows.push(take("row-delete", "Delete the row", false));
+                    rows.push(take("row-delete", t("Delete the row"), false));
                 }
                 if wide > 1 {
-                    rows.push(take("column-delete", "Delete the column", true));
+                    rows.push(take("column-delete", t("Delete the column"), true));
                 }
                 let (join, split) = self.can_merge(d, cx);
                 if join {
-                    rows.push(context_row("cells-merge", "Merge cells", |this, _, cx| {
-                        this.merge_picked(cx)
-                    }));
+                    rows.push(context_row(
+                        "cells-merge",
+                        t("Merge cells"),
+                        |this, _, cx| this.merge_picked(cx),
+                    ));
                 }
                 if split {
-                    rows.push(context_row("cells-split", "Split cells", |this, _, cx| {
-                        this.split_picked(cx)
-                    }));
+                    rows.push(context_row(
+                        "cells-split",
+                        t("Split cells"),
+                        |this, _, cx| this.split_picked(cx),
+                    ));
                 }
                 rows
             }
-            ElementKind::Data(_) => vec![context_row("table", "Edit the cells", |this, _, _| {
-                this.ui.popover = Some(Popover::Cells)
-            })],
+            ElementKind::Data(_) => {
+                vec![context_row("table", t("Edit the cells"), |this, _, _| {
+                    this.ui.popover = Some(Popover::Cells)
+                })]
+            }
         }
     }
 
@@ -339,19 +357,19 @@ impl OperatorWindow {
         };
         type Run = fn(&mut OperatorWindow, &mut Context<OperatorWindow>);
         let flags: [(&'static str, &'static str, bool, Run); 3] = [
-            ("bold", "Bold", look.bold, Self::toggle_bold),
-            ("italic", "Italic", look.italic, Self::toggle_italic),
+            ("bold", t("Bold"), look.bold, Self::toggle_bold),
+            ("italic", t("Italic"), look.italic, Self::toggle_italic),
             (
                 "underline",
-                "Underline",
+                t("Underline"),
                 look.underline,
                 Self::toggle_underline,
             ),
         ];
         let sides = [
-            ("align-left", "Align left", HAlign::Left),
-            ("align-center", "Align center", HAlign::Center),
-            ("align-right", "Align right", HAlign::Right),
+            ("align-left", t("Align left"), HAlign::Left),
+            ("align-center", t("Align center"), HAlign::Center),
+            ("align-right", t("Align right"), HAlign::Right),
         ];
         Some(
             bar.child(self.size_step("text-smaller", false, &look, true, cx))
@@ -390,7 +408,7 @@ impl OperatorWindow {
             })
             .bg(slide::hsla(color))
             .cursor_pointer()
-            .tooltip(|_, cx| tooltip_view("Color of the shape".into(), cx))
+            .tooltip(|_, cx| tooltip_view(t("Color of the shape").into(), cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.apply_color(HexTarget::ShapeInside, Some(color), cx)
             }))

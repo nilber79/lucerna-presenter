@@ -1,6 +1,7 @@
 //! Setup's commands: what Lucerna sends to other equipment and programs,
 //! and the button in the top bar that sends them.
 
+use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, IntoElement, Stateful, div, prelude::*, px};
 use lucerna_storage::settings::CommandSetting;
 
@@ -23,12 +24,12 @@ use crate::{
 /// The kinds of commands: how the settings call them, what the operator
 /// sees, and what a new one is called.
 const KINDS: [(&str, &str); 6] = [
-    ("web", "Web request (HTTP)"),
+    ("web", tr!("Web request (HTTP)")),
     ("companion", "Companion"),
     ("obs", "OBS"),
     ("osc", "OSC"),
     ("midi", "MIDI"),
-    ("text", "Network text (TCP or UDP)"),
+    ("text", tr!("Network text (TCP or UDP)")),
 ];
 
 const METHODS: [(&str, &str); 3] = [("get", "GET"), ("post", "POST"), ("put", "PUT")];
@@ -36,30 +37,30 @@ const METHODS: [(&str, &str); 3] = [("get", "GET"), ("post", "POST"), ("put", "P
 const CARRIERS: [(&str, &str); 2] = [("tcp", "TCP"), ("udp", "UDP")];
 
 const PRESSES: [(&str, &str); 3] = [
-    ("press", "Press the button"),
-    ("down", "Hold it down"),
-    ("up", "Let it go"),
+    ("press", tr!("Press the button")),
+    ("down", tr!("Hold it down")),
+    ("up", tr!("Let it go")),
 ];
 
 const OBS: [(&str, &str); 10] = [
-    ("scene", "Go to a scene"),
-    ("record_start", "Start recording"),
-    ("record_stop", "Stop recording"),
-    ("stream_start", "Start streaming"),
-    ("stream_stop", "Stop streaming"),
-    ("mute", "Mute a source"),
-    ("unmute", "Unmute a source"),
-    ("camera_start", "Start the virtual camera"),
-    ("camera_stop", "Stop the virtual camera"),
-    ("replay", "Save the replay buffer"),
+    ("scene", tr!("Go to a scene")),
+    ("record_start", tr!("Start recording")),
+    ("record_stop", tr!("Stop recording")),
+    ("stream_start", tr!("Start streaming")),
+    ("stream_stop", tr!("Stop streaming")),
+    ("mute", tr!("Mute a source")),
+    ("unmute", tr!("Unmute a source")),
+    ("camera_start", tr!("Start the virtual camera")),
+    ("camera_stop", tr!("Stop the virtual camera")),
+    ("replay", tr!("Save the replay buffer")),
 ];
 
 const MIDI: [(&str, &str); 5] = [
-    ("note", "Note, pressed and let go"),
-    ("note_on", "Note on"),
-    ("note_off", "Note off"),
-    ("control", "Control change"),
-    ("program", "Program change"),
+    ("note", tr!("Note, pressed and let go")),
+    ("note_on", tr!("Note on")),
+    ("note_off", tr!("Note off")),
+    ("control", tr!("Control change")),
+    ("program", tr!("Program change")),
 ];
 
 /// The name for `key` in a list like [`KINDS`]; the first if it isn't there.
@@ -67,7 +68,7 @@ pub(crate) fn named(list: &[(&str, &'static str)], key: &str) -> &'static str {
     list.iter()
         .find(|(k, _)| *k == key)
         .or(list.first())
-        .map_or("", |(_, name)| name)
+        .map_or("", |(_, name)| t(name))
 }
 
 /// A box around something typed in place, so it is seen to be one.
@@ -133,11 +134,11 @@ impl OperatorWindow {
 
     fn name_new_command(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let command = CommandSetting {
-            name: "New command".into(),
+            name: t("New command").into(),
             ..CommandSetting::default()
         };
         let id = self.add_command(command, cx);
-        self.edit_field(Field::CommandName(id), "New command", window, cx);
+        self.edit_field(Field::CommandName(id), t("New command"), window, cx);
     }
 
     /// A drop-down list that sets something of a command to a key.
@@ -153,7 +154,7 @@ impl OperatorWindow {
         let choices: Vec<Choice> = list
             .iter()
             .map(|(key, label)| {
-                choice(*label, move |this, _, cx| {
+                choice(t(label), move |this, _, cx| {
                     this.change_command(id, |c| set(c, key.to_string()), cx)
                 })
             })
@@ -217,15 +218,17 @@ impl OperatorWindow {
                 pick_side("command-from")
                     .child(
                         page(
-                            "Commands",
-                            "Things to send to other equipment and programs: lights, a video \
+                            t("Commands"),
+                            t(
+                                "Things to send to other equipment and programs: lights, a video \
                              switcher, a sound desk, OBS or Companion. Send one from the top bar, \
                              or put it in an action or on the calendar.",
+                            ),
                         )
                         .px_4()
                         .child(div().flex_1())
                         .child(
-                            icon_button("command-new", "plus", "New command", false, true)
+                            icon_button("command-new", "plus", t("New command"), false, true)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.name_new_command(window, cx)
                                 })),
@@ -235,33 +238,36 @@ impl OperatorWindow {
             )
             .child(match picked {
                 Some(command) => self.command_editor(&command, cx).into_any_element(),
-                None => div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(detail("No commands yet."))
-                    .child(
-                        push_button("command-first", Some("plus"), "New command", true).on_click(
-                            cx.listener(|this, _, window, cx| this.name_new_command(window, cx)),
-                        ),
-                    )
-                    .into_any_element(),
+                None => {
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(detail(t("No commands yet.")))
+                        .child(
+                            push_button("command-first", Some("plus"), t("New command"), true)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.name_new_command(window, cx)
+                                })),
+                        )
+                        .into_any_element()
+                }
             })
     }
 
     fn command_editor(&self, command: &CommandSetting, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = command.id;
         let copy = CommandSetting {
-            name: format!("{} copy", command.name),
+            name: tf("{} copy", &[&command.name]),
             ..command.clone()
         };
         let hidden = command.hidden;
         let outcome = self.equipment.read(cx).outcome(id).map(|sent| match sent {
-            Ok(()) => detail("Sent."),
+            Ok(()) => detail(t("Sent.")),
             Err(problem) => detail(problem.clone()).text_color(theme::alert()),
         });
         let head = div()
@@ -275,20 +281,20 @@ impl OperatorWindow {
                     .flex()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::CommandName(id), &command.name, "Name", cx)),
+                    .child(self.field(Field::CommandName(id), &command.name, t("Name"), cx)),
             )
             .child(
-                push_button("command-send", Some("send"), "Send now", true).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                push_button("command-send", Some("send"), t("Send now"), true).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         this.finish_typing(cx);
                         this.equipment.update(cx, |e, cx| {
                             e.send(id, cx);
                         });
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
-                icon_button("command-copy", "copy", "Make a copy", false, true).on_click(
+                icon_button("command-copy", "copy", t("Make a copy"), false, true).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.add_command(copy.clone(), cx);
                     }),
@@ -301,7 +307,7 @@ impl OperatorWindow {
             )
             .child(self.delete_button(
                 "command-delete",
-                "Delete this command",
+                t("Delete this command"),
                 cx,
                 move |this, cx| {
                     this.settings.update(cx, |s, cx| {
@@ -326,11 +332,11 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .child(labeled("Sends", kind));
+            .child(labeled(t("Sends"), kind));
         fields = match command.kind.as_str() {
             "osc" => fields
                 .child(labeled(
-                    "To",
+                    t("To"),
                     told(
                         typed(
                             self,
@@ -340,27 +346,27 @@ impl OperatorWindow {
                             cx,
                         ),
                         "osc-to",
-                        "The IP address and port of the equipment, sent over UDP.",
+                        t("The IP address and port of the equipment, sent over UDP."),
                     ),
                 ))
                 .child(labeled(
-                    "OSC address",
+                    t("OSC address"),
                     typed(self, CommandPart::Extra, &command.extra, "/cue/1/go", cx),
                 ))
                 .child(labeled(
-                    "Values",
+                    t("Values"),
                     told(
-                        typed(self, CommandPart::Text, &command.text, "None", cx),
+                        typed(self, CommandPart::Text, &command.text, t("None"), cx),
                         "osc-values",
-                        "With spaces between them: 1 is a whole number, 0.5 a decimal number, \
+                        t("With spaces between them: 1 is a whole number, 0.5 a decimal number, \
                          true and false are switches, anything else is text. Put text with \
                          spaces in \"quotes\". A variable in braces, such as {Speaker}, sends \
-                         its value.",
+                         its value."),
                     ),
                 )),
             "companion" => fields
                 .child(labeled(
-                    "To",
+                    t("To"),
                     told(
                         typed(
                             self,
@@ -370,36 +376,36 @@ impl OperatorWindow {
                             cx,
                         ),
                         "companion-to",
-                        "The IP address of the computer with Companion, or localhost for this \
+                        t("The IP address of the computer with Companion, or localhost for this \
                          one. If its port isn\u{2019}t 8000, add it here, such as \
-                         192.168.1.20:8888.",
+                         192.168.1.20:8888."),
                     ),
                 ))
                 .child(labeled(
-                    "Button",
+                    t("Button"),
                     told(
-                        typed(self, CommandPart::Text, &command.text, "Such as 1/0/0", cx),
+                        typed(self, CommandPart::Text, &command.text, t("Such as 1/0/0"), cx),
                         "companion-button",
-                        "Its page, row and column, or empty to only set variables. Rows and columns count from 0, so 1/0/0 is \
-                         the top left button of page 1, and 1/0/1 is the one to its right.",
+                        t("Its page, row and column, or empty to only set variables. Rows and columns count from 0, so 1/0/0 is \
+                         the top left button of page 1, and 1/0/1 is the one to its right."),
                     ),
                 ))
                 .child(labeled(
-                    "Does",
+                    t("Does"),
                     self.command_choice("command-how", id, &PRESSES, &command.how, how, cx),
                 ))
                 .child(self.companion_variables(command, cx)),
             "obs" => {
                 let named = match command.how.as_str() {
-                    "mute" | "unmute" => Some(("Source", "Mic/Aux")),
+                    "mute" | "unmute" => Some((t("Source"), "Mic/Aux")),
                     how if how == "scene" || OBS.iter().all(|(key, _)| *key != how) => {
-                        Some(("Scene", "Camera"))
+                        Some((t("Scene"), t("Camera")))
                     }
                     _ => None,
                 };
                 fields
                     .child(labeled(
-                        "To",
+                        t("To"),
                         told(
                             typed(
                                 self,
@@ -409,22 +415,22 @@ impl OperatorWindow {
                                 cx,
                             ),
                             "obs-to",
-                            "The IP address of the computer with OBS, or localhost for this one. \
+                            t("The IP address of the computer with OBS, or localhost for this one. \
                              In OBS, open Tools, WebSocket Server Settings, and turn the server \
                              on. If its port there isn\u{2019}t 4455, add it here, such as \
-                             192.168.1.20:4460.",
+                             192.168.1.20:4460."),
                         ),
                     ))
                     .child(labeled(
-                        "Password",
+                        t("Password"),
                         told(
-                            typed(self, CommandPart::Extra, &command.extra, "None", cx),
+                            typed(self, CommandPart::Extra, &command.extra, t("None"), cx),
                             "obs-password",
-                            "In OBS, click Show Connect Info in the WebSocket Server Settings.",
+                            t("In OBS, click Show Connect Info in the WebSocket Server Settings."),
                         ),
                     ))
                     .child(labeled(
-                        "Does",
+                        t("Does"),
                         self.command_choice("command-how", id, &OBS, &command.how, how, cx),
                     ))
                     .children(named.map(|(name, empty)| {
@@ -433,19 +439,19 @@ impl OperatorWindow {
                             told(
                                 typed(self, CommandPart::Text, &command.text, empty, cx),
                                 "obs-name",
-                                "Its name exactly as in OBS. A variable in braces, such as \
-                                 {Scene}, sends its value.",
+                                t("Its name exactly as in OBS. A variable in braces, such as \
+                                 {Scene}, sends its value."),
                             ),
                         )
                     }))
             }
             "text" => fields
                 .child(labeled(
-                    "Over",
+                    t("Over"),
                     self.command_choice("command-how", id, &CARRIERS, &command.how, how, cx),
                 ))
                 .child(labeled(
-                    "To",
+                    t("To"),
                     typed(
                         self,
                         CommandPart::Address,
@@ -455,14 +461,14 @@ impl OperatorWindow {
                     ),
                 ))
                 .child(labeled(
-                    "Text",
+                    t("Text"),
                     told(
                         typed(self, CommandPart::Text, &command.text, r"POWER ON\r", cx),
                         "text-codes",
-                        "Exactly this is sent. Much equipment wants a line end: type \\r, \\n or \
+                        t("Exactly this is sent. Much equipment wants a line end: type \\r, \\n or \
                          \\r\\n. A byte by its number is \\x and two hex digits, such as \\x1B; a \
                          backslash is \\\\. A variable in braces, such as {Speaker}, sends its \
-                         value.",
+                         value."),
                     ),
                 )),
             "midi" => self.midi_fields(command, fields, cx),
@@ -474,11 +480,11 @@ impl OperatorWindow {
                 };
                 let fields = fields
                     .child(labeled(
-                        "Method",
+                        t("Method"),
                         self.command_choice("command-how", id, &METHODS, method, how, cx),
                     ))
                     .child(labeled(
-                        "Address",
+                        t("Address"),
                         told(
                             typed(
                                 self,
@@ -488,28 +494,28 @@ impl OperatorWindow {
                                 cx,
                             ),
                             "web-address",
-                            "A variable in braces, such as {Speaker}, sends its value.",
+                            t("A variable in braces, such as {Speaker}, sends its value."),
                         ),
                     ))
                     .child(labeled(
-                        "Header",
+                        t("Header"),
                         told(
-                            typed(self, CommandPart::Extra, &command.extra, "None", cx),
+                            typed(self, CommandPart::Extra, &command.extra, t("None"), cx),
                             "web-header",
-                            "Only if the equipment asks for one, such as Authorization: Bearer \
-                             and a key.",
+                            t("Only if the equipment asks for one, such as Authorization: Bearer \
+                             and a key."),
                         ),
                     ));
                 if method == "get" {
                     fields
                 } else {
                     fields.child(labeled(
-                        "Body",
+                        t("Body"),
                         told(
-                            typed(self, CommandPart::Text, &command.text, "Empty", cx),
+                            typed(self, CommandPart::Text, &command.text, t("Empty"), cx),
                             "web-body",
-                            "What is sent along, often JSON. A variable in braces, such as \
-                             {Speaker}, sends its value.",
+                            t("What is sent along, often JSON. A variable in braces, such as \
+                             {Speaker}, sends its value."),
                         ),
                     ))
                 }
@@ -546,8 +552,8 @@ impl OperatorWindow {
             })
             .collect();
         let shown = match (command.extra.as_str(), devices.is_empty()) {
-            ("", true) => "No MIDI device found".to_string(),
-            ("", false) => "(choose)".into(),
+            ("", true) => t("No MIDI device found").to_string(),
+            ("", false) => t("(choose)").into(),
             (device, _) => device.into(),
         };
         let number = |name: &'static str,
@@ -563,13 +569,13 @@ impl OperatorWindow {
             })
         };
         let (what, how_much) = match command.how.as_str() {
-            "control" => ("Controller", Some("Value")),
-            "program" => ("Program", None),
-            _ => ("Note", Some("Velocity")),
+            "control" => (t("Controller"), Some(t("Value"))),
+            "program" => (t("Program"), None),
+            _ => (t("Note"), Some(t("Velocity"))),
         };
         fields
             .child(labeled(
-                "Device",
+                t("Device"),
                 div()
                     .flex()
                     .items_center()
@@ -579,7 +585,7 @@ impl OperatorWindow {
                         icon_button(
                             "midi-again",
                             "refresh-cw",
-                            "Look for MIDI devices again",
+                            t("Look for MIDI devices again"),
                             false,
                             true,
                         )
@@ -589,7 +595,7 @@ impl OperatorWindow {
                     ),
             ))
             .child(labeled(
-                "Message",
+                t("Message"),
                 self.command_choice(
                     "command-how",
                     id,
@@ -600,7 +606,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(labeled(
-                "Channel",
+                t("Channel"),
                 number(
                     "midi-channel",
                     command.channel,
@@ -622,8 +628,10 @@ impl OperatorWindow {
                         cx,
                     ),
                     "midi-steps",
-                    "Click the number to type one. Numbers count from 0 to 127; equipment \
+                    t(
+                        "Click the number to type one. Numbers count from 0 to 127; equipment \
                      that counts from 1 shows one more.",
+                    ),
                 ),
             ))
             .children(how_much.map(|name| {
@@ -651,9 +659,9 @@ impl OperatorWindow {
                 "equipment",
                 if tvs { "tv" } else { "send" },
                 if tvs {
-                    "TVs, projectors and commands"
+                    t("TVs, projectors and commands")
                 } else {
-                    "Commands"
+                    t("Commands")
                 },
                 self.ui.popover == Some(Popover::Equipment),
                 true,
@@ -682,8 +690,8 @@ impl OperatorWindow {
             let outcome = self.equipment.read(cx).outcome(id);
             let (word, ink) = match outcome {
                 None => ("", theme::mist()),
-                Some(Ok(())) => ("Sent", theme::mist()),
-                Some(Err(_)) => ("Not sent", theme::alert()),
+                Some(Ok(())) => (t("Sent"), theme::mist()),
+                Some(Err(_)) => (t("Not sent"), theme::alert()),
             };
             let problem = outcome.and_then(|o| o.as_ref().err()).cloned();
             sends = sends.child(
@@ -705,7 +713,7 @@ impl OperatorWindow {
                         d.tooltip(move |_, cx| crate::present::tooltip_view(problem.clone(), cx))
                     })
                     .child(
-                        push_button(format!("send-{id}"), Some("send"), "Send", false).on_click(
+                        push_button(format!("send-{id}"), Some("send"), t("Send"), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.equipment.update(cx, |e, cx| {
                                     e.send(id, cx);
@@ -739,8 +747,8 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_2()
                     .child(
-                        head("TVs and projectors").child(
-                            gear("tv-settings", "Set them up in Outputs").on_click(
+                        head(t("TVs and projectors")).child(
+                            gear("tv-settings", t("Set them up in Outputs")).on_click(
                                 cx.listener(|this, _, _, cx| this.go_to(Section::Tvs, cx)),
                             ),
                         ),
@@ -752,8 +760,8 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(head("Commands").child(
-                        gear("command-settings", "Set them up in Setup").on_click(
+                    .child(head(t("Commands")).child(
+                        gear("command-settings", t("Set them up in Setup")).on_click(
                             cx.listener(|this, _, _, cx| this.go_to(Section::Commands, cx)),
                         ),
                     ))

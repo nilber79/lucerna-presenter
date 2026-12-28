@@ -1,6 +1,7 @@
 //! The Sounds tab in Present: buttons that each play a short sound, over
 //! whatever else plays. They are on the Music strip of the mixer.
 
+use crate::language::{t, tf};
 use std::path::PathBuf;
 
 use gpui::{
@@ -85,10 +86,10 @@ impl OperatorWindow {
             .children(self.metronome_settings(cx))
             .child(grid)
             .children(pads.is_empty().then(|| {
-                detail(
+                detail(t(
                     "Buttons for short sounds: applause, a bell, a buzzer. Add sound files or \
                      drag them here.",
-                )
+                ))
             }))
             .children(self.may(Right::Setup, cx).then(|| {
                 div()
@@ -96,12 +97,17 @@ impl OperatorWindow {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        push_button("add-sounds", Some("plus"), "Add sounds", false)
+                        push_button("add-sounds", Some("plus"), t("Add sounds"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.choose_sounds(cx))),
                     )
                     .children((!metronome).then(|| {
-                        push_button("add-metronome", Some("metronome"), "Add metronome", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.turn_metronome(true, cx)))
+                        push_button(
+                            "add-metronome",
+                            Some("metronome"),
+                            t("Add metronome"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.turn_metronome(true, cx)))
                     }))
             }))
     }
@@ -119,17 +125,19 @@ impl OperatorWindow {
             (at.as_secs_f32() / length.as_secs_f32()).clamp(0.0, 1.0)
         };
         let tip = match (missing, on) {
-            (true, _) => format!("The file is missing: {}", pad.path.display()),
-            (_, true) => format!("Click to stop {}", pad.name),
-            _ => format!("Click to play {}. Right-click for more.", pad.name),
+            (true, _) => tf("The file is missing: {}", &[&pad.path.display()]),
+            (_, true) => tf("Click to stop {}", &[&pad.name]),
+            _ => tf("Click to play {}. Right-click for more.", &[&pad.name]),
         };
         let (path, name) = (pad.path.to_string_lossy().into_owned(), pad.name.clone());
         let drag = PadDrag(index, pad.name.clone());
         let label = if naming {
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(self.field(Field::SoundName(id), &pad.name, "Name", cx))
+            div().flex_1().min_w_0().child(self.field(
+                Field::SoundName(id),
+                &pad.name,
+                t("Name"),
+                cx,
+            ))
         } else {
             div().flex_1().min_w_0().truncate().child(pad.name.clone())
         };
@@ -186,17 +194,17 @@ impl OperatorWindow {
         let title = name.to_string();
         let name = name.to_string();
         let rows = vec![
-            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+            context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 this.edit_field(Field::SoundName(id), &name, window, cx)
             }),
-            context_row("arrow-up", "Move forward", move |this, _, cx| {
+            context_row("arrow-up", t("Move forward"), move |this, _, cx| {
                 this.move_sound(index, index.saturating_sub(1), cx)
             }),
-            context_row("arrow-down", "Move back", move |this, _, cx| {
+            context_row("arrow-down", t("Move back"), move |this, _, cx| {
                 this.move_sound(index, index + 1, cx)
             }),
             context_line(),
-            context_row("trash-2", "Remove the button", move |this, _, cx| {
+            context_row("trash-2", t("Remove the button"), move |this, _, cx| {
                 this.music.update(cx, |m, cx| m.stop_pad(id, cx));
                 this.settings.update(cx, |s, cx| {
                     s.update(|s| s.sound_pads.retain(|p| p.id != id), cx)
@@ -244,7 +252,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Add sounds".into()),
+            prompt: Some(t("Add sounds").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -263,7 +271,7 @@ impl OperatorWindow {
             .partition(|p| is_audio(&p.to_string_lossy()));
         if !others.is_empty() {
             self.document.update(cx, |d, cx| {
-                d.tell("Only sound files can be sound buttons".into(), cx)
+                d.tell(t("Only sound files can be sound buttons").into(), cx)
             });
         }
         self.settings.update(cx, |s, cx| {

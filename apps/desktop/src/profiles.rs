@@ -4,6 +4,7 @@
 //! keeps volunteers from changing things by accident. It is no protection
 //! against someone who edits Lucerna's files.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     Context, Div, ElementId, FontWeight, SharedString, Stateful, Window, div, prelude::*, px,
 };
@@ -25,27 +26,29 @@ use crate::{
 const PIN_LENGTH: usize = 4;
 
 /// What full access is called.
-pub(crate) const FULL: &str = "Full access";
+pub(crate) const FULL: &str = tr!("Full access");
 
 /// What a right allows, in words.
 fn about(right: Right) -> (&'static str, &'static str) {
     match right {
         Right::Slides => (
-            "Change slides and the library",
-            "The run of show, songs, presentations, templates and media: Prepare and Library.",
+            t("Change slides and the library"),
+            t("The run of show, songs, presentations, templates and media: Prepare and Library."),
         ),
-        Right::Sound => ("Change the sound", "The mixer and the Sound screen."),
+        Right::Sound => (t("Change the sound"), t("The mixer and the Sound screen.")),
         Right::SwitchOutputs => (
-            "Turn outputs on and off",
-            "Also pick another layout for an output, from Present.",
+            t("Turn outputs on and off"),
+            t("Also pick another layout for an output, from Present."),
         ),
         Right::Outputs => (
-            "Set up outputs",
-            "Displays, layouts, looks, TVs and phones: the Outputs screen.",
+            t("Set up outputs"),
+            t("Displays, layouts, looks, TVs and phones: the Outputs screen."),
         ),
         Right::Setup => (
-            "Set up Lucerna",
-            "Timers, messages, actions, sound buttons, shortcuts, files and updates: the Setup screen.",
+            t("Set up Lucerna"),
+            t(
+                "Timers, messages, actions, sound buttons, shortcuts, files and updates: the Setup screen.",
+            ),
         ),
     }
 }
@@ -95,7 +98,10 @@ impl OperatorWindow {
         if self.may_open(self.screen, cx) {
             return;
         }
-        let said = format!("This profile can\u{2019}t open {}.", self.screen.label());
+        let said = tf(
+            "This profile can\u{2019}t open {}.",
+            &[&self.screen.label()],
+        );
         self.leave_bench(cx);
         self.screen = Screen::Present;
         self.document.update(cx, |d, cx| d.tell(said, cx));
@@ -104,14 +110,17 @@ impl OperatorWindow {
     /// Whether `popover` is for the profile in use. Says so if not.
     pub(crate) fn may_pop(&mut self, popover: &Popover, cx: &mut Context<Self>) -> bool {
         let (right, said) = match popover {
-            Popover::Mixer => (Right::Sound, "This profile can\u{2019}t change the sound."),
+            Popover::Mixer => (
+                Right::Sound,
+                t("This profile can\u{2019}t change the sound."),
+            ),
             Popover::AddRow
             | Popover::Import
             | Popover::FindSong(_)
             | Popover::FindMedia
             | Popover::Export => (
                 Right::Slides,
-                "This profile can\u{2019}t change the run of show.",
+                t("This profile can\u{2019}t change the run of show."),
             ),
             _ => return true,
         };
@@ -127,7 +136,7 @@ impl OperatorWindow {
     pub(crate) fn may_set_up(&mut self, cx: &mut Context<Self>) -> bool {
         let may = self.may(Right::Setup, cx);
         if !may {
-            let said = "This profile can\u{2019}t set up Lucerna.";
+            let said = t("This profile can\u{2019}t set up Lucerna.");
             self.document.update(cx, |d, cx| d.tell(said.into(), cx));
         }
         may
@@ -146,8 +155,8 @@ impl OperatorWindow {
         }
         let name = settings
             .current_profile()
-            .map_or(FULL.to_string(), |p| p.name.clone());
-        let tip = format!("Profile: {name}. Click to change to another.");
+            .map_or(t(FULL).to_string(), |p| p.name.clone());
+        let tip = tf("Profile: {name}. Click to change to another.", &[&name]);
         let open = self.ui.popover == Some(Popover::Profiles);
         Some(
             div()
@@ -184,7 +193,7 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get();
         let now = settings.current_profile().map_or(0, |p| p.id);
         let locked = !settings.full_access_pin.is_empty() && now != 0;
-        let all = std::iter::once((0, FULL.to_string()))
+        let all = std::iter::once((0, t(FULL).to_string()))
             .chain(settings.profiles.iter().map(|p| (p.id, p.name.clone())))
             .collect::<Vec<_>>();
         let mut list = float()
@@ -195,7 +204,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_1()
-            .child(heading("Profile").px_3().pb_1());
+            .child(heading(t("Profile")).px_3().pb_1());
         for (id, name) in all {
             let on = id == now;
             let asks = id == 0 && locked;
@@ -222,11 +231,11 @@ impl OperatorWindow {
                     .child(div().px_3().py_1().flex().child(self.boxed_field(
                         Field::ProfilePin,
                         "",
-                        "PIN, then Enter",
+                        t("PIN, then Enter"),
                         cx,
                     )))
                     .children(self.ui.profile_wrong.then(|| {
-                        detail("That isn\u{2019}t the PIN.")
+                        detail(t("That isn\u{2019}t the PIN."))
                             .px_3()
                             .text_color(theme::alert())
                     }));
@@ -268,12 +277,15 @@ impl OperatorWindow {
             return;
         }
         let said = if typed.chars().count() < PIN_LENGTH {
-            format!("A PIN needs at least {PIN_LENGTH} characters.")
+            tf(
+                "A PIN needs at least {PIN_LENGTH} characters.",
+                &[&PIN_LENGTH],
+            )
         } else {
             let pin = kept_pin(typed);
             self.settings
                 .update(cx, |s, cx| s.update(|s| s.full_access_pin = pin, cx));
-            "The PIN is set.".to_string()
+            t("The PIN is set.").to_string()
         };
         self.ui.pin_note = Some(said);
     }
@@ -299,7 +311,8 @@ impl OperatorWindow {
     fn new_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let profiles = &self.settings.read(cx).get().profiles;
         let id = new_id(profiles.iter().map(|p| p.id));
-        let name = crate::design_pages::free("Volunteer", |n| profiles.iter().any(|p| p.name == n));
+        let name =
+            crate::design_pages::free(t("Volunteer"), |n| profiles.iter().any(|p| p.name == n));
         let profile = ProfileSetting {
             id,
             name: name.clone(),
@@ -343,12 +356,12 @@ impl OperatorWindow {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(
-                    row(0, FULL, picked.is_none()).on_click(cx.listener(|this, _, _, cx| {
+                .child(row(0, t(FULL), picked.is_none()).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.ui.picked_id = None;
                         cx.notify();
-                    })),
-                );
+                    },
+                )));
         for p in &profiles {
             let id = p.id;
             let on = picked.is_some_and(|picked| picked.id == id);
@@ -362,16 +375,16 @@ impl OperatorWindow {
         let side = pick_side("profiles")
             .child(
                 page(
-                    "Profiles",
-                    "Limit what each volunteer can change on this computer. Everyone can run the \
+                    t("Profiles"),
+                    t("Limit what each volunteer can change on this computer. Everyone can run the \
                      show in Present: slides, timers, messages, actions and scripture. Once there \
                      is a profile, a button at the top right changes between them. The one in use \
-                     stays when Lucerna starts again.",
+                     stays when Lucerna starts again."),
                 )
                 .px_4()
                 .child(div().flex_1())
                 .child(
-                    icon_button("profile-new", "plus", "New profile", false, true)
+                    icon_button("profile-new", "plus", t("New profile"), false, true)
                         .on_click(cx.listener(|this, _, window, cx| this.new_profile(window, cx))),
                 ),
             )
@@ -396,15 +409,15 @@ impl OperatorWindow {
                     .flex()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::ProfileName(id), &profile.name, "Name", cx)),
+                    .child(self.field(Field::ProfileName(id), &profile.name, t("Name"), cx)),
             )
             .child(
-                push_button("profile-use", None, "Use it now", false)
+                push_button("profile-use", None, t("Use it now"), false)
                     .on_click(cx.listener(move |this, _, _, cx| this.use_profile(id, cx))),
             )
             .child(self.delete_button(
                 "profile-delete",
-                "Delete this profile",
+                t("Delete this profile"),
                 cx,
                 move |this, cx| {
                     this.settings.update(cx, |s, cx| {
@@ -449,42 +462,44 @@ impl OperatorWindow {
         }
         listing("profile-editor")
             .child(head)
-            .child(heading("Besides running the show, this profile can"))
+            .child(heading(t("Besides running the show, this profile can")))
             .child(rights)
     }
 
     fn full_access_editor(&self, needed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let has_pin = !self.settings.read(cx).get().full_access_pin.is_empty();
         let shown = if has_pin {
-            "A PIN is set. Click to change it."
+            t("A PIN is set. Click to change it.")
         } else {
-            "No PIN. Click to type one."
+            t("No PIN. Click to type one.")
         };
         listing("full-access-editor")
             .child(
                 div()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(FULL),
+                    .child(t(FULL)),
             )
-            .child(detail("Can change everything, these profiles too."))
+            .child(detail(t("Can change everything, these profiles too.")))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .max_w(px(420.0))
-                    .child("PIN")
+                    .child(t("PIN"))
                     .child(crate::present::info(
                         "full-access-pin",
-                        "Asked for when someone changes to full access. It keeps people from \
+                        t(
+                            "Asked for when someone changes to full access. It keeps people from \
                          changing things by accident. If you forget it, close Lucerna and delete \
                          the line with \u{201c}full_access_pin\u{201d} from Lucerna\u{2019}s \
                          settings.json file.",
+                        ),
                     ))
                     .child(self.boxed_field(Field::FullAccessPin, "", shown, cx))
                     .children(has_pin.then(|| {
-                        icon_button("pin-remove", "x", "Remove the PIN", false, true).on_click(
+                        icon_button("pin-remove", "x", t("Remove the PIN"), false, true).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.ui.pin_note = None;
                                 this.settings.update(cx, |s, cx| {
@@ -496,12 +511,12 @@ impl OperatorWindow {
             )
             .children(self.ui.pin_note.clone().map(detail))
             .children((needed && !has_pin).then(|| {
-                detail("Without a PIN, anyone can change to full access.")
+                detail(t("Without a PIN, anyone can change to full access."))
                     .text_color(theme::soft_gold())
             }))
             .children((!needed).then(|| {
                 div().flex().child(
-                    push_button("profile-first", Some("plus"), "New profile", true)
+                    push_button("profile-first", Some("plus"), t("New profile"), true)
                         .on_click(cx.listener(|this, _, window, cx| this.new_profile(window, cx))),
                 )
             }))

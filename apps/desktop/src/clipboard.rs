@@ -2,6 +2,7 @@
 //! box with how they look, and text or pictures from other programs. What
 //! was copied last wins, here or elsewhere.
 
+use crate::language::tf;
 use gpui::{App, ClipboardEntry, ClipboardItem, Context, Window};
 use lucerna_core::{Element, ElementKind, Picture, Rect, RunFormat, TextBox, TextStyle};
 
@@ -202,7 +203,7 @@ impl OperatorWindow {
             std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, &image.bytes));
         if let Err(error) = written {
             self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not keep the picture: {error}"), cx)
+                d.tell(tf("Could not keep the picture: {error}", &[&error]), cx)
             });
             return;
         }

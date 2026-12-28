@@ -1,6 +1,7 @@
 //! Looks: how every output is set, under one name. A click on a look opens
 //! it, with a row for each output. The outputs follow only when it is used.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, div, prelude::*, px};
 use lucerna_storage::settings::{LookOutput, LookSetting};
 
@@ -33,23 +34,23 @@ impl OperatorWindow {
         let looks = self.settings.read(cx).get().looks.clone();
         let mut rows = div().flex().flex_col().gap_2();
         if looks.is_empty() {
-            rows = rows.child(detail(
+            rows = rows.child(detail(t(
                 "No looks yet. New look keeps how the outputs are set now.",
-            ));
+            )));
         }
         for look in &looks {
             rows = rows.child(self.look_card(look, self.ui.picked_id == Some(look.id), cx));
         }
         let head = title(
-            "Looks",
-            "A look keeps how every output is set: on or off, its display, its layout, its size \
+            t("Looks"),
+            t("A look keeps how every output is set: on or off, its display, its layout, its size \
              and its fade. Click a look to change it; the outputs only change when you use it. \
-             An action can use it too.",
+             An action can use it too."),
         )
         .child(
-            push_button("add-look", Some("plus"), "New look", false)
+            push_button("add-look", Some("plus"), t("New look"), false)
                 .tooltip(|_, cx| {
-                    tooltip_view("It starts with how the outputs are set now".into(), cx)
+                    tooltip_view(t("It starts with how the outputs are set now").into(), cx)
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
                     let outputs = this.outputs.read(cx).current_look();
@@ -60,7 +61,7 @@ impl OperatorWindow {
                                 id += s.looks.iter().map(|l| l.id).max().unwrap_or(0);
                                 s.looks.push(LookSetting {
                                     id,
-                                    name: format!("Look {id}"),
+                                    name: tf("Look {id}", &[&id]),
                                     outputs,
                                 });
                             },
@@ -90,7 +91,7 @@ impl OperatorWindow {
                 Some(if set.on {
                     format!("{}: {}", o.name, crate::layouts::find(&set.layout, cx).name)
                 } else {
-                    format!("{} off", o.name)
+                    tf("{} off", &[&o.name])
                 })
             })
             .collect();
@@ -101,7 +102,7 @@ impl OperatorWindow {
             div()
                 .flex()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(self.field(Field::LookName(id), &look.name, "Name", cx))
+                .child(self.field(Field::LookName(id), &look.name, t("Name"), cx))
         } else {
             div()
                 .truncate()
@@ -136,11 +137,14 @@ impl OperatorWindow {
                 push_button(
                     format!("look-keep-{id}"),
                     Some("refresh-cw"),
-                    "Take over",
+                    t("Take over"),
                     false,
                 )
                 .tooltip(|_, cx| {
-                    tooltip_view("Sets this look to how the outputs are set now".into(), cx)
+                    tooltip_view(
+                        t("Sets this look to how the outputs are set now").into(),
+                        cx,
+                    )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -150,7 +154,7 @@ impl OperatorWindow {
             )
             .child(self.delete_button(
                 format!("look-delete-{id}"),
-                "Delete this look",
+                t("Delete this look"),
                 cx,
                 move |this, cx| {
                     this.settings
@@ -161,7 +165,7 @@ impl OperatorWindow {
                 push_button(
                     format!("look-use-{id}"),
                     None,
-                    if on { "In use" } else { "Use" },
+                    if on { t("In use") } else { t("Use") },
                     !on,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -191,7 +195,7 @@ impl OperatorWindow {
                 .gap_2()
                 .px_3()
                 .pb_3()
-                .child(columns.names(None, "On or off"));
+                .child(columns.names(None, t("On or off")));
             for output in &list {
                 let set = look.outputs.iter().find(|o| o.id == output.id);
                 table = table.child(self.look_output(id, output, set, &columns, cx));
@@ -269,15 +273,15 @@ impl OperatorWindow {
             })
         };
         let state = match set {
-            None => "Leave as it is",
-            Some(o) if o.on => "On",
-            Some(_) => "Off",
+            None => t("Leave as it is"),
+            Some(o) if o.on => t("On"),
+            Some(_) => t("Off"),
         };
         let gone = output.id;
         let states = vec![
-            sets("On".into(), Box::new(|o| o.on = true)),
-            sets("Off".into(), Box::new(|o| o.on = false)),
-            choice("Leave as it is", move |this: &mut Self, _, cx| {
+            sets(t("On").into(), Box::new(|o| o.on = true)),
+            sets(t("Off").into(), Box::new(|o| o.on = false)),
+            choice(t("Leave as it is"), move |this: &mut Self, _, cx| {
                 this.change_look(id, |l| l.outputs.retain(|o| o.id != gone), cx)
             }),
         ];
@@ -296,17 +300,17 @@ impl OperatorWindow {
             .child(self.dropdown(format!("look-on-{key}"), state, columns.extra, states, cx));
         // Also while it's off: turning the output on later uses these.
         let Some(set) = set else {
-            return row.child(detail("This look doesn\u{2019}t touch it."));
+            return row.child(detail(t("This look doesn\u{2019}t touch it.")));
         };
         let displays = self.outputs.read(cx).displays().to_vec();
         let old = set.fade_ms.is_none();
         let wanted = if old { &output.target } else { &set.display };
         let display = match wanted {
-            None => "Choose a display".to_string(),
+            None => t("Choose a display").to_string(),
             Some(key) => displays
                 .iter()
                 .find(|d| &d.key == key)
-                .map_or("Not connected".into(), |d| d.name.clone()),
+                .map_or(t("Not connected").into(), |d| d.name.clone()),
         };
         let screens = displays
             .iter()
@@ -322,9 +326,10 @@ impl OperatorWindow {
             .into_iter()
             .map(|l| sets(l.name, Box::new(move |o| o.layout = l.id.clone())))
             .collect();
-        layouts.push(choice("Edit layouts\u{2026}", |this: &mut Self, _, cx| {
-            this.go_to(Section::Layouts, cx)
-        }));
+        layouts.push(choice(
+            t("Edit layouts\u{2026}"),
+            |this: &mut Self, _, cx| this.go_to(Section::Layouts, cx),
+        ));
         let resolution = if old {
             output.resolution
         } else {

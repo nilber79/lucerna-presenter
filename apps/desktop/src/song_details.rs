@@ -2,6 +2,7 @@
 //! wrote instead, and details of their own, such as a website that has to
 //! be named. Every detail is a variable for slides and overlays.
 
+use crate::language::{t, tf};
 use std::path::{Path, PathBuf};
 
 use gpui::{AppContext as _, Context, Div, div, prelude::*, px};
@@ -168,7 +169,7 @@ impl OperatorWindow {
         let mut list = div().flex().flex_col().gap_1();
         for (name, value) in of(&settings, path, &self.ui.song.tags) {
             let own = !USUAL.contains(&name.as_str());
-            let tip = format!("In any text box, {{{}}} shows this", variable(&name));
+            let tip = tf("In any text box, {{{}}} shows this", &[&variable(&name)]);
             let gone = name.clone();
             let shared = name.clone();
             list = list.child(
@@ -191,7 +192,7 @@ impl OperatorWindow {
                     .child(div().flex_1().min_w_0().flex().child(self.field(
                         Field::SongInfo(path.to_path_buf(), name.clone()),
                         &value,
-                        "Empty",
+                        t("Empty"),
                         cx,
                     )))
                     // No two songs have the same title, and only a playlist
@@ -202,7 +203,7 @@ impl OperatorWindow {
                         icon_button(
                             format!("song-all-{name}"),
                             "copy",
-                            "Use this for every song in the playlist",
+                            t("Use this for every song in the playlist"),
                             false,
                             !value.is_empty(),
                         )
@@ -217,7 +218,7 @@ impl OperatorWindow {
                     .child(if own {
                         self.delete_button(
                             format!("song-field-{name}"),
-                            "Delete this detail from every song",
+                            t("Delete this detail from every song"),
                             cx,
                             move |this, cx| this.delete_detail(&gone, cx),
                         )
@@ -236,15 +237,15 @@ impl OperatorWindow {
                 .child(div().flex().child(self.field(
                     Field::NewSongDetail,
                     "",
-                    "Add a detail\u{2026}",
+                    t("Add a detail\u{2026}"),
                     cx,
                 )))
                 .child(crate::present::info(
                     "song-details-info",
-                    "Title, artist and album come from the song\u{2019}s file; what you type here \
+                    t("Title, artist and album come from the song\u{2019}s file; what you type here \
                      is used instead, and the file stays as it is. Add details of your own, such \
                      as Website. Type a name in braces in any text box to show it, or pick it \
-                     under Insert while designing.",
+                     under Insert while designing."),
                 )),
         )
     }
@@ -269,9 +270,9 @@ impl OperatorWindow {
                 cx,
             )
         });
-        let said = format!(
+        let said = tf(
             "Every song in the playlist has this {}",
-            name.to_lowercase()
+            &[&name.to_lowercase()],
         );
         self.document.update(cx, |d, cx| d.tell(said, cx));
         cx.notify();
@@ -322,7 +323,7 @@ impl OperatorWindow {
             .iter()
             .any(|(n, _)| n.eq_ignore_ascii_case(&variable(&name)));
         if taken {
-            let said = format!("There is a detail called {name} already");
+            let said = tf("There is a detail called {name} already", &[&name]);
             self.document.update(cx, |d, cx| d.tell(said, cx));
             return;
         }

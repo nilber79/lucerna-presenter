@@ -3,6 +3,7 @@
 //! gets one from the list below or adds a file. Until then nothing about
 //! scripture shows in Present.
 
+use crate::language::{t, tf, tr};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -35,39 +36,39 @@ const SOURCE: &str = "https://raw.githubusercontent.com/seven1m/open-bibles/\
 
 pub const OFFERS: [Offer; 6] = [
     Offer {
-        name: "King James Version",
+        name: tr!("King James Version"),
         short: "KJV",
-        about: "English, 1769. In the United Kingdom the Crown holds the rights.",
+        about: tr!("English, 1769. In the United Kingdom the Crown holds the rights."),
         file: "eng-kjv.osis.xml",
     },
     Offer {
-        name: "World English Bible",
+        name: tr!("World English Bible"),
         short: "WEB",
-        about: "English of today. God\u{2019}s name is written Yahweh.",
+        about: tr!("English of today. God\u{2019}s name is written Yahweh."),
         file: "eng-web.usfx.xml",
     },
     Offer {
-        name: "Berean Standard Bible",
+        name: tr!("Berean Standard Bible"),
         short: "BSB",
-        about: "English of today.",
+        about: tr!("English of today."),
         file: "eng-bsb.usfx.xml",
     },
     Offer {
-        name: "American Standard Version",
+        name: tr!("American Standard Version"),
         short: "ASV",
-        about: "English, 1901.",
+        about: tr!("English, 1901."),
         file: "eng-asv.zefania.xml",
     },
     Offer {
-        name: "Reina-Valera 1909",
+        name: tr!("Reina-Valera 1909"),
         short: "RV1909",
-        about: "Spanish, 1909.",
+        about: tr!("Spanish, 1909."),
         file: "spa-rv1909.usfx.xml",
     },
     Offer {
-        name: "Luther 1912",
+        name: tr!("Luther 1912"),
         short: "LUT1912",
-        about: "German, 1912.",
+        about: tr!("German, 1912."),
         file: "deu-luther1912.osis.xml",
     },
 ];
@@ -223,7 +224,7 @@ fn keep(bible: &Bible) -> Result<(), String> {
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
     let path = file(if id.trim_matches('-').is_empty() {
-        "Bible"
+        t("Bible")
     } else {
         &id
     });
@@ -232,7 +233,7 @@ fn keep(bible: &Bible) -> Result<(), String> {
     let part = path.with_extension("part");
     std::fs::write(&part, bible.to_text())
         .and_then(|()| std::fs::rename(&part, &path))
-        .map_err(|e| format!("Could not save it: {e}"))
+        .map_err(|e| tf("Could not save it: {e}", &[&e]))
 }
 
 /// Fetches a translation and keeps it. Runs in the background.
@@ -241,7 +242,7 @@ pub fn fetch(offer: &Offer) -> Result<(), String> {
         .timeout_global(Some(Duration::from_secs(300)))
         .build()
         .into();
-    let lost = |e: ureq::Error| format!("Could not get the {}: {e}", offer.name);
+    let lost = |e: ureq::Error| tf("Could not get the {}: {e}", &[&offer.name, &e]);
     let text = agent
         .get(format!("{SOURCE}{}", offer.file))
         .header("User-Agent", "Lucerna-Presenter")
@@ -255,7 +256,7 @@ pub fn fetch(offer: &Offer) -> Result<(), String> {
     let mut bible = lucerna_bible::read(offer.name, &text)?;
     bible.name = offer.name.into();
     bible.short = offer.short.into();
-    bible.rights = "Public domain".into();
+    bible.rights = t("Public domain").into();
     keep(&bible)
 }
 
@@ -265,8 +266,9 @@ pub fn add_file(path: &Path) -> Result<(), String> {
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {name}: {e}"))?;
-    let bible = lucerna_bible::read(&name, &text).map_err(|e| format!("{name}: {e}"))?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| tf("Could not read {name}: {e}", &[&name, &e]))?;
+    let bible = lucerna_bible::read(&name, &text).map_err(|e| tf("{name}: {e}", &[&name, &e]))?;
     keep(&bible)
 }
 
@@ -374,7 +376,7 @@ fn around(typed: &str, together: bool, cx: &App) -> Option<(usize, usize, Looked
         slides.append(&mut looked.slides);
         slides.extend(part(&|n| n > to));
         looked.slides = slides;
-        looked.label = format!("{} {chapter}", one_book(&whole.book));
+        looked.label = tf("{} {chapter}", &[&one_book(&whole.book), &chapter]);
     }
     Some((book, chapter, looked))
 }
@@ -451,10 +453,10 @@ fn made(
     cx: &App,
 ) -> Result<Item, String> {
     if list(cx).is_empty() {
-        return Err("There is no Bible yet. Get one in Library, Bibles".into());
+        return Err(t("There is no Bible yet. Get one in Library, Bibles").into());
     }
     let looked = look(typed, together, cx)
-        .ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
+        .ok_or_else(|| tf("There is no passage \u{201c}{typed}\u{201d}", &[&typed]))?;
     let setting = &cx.global::<Scripture>().settings;
     let template = template(document, setting, cx);
     let mut made = item(&looked, setting, template.as_ref());
@@ -512,10 +514,10 @@ pub fn show(
     cx: &mut App,
 ) -> Result<(), String> {
     if list(cx).is_empty() {
-        return Err("There is no Bible yet. Get one in Library, Bibles".into());
+        return Err(t("There is no Bible yet. Get one in Library, Bibles").into());
     }
     let (book, chapter, looked) = around(typed, together, cx)
-        .ok_or_else(|| format!("There is no passage \u{201c}{typed}\u{201d}"))?;
+        .ok_or_else(|| tf("There is no passage \u{201c}{typed}\u{201d}", &[&typed]))?;
     let look = cx.global::<Scripture>().settings.clone();
     let template = template(document, &look, cx);
     let mut item = item(&looked, &look, template.as_ref());
@@ -555,7 +557,7 @@ fn show_slide(
 ) -> Result<(), String> {
     let command = Command::ShowAside(shown.item.clone(), slide);
     live.update(cx, |l, cx| l.try_apply(command, cx))
-        .map_err(|problem| format!("Could not show the passage: {problem}"))
+        .map_err(|problem| tf("Could not show the passage: {problem}", &[&problem]))
 }
 
 /// Shows one verse. In the chapter that is on already this only moves to
@@ -579,11 +581,11 @@ pub fn show_verse(
     }
     let name = bible(cx)
         .and_then(|b| b.books.get(book).map(|b| b.name.clone()))
-        .ok_or("The Bible isn\u{2019}t read yet")?;
+        .ok_or(t("The Bible isn\u{2019}t read yet"))?;
     show(
         document,
         live,
-        &format!("{name} {chapter}:{verse}"),
+        &tf("{name} {chapter}:{verse}", &[&name, &chapter, &verse]),
         false,
         cx,
     )

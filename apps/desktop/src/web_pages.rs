@@ -1,6 +1,7 @@
 //! The operator's web pages in the media library, SongSelect lyric videos
 //! among them.
 
+use crate::language::{t, tf};
 use std::sync::RwLock;
 
 use gpui::{Context, Div, Stateful, div, prelude::*};
@@ -53,7 +54,7 @@ pub(crate) fn name(address: &str) -> String {
         return page.name.clone();
     }
     if lucerna_media::is_lyric_video(address) {
-        return lucerna_media::lyric_video_name(address).unwrap_or_else(|| "Lyric video".into());
+        return lucerna_media::lyric_video_name(address).unwrap_or_else(|| t("Lyric video").into());
     }
     address
         .split_once("://")
@@ -105,7 +106,7 @@ impl OperatorWindow {
                     })
                     .when(!adding, |d| {
                         d.child(
-                            push_button("web-add", Some("plus"), "Add a web address", true)
+                            push_button("web-add", Some("plus"), t("Add a web address"), true)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     // What was just copied is most likely it.
                                     let copied = cx
@@ -120,18 +121,20 @@ impl OperatorWindow {
                     })
                     .child(crate::present::info(
                         "web-pages",
-                        "Paste the address of a web page, a YouTube or Vimeo video, slides on \
+                        t(
+                            "Paste the address of a web page, a YouTube or Vimeo video, slides on \
                          Canva or Google, or a SongSelect lyric video setlist. Then drag it onto \
                          a slide in Prepare; it starts when that slide goes live. Canva and \
                          Google slides must be shared so that anyone with the link can see them, \
                          and YouTube doesn\u{2019}t allow anything on top of its videos, so give \
                          them a slide of their own. Right-click a page to rename it.",
+                        ),
                     )),
             )
             .children(lucerna_media::WEB.then(|| self.lyric_account(cx)))
             .children(
                 (!lucerna_media::WEB)
-                    .then(|| detail("Web pages don\u{2019}t show in this build of Lucerna.")),
+                    .then(|| detail(t("Web pages don\u{2019}t show in this build of Lucerna."))),
             )
     }
 
@@ -141,22 +144,28 @@ impl OperatorWindow {
         use lucerna_media::Account;
         let account = lucerna_media::account();
         let (icon_name, color, words, button) = match account {
-            Account::SignedIn => ("check", theme::meter_green(), "Signed in", "Open"),
-            Account::SignedOut => ("triangle-alert", theme::alert(), "Not signed in", "Sign in"),
-            Account::Checking => ("clock", theme::mist(), "Checking\u{2026}", "Sign in"),
-            Account::Unknown => ("circle", theme::mist(), "Not checked yet", "Sign in"),
+            Account::SignedIn => ("check", theme::meter_green(), t("Signed in"), t("Open")),
+            Account::SignedOut => (
+                "triangle-alert",
+                theme::alert(),
+                t("Not signed in"),
+                t("Sign in"),
+            ),
+            Account::Checking => ("clock", theme::mist(), t("Checking\u{2026}"), t("Sign in")),
+            Account::Unknown => ("circle", theme::mist(), t("Not checked yet"), t("Sign in")),
         };
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(icon(icon_name, 16.0, color))
-            .child(format!("{LYRIC_VIDEOS}: {words}"))
+            .child(tf("{LYRIC_VIDEOS}: {words}", &[&LYRIC_VIDEOS, &words]))
             .child(
                 push_button("web-sign-in", None, button, false)
                     .tooltip(|_, cx| {
                         crate::present::tooltip_view(
-                            "Opens SongSelect here in Lucerna: sign in, or make setlists.".into(),
+                            t("Opens SongSelect here in Lucerna: sign in, or make setlists.")
+                                .into(),
                             cx,
                         )
                     })
@@ -165,7 +174,7 @@ impl OperatorWindow {
                     ),
             )
             .child(
-                icon_button("web-check", "refresh-cw", "Check again", false, true).on_click(
+                icon_button("web-check", "refresh-cw", t("Check again"), false, true).on_click(
                     cx.listener(|_, _, _, cx| {
                         lucerna_media::check_account();
                         cx.notify();
@@ -202,11 +211,12 @@ impl OperatorWindow {
                 .border_1()
                 .border_color(theme::alert())
                 .child(icon("triangle-alert", 16.0, theme::alert()))
-                .child(div().flex_1().min_w_0().child(format!(
-                    "{LYRIC_VIDEOS} won\u{2019}t play: nobody is signed in"
+                .child(div().flex_1().min_w_0().child(tf(
+                    "{LYRIC_VIDEOS} won\u{2019}t play: nobody is signed in",
+                    &[&LYRIC_VIDEOS],
                 )))
                 .child(
-                    push_button("warning-sign-in", None, "Sign in", true).on_click(
+                    push_button("warning-sign-in", None, t("Sign in"), true).on_click(
                         cx.listener(|this, _, window, cx| this.sign_in_to_songselect(window, cx)),
                     ),
                 )
@@ -219,7 +229,7 @@ impl OperatorWindow {
             return;
         }
         let Some(address) = address(text) else {
-            let error = format!("\u{201c}{text}\u{201d} is not a web address");
+            let error = tf("\u{201c}{text}\u{201d} is not a web address", &[&text]);
             self.document.update(cx, |d, cx| d.tell(error, cx));
             return;
         };
@@ -289,7 +299,7 @@ impl OperatorWindow {
         icon_button(
             "web-remove",
             "trash-2",
-            "Take it out of the library. Slides that show it keep it.",
+            t("Take it out of the library. Slides that show it keep it."),
             false,
             true,
         )
@@ -308,12 +318,12 @@ impl OperatorWindow {
 pub(crate) fn tag(path: &str) -> &'static str {
     use lucerna_media::Linked;
     if lucerna_media::is_lyric_video(path) {
-        return "LYRIC VIDEO";
+        return t("LYRIC VIDEO");
     }
     match lucerna_media::player(path) {
-        Some((Linked::Video, _)) => "ONLINE VIDEO",
-        Some((Linked::Pages, _)) => "ONLINE SLIDES",
-        None => "WEB",
+        Some((Linked::Video, _)) => t("ONLINE VIDEO"),
+        Some((Linked::Pages, _)) => t("ONLINE SLIDES"),
+        None => t("WEB"),
     }
 }
 

@@ -3,6 +3,7 @@
 //! the operator says so. An installed Lucerna on Windows then downloads the
 //! installer and runs it; elsewhere the browser opens the download page.
 
+use crate::language::t;
 use std::{
     io::{Read as _, Write as _},
     path::{Path, PathBuf},
@@ -277,7 +278,7 @@ fn download(
     let sum: String = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if sum != setup.sha256 {
         std::fs::remove_file(&path)?;
-        return Err("the file isn't the one that was published".into());
+        return Err(t("the file isn't the one that was published").into());
     }
     Ok(path)
 }

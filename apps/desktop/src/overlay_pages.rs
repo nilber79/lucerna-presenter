@@ -1,6 +1,7 @@
 //! Messages and overlays for the operator: their pages in the Library and
 //! their tabs in Present.
 
+use crate::language::{t, tf, tr};
 use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Item, OverlayKind, OverlayPlace, Slide, Template};
 use lucerna_storage::settings::{MessageSetting, OverlaySetting, PlaceSetting};
@@ -21,7 +22,7 @@ use crate::{
 };
 
 /// What a message without a template looks like.
-pub(crate) const BAR: &str = "Bar at the bottom";
+pub(crate) const BAR: &str = tr!("Bar at the bottom");
 
 impl OperatorWindow {
     /// Changes a message or overlay's place, its seconds or whether
@@ -89,8 +90,8 @@ impl OperatorWindow {
             _ => Vec::new(),
         };
         let shown = match place {
-            PlaceSetting::Audience => "Audience".to_string(),
-            PlaceSetting::Stage => "Stage".into(),
+            PlaceSetting::Audience => t("Audience").to_string(),
+            PlaceSetting::Stage => t("Stage").into(),
             PlaceSetting::Outputs(_) => {
                 let names: Vec<_> = outputs
                     .iter()
@@ -98,7 +99,7 @@ impl OperatorWindow {
                     .map(|o| o.name.clone())
                     .collect();
                 if names.is_empty() {
-                    "Nowhere".into()
+                    t("Nowhere").into()
                 } else {
                     names.join(", ")
                 }
@@ -111,9 +112,9 @@ impl OperatorWindow {
             }
         };
         let mut choices = vec![
-            choice("Audience: over the slides", set(PlaceSetting::Audience)),
+            choice(t("Audience: over the slides"), set(PlaceSetting::Audience)),
             choice(
-                "Stage: screens with a stage layout",
+                t("Stage: screens with a stage layout"),
                 set(PlaceSetting::Stage),
             ),
         ];
@@ -128,9 +129,9 @@ impl OperatorWindow {
             let name = if on {
                 format!("\u{2713} {}", output.name)
             } else if picked.is_empty() {
-                format!("Only {}", output.name)
+                tf("Only {}", &[&output.name])
             } else {
-                format!("Also {}", output.name)
+                tf("Also {}", &[&output.name])
             };
             choices.push(choice(name, set(PlaceSetting::Outputs(ids))));
         }
@@ -149,9 +150,9 @@ impl OperatorWindow {
             format!("stays-{kind:?}-{id}"),
             (seconds as f32, 1.0),
             if seconds == 0 {
-                "Never".to_string()
+                t("Never").to_string()
             } else {
-                format!("{seconds} s")
+                tf("{seconds} s", &[&seconds])
             },
             cx,
             move |this, to, cx| {
@@ -172,9 +173,9 @@ impl OperatorWindow {
             format!("show-{kind:?}-{id}"),
             "monitor",
             if on {
-                "On the screens. Click to take it off."
+                t("On the screens. Click to take it off.")
             } else {
-                "Show it on the screens"
+                t("Show it on the screens")
             },
             on,
             true,
@@ -205,14 +206,16 @@ impl OperatorWindow {
                 || shown.place == OverlayPlace::Audience && l.shows_slides()
         });
         (!seen).then(|| {
-            format!(
+            tf(
                 "Nobody sees \u{201c}{}\u{201d}: no output has {}",
-                shown.name,
-                match shown.place {
-                    OverlayPlace::Audience => "a layout that shows the slides",
-                    OverlayPlace::Stage => "a stage layout. Choose one for it in Outputs",
-                    OverlayPlace::Outputs(_) => "been chosen for it",
-                }
+                &[
+                    &shown.name,
+                    &(match shown.place {
+                        OverlayPlace::Audience => t("a layout that shows the slides"),
+                        OverlayPlace::Stage => t("a stage layout. Choose one for it in Outputs"),
+                        OverlayPlace::Outputs(_) => t("been chosen for it"),
+                    }),
+                ],
             )
         })
     }
@@ -236,7 +239,7 @@ impl OperatorWindow {
         let all = self.settings.read(cx).get().messages.clone();
         let mut list = div().flex().flex_col();
         if all.is_empty() {
-            return list.child(detail("No messages yet.").py_2());
+            return list.child(detail(t("No messages yet.")).py_2());
         }
         let hidden = all.iter().filter(|m| m.hidden).count();
         for (index, m) in all.into_iter().enumerate().filter(|(_, m)| !m.hidden) {
@@ -244,7 +247,7 @@ impl OperatorWindow {
                 .flex()
                 .text_size(px(12.0))
                 .text_color(theme::mist())
-                .child(self.field(Field::MessageText(m.id), &m.text, "Type the message", cx));
+                .child(self.field(Field::MessageText(m.id), &m.text, t("Type the message"), cx));
             let row = self.present_row(OverlayKind::Message, m.id, &m.name, &m.place, words, cx);
             list = list.child(self.arranged(Arranged::Messages, index, &m.name, row, cx));
         }
@@ -256,7 +259,8 @@ impl OperatorWindow {
         let all = self.settings.read(cx).get().overlays.clone();
         let mut list = div().flex().flex_col();
         if all.is_empty() {
-            return list.child(detail("No overlays yet: a logo, a lower third, a clock.").py_2());
+            return list
+                .child(detail(t("No overlays yet: a logo, a lower third, a clock.")).py_2());
         }
         let hidden = all.iter().filter(|o| o.hidden).count();
         for (index, o) in all.into_iter().enumerate().filter(|(_, o)| !o.hidden) {
@@ -278,7 +282,7 @@ impl OperatorWindow {
         // Only what isn't for the audience says so.
         let away = match place {
             PlaceSetting::Audience => None,
-            PlaceSetting::Stage => Some("Stage".to_string()),
+            PlaceSetting::Stage => Some(t("Stage").to_string()),
             PlaceSetting::Outputs(ids) => Some(
                 self.outputs
                     .read(cx)
@@ -344,7 +348,7 @@ impl OperatorWindow {
         let shown_in: Vec<String> = all
             .iter()
             .map(|m| m.template.clone().filter(exists))
-            .map(|name| name.unwrap_or_else(|| BAR.into()))
+            .map(|name| name.unwrap_or_else(|| t(BAR).into()))
             .collect();
         let head = |label: &'static str| {
             div()
@@ -356,10 +360,10 @@ impl OperatorWindow {
         let mut list = div().flex().flex_col();
         if all.is_empty() {
             list = list.child(
-                detail(
+                detail(t(
                     "No messages yet. Make one for a parked car, the nursery, or a word to the \
                      person on stage.",
-                )
+                ))
                 .p_3(),
             );
         } else {
@@ -367,11 +371,11 @@ impl OperatorWindow {
                 row()
                     .min_h(px(30.0))
                     .pl(px(30.0))
-                    .child(head("Name in Lucerna").w(px(150.0)))
-                    .child(head("What the screen says").flex_1().min_w_0())
-                    .child(head("Where").w(px(150.0)))
-                    .child(head("Look").w(px(170.0)))
-                    .child(head("Goes away after").w(px(112.0)))
+                    .child(head(t("Name in Lucerna")).w(px(150.0)))
+                    .child(head(t("What the screen says")).flex_1().min_w_0())
+                    .child(head(t("Where")).w(px(150.0)))
+                    .child(head(t("Look")).w(px(170.0)))
+                    .child(head(t("Goes away after")).w(px(112.0)))
                     .child(div().flex_none().w(px(136.0))),
             );
         }
@@ -384,14 +388,14 @@ impl OperatorWindow {
                         this.change_message(id, |m| m.template = name, cx)
                     }
                 };
-                let mut choices = vec![choice(BAR, set(None))];
+                let mut choices = vec![choice(t(BAR), set(None))];
                 choices.extend(
                     templates
                         .iter()
                         .map(|name| choice(name.clone(), set(Some(name.clone())))),
                 );
                 choices.push(choice(
-                    "See or change the looks\u{2026}",
+                    t("See or change the looks\u{2026}"),
                     |this: &mut Self, _, cx| {
                         this.go_to(crate::library_screen::Section::MessageLooks, cx)
                     },
@@ -403,13 +407,13 @@ impl OperatorWindow {
                 .child(name_cell(150.0).child(self.field(
                     Field::MessageName(id),
                     &m.name,
-                    "Name",
+                    t("Name"),
                     cx,
                 )))
                 .child(div().flex_1().min_w_0().flex().child(self.field(
                     Field::MessageText(id),
                     &m.text,
-                    "Type the message",
+                    t("Type the message"),
                     cx,
                 )))
                 .child(self.place_choice(kind, id, &m.place, 150.0, cx))
@@ -425,7 +429,7 @@ impl OperatorWindow {
                         .child(self.listed(kind, id, m.hidden, cx))
                         .child(self.delete_button(
                             format!("message-delete-{id}"),
-                            "Delete this message",
+                            t("Delete this message"),
                             cx,
                             move |this, cx| {
                                 messages::hide(&this.live, kind, id, cx);
@@ -440,15 +444,15 @@ impl OperatorWindow {
         listing("messages-section")
             .child(
                 page(
-                    "Messages",
-                    "Words you type and show at once. For the audience they lie over the slides. \
+                    t("Messages"),
+                    t("Words you type and show at once. For the audience they lie over the slides. \
                      On stage they show in a gold bar, or in a box that shows messages if the \
                      screen\u{2019}s layout has one. A template with a \u{201c}Words\u{201d} \
-                     placeholder can be a message\u{2019}s look.",
+                     placeholder can be a message\u{2019}s look."),
                 )
                 .child(div().flex_1())
                 .child(
-                    push_button("message-new", Some("plus"), "New message", true).on_click(
+                    push_button("message-new", Some("plus"), t("New message"), true).on_click(
                         cx.listener(|this, _, window, cx| {
                             let id =
                                 new_id(this.settings.read(cx).get().messages.iter().map(|m| m.id));
@@ -457,14 +461,14 @@ impl OperatorWindow {
                                     |s| {
                                         s.messages.push(MessageSetting {
                                             id,
-                                            name: "New message".into(),
+                                            name: t("New message").into(),
                                             ..Default::default()
                                         })
                                     },
                                     cx,
                                 )
                             });
-                            this.edit_field(Field::MessageName(id), "New message", window, cx);
+                            this.edit_field(Field::MessageName(id), t("New message"), window, cx);
                         }),
                     ),
                 ),
@@ -527,7 +531,7 @@ impl OperatorWindow {
                 }
             }
             Err(error) => self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not save the overlay: {error}"), cx)
+                d.tell(tf("Could not save the overlay: {error}", &[&error]), cx)
             }),
         }
     }
@@ -579,9 +583,9 @@ impl OperatorWindow {
         let mut grid = div().flex().flex_wrap().gap_4();
         if all.is_empty() {
             grid = grid.child(detail(if query.trim().is_empty() {
-                "No overlays yet: a logo, a lower third, a clock."
+                t("No overlays yet: a logo, a lower third, a clock.")
             } else {
-                "Nothing matches."
+                t("Nothing matches.")
             }));
         }
         for o in &all {
@@ -607,14 +611,14 @@ impl OperatorWindow {
             .map(|start| {
                 choice(start.name(), move |this: &mut Self, _, cx| {
                     let name = match start {
-                        Start::Empty => "New overlay",
+                        Start::Empty => t("New overlay"),
                         _ => start.name(),
                     };
                     this.new_overlay(name, start.slide(), cx)
                 })
             })
             .collect();
-        let new = self.menu_button("overlay-new", "New overlay", 164.0, true, starts, cx);
+        let new = self.menu_button("overlay-new", t("New overlay"), 164.0, true, starts, cx);
         div()
             .size_full()
             .flex()
@@ -630,9 +634,9 @@ impl OperatorWindow {
                     .p_5()
                     .scrolls("overlays")
                     .child(self.looks_head(
-                        "Designs that lie over the slides or a stage screen, and stay while the \
+                        t("Designs that lie over the slides or a stage screen, and stay while the \
                          slides change: a logo, a speaker\u{2019}s name, a clock, the credits of \
-                         the music that plays. Show them from Present, or with an action.",
+                         the music that plays. Show them from Present, or with an action."),
                         new,
                         cx,
                     ))
@@ -645,36 +649,35 @@ impl OperatorWindow {
         let (kind, id) = (OverlayKind::Design, o.id);
         let design = crate::overlays::design(&o.name, cx);
         let (edit, copy, name) = (o.name.clone(), design.clone(), o.name.clone());
-        let copied = format!("{} copy", o.name);
+        let copied = tf("{} copy", &[&o.name]);
         side("overlay-side", 330.0)
             .child(
                 div()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
-                    .child(self.field(Field::OverlayName(id), &o.name, "Name", cx)),
+                    .child(self.field(Field::OverlayName(id), &o.name, t("Name"), cx)),
             )
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("overlay-edit", Some("pencil"), "Edit", true).on_click(
+                        push_button("overlay-edit", Some("pencil"), t("Edit"), true).on_click(
                             cx.listener(move |this, _, _, cx| this.edit_overlay(&edit, cx)),
                         ),
                     )
                     .child(
-                        push_button("overlay-copy", Some("copy"), "Make a copy", false).on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        push_button("overlay-copy", Some("copy"), t("Make a copy"), false)
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(slide) = copy.clone() {
                                     this.new_overlay(&copied, slide, cx);
                                 }
-                            }),
-                        ),
+                            })),
                     )
                     .child(self.delete_button(
                         "overlay-delete",
-                        "Delete it",
+                        t("Delete it"),
                         cx,
                         move |this, cx| {
                             messages::hide(&this.live, kind, id, cx);
@@ -689,10 +692,10 @@ impl OperatorWindow {
             )
             .child(match design {
                 Some(slide) => self.overlay_picture(&slide, 290.0, cx),
-                None => detail("Its design is missing from the library folder."),
+                None => detail(t("Its design is missing from the library folder.")),
             })
             .child(labeled(
-                "In Present",
+                t("In Present"),
                 div()
                     .flex()
                     .gap_1()
@@ -700,11 +703,11 @@ impl OperatorWindow {
                     .child(self.listed(kind, id, o.hidden, cx)),
             ))
             .child(labeled(
-                "Where",
+                t("Where"),
                 self.place_choice(kind, id, &o.place, 170.0, cx),
             ))
             .child(labeled(
-                "Goes away after",
+                t("Goes away after"),
                 self.stays(kind, id, o.hide_after, cx),
             ))
     }

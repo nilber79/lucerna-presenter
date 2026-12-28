@@ -2,6 +2,7 @@
 //! given size. Output windows and the operator's previews both use it, so
 //! the preview is what the display shows.
 
+use crate::language::{t, tf};
 use gpui::{Div, FontWeight, Pixels, Size, div, prelude::*, px, relative, size};
 use lucerna_core::{
     AudienceView, BoxContent, Element, Layout, LiveSnapshot, OverlayKind, OverlayPlace, StageView,
@@ -253,31 +254,34 @@ fn sample_words(source: &BoxContent, inputs: &Inputs<'_>) -> String {
     };
     match source {
         BoxContent::CurrentText { text_box } if main(text_box) => {
-            "The words on\nthe screens now".into()
+            t("The words on\nthe screens now").into()
         }
-        BoxContent::NextText { text_box } if main(text_box) => "The words that\ncome next".into(),
+        BoxContent::NextText { text_box } if main(text_box) => {
+            t("The words that\ncome next").into()
+        }
         BoxContent::CurrentText { text_box } => match text_box {
             Some(TextPick::Named(name)) => {
-                format!("{} now", crate::designer::placeholder_name(name))
+                tf("{} now", &[&crate::designer::placeholder_name(name)])
             }
-            _ => "Words now".into(),
+            _ => t("Words now").into(),
         },
         BoxContent::NextText { text_box } => match text_box {
             Some(TextPick::Named(name)) => {
-                format!("{} next", crate::designer::placeholder_name(name))
+                tf("{} next", &[&crate::designer::placeholder_name(name)])
             }
-            _ => "Words next".into(),
+            _ => t("Words next").into(),
         },
-        BoxContent::Notes => "Notes for the stage".into(),
-        BoxContent::ItemName => "Song name \u{00b7} 1 of 8".into(),
-        BoxContent::AudienceStatus => "The audience sees the slide".into(),
-        BoxContent::Timers | BoxContent::ScreenTimers => {
-            inputs.timers.first().map_or("Countdown 5:00".into(), |t| {
+        BoxContent::Notes => t("Notes for the stage").into(),
+        BoxContent::ItemName => t("Song name \u{00b7} 1 of 8").into(),
+        BoxContent::AudienceStatus => t("The audience sees the slide").into(),
+        BoxContent::Timers | BoxContent::ScreenTimers => inputs
+            .timers
+            .first()
+            .map_or(t("Countdown 5:00").into(), |t| {
                 format!("{} {}", t.name, t.text)
-            })
-        }
+            }),
         BoxContent::Timer(_) => "5:00".into(),
-        BoxContent::Message => "A message to this screen".into(),
+        BoxContent::Message => t("A message to this screen").into(),
         BoxContent::Variable(name) => crate::variables::sample(name),
         _ => String::new(),
     }
@@ -405,7 +409,7 @@ fn content(content: &BoxContent, inputs: &Inputs<'_>, area: Size<Pixels>, screen
         BoxContent::Notes => {
             let text = content.text(snapshot).unwrap_or_default();
             if text.is_empty() {
-                words("No notes", area, screen, Style::Quiet)
+                words(t("No notes"), area, screen, Style::Quiet)
             } else {
                 words(&text, area, screen, Style::Notes)
             }

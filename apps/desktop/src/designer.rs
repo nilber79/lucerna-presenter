@@ -3,6 +3,7 @@
 //! selected, and what happens when the slide starts. Songs, presentations,
 //! templates and stage layouts all use it.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     Context, Div, ElementId, Render, SharedString, Stateful, Window, div, prelude::*, px, size,
 };
@@ -88,7 +89,7 @@ pub(crate) fn key(name: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("\u{2318}{name}")
     } else {
-        format!("Ctrl+{name}")
+        tf("Ctrl+{name}", &[&name])
     }
 }
 
@@ -167,20 +168,20 @@ impl Shows {
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Shows::LiveWords => "Live words",
-            Shows::NextWords => "Next words",
-            Shows::LiveSlide => "The live slide",
-            Shows::NextSlide => "The next slide",
-            Shows::Audience => "What the audience sees",
-            Shows::Notes => "Slide notes",
-            Shows::ItemName => "Name and slide number",
-            Shows::AudienceStatus => "Whether the screens are clear",
-            Shows::Clock => "Clock or date",
-            Shows::Timers => "Timers",
-            Shows::Timer => "One timer",
-            Shows::Messages => "Messages to this screen",
-            Shows::Output => "Another output",
-            Shows::Variable => "Variable",
+            Shows::LiveWords => t("Live words"),
+            Shows::NextWords => t("Next words"),
+            Shows::LiveSlide => t("The live slide"),
+            Shows::NextSlide => t("The next slide"),
+            Shows::Audience => t("What the audience sees"),
+            Shows::Notes => t("Slide notes"),
+            Shows::ItemName => t("Name and slide number"),
+            Shows::AudienceStatus => t("Whether the screens are clear"),
+            Shows::Clock => t("Clock or date"),
+            Shows::Timers => t("Timers"),
+            Shows::Timer => t("One timer"),
+            Shows::Messages => t("Messages to this screen"),
+            Shows::Output => t("Another output"),
+            Shows::Variable => t("Variable"),
         }
     }
 
@@ -188,11 +189,11 @@ impl Shows {
     /// can be several.
     fn which(self) -> Option<&'static str> {
         match self {
-            Shows::LiveWords | Shows::NextWords => Some("Text from"),
-            Shows::Clock => Some("Format"),
-            Shows::Timers | Shows::Timer => Some("Which"),
-            Shows::Output => Some("Output"),
-            Shows::Variable => Some("Name"),
+            Shows::LiveWords | Shows::NextWords => Some(t("Text from")),
+            Shows::Clock => Some(t("Format")),
+            Shows::Timers | Shows::Timer => Some(t("Which")),
+            Shows::Output => Some(t("Output")),
+            Shows::Variable => Some(t("Name")),
             _ => None,
         }
     }
@@ -201,60 +202,67 @@ impl Shows {
 /// What a box of a stage layout shows, for the operator.
 fn source_name(source: Option<&BoxContent>, this: &OperatorWindow, cx: &gpui::App) -> String {
     match source {
-        None => "Your own words".into(),
-        Some(BoxContent::Slide) => "What the audience sees".into(),
-        Some(BoxContent::CurrentSlide) => "The live slide".into(),
-        Some(BoxContent::NextSlide) => "The next slide".into(),
-        Some(BoxContent::CurrentText { text_box: None }) => "Live words".into(),
+        None => t("Your own words").into(),
+        Some(BoxContent::Slide) => t("What the audience sees").into(),
+        Some(BoxContent::CurrentSlide) => t("The live slide").into(),
+        Some(BoxContent::NextSlide) => t("The next slide").into(),
+        Some(BoxContent::CurrentText { text_box: None }) => t("Live words").into(),
         Some(BoxContent::CurrentText {
             text_box: Some(TextPick::Nth(at)),
-        }) => format!("Live words: text box {}", at + 1),
+        }) => tf("Live words: text box {}", &[&(at + 1)]),
         Some(BoxContent::CurrentText {
             text_box: Some(TextPick::Named(name)),
-        }) => format!("Live words: {}", placeholder_name(name)),
+        }) => tf("Live words: {}", &[&placeholder_name(name)]),
         Some(BoxContent::Variable(name)) => name.clone(),
-        Some(BoxContent::NextText { text_box: None }) => "Next words".into(),
+        Some(BoxContent::NextText { text_box: None }) => t("Next words").into(),
         Some(BoxContent::NextText {
             text_box: Some(TextPick::Nth(at)),
-        }) => format!("Next words: text box {}", at + 1),
+        }) => tf("Next words: text box {}", &[&(at + 1)]),
         Some(BoxContent::NextText {
             text_box: Some(TextPick::Named(name)),
-        }) => format!("Next words: {}", placeholder_name(name)),
-        Some(BoxContent::Notes) => "Slide notes".into(),
-        Some(BoxContent::Clock(ClockFormat::Day | ClockFormat::Date)) => "Date".into(),
-        Some(BoxContent::Clock(_)) => "Clock".into(),
-        Some(BoxContent::ItemName) => "Name and slide number".into(),
-        Some(BoxContent::AudienceStatus) => "Whether the screens are clear".into(),
-        Some(BoxContent::Timers) => "All running timers".into(),
-        Some(BoxContent::ScreenTimers) => "Timers on screen".into(),
-        Some(BoxContent::Message) => "Messages to this screen".into(),
+        }) => tf("Next words: {}", &[&placeholder_name(name)]),
+        Some(BoxContent::Notes) => t("Slide notes").into(),
+        Some(BoxContent::Clock(ClockFormat::Day | ClockFormat::Date)) => t("Date").into(),
+        Some(BoxContent::Clock(_)) => t("Clock").into(),
+        Some(BoxContent::ItemName) => t("Name and slide number").into(),
+        Some(BoxContent::AudienceStatus) => t("Whether the screens are clear").into(),
+        Some(BoxContent::Timers) => t("All running timers").into(),
+        Some(BoxContent::ScreenTimers) => t("Timers on screen").into(),
+        Some(BoxContent::Message) => t("Messages to this screen").into(),
         Some(BoxContent::Timer(id)) => this
             .timers
             .read(cx)
             .list()
             .iter()
             .find(|t| t.id == *id)
-            .map_or("A deleted timer".into(), |t| format!("Timer: {}", t.name)),
+            .map_or(t("A deleted timer").into(), |t| tf("Timer: {}", &[&t.name])),
         Some(BoxContent::OutputCopy(id)) => this
             .outputs
             .read(cx)
             .list()
             .iter()
             .find(|o| o.id == *id)
-            .map_or("A deleted output".into(), |o| format!("Output: {}", o.name)),
+            .map_or(t("A deleted output").into(), |o| {
+                tf("Output: {}", &[&o.name])
+            }),
     }
 }
 
 /// What a placeholder is filled with, in words.
 pub(crate) fn placeholder_name(name: &str) -> &str {
     match name {
-        lucerna_core::MESSAGE => "Message",
+        lucerna_core::MESSAGE => t("Message"),
+        "Title" => t("Title"),
+        "Picture" => t("Picture"),
+        lucerna_core::template::WORDS => t("Main text"),
+        lucerna_core::template::REFERENCE => t("Bible reference"),
+        lucerna_core::CREDITS => t("Song credits"),
         other => lucerna_core::shown_name(other),
     }
 }
 
 /// The choice that shows the words of every text box of the slide.
-const ALL_BOXES: &str = "All text boxes";
+const ALL_BOXES: &str = tr!("All text boxes");
 
 const ENTRANCES: [EntranceKind; 6] = [
     EntranceKind::Fade,
@@ -267,12 +275,12 @@ const ENTRANCES: [EntranceKind; 6] = [
 
 fn entrance_name(kind: EntranceKind) -> &'static str {
     match kind {
-        EntranceKind::Fade => "Fade in",
-        EntranceKind::Rise => "Rise",
-        EntranceKind::Drop => "Drop",
-        EntranceKind::FromLeft => "From the left",
-        EntranceKind::FromRight => "From the right",
-        EntranceKind::Wipe => "Wipe",
+        EntranceKind::Fade => t("Fade in"),
+        EntranceKind::Rise => t("Rise"),
+        EntranceKind::Drop => t("Drop"),
+        EntranceKind::FromLeft => t("From the left"),
+        EntranceKind::FromRight => t("From the right"),
+        EntranceKind::Wipe => t("Wipe"),
     }
 }
 
@@ -347,7 +355,7 @@ impl OperatorWindow {
     /// The designer: toolbar, slide, strip, panel and status line.
     pub(crate) fn designer(&self, cx: &mut Context<Self>) -> Div {
         let (Some(design), Some(slide)) = (self.design.as_ref(), self.typed_slide(cx)) else {
-            return div().p_4().child(detail("No slides yet."));
+            return div().p_4().child(detail(t("No slides yet.")));
         };
         let one = self.designing_one(cx);
         // The list on the left, when there is one, and the edge it is
@@ -560,7 +568,7 @@ impl OperatorWindow {
             } else {
                 String::new()
             };
-            let ghost = format!("Slide {}", n + 1);
+            let ghost = tf("Slide {}", &[&(n + 1)]);
             row = row.child(
                 div()
                     .id(ElementId::Name(format!("strip-{n}").into()))
@@ -641,13 +649,13 @@ impl OperatorWindow {
         }
         let tools = if song {
             div().child(
-                icon_button("strip-add", "plus", "Add a part", false, true).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                icon_button("strip-add", "plus", t("Add a part"), false, true).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         let count = this.design_item(cx).map_or(0, |i| i.slides.len());
                         this.undoable(cx, |d, cx| d.song_add_part(at.item, cx));
                         this.open_design(Cursor::new(at.item, count), cx);
-                    },
-                )),
+                    }),
+                ),
             )
         } else {
             let many = item.slides.len() > 1;
@@ -656,7 +664,7 @@ impl OperatorWindow {
                     icon_button(
                         "strip-add",
                         "plus",
-                        "Add a slide after this one",
+                        t("Add a slide after this one"),
                         false,
                         true,
                     )
@@ -667,7 +675,7 @@ impl OperatorWindow {
                     })),
                 )
                 .child(
-                    icon_button("strip-copy", "copy", "Duplicate this slide", false, true)
+                    icon_button("strip-copy", "copy", t("Duplicate this slide"), false, true)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.commit_typing(cx);
                             this.undoable(cx, |d, cx| d.add_slide(at, true, cx));
@@ -675,16 +683,20 @@ impl OperatorWindow {
                         })),
                 )
                 .child(
-                    icon_button("strip-delete", "trash-2", "Delete this slide", false, many).when(
+                    icon_button(
+                        "strip-delete",
+                        "trash-2",
+                        t("Delete this slide"),
+                        false,
                         many,
-                        |d| {
-                            d.on_click(cx.listener(move |this, _, _, cx| {
-                                this.undoable(cx, |d, cx| d.delete_slide(at, cx));
-                                let last = this.design_item(cx).map_or(1, |i| i.slides.len()) - 1;
-                                this.open_design(Cursor::new(at.item, at.slide.min(last)), cx);
-                            }))
-                        },
-                    ),
+                    )
+                    .when(many, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.undoable(cx, |d, cx| d.delete_slide(at, cx));
+                            let last = this.design_item(cx).map_or(1, |i| i.slides.len()) - 1;
+                            this.open_design(Cursor::new(at.item, at.slide.min(last)), cx);
+                        }))
+                    }),
                 )
         };
         div()
@@ -714,9 +726,9 @@ impl OperatorWindow {
         let (at, end) = (scroll.offset().x, -scroll.max_offset().x);
         let more = if on { at > end } else { at < px(0.0) };
         let (id, name, tip) = if on {
-            ("strip-right", "chevron-right", "More slides")
+            ("strip-right", "chevron-right", t("More slides"))
         } else {
-            ("strip-left", "chevron-left", "The slides before")
+            ("strip-left", "chevron-left", t("The slides before"))
         };
         icon_button(id, name, tip, false, more)
             .w(px(24.0))
@@ -740,40 +752,48 @@ impl OperatorWindow {
         let cells = self.picked_cells(cx).map(|(_, range)| range);
         let hint = if let Some(range) = cells {
             if self.chosen_words(cx).is_some() {
-                "Home changes the selected words."
+                t("Home changes the selected words.")
             } else if range.is_one() || self.one_cell(cx).is_some() {
-                "Tab goes to the next cell, Enter to the one below. Drag over cells, or Shift+click, to select more. Esc selects \
-                 the whole table."
+                t(
+                    "Tab goes to the next cell, Enter to the one below. Drag over cells, or Shift+click, to select more. Esc selects \
+                 the whole table.",
+                )
             } else {
-                "Home changes the words of the selected cells, and Table their color, borders and size."
+                t(
+                    "Home changes the words of the selected cells, and Table their color, borders and size.",
+                )
             }
         } else if design.editing_words.is_some() {
             if self.chosen_words(cx).is_some() {
-                "The toolbar changes the selected words."
+                t("The toolbar changes the selected words.")
             } else {
-                "The toolbar changes the whole text box. Select words to change only those."
+                t("The toolbar changes the whole text box. Select words to change only those.")
             }
         } else if design.chosen.is_some() {
-            "The toolbar changes the selected words. Click the box to change all of it."
+            t("The toolbar changes the selected words. Click the box to change all of it.")
         } else {
             match one {
-                Some(e) if e.locked => "This layer is locked. Unlock it in the list to move it.",
+                Some(e) if e.locked => t("This layer is locked. Unlock it in the list to move it."),
                 Some(e) if matches!(&e.kind, ElementKind::Data(d) if d.look != lucerna_core::DataLook::Table) => {
-                    "Click it again to edit the cells, drag to move it. Its words get their font, size \
-                     and color in Home."
+                    t(
+                        "Click it again to edit the cells, drag to move it. Its words get their font, size \
+                     and color in Home.",
+                    )
                 }
-                Some(e) if matches!(e.kind, ElementKind::Data(_)) => {
+                Some(e) if matches!(e.kind, ElementKind::Data(_)) => t(
                     "Click a cell to type in it. Drag a line between cells to resize a row or column, or \
-                     double-click it to fit the words."
-                }
-                Some(e) if e.words().is_some() && e.source.is_none() => {
-                    "The toolbar changes the whole text box. Click in it to type, drag to move it."
-                }
-                Some(_) => {
+                     double-click it to fit the words.",
+                ),
+                Some(e) if e.words().is_some() && e.source.is_none() => t(
+                    "The toolbar changes the whole text box. Click in it to type, drag to move it.",
+                ),
+                Some(_) => t(
                     "Drag to move it, a corner to resize it, or the round knob to rotate it. Arrow keys \
-                     move it one pixel, with Shift ten."
+                     move it one pixel, with Shift ten.",
+                ),
+                None => {
+                    t("Click something on the slide to change it. Click in a text box to type.")
                 }
-                None => "Click something on the slide to change it. Click in a text box to type.",
             }
         };
         div()
@@ -817,11 +837,11 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(heading(format!("{} things selected", picked.len())))
+                    .child(heading(tf("{} things selected", &[&picked.len()])))
                     .child(crate::present::info(
                         "several-info",
-                        "Use the toolbar to align, distribute or group them. Drag any of them to \
-                         move them all.",
+                        t("Use the toolbar to align, distribute or group them. Drag any of them to \
+                         move them all."),
                     )),
             )
         } else if let Some(element) = selected {
@@ -893,24 +913,26 @@ impl OperatorWindow {
                     };
                     (icon, source_name(e.source.as_ref(), self, cx))
                 }
-                ElementKind::Text(t) => {
-                    let words: String = t.text().replace('\n', " ").chars().take(40).collect();
+                ElementKind::Text(own) => {
+                    let words: String = own.text().replace('\n', " ").chars().take(40).collect();
                     let name = match &e.slot {
                         Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),
-                        _ if words.trim().is_empty() => "Empty text box".to_string(),
+                        _ if words.trim().is_empty() => t("Empty text box").to_string(),
                         _ => words,
                     };
                     ("type", name)
                 }
                 ElementKind::Picture(p) => match lucerna_core::qr_text(&p.path) {
-                    Some(text) => ("qr-code", format!("QR code: {text}")),
+                    Some(text) => ("qr-code", tf("QR code: {text}", &[&text])),
                     None => ("image", file_name(&p.path)),
                 },
                 ElementKind::Shape(shape) => match shape.kind {
-                    ShapeKind::Rectangle => ("square", "Rectangle".to_string()),
-                    ShapeKind::RoundedRectangle => ("square", "Rounded rectangle".to_string()),
-                    ShapeKind::Ellipse | ShapeKind::Slice(..) => ("circle", "Ellipse".to_string()),
-                    ShapeKind::Line => ("slash", "Line".to_string()),
+                    ShapeKind::Rectangle => ("square", t("Rectangle").to_string()),
+                    ShapeKind::RoundedRectangle => ("square", t("Rounded rectangle").to_string()),
+                    ShapeKind::Ellipse | ShapeKind::Slice(..) => {
+                        ("circle", t("Ellipse").to_string())
+                    }
+                    ShapeKind::Line => ("slash", t("Line").to_string()),
                 },
                 ElementKind::Data(data) => {
                     let (icon, name) = look_of(data.look);
@@ -930,12 +952,12 @@ impl OperatorWindow {
             let (name, full) = match (own, &said) {
                 ("", _) => (name.clone(), name),
                 (own, Some(said)) if said.trim().is_empty() => {
-                    (own.to_string(), format!("{own}, empty"))
+                    (own.to_string(), tf("{own}, empty", &[&own]))
                 }
-                (own, Some(said)) => (own.to_string(), format!("{own}: {said}")),
-                (own, None) => (own.to_string(), format!("{own}: {name}")),
+                (own, Some(said)) => (own.to_string(), tf("{own}: {said}", &[&own, &said])),
+                (own, None) => (own.to_string(), tf("{own}: {name}", &[&own, &name])),
             };
-            let full = format!("{full}\nDouble-click to rename it");
+            let full = tf("{full}\nDouble-click to rename it", &[&full]);
             let ghost = name.clone();
             let typing = self.ui.field == Some(Field::LayerName(i));
             let (typed, conditional) = (name.clone(), e.show_when.is_some());
@@ -995,9 +1017,9 @@ impl OperatorWindow {
                                     format!("layer-lock-{i}"),
                                     if locked { "lock" } else { "lock-open" },
                                     if locked {
-                                        "Locked: click to unlock"
+                                        t("Locked: click to unlock")
                                     } else {
-                                        "Lock it in place"
+                                        t("Lock it in place")
                                     },
                                     locked,
                                 )
@@ -1015,7 +1037,7 @@ impl OperatorWindow {
                         small(
                             format!("layer-eye-{i}"),
                             if e.hidden { "eye-off" } else { "eye" },
-                            if e.hidden { "Show it" } else { "Hide it" },
+                            if e.hidden { t("Show it") } else { t("Hide it") },
                             !e.hidden,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1029,7 +1051,7 @@ impl OperatorWindow {
                         small(
                             format!("layer-delete-{i}"),
                             "trash-2",
-                            "Delete it (Ctrl+Z brings it back)",
+                            t("Delete it (Ctrl+Z brings it back)"),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1048,26 +1070,28 @@ impl OperatorWindow {
                 .gap_2()
                 .px_4()
                 .py_3()
-                .child(heading("Layers"))
+                .child(heading(t("Layers")))
                 .child(list);
         }
         let (icon_name, about, name) = match (&s.background, s.fill) {
             (Some(media), _) if crate::media::is_image(&media.path) => {
-                ("image", "Background picture", file_name(&media.path))
+                ("image", t("Background picture"), file_name(&media.path))
             }
             (Some(media), _) if lucerna_media::is_lyric_video(&media.path) => (
                 crate::background_bar::file_icon(&media.path),
-                "Background lyric video",
+                t("Background lyric video"),
                 crate::background_bar::media_name(&media.path),
             ),
             (Some(media), _) => (
                 crate::background_bar::file_icon(&media.path),
-                "Background",
+                t("Background"),
                 background_name(&media.path),
             ),
-            (None, Some(Fill::Gradient { .. })) => ("palette", "Background", "Gradient".into()),
-            (None, Some(Fill::Color(_))) => ("palette", "Background", "Color".into()),
-            (None, None) => ("palette", "Background", "Black".into()),
+            (None, Some(Fill::Gradient { .. })) => {
+                ("palette", t("Background"), t("Gradient").into())
+            }
+            (None, Some(Fill::Color(_))) => ("palette", t("Background"), t("Color").into()),
+            (None, None) => ("palette", t("Background"), t("Black").into()),
         };
         let full = name.clone();
         list = list.child(
@@ -1100,7 +1124,7 @@ impl OperatorWindow {
                     small(
                         "background-remove".into(),
                         "x",
-                        "Take the video or picture away",
+                        t("Take the video or picture away"),
                         true,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1115,17 +1139,17 @@ impl OperatorWindow {
             .gap_2()
             .px_4()
             .py_3()
-            .child(heading("Layers"))
+            .child(heading(t("Layers")))
             .child(list)
     }
 
     fn element_settings(&self, e: &Element, cx: &mut Context<Self>) -> Div {
         let layout = self.designing_layout(cx);
         let title = match &e.kind {
-            ElementKind::Text(_) => "Text box",
-            ElementKind::Picture(p) if lucerna_core::qr_text(&p.path).is_some() => "QR code",
-            ElementKind::Picture(_) => "Picture",
-            ElementKind::Shape(_) => "Shape",
+            ElementKind::Text(_) => t("Text box"),
+            ElementKind::Picture(p) if lucerna_core::qr_text(&p.path).is_some() => t("QR code"),
+            ElementKind::Picture(_) => t("Picture"),
+            ElementKind::Shape(_) => t("Shape"),
             ElementKind::Data(data) => look_of(data.look).1,
         };
         let mut panel = part().child(
@@ -1137,7 +1161,7 @@ impl OperatorWindow {
                     icon_button(
                         "duplicate",
                         "copy",
-                        format!("Duplicate ({})", key("D")),
+                        tf("Duplicate ({})", &[&key("D")]),
                         false,
                         true,
                     )
@@ -1145,7 +1169,7 @@ impl OperatorWindow {
                     .on_click(cx.listener(|this, _, _, cx| this.duplicate_selected(cx))),
                 )
                 .child(
-                    icon_button("delete", "trash-2", "Delete (Del)", false, true)
+                    icon_button("delete", "trash-2", t("Delete (Del)"), false, true)
                         .size(px(28.0))
                         .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
                 ),
@@ -1154,15 +1178,17 @@ impl OperatorWindow {
             let name = self.selected_box_name(cx).unwrap_or_default();
             panel = panel.children((!name.is_empty()).then(|| {
                 info_line(
-                    "Name",
-                    "Layouts find a text box by its name. The \u{201c}Current and next \
+                    t("Name"),
+                    t(
+                        "Layouts find a text box by its name. The \u{201c}Current and next \
                      words\u{201d} layout, for example, shows the box called Main text. If you \
                      change the name, pick the new one in the layout too: Outputs, Layouts, Text \
                      from.",
+                    ),
                     div().w(px(168.0)).flex().child(self.boxed_field(
                         Field::BoxName,
                         placeholder_name(&name),
-                        "Name",
+                        t("Name"),
                         cx,
                     )),
                 )
@@ -1172,12 +1198,12 @@ impl OperatorWindow {
         let placeholder = !layout && matches!(e.slot, Some(Slot::Placeholder(_)));
         if e.text_box().is_some() && !placeholder {
             panel = panel.child(line(
-                "Shows",
+                t("Shows"),
                 self.dropdown(
                     "box-source",
                     e.source
                         .as_ref()
-                        .map_or("Your own words", |s| Shows::of(s).name()),
+                        .map_or(t("Your own words"), |s| Shows::of(s).name()),
                     168.0,
                     self.source_choices(cx),
                     cx,
@@ -1272,7 +1298,7 @@ impl OperatorWindow {
                 .into_iter()
                 .map(|n| (placeholder_name(&n).into(), make(Some(TextPick::Named(n)))));
             named
-                .chain(std::iter::once((ALL_BOXES.into(), make(None))))
+                .chain(std::iter::once((t(ALL_BOXES).into(), make(None))))
                 .collect()
         };
         match kind {
@@ -1289,8 +1315,8 @@ impl OperatorWindow {
                 .map(|f| (slide::clock(f), BoxContent::Clock(f)))
                 .collect(),
             Shows::Timers => vec![
-                ("All that run".into(), BoxContent::Timers),
-                ("Those on screen".into(), BoxContent::ScreenTimers),
+                (t("All that run").into(), BoxContent::Timers),
+                (t("Those on screen").into(), BoxContent::ScreenTimers),
             ],
             Shows::Timer => {
                 let timers = self.timers.read(cx).list();
@@ -1317,7 +1343,7 @@ impl OperatorWindow {
 
     /// The choices for what a box shows, by kind.
     fn source_choices(&self, cx: &mut Context<Self>) -> Vec<Choice> {
-        let mut choices = vec![choice("Your own words", |this: &mut Self, _, cx| {
+        let mut choices = vec![choice(t("Your own words"), |this: &mut Self, _, cx| {
             this.edit_selected(cx, |e| e.set_source(None))
         })];
         for kind in self.source_kinds(cx) {
@@ -1361,11 +1387,11 @@ impl OperatorWindow {
                     text_box: Some(pick),
                 },
             ) => match pick {
-                TextPick::Nth(at) => format!("Text box {}", at + 1),
+                TextPick::Nth(at) => tf("Text box {}", &[&(at + 1)]),
                 TextPick::Named(name) => placeholder_name(name).to_string(),
             },
             (None, BoxContent::Variable(name)) => name.clone(),
-            _ => "It was deleted".into(),
+            _ => t("It was deleted").into(),
         };
         let choices = all
             .into_iter()
@@ -1383,11 +1409,13 @@ impl OperatorWindow {
         Some(if informed {
             info_line(
                 label,
-                "Every text box on a slide has a name. This shows the words of the box with the \
+                t(
+                    "Every text box on a slide has a name. This shows the words of the box with the \
                  name you pick, and stays empty on slides without one.\n\
                  Main text is the verse, or the first text box of a slide. To give a box another \
                  name, select it in Prepare and type the name on the right. Then pick that name \
                  here.",
+                ),
                 list,
             )
         } else {
@@ -1404,10 +1432,10 @@ impl OperatorWindow {
             }
         };
         let own = e.text_box().is_some();
-        let mut choices = vec![choice("Always", set(None))];
+        let mut choices = vec![choice(t("Always"), set(None))];
         if own {
             choices.push(choice(
-                "When this box isn\u{2019}t empty",
+                t("When this box isn\u{2019}t empty"),
                 set(Some(Condition::FILLED)),
             ));
         }
@@ -1422,7 +1450,7 @@ impl OperatorWindow {
             }
             let of = Some(of);
             choices.push(choice(
-                format!("Depends on: {}", kind.name()),
+                tf("Depends on: {}", &[&kind.name()]),
                 set(Some(Condition {
                     of,
                     test: Test::Filled,
@@ -1430,15 +1458,17 @@ impl OperatorWindow {
             ));
         }
         let now = match &e.show_when {
-            None => "Always".to_string(),
-            Some(Condition { of: None, .. }) => "When not empty".into(),
+            None => t("Always").to_string(),
+            Some(Condition { of: None, .. }) => t("When not empty").into(),
             Some(Condition { of: Some(of), .. }) => Shows::of(of).name().into(),
         };
         panel = panel.child(info_line(
-            "Visible",
-            "When this shows on the screens: always, only while its own words aren\u{2019}t \
+            t("Visible"),
+            t(
+                "When this shows on the screens: always, only while its own words aren\u{2019}t \
                  empty, or depending on something else, such as a variable. Here in the designer \
                  it always shows.",
+            ),
             self.dropdown("show-when", now, 168.0, choices, cx),
         ));
         let Some(Condition { of: Some(of), test }) = &e.show_when else {
@@ -1451,10 +1481,10 @@ impl OperatorWindow {
         };
         panel = panel.children(self.which_line("show-which", of, which, cx));
         let name = |test: &Test| match test {
-            Test::Filled => "isn\u{2019}t empty",
-            Test::Empty => "is empty",
+            Test::Filled => t("isn\u{2019}t empty"),
+            Test::Empty => t("is empty"),
             Test::Is(_) => "is",
-            Test::IsNot(_) => "is not",
+            Test::IsNot(_) => t("is not"),
         };
         let value = match test {
             Test::Is(value) | Test::IsNot(value) => value.clone(),
@@ -1475,7 +1505,7 @@ impl OperatorWindow {
             })
             .collect();
         panel = panel.child(line(
-            "If it",
+            t("If it"),
             self.dropdown("show-test", name(test), 168.0, choices, cx),
         ));
         if matches!(test, Test::Is(_) | Test::IsNot(_)) {
@@ -1484,7 +1514,7 @@ impl OperatorWindow {
                 div().w(px(168.0)).flex().child(self.boxed_field(
                     Field::ShowValue,
                     &value,
-                    "Type the words",
+                    t("Type the words"),
                     cx,
                 )),
             ));
@@ -1507,9 +1537,9 @@ impl OperatorWindow {
         };
         let now = match &e.slot {
             Some(Slot::Placeholder(name)) => placeholder_name(name).to_string(),
-            _ => "No".to_string(),
+            _ => t("No").to_string(),
         };
-        let mut choices = vec![choice("No", |this: &mut Self, _, cx| {
+        let mut choices = vec![choice(t("No"), |this: &mut Self, _, cx| {
             this.edit_selected(cx, |e| e.slot = None)
         })];
         for name in names {
@@ -1521,11 +1551,13 @@ impl OperatorWindow {
             ));
         }
         Some(info_line(
-            "Placeholder",
-            "In a template, a placeholder is a box each slide fills with its own words or picture. \
+            t("Placeholder"),
+            t(
+                "In a template, a placeholder is a box each slide fills with its own words or picture. \
              For Bible verses, make one box Main text and another Bible reference. \
              A template with a Message box is listed as a look for messages. Everything \
              else looks the same on every slide.",
+            ),
             self.dropdown("placeholder", now, 150.0, choices, cx),
         ))
     }
@@ -1536,10 +1568,12 @@ impl OperatorWindow {
         let Some(element) = one else {
             return div()
                 .px_3()
-                .child(detail("Select one thing on the slide to animate it."));
+                .child(detail(t("Select one thing on the slide to animate it.")));
         };
-        let shown = element.entrance.map_or("None", |e| entrance_name(e.kind));
-        let mut choices = vec![choice("None", |this: &mut Self, _, cx| {
+        let shown = element
+            .entrance
+            .map_or(t("None"), |e| entrance_name(e.kind));
+        let mut choices = vec![choice(t("None"), |this: &mut Self, _, cx| {
             this.edit_selected(cx, |e| e.entrance = None)
         })];
         choices.extend(ENTRANCES.into_iter().map(|kind| {
@@ -1562,14 +1596,14 @@ impl OperatorWindow {
                 .child(control)
         };
         let mut row = div().flex().items_end().gap_4().px_2().child(labeled(
-            "Comes in with",
+            t("Comes in with"),
             self.dropdown("entrance", shown, 150.0, choices, cx),
         ));
         if let Some(e) = element.entrance {
             let seconds = |ms: u32| format!("{:.1} s", f64::from(ms) / 1000.0);
             row = row
                 .child(labeled(
-                    "Duration",
+                    t("Duration"),
                     self.stepper(
                         "entrance-ms",
                         secs(e.ms),
@@ -1585,7 +1619,7 @@ impl OperatorWindow {
                     ),
                 ))
                 .child(labeled(
-                    "Delay",
+                    t("Delay"),
                     self.stepper(
                         "entrance-delay",
                         secs(e.delay_ms),
@@ -1601,7 +1635,7 @@ impl OperatorWindow {
                     ),
                 ))
                 .child(
-                    crate::ui::push_button("entrance-play", Some("play"), "Preview", false)
+                    crate::ui::push_button("entrance-play", Some("play"), t("Preview"), false)
                         .on_click(cx.listener(|this, _, _, cx| this.play_entrances(cx))),
                 );
         }
@@ -1651,10 +1685,10 @@ impl OperatorWindow {
         const MOST: usize = 8;
         let by_hand = !style.tabs.is_empty();
         let choices = vec![
-            choice("Automatic", |this: &mut Self, _, cx| {
+            choice(t("Automatic"), |this: &mut Self, _, cx| {
                 this.edit_text(cx, |t| t.style.tabs.clear())
             }),
-            choice("Set by hand", |this: &mut Self, window, cx| {
+            choice(t("Set by hand"), |this: &mut Self, window, cx| {
                 let slide = this.design_slide(cx);
                 let at = this.design.as_ref().and_then(|d| d.selected);
                 let element = slide.zip(at).and_then(|(s, i)| s.elements.get(i).cloned());
@@ -1680,17 +1714,23 @@ impl OperatorWindow {
                 this.edit_text(cx, |t| t.style.tabs = stops.clone())
             }),
         ];
-        let shown = if by_hand { "Set by hand" } else { "Automatic" };
+        let shown = if by_hand {
+            t("Set by hand")
+        } else {
+            t("Automatic")
+        };
         let mut out = div().flex().flex_col().gap_2().child(info_line(
-            "Columns",
-            "Press Tab between things to put them in columns, such as a date, a time and an \
+            t("Columns"),
+            t(
+                "Press Tab between things to put them in columns, such as a date, a time and an \
              event. In a list, Tab at the start of a line makes it a sub-bullet and Shift+Tab \
              takes it back. Ctrl+Enter starts a new line without a new bullet.",
+            ),
             self.dropdown("tab-stops", shown, 168.0, choices, cx),
         ));
         for (n, stop) in style.tabs.iter().copied().enumerate() {
             out = out.child(line(
-                format!("Tab {}", n + 1),
+                tf("Tab {}", &[&(n + 1)]),
                 div()
                     .flex()
                     .items_center()
@@ -1698,7 +1738,7 @@ impl OperatorWindow {
                     .child(self.stepper(
                         format!("tab-stop-{n}"),
                         (stop * room, 5.0),
-                        format!("{:.0} px", stop * room),
+                        tf("{} px", &[&format!("{:.0}", stop * room)]),
                         cx,
                         move |this, to, cx| {
                             this.edit_text(cx, |t| {
@@ -1712,7 +1752,7 @@ impl OperatorWindow {
                         crate::ui::icon_button(
                             format!("tab-stop-remove-{n}"),
                             "x",
-                            "Take this tab stop away",
+                            t("Take this tab stop away"),
                             false,
                             true,
                         )
@@ -1729,7 +1769,7 @@ impl OperatorWindow {
         }
         if by_hand && style.tabs.len() < MOST {
             out = out.child(
-                crate::ui::push_button("tab-stop-add", Some("plus"), "Add a tab stop", false)
+                crate::ui::push_button("tab-stop-add", Some("plus"), t("Add a tab stop"), false)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.edit_text(cx, |t| {
                             let last = t.style.tabs.iter().copied().fold(0.0, f32::max);
@@ -1747,26 +1787,26 @@ impl OperatorWindow {
         let room = (width * FULL.0 - st.padding * 2.0 * FULL.1).max(1.0);
         panel
             .child(
-                switch("text-shrink", "Shrink text to fit", st.shrink_to_fit).on_click(
+                switch("text-shrink", t("Shrink text to fit"), st.shrink_to_fit).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.edit_text(cx, |t| t.style.shrink_to_fit = !t.style.shrink_to_fit)
                     }),
                 ),
             )
             .child(line(
-                "Scroll",
+                t("Scroll"),
                 self.dropdown(
                     "text-scroll",
                     match st.scroll {
-                        None => "No",
-                        Some(s) if s.up => "Up",
-                        Some(_) => "To the left",
+                        None => t("No"),
+                        Some(s) if s.up => t("Up"),
+                        Some(_) => t("To the left"),
                     },
                     128.0,
                     [
-                        ("No", None),
-                        ("To the left", Some(false)),
-                        ("Up", Some(true)),
+                        (t("No"), None),
+                        (t("To the left"), Some(false)),
+                        (t("Up"), Some(true)),
                     ]
                     .into_iter()
                     .map(|(name, up)| {
@@ -1783,7 +1823,7 @@ impl OperatorWindow {
             ))
             .children(st.scroll.map(|scroll| {
                 line(
-                    "Speed",
+                    t("Speed"),
                     self.stepper(
                         "scroll-speed",
                         (scroll.speed * 50.0, 1.0),
@@ -1810,7 +1850,7 @@ impl OperatorWindow {
         let path = p.path.clone();
         panel
             .child(line(
-                "Fit",
+                t("Fit"),
                 self.dropdown(
                     "picture-fit",
                     fit_name(p.fit),
@@ -1820,7 +1860,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Zoom in",
+                t("Zoom in"),
                 self.stepper(
                     "picture-zoom",
                     (zoom, 0.1),
@@ -1830,7 +1870,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(
-                crate::ui::push_button("picture-behind", None, "Make it the background", false)
+                crate::ui::push_button("picture-behind", None, t("Make it the background"), false)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let path = path.clone();
                         this.design_edit(cx, |s, at| {
@@ -1855,12 +1895,14 @@ impl OperatorWindow {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(detail("Opens"))
+                        .child(detail(t("Opens")))
                         .child(crate::present::info(
                             "qr-about",
-                            "A web address, or any text. Phones that scan the code open it. \
+                            t(
+                                "A web address, or any text. Phones that scan the code open it. \
                                  Try it with your phone before the event: a code needs about a \
                                  fifth of the screen to scan from far back.",
+                            ),
                         )),
                 )
                 .child(div().flex().child(self.field(
@@ -1876,8 +1918,8 @@ impl OperatorWindow {
     fn background_settings(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
         if self.designing_overlay(cx) {
             return part().child(detail(
-                "What is under the overlay shows wherever it has nothing. Click a box to change it, \
-                 or add one from the toolbar.",
+                t("What is under the overlay shows wherever it has nothing. Click a box to change it, \
+                 or add one from the toolbar."),
             ));
         }
         let color = match s.fill {
@@ -1913,34 +1955,34 @@ impl OperatorWindow {
                     })),
             );
         }
-        let mut panel = part().child(heading("Background"));
+        let mut panel = part().child(heading(t("Background")));
         if self.design_item(cx).is_some_and(|i| i.song.is_some()) {
             let credits = self.on_credits_design(cx);
             panel = panel.child(detail(if credits {
-                "Only behind the credits."
+                t("Only behind the credits.")
             } else {
-                "The same behind the whole song."
+                t("The same behind the whole song.")
             }));
         }
         panel = panel
             .child(line(
-                "Color",
+                t("Color"),
                 self.color_button("slide-color", HexTarget::Slide, color, cx),
             ))
-            .child(line("Gradient", div()))
+            .child(line(t("Gradient"), div()))
             .child(blends);
         if let Some(Fill::Gradient { from, to, angle }) = s.fill {
             panel = panel
                 .child(line(
-                    "From",
+                    t("From"),
                     self.color_button("blend-from", HexTarget::BlendFrom, Some(from), cx),
                 ))
                 .child(line(
-                    "To",
+                    t("To"),
                     self.color_button("blend-to", HexTarget::BlendTo, Some(to), cx),
                 ))
                 .child(line(
-                    "Direction",
+                    t("Direction"),
                     self.stepper(
                         "blend-angle",
                         (angle, 15.0),
@@ -1964,7 +2006,7 @@ impl OperatorWindow {
                 crate::ui::push_button(
                     "background-choose",
                     Some("image"),
-                    "Video or picture\u{2026}",
+                    t("Video or picture\u{2026}"),
                     false,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.choose_background(cx))),
@@ -2019,7 +2061,7 @@ impl OperatorWindow {
                         icon_button(
                             "background-other",
                             "folder-open",
-                            "Choose another file",
+                            t("Choose another file"),
                             false,
                             true,
                         )
@@ -2028,7 +2070,7 @@ impl OperatorWindow {
                     ),
             )
             .child(line(
-                "Fit",
+                t("Fit"),
                 self.dropdown(
                     "media-fit",
                     fit_name(media.fit),
@@ -2038,7 +2080,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Brightness",
+                t("Brightness"),
                 self.stepper(
                     "media-brightness",
                     (f32::from(light), 1.0),
@@ -2056,7 +2098,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Contrast",
+                t("Contrast"),
                 self.stepper(
                     "media-contrast",
                     (f32::from(media.filter.contrast), 1.0),
@@ -2070,7 +2112,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Saturation",
+                t("Saturation"),
                 self.stepper(
                     "media-saturation",
                     (f32::from(media.filter.saturation), 1.0),
@@ -2084,7 +2126,7 @@ impl OperatorWindow {
                 ),
             ))
             .child(line(
-                "Blur",
+                t("Blur"),
                 self.stepper(
                     "media-blur",
                     (f32::from(media.filter.blur), 1.0),
@@ -2102,7 +2144,7 @@ impl OperatorWindow {
                 crate::ui::push_button(
                     "media-plain",
                     Some("undo-2"),
-                    "Back to the original",
+                    t("Back to the original"),
                     false,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -2117,16 +2159,16 @@ impl OperatorWindow {
             return panel;
         }
         let at_end = |end: AtEnd| match end {
-            AtEnd::Hold => "Keep the last picture",
-            AtEnd::Next => "Go to the next slide",
-            AtEnd::Clear => "Clear it",
+            AtEnd::Hold => t("Keep the last picture"),
+            AtEnd::Next => t("Go to the next slide"),
+            AtEnd::Clear => t("Clear it"),
         };
-        panel = panel.child(switch("media-loop", "Loop", media.looping).on_click(
+        panel = panel.child(switch("media-loop", t("Loop"), media.looping).on_click(
             cx.listener(move |this, _, _, cx| set(this, cx, &|m| m.looping = !m.looping)),
         ));
         if !media.looping {
             panel = panel.child(line(
-                "At the end",
+                t("At the end"),
                 self.dropdown(
                     "media-end",
                     at_end(media.at_end),
@@ -2145,19 +2187,24 @@ impl OperatorWindow {
         }
         panel
             .child(line(
-                "Start at",
+                t("Start at"),
                 self.boxed_field(Field::MediaTime(false), &time(media.start_ms), "0:00", cx),
             ))
             .child(line(
-                "End at",
-                self.boxed_field(Field::MediaTime(true), &time(media.end_ms), "Its end", cx),
+                t("End at"),
+                self.boxed_field(
+                    Field::MediaTime(true),
+                    &time(media.end_ms),
+                    t("Its end"),
+                    cx,
+                ),
             ))
             .child(line(
-                "Sound level",
+                t("Sound level"),
                 self.stepper(
                     "media-trim",
                     (media.trim_db as f32, 1.0),
-                    format!("{:+} dB", media.trim_db),
+                    tf("{} dB", &[&format!("{:+}", media.trim_db)]),
                     cx,
                     move |this, to, cx| {
                         set(this, cx, &|m| {
@@ -2175,10 +2222,11 @@ impl OperatorWindow {
         use crate::outputs_screen::{FADES, fade_label};
         let whole = self.design_item(cx).and_then(|i| i.fade_ms);
         let item = self.design.as_ref().map_or(0, |d| d.cursor.item);
-        let default = "Output\u{2019}s own";
-        let mut for_slide = vec![choice("As the presentation", |this: &mut Self, _, cx| {
-            this.design_edit(cx, |s, _| s.cue.fade_ms = None)
-        })];
+        let default = t("Output\u{2019}s own");
+        let mut for_slide = vec![choice(
+            t("As the presentation"),
+            |this: &mut Self, _, cx| this.design_edit(cx, |s, _| s.cue.fade_ms = None),
+        )];
         let mut for_all = vec![choice(default, move |this: &mut Self, _, cx| {
             this.undoable(cx, |d, cx| d.set_item_fade(item, None, cx))
         })];
@@ -2205,14 +2253,14 @@ impl OperatorWindow {
                 .child(control)
         };
         crate::toolbar::tools(
-            "Transition",
+            t("Transition"),
             row(
-                "This slide",
+                t("This slide"),
                 self.dropdown(
                     "slide-fade",
                     s.cue
                         .fade_ms
-                        .map_or("As the presentation".into(), fade_label),
+                        .map_or(t("As the presentation").into(), fade_label),
                     168.0,
                     for_slide,
                     cx,
@@ -2220,12 +2268,14 @@ impl OperatorWindow {
             )
             .child(crate::present::info(
                 "transition",
-                "How a slide takes over from the one before it. Set it for the whole \
+                t(
+                    "How a slide takes over from the one before it. Set it for the whole \
                  presentation, and differently for single slides. Left alone, each output uses \
                  the one set on the Outputs screen.",
+                ),
             )),
             row(
-                "Every slide",
+                t("Every slide"),
                 self.dropdown(
                     "item-fade",
                     whole.map_or(default.into(), fade_label),
@@ -2240,13 +2290,13 @@ impl OperatorWindow {
     /// What happens by itself when the slide goes on screen.
     fn slide_start(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
         part()
-            .child(heading("When this slide starts"))
+            .child(heading(t("When this slide starts")))
             .child(self.slide_steps(crate::actions_screen::Home::Designed, &s.cue.steps, cx))
     }
 
     /// The sound that plays with the slide, for the ribbon.
     pub(crate) fn sound_button(&self, sound: Option<&str>, cx: &mut Context<Self>) -> Div {
-        let shown = sound.map_or("Choose\u{2026}".to_string(), |p| {
+        let shown = sound.map_or(t("Choose\u{2026}").to_string(), |p| {
             file_name(p).chars().take(16).collect()
         });
         div()
@@ -2259,7 +2309,7 @@ impl OperatorWindow {
                     .on_click(cx.listener(|this, _, _, cx| this.choose_sound(cx))),
             )
             .children(sound.is_some().then(|| {
-                icon_button("slide-sound-remove", "x", "No sound", false, true)
+                icon_button("slide-sound-remove", "x", t("No sound"), false, true)
                     .size(px(28.0))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.design_edit(cx, |s, _| {
@@ -2272,7 +2322,7 @@ impl OperatorWindow {
 
     fn slide_notes(&self, _: &mut Context<Self>) -> Div {
         part()
-            .child(heading("Notes for the stage"))
+            .child(heading(t("Notes for the stage")))
             .child(self.notes_editor.clone())
     }
 
@@ -2323,13 +2373,13 @@ impl OperatorWindow {
     }
 
     pub(crate) fn choose_background(&mut self, cx: &mut Context<Self>) {
-        self.choose_file("Put behind the slide", cx, |this, path, cx| {
+        self.choose_file(t("Put behind the slide"), cx, |this, path, cx| {
             this.design_edit(cx, |s, _| s.background = Some(MediaRef::looping(path)))
         });
     }
 
     fn choose_sound(&mut self, cx: &mut Context<Self>) {
-        self.choose_file("Play with the slide", cx, |this, path, cx| {
+        self.choose_file(t("Play with the slide"), cx, |this, path, cx| {
             this.design_edit(cx, |s, _| s.cue.audio = Some(path))
         });
     }
@@ -2466,9 +2516,9 @@ fn secs(ms: u32) -> (f32, f32) {
 
 fn fit_name(fit: PictureFit) -> &'static str {
     match fit {
-        PictureFit::Fill => "Fill",
-        PictureFit::Fit => "Show it all",
-        PictureFit::Stretch => "Stretch",
+        PictureFit::Fill => t("Fill"),
+        PictureFit::Fit => t("Show it all"),
+        PictureFit::Stretch => t("Stretch"),
     }
 }
 

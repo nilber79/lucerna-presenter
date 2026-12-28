@@ -7,6 +7,7 @@
 //! mouse, and copy, cut, paste and select all. Owners listen for
 //! [`EditorEvent::Changed`] to read the text as it's typed.
 
+use crate::language::t;
 use std::ops::Range;
 
 use gpui::{
@@ -156,7 +157,7 @@ struct Drawn {
 pub struct TextEditor {
     focus_handle: FocusHandle,
     content: String,
-    placeholder: SharedString,
+    placeholder: &'static str,
     multiline: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -225,7 +226,7 @@ impl TextEditor {
         TextEditor {
             focus_handle: cx.focus_handle(),
             content,
-            placeholder: placeholder.into(),
+            placeholder,
             multiline,
             selected_range: 0..0,
             selection_reversed: false,
@@ -1313,7 +1314,7 @@ impl Element for TextElement {
     ) -> (LayoutId, ()) {
         let editor = self.editor.read(cx);
         let text = if editor.content.is_empty() {
-            editor.placeholder.to_string()
+            t(editor.placeholder).to_string()
         } else {
             editor.content.clone()
         };
@@ -1386,7 +1387,7 @@ impl Element for TextElement {
             };
             let empty = editor.content.is_empty();
             let text = if empty {
-                editor.placeholder.to_string()
+                t(editor.placeholder).to_string()
             } else {
                 editor.shown()
             };

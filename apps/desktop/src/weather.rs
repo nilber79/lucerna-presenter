@@ -3,6 +3,7 @@
 //! uses like Lucerna's and needs no key. Nothing is asked until a place is
 //! picked, and it gets the place and nothing else.
 
+use crate::language::{t, tr};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Div, ElementId, Entity, Window, div, prelude::*, px};
@@ -21,11 +22,11 @@ use crate::{
 
 /// The variables, and what they are.
 pub(crate) const NAMES: [(&str, &str); 5] = [
-    ("Weather", "The weather now, such as Partly cloudy"),
-    ("Temperature", "The temperature outside now"),
-    ("Weather high", "The highest temperature today"),
-    ("Weather low", "The lowest temperature today"),
-    ("Weather place", "The place the weather is for"),
+    ("Weather", tr!("The weather now, such as Partly cloudy")),
+    ("Temperature", tr!("The temperature outside now")),
+    ("Weather high", tr!("The highest temperature today")),
+    ("Weather low", tr!("The lowest temperature today")),
+    ("Weather place", tr!("The place the weather is for")),
 ];
 
 /// What a new weather box says.
@@ -88,11 +89,11 @@ fn ask(address: &str, query: &[(&str, &str)]) -> Result<String, &'static str> {
     }
     let mut answer = request
         .call()
-        .map_err(|_| "No answer. Check the internet connection.")?;
+        .map_err(|_| t("No answer. Check the internet connection."))?;
     answer
         .body_mut()
         .read_to_string()
-        .map_err(|_| "The answer broke off. Try again.")
+        .map_err(|_| t("The answer broke off. Try again."))
 }
 
 /// The places in an answer that fit `rest`, what was typed after a comma:
@@ -120,27 +121,27 @@ fn find_places(typed: &str) -> Result<Vec<Place>, &'static str> {
         "https://geocoding-api.open-meteo.com/v1/search",
         &[("name", name.trim()), ("count", "50"), ("language", "en")],
     )?;
-    places(&text, rest).ok_or("The answer can\u{2019}t be read.")
+    places(&text, rest).ok_or(t("The answer can\u{2019}t be read."))
 }
 
 /// The weather as words, by its number from the World Meteorological
 /// Organization.
 fn named(code: u32) -> &'static str {
     match code {
-        0 => "Clear",
-        1 => "Mostly clear",
-        2 => "Partly cloudy",
-        3 => "Cloudy",
-        45 | 48 => "Fog",
-        51 | 53 | 55 => "Drizzle",
-        56 | 57 | 66 | 67 => "Freezing rain",
-        61 => "Light rain",
-        63 | 80 | 81 => "Rain",
-        65 | 82 => "Heavy rain",
-        71 => "Light snow",
-        73 | 77 | 85 => "Snow",
-        75 | 86 => "Heavy snow",
-        95..=97 | 99 => "Thunderstorms",
+        0 => t("Clear"),
+        1 => t("Mostly clear"),
+        2 => t("Partly cloudy"),
+        3 => t("Cloudy"),
+        45 | 48 => t("Fog"),
+        51 | 53 | 55 => t("Drizzle"),
+        56 | 57 | 66 | 67 => t("Freezing rain"),
+        61 => t("Light rain"),
+        63 | 80 | 81 => t("Rain"),
+        65 | 82 => t("Heavy rain"),
+        71 => t("Light snow"),
+        73 | 77 | 85 => t("Snow"),
+        75 | 86 => t("Heavy snow"),
+        95..=97 | 99 => t("Thunderstorms"),
         _ => "",
     }
 }
@@ -281,7 +282,7 @@ impl OperatorWindow {
         }
         self.ui.weather = WeatherBox {
             typed: typed.clone(),
-            note: Some("Looking\u{2026}".into()),
+            note: Some(t("Looking\u{2026}").into()),
             ..WeatherBox::default()
         };
         let work = cx.background_spawn(async move { find_places(&typed) });
@@ -291,7 +292,7 @@ impl OperatorWindow {
                 let (found, note) = match answer {
                     Ok(found) if found.is_empty() => (
                         found,
-                        Some("No place with this name. Try the nearest town.".to_string()),
+                        Some(t("No place with this name. Try the nearest town.").to_string()),
                     ),
                     Ok(found) => (found, None),
                     Err(why) => (Vec::new(), Some(why.to_string())),
@@ -359,7 +360,7 @@ impl OperatorWindow {
                     .items_center()
                     .child(heading("Weather").flex_1())
                     .child(
-                        icon_button("weather-close", "x", "Close", false, true)
+                        icon_button("weather-close", "x", t("Close"), false, true)
                             .size(px(28.0))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;
@@ -374,22 +375,22 @@ impl OperatorWindow {
                 } else {
                     &self.ui.weather.typed
                 },
-                "Type a town, then press Enter",
+                t("Type a town, then press Enter"),
                 cx,
             )))
             .when(
                 now.place.is_empty() && self.ui.weather.typed.is_empty(),
                 |d| {
-                    d.child(detail(
+                    d.child(detail(t(
                         "Type a town, then press Enter. Add the state if there are many.",
-                    ))
+                    )))
                 },
             )
             .children(self.ui.weather.note.clone().map(detail))
             .when(!self.ui.weather.found.is_empty(), |d| d.child(list))
             .when(!now.place.is_empty(), |d| {
                 d.child(
-                    switch("weather-celsius", "Degrees Celsius", celsius).on_click(cx.listener(
+                    switch("weather-celsius", t("Degrees Celsius"), celsius).on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.settings
                                 .update(cx, |s, cx| s.update(|s| s.weather.celsius = !celsius, cx))
@@ -404,11 +405,11 @@ impl OperatorWindow {
                         .child(if known {
                             said
                         } else {
-                            "No weather yet. It comes from the internet within a minute.".into()
+                            t("No weather yet. It comes from the internet within a minute.").into()
                         }),
                 )
                 .child(
-                    push_button("weather-add", None, "Add to the slide", true).on_click(
+                    push_button("weather-add", None, t("Add to the slide"), true).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.ui.popover = None;
                             this.add_element(
@@ -420,7 +421,7 @@ impl OperatorWindow {
                     ),
                 )
             })
-            .child(detail("Weather data by Open-Meteo.com (CC BY 4.0)"))
+            .child(detail(t("Weather data by Open-Meteo.com (CC BY 4.0)")))
     }
 }
 

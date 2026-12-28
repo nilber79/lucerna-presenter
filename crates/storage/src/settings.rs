@@ -116,6 +116,9 @@ pub struct Settings {
     pub hide_rulers: bool,
     /// Light or dark.
     pub theme: ThemeSetting,
+    /// The language of the interface, such as "es"; `None` is the
+    /// computer's.
+    pub language: Option<String>,
     /// The font new text starts with; `None` is Lucerna's own.
     pub new_text_font: Option<String>,
     /// Who can use Lucerna on this computer, and what each may change.
@@ -916,6 +919,7 @@ impl Default for Settings {
             renamed_layouts: Vec::new(),
             hide_rulers: false,
             theme: ThemeSetting::Dark,
+            language: None,
             new_text_font: None,
             profiles: Vec::new(),
             profile: 0,

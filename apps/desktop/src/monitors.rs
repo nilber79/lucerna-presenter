@@ -2,6 +2,7 @@
 //! arrangement of what each output shows), the clear bar, and the
 //! tabs under it.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Command, OverlayKind};
 use lucerna_storage::settings::Right;
@@ -165,7 +166,7 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .justify_between()
-            .child(crate::ui::heading("Operator view"))
+            .child(crate::ui::heading(t("Operator view")))
             .child(
                 icon_button(
                     "arrange-view",
@@ -175,9 +176,9 @@ impl OperatorWindow {
                         "layout-dashboard"
                     },
                     if arranging {
-                        "Done arranging"
+                        t("Done arranging")
                     } else {
-                        "Arrange: choose which outputs show here, their size and order"
+                        t("Arrange: choose which outputs show here, their size and order")
                     },
                     arranging,
                     true,
@@ -195,7 +196,7 @@ impl OperatorWindow {
                     icon_button(
                         "add-view",
                         "plus",
-                        "Add an output or the next slide",
+                        t("Add an output or the next slide"),
                         false,
                         true,
                     )
@@ -217,7 +218,7 @@ impl OperatorWindow {
                     icon_button(
                         "draw-open",
                         "signature",
-                        "Draw on the live slide, point at it or zoom in",
+                        t("Draw on the live slide, point at it or zoom in"),
                         drawing,
                         true,
                     )
@@ -245,9 +246,9 @@ impl OperatorWindow {
                     .scrolls("operator-view")
                     .child(pictures)
                     .when(nothing, |d| {
-                        d.child(detail(
+                        d.child(detail(t(
                             "Nothing here yet. Click the button above to add your outputs.",
-                        ))
+                        )))
                     }),
             )
     }
@@ -257,7 +258,7 @@ impl OperatorWindow {
         let choices = outputs
             .iter()
             .map(|o| (Source::Output(o.id), "monitor", o.name.clone()))
-            .chain([(Source::Next, "skip-forward", "Next slide".to_string())]);
+            .chain([(Source::Next, "skip-forward", t("Next slide").to_string())]);
         for (n, (source, picture, name)) in choices.enumerate() {
             menu = menu.child(menu_row(format!("view-add-{n}"), picture, name).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -308,8 +309,8 @@ impl OperatorWindow {
                     let items = &snapshot.presentation.as_ref()?.items;
                     Some(items.get(row)?.name.clone())
                 }) {
-                    Some(action) => format!("Next slide, after {action}"),
-                    None => "Next slide".to_string(),
+                    Some(action) => tf("Next slide, after {action}", &[&action]),
+                    None => t("Next slide").to_string(),
                 },
                 theme::line_strong(),
                 self.next_canvas(area, cx),
@@ -382,9 +383,9 @@ impl OperatorWindow {
                                 format!("view-size-{index}"),
                                 if view.half { "maximize" } else { "columns-2" },
                                 if view.half {
-                                    "Full width"
+                                    t("Full width")
                                 } else {
-                                    "Half width"
+                                    t("Half width")
                                 },
                                 false,
                                 true,
@@ -405,7 +406,7 @@ impl OperatorWindow {
                             icon_button(
                                 format!("view-remove-{index}"),
                                 "x",
-                                "Take it out of the operator view. The output stays as it is.",
+                                t("Take it out of the operator view. The output stays as it is."),
                                 false,
                                 true,
                             )
@@ -454,12 +455,12 @@ impl OperatorWindow {
         rows.push(context_line());
         rows.push(context_row(
             "settings",
-            "Output settings",
+            t("Output settings"),
             move |this, _, cx| {
                 this.go_to(crate::library_screen::Section::Outputs, cx);
             },
         ));
-        let title = format!("Layout shown on {}", output.name);
+        let title = tf("Layout shown on {}", &[&output.name]);
         self.open_context(at, title, rows, cx);
     }
 
@@ -498,7 +499,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-background",
                 "image",
-                "Clear the background (video, picture or web page). The words stay.",
+                t("Clear the background (video, picture or web page). The words stay."),
                 background,
                 cx,
                 |this, cx| this.media.update(cx, |m, cx| m.clear_background(cx)),
@@ -506,7 +507,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-slide",
                 "type",
-                "Clear the slide (C), on the stage too. The background keeps playing.",
+                t("Clear the slide (C), on the stage too. The background keeps playing."),
                 slide,
                 cx,
                 |this, cx| {
@@ -517,7 +518,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-messages",
                 "message-square",
-                "Take every message off",
+                t("Take every message off"),
                 messages,
                 cx,
                 |this, cx| {
@@ -529,7 +530,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-overlays",
                 "layers",
-                "Take every overlay off",
+                t("Take every overlay off"),
                 overlays,
                 cx,
                 |this, cx| {
@@ -541,7 +542,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-music",
                 "music",
-                "Stop the music and sounds",
+                t("Stop the music and sounds"),
                 music,
                 cx,
                 |this, cx| this.music.update(cx, |m, cx| m.stop(cx)),
@@ -549,7 +550,7 @@ impl OperatorWindow {
             .child(clear_button(
                 "clear-timers",
                 "timer",
-                "Take timers off the audience\u{2019}s screens. They keep counting on stage.",
+                t("Take timers off the audience\u{2019}s screens. They keep counting on stage."),
                 timers,
                 cx,
                 |this, cx| this.timers.update(cx, |t, cx| t.clear_screen(cx)),
@@ -557,8 +558,8 @@ impl OperatorWindow {
             .child(clear_button(
                 "black",
                 "monitor-off",
-                "Black (B): turns the screens black without clearing anything. Press again to \
-                 bring them back.",
+                t("Black (B): turns the screens black without clearing anything. Press again to \
+                 bring them back."),
                 snapshot.blanked,
                 cx,
                 |this, cx| this.live.update(cx, |l, cx| l.toggle_blank(cx)),
@@ -584,15 +585,15 @@ impl OperatorWindow {
                     })
                     .tooltip(|_, cx| {
                         tooltip_view(
-                            "Clear everything on every screen: slide, background, messages, \
+                            t("Clear everything on every screen: slide, background, messages, \
                              overlays, timers and music. Running actions stop too. Clocks and timers on stage \
-                             keep going."
+                             keep going.")
                                 .into(),
                             cx,
                         )
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.clear_all(cx)))
-                    .child("Clear all"),
+                    .child(t("Clear all")),
             )
     }
 
@@ -606,11 +607,11 @@ impl OperatorWindow {
         // Only the open one says its name, so the bar can be narrow.
         let mut tabs = tab_row();
         for (which, picture, name) in [
-            (SideTab::Timers, "timer", "Timers"),
-            (SideTab::Actions, "zap", "Actions"),
-            (SideTab::Messages, "message-square", "Messages"),
-            (SideTab::Overlays, "layers", "Overlays"),
-            (SideTab::Sounds, "volume-2", "Sounds"),
+            (SideTab::Timers, "timer", t("Timers")),
+            (SideTab::Actions, "zap", t("Actions")),
+            (SideTab::Messages, "message-square", t("Messages")),
+            (SideTab::Overlays, "layers", t("Overlays")),
+            (SideTab::Sounds, "volume-2", t("Sounds")),
         ] {
             tabs = tabs.child(
                 tab(
@@ -670,7 +671,7 @@ impl OperatorWindow {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.go_to(section, cx);
                                     }))
-                                    .child("Set these up\u{2026}")
+                                    .child(t("Set these up\u{2026}"))
                             }),
                     ),
             )
@@ -685,11 +686,9 @@ impl OperatorWindow {
             let on = timer.on_screen;
             let until = matches!(timer.kind, lucerna_core::TimerKind::Until(_));
             let state = match (until, timer.off, timer.running) {
-                (true, true, _) => format!("{}, off", timer.text),
-                (true, false, false) if timer.days == 0 => {
-                    format!("{}, no days picked", timer.text)
-                }
-                (true, false, false) => format!("{}, not counting now", timer.text),
+                (true, true, _) => tf("{}, off", &[&timer.text]),
+                (true, false, false) if timer.days == 0 => tf("{}, no days picked", &[&timer.text]),
+                (true, false, false) => tf("{}, not counting now", &[&timer.text]),
                 _ => timer.text.clone(),
             };
             let row = side_row(timer.name.clone(), state, timer.running, timer.overtime)
@@ -697,7 +696,7 @@ impl OperatorWindow {
                     icon_button(
                         format!("timer-reset-{id}"),
                         "skip-back",
-                        "Back to the start",
+                        t("Back to the start"),
                         false,
                         true,
                     )
@@ -710,9 +709,9 @@ impl OperatorWindow {
                         format!("timer-screen-{id}"),
                         "monitor",
                         if on {
-                            "On the audience\u{2019}s screens. Click to take it off."
+                            t("On the audience\u{2019}s screens. Click to take it off.")
                         } else {
-                            "Show it to the audience too. Stage screens always show it."
+                            t("Show it to the audience too. Stage screens always show it.")
                         },
                         on,
                         true,
@@ -726,10 +725,10 @@ impl OperatorWindow {
                         format!("timer-run-{id}"),
                         if timer.off { "play" } else { "pause" },
                         match (until, timer.off) {
-                            (true, true) => "Turn it on",
-                            (true, false) => "Turn it off",
-                            (false, true) => "Start",
-                            (false, false) => "Pause",
+                            (true, true) => t("Turn it on"),
+                            (true, false) => t("Turn it off"),
+                            (false, true) => t("Start"),
+                            (false, false) => t("Pause"),
                         },
                         timer.running,
                         true,
@@ -754,18 +753,18 @@ impl OperatorWindow {
             .filter(|(_, s)| !s.hidden)
             .map(|(index, s)| {
                 let state = match (sequences.run_of(s.id), sequences.wait_left_ms(s.id)) {
-                    (Some(_), Some(left)) => format!("Waiting {} s", left / 1000 + 1),
+                    (Some(_), Some(left)) => tf("Waiting {} s", &[&(left / 1000 + 1)]),
                     (Some(run), None) => {
                         if run.state() == lucerna_core::RunState::WaitingForGo {
-                            "Waiting for you: click to go on".into()
+                            t("Waiting for you: click to go on").into()
                         } else {
-                            "Running".into()
+                            t("Running").into()
                         }
                     }
                     (None, _) => match sequences.outcome(s.id) {
                         Some(outcome) => outcome.to_string(),
-                        None if s.steps.len() == 1 => "1 step".into(),
-                        None => format!("{} steps", s.steps.len()),
+                        None if s.steps.len() == 1 => t("1 step").into(),
+                        None => tf("{} steps", &[&s.steps.len()]),
                     },
                 };
                 let held = sequences
@@ -782,23 +781,29 @@ impl OperatorWindow {
             })
             .collect();
         if rows.is_empty() && hidden == 0 {
-            return list.child(detail("No actions yet.").py_2());
+            return list.child(detail(t("No actions yet.")).py_2());
         }
         for (id, name, state, running, held, index) in rows {
             let row = side_row(name.clone(), state, running, false)
                 .when(running, |d| {
                     d.child(
-                        icon_button(format!("action-stop-{id}"), "square", "Stop", false, true)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.sequences.update(cx, |s, cx| s.stop(id, cx))
-                            })),
+                        icon_button(
+                            format!("action-stop-{id}"),
+                            "square",
+                            t("Stop"),
+                            false,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sequences.update(cx, |s, cx| s.stop(id, cx))
+                        })),
                     )
                 })
                 .child(
                     icon_button(
                         format!("action-run-{id}"),
                         "play",
-                        if held { "Go on" } else { "Run" },
+                        if held { t("Go on") } else { t("Run") },
                         held,
                         true,
                     )

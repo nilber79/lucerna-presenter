@@ -1,6 +1,7 @@
 //! Getting answers, small pictures and files from the internet, for Find
 //! media.
 
+use crate::language::{t, tf};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -37,16 +38,18 @@ fn said(error: &ureq::Error, address: &str, keyed: bool) -> String {
     eprintln!("No answer from {site}: {error}");
     match error {
         ureq::Error::StatusCode(400 | 401 | 403) if keyed => {
-            format!("{site} didn\u{2019}t accept the key.")
+            tf("{site} didn\u{2019}t accept the key.", &[&site])
         }
-        ureq::Error::StatusCode(429) => {
-            format!("{site} is asked too often just now. Try again in a minute.")
-        }
-        ureq::Error::StatusCode(401 | 403) => {
-            format!("{site} doesn\u{2019}t allow this file to be downloaded.")
-        }
-        ureq::Error::StatusCode(404) => format!("{site} doesn\u{2019}t have this any more."),
-        _ => "No answer. Check the internet connection.".into(),
+        ureq::Error::StatusCode(429) => tf(
+            "{site} is asked too often just now. Try again in a minute.",
+            &[&site],
+        ),
+        ureq::Error::StatusCode(401 | 403) => tf(
+            "{site} doesn\u{2019}t allow this file to be downloaded.",
+            &[&site],
+        ),
+        ureq::Error::StatusCode(404) => tf("{site} doesn\u{2019}t have this any more.", &[&site]),
+        _ => t("No answer. Check the internet connection.").into(),
     }
 }
 
@@ -94,7 +97,7 @@ pub(crate) fn ask(
     let text = answer
         .body_mut()
         .read_to_string()
-        .map_err(|_| "The answer broke off. Try again.".to_string())?;
+        .map_err(|_| t("The answer broke off. Try again.").to_string())?;
     let _ = std::fs::create_dir_all(kept_folder());
     let _ = std::fs::write(&kept, &text);
     Ok(text)
@@ -173,8 +176,8 @@ impl Progress {
         let mb = |bytes: u64| format!("{:.0}", (bytes as f64 / 1e6).ceil());
         let done = mb(self.done.load(Ordering::Relaxed));
         match self.all.load(Ordering::Relaxed) {
-            0 => format!("{done} MB"),
-            all => format!("{done} of {} MB", mb(all)),
+            0 => tf("{done} MB", &[&done]),
+            all => tf("{done} of {} MB", &[&done, &mb(all)]),
         }
     }
 }
@@ -193,9 +196,9 @@ pub(crate) fn download(address: &str, to: &Path, progress: &Progress) -> Result<
     let copied = copy(answer.body_mut().as_reader(), &part, progress);
     let whole = copied.and_then(|size| {
         if all.is_some_and(|all| all != size) {
-            return Err("The download broke off. Try again.".to_string());
+            return Err(t("The download broke off. Try again.").to_string());
         }
-        std::fs::rename(&part, to).map_err(|e| format!("Could not keep the file: {e}"))
+        std::fs::rename(&part, to).map_err(|e| tf("Could not keep the file: {e}", &[&e]))
     });
     if whole.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -204,17 +207,17 @@ pub(crate) fn download(address: &str, to: &Path, progress: &Progress) -> Result<
 }
 
 fn copy(mut from: impl Read, to: &Path, progress: &Progress) -> Result<u64, String> {
-    let written = |e: std::io::Error| format!("Could not write the file: {e}");
+    let written = |e: std::io::Error| tf("Could not write the file: {e}", &[&e]);
     let mut file = std::fs::File::create(to).map_err(written)?;
     let mut piece = vec![0; 256 * 1024];
     let mut size = 0;
     loop {
         if progress.is_stopped() {
-            return Err("Stopped.".into());
+            return Err(t("Stopped.").into());
         }
         let read = from
             .read(&mut piece)
-            .map_err(|_| "The download broke off. Try again.".to_string())?;
+            .map_err(|_| t("The download broke off. Try again.").to_string())?;
         if read == 0 {
             break;
         }

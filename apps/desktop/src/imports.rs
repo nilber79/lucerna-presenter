@@ -2,6 +2,7 @@
 //! on another thread, what is new goes into the library, and a box says
 //! what came of it.
 
+use crate::language::{t, tf};
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Div, div, prelude::*, px};
@@ -57,7 +58,7 @@ fn deck_folder(path: &Path) -> PathBuf {
     let stem = path
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Slides".into());
+        .unwrap_or_else(|| t("Slides").into());
     let parent = folders::library().join("Slides");
     let mut folder = parent.join(&stem);
     let mut n = 2;
@@ -118,9 +119,10 @@ fn bring_in(paths: Vec<PathBuf>, how: Decks, font: Option<&str>) -> Outcome {
             out.added = added;
             out.before = before;
         }
-        Err(why) => out
-            .skipped
-            .push(("The library".into(), format!("could not be written: {why}"))),
+        Err(why) => out.skipped.push((
+            t("The library").into(),
+            tf("could not be written: {why}", &[&why]),
+        )),
     }
     out
 }
@@ -167,7 +169,7 @@ impl OperatorWindow {
             files: !folder,
             directories: folder,
             multiple: true,
-            prompt: Some("Import".into()),
+            prompt: Some(t("Import").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -193,11 +195,11 @@ impl OperatorWindow {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(heading("Import"))
-                .child("Reading the files\u{2026}")
-                .child(detail(
+                .child(heading(t("Import")))
+                .child(t("Reading the files\u{2026}"))
+                .child(detail(t(
                     "A big slide deck can take a minute. You can keep working.",
-                )),
+                ))),
             ImportState::Done(outcome) => self.import_outcome(outcome, cx),
         };
         float()
@@ -224,20 +226,20 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(heading("Import"))
+                    .child(heading(t("Import")))
                     .child(crate::present::info(
                         "import-info",
-                        "You can also drop files on the Presentations list.",
+                        t("You can also drop files on the Presentations list."),
                     )),
             )
             .child(
                 row(
                     "import-files",
                     "file-text",
-                    "Songs or slides\u{2026}",
-                    "ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, \
+                    t("Songs or slides\u{2026}"),
+                    t("ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, \
                      SongBeamer, MediaShout, VideoPsalm, Quelea, text or CSV files. PowerPoint \
-                     slides can be edited here. PDF and Keynote pages come in as pictures.",
+                     slides can be edited here. PDF and Keynote pages come in as pictures."),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(false, Decks::Slides, cx);
@@ -247,8 +249,8 @@ impl OperatorWindow {
                 row(
                     "import-folder",
                     "folder",
-                    "A whole folder of songs\u{2026}",
-                    "Every song file in it and in the folders inside it.",
+                    t("A whole folder of songs\u{2026}"),
+                    t("Every song file in it and in the folders inside it."),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(true, Decks::Slides, cx);
@@ -258,9 +260,9 @@ impl OperatorWindow {
                 row(
                     "import-pictures",
                     "image",
-                    "PowerPoint, as pictures\u{2026}",
-                    "Looks exactly the same, one picture a slide, but the words can\u{2019}t be \
-                     changed here.",
+                    t("PowerPoint, as pictures\u{2026}"),
+                    t("Looks exactly the same, one picture a slide, but the words can\u{2019}t be \
+                     changed here."),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_imports(false, Decks::Pictures, cx);
@@ -271,15 +273,15 @@ impl OperatorWindow {
     fn import_outcome(&self, outcome: &Outcome, cx: &mut Context<Self>) -> Div {
         let count = |n: usize| {
             if n == 1 {
-                "1 presentation".to_string()
+                t("1 presentation").to_string()
             } else {
-                format!("{n} presentations")
+                tf("{n} presentations", &[&n])
             }
         };
         let main = match (outcome.added.len(), outcome.before) {
-            (0, 0) => "Nothing was added.".to_string(),
-            (0, _) => "Everything was in your library already.".into(),
-            (n, _) => format!("Added {} to your library.", count(n)),
+            (0, 0) => t("Nothing was added.").to_string(),
+            (0, _) => t("Everything was in your library already.").into(),
+            (n, _) => tf("Added {} to your library.", &[&count(n)]),
         };
         let mut skipped = div()
             .id("import-skipped")
@@ -301,40 +303,33 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .child(heading("Import"))
+            .child(heading(t("Import")))
             .child(main)
             .when(outcome.before > 0 && !outcome.added.is_empty(), |d| {
-                d.child(detail(format!(
-                    "{} there already and left as they are.",
-                    if outcome.before == 1 {
-                        "1 was".to_string()
+                d.child(detail(tf("{} there already and left as they are.", &[&(if outcome.before == 1 {
+                        t("1 was").to_string()
                     } else {
-                        format!("{} were", outcome.before)
-                    }
-                )))
+                        tf("{} were", &[&outcome.before])
+                    })])))
             })
             .children(outcome.missing.iter().map(|(name, n)| {
-                div().text_color(theme::soft_gold()).child(format!(
-                    "\u{201c}{name}\u{201d} has {} that didn\u{2019}t come along. To keep {}, import \
-                     it as pictures.",
-                    if *n == 1 {
-                        "a chart or diagram".to_string()
+                div().text_color(theme::soft_gold()).child(tf("\u{201c}{name}\u{201d} has {} that didn\u{2019}t come along. To keep {}, import \
+                     it as pictures.", &[&name, &(if *n == 1 {
+                        t("a chart or diagram").to_string()
                     } else {
-                        format!("{n} charts or diagrams")
-                    },
-                    if *n == 1 { "it" } else { "them" },
-                ))
+                        tf("{n} charts or diagrams", &[&n])
+                    }), &(if *n == 1 { "it" } else { "them" })]))
             }))
             .when(!outcome.skipped.is_empty(), |d| {
                 d.child(
                     div()
                         .text_color(theme::soft_gold())
-                        .child("These could not be read:"),
+                        .child(t("These could not be read:")),
                 )
                 .child(skipped)
             })
             .child(div().flex().justify_end().child(
-                push_button("import-done", None, "Done", true).on_click(cx.listener(
+                push_button("import-done", None, t("Done"), true).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.ui.popover = None;
                         cx.notify();

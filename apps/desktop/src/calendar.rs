@@ -1,6 +1,7 @@
 //! What Lucerna does by itself on a day and at a time: calendar events,
 //! once or again and again, that carry out steps.
 
+use crate::language::{t, tf, tr};
 use jiff::{
     ToSpan,
     civil::{Date, DateTime, Time, Weekday},
@@ -83,33 +84,48 @@ pub fn next(event: &EventSetting, now: DateTime) -> Option<DateTime> {
 pub fn when(event: &EventSetting) -> String {
     let at = crate::timers::time_of_day(event.seconds);
     match &event.repeat {
-        RepeatSetting::Once(day) => format!("{} at {at}", crate::shell::show_date(day)),
+        RepeatSetting::Once(day) => tf("{} at {at}", &[&crate::shell::show_date(day), &at]),
         RepeatSetting::Weekly { days, every, .. } => {
             let names: Vec<_> = (0..7u8)
                 .filter(|d| days & (1 << d) != 0)
-                .map(|d| crate::actions_screen::DAYS[usize::from(d)])
+                .map(|d| t(crate::actions_screen::DAYS[usize::from(d)]))
                 .collect();
             let names = match names.len() {
-                0 => return "On no day".into(),
-                7 => "day".into(),
+                0 => return t("On no day").into(),
+                7 => {
+                    return match every {
+                        0 | 1 => tf("Every day at {at}", &[&at]),
+                        2 => tf("Every day, every other week, at {at}", &[&at]),
+                        n => tf("Every day, every {n} weeks, at {at}", &[&n, &at]),
+                    };
+                }
                 _ => names.join(", "),
             };
             match every {
-                0 | 1 => format!("Every {names} at {at}"),
-                2 => format!("Every other {names} at {at}"),
-                n => format!("Every {n} weeks on {names} at {at}"),
+                0 | 1 => tf("Every {names} at {at}", &[&names, &at]),
+                2 => tf("Every other {names} at {at}", &[&names, &at]),
+                n => tf("Every {n} weeks on {names} at {at}", &[&n, &names, &at]),
             }
         }
-        RepeatSetting::Monthly { week, day } => format!(
+        RepeatSetting::Monthly { week, day } => tf(
             "{} {} of the month at {at}",
-            WEEKS[usize::from(*week).min(4)],
-            crate::actions_screen::DAYS[usize::from(*day).min(6)],
+            &[
+                &t(WEEKS[usize::from(*week).min(4)]),
+                &t(crate::actions_screen::DAYS[usize::from(*day).min(6)]),
+                &at,
+            ],
         ),
     }
 }
 
 /// Which week of the month, by number; 0 is the last.
-pub const WEEKS: [&str; 5] = ["Last", "First", "Second", "Third", "Fourth"];
+pub const WEEKS: [&str; 5] = [
+    tr!("Last"),
+    tr!("First"),
+    tr!("Second"),
+    tr!("Third"),
+    tr!("Fourth"),
+];
 
 #[cfg(test)]
 mod tests {

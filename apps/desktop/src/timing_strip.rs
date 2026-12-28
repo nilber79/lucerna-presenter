@@ -1,6 +1,7 @@
 //! The strip over an item's slides in Present for recording when they come
 //! on, and the times shown on the slides.
 
+use crate::language::{t, tf, tr};
 use gpui::{AnyElement, Context, Div, ElementId, div, prelude::*, px};
 use lucerna_core::{Item, ItemId, Mark, format_place, from_lines, parse_place};
 use lucerna_import::words::line_times;
@@ -16,16 +17,20 @@ use crate::{
     ui::{Field, detail, icon_button, push_button, switch},
 };
 
-const ABOUT: &str = "Record when each slide comes on while a recording plays, and Lucerna shows \
+const ABOUT: &str = tr!(
+    "Record when each slide comes on while a recording plays, and Lucerna shows \
     them at those moments from then on. Record shows the first slide and starts the sound; change \
     the slides as usual, and press Stop at the end. While it plays by itself you can still go to \
-    any slide: the sound plays on, and the slides wait for you until you press Follow again.";
+    any slide: the sound plays on, and the slides wait for you until you press Follow again."
+);
 
-const LINES: &str = "The words of this song came from LRCLIB with the time of every line. They fit \
+const LINES: &str = tr!(
+    "The words of this song came from LRCLIB with the time of every line. They fit \
     the recording they were made for; move them all with the arrows if yours starts earlier or \
-    later.";
+    later."
+);
 
-const SHIFT: &str = "Moves every slide but the first";
+const SHIFT: &str = tr!("Moves every slide but the first");
 
 impl OperatorWindow {
     /// The button that opens the strip.
@@ -34,7 +39,7 @@ impl OperatorWindow {
         icon_button(
             "slide-timing",
             "timer",
-            "Slide timing: show the slides by themselves, along with a recording",
+            t("Slide timing: show the slides by themselves, along with a recording"),
             open,
             true,
         )
@@ -61,9 +66,9 @@ impl OperatorWindow {
         first = match doing {
             Some(doing) => {
                 let label = if doing == Doing::Recording {
-                    "Stop and keep"
+                    t("Stop and keep")
                 } else {
-                    "Stop"
+                    t("Stop")
                 };
                 let stop = push_button("timing-stop", Some("square"), label, true).on_click(
                     cx.listener(|this, _, _, cx| {
@@ -71,12 +76,12 @@ impl OperatorWindow {
                     }),
                 );
                 let told = match doing {
-                    Doing::Recording => "Recording: change the slides as usual",
-                    Doing::Following => "The slides follow the recording",
-                    Doing::LetGo => "You changed the slide, so they wait for you",
+                    Doing::Recording => t("Recording: change the slides as usual"),
+                    Doing::Following => t("The slides follow the recording"),
+                    Doing::LetGo => t("You changed the slide, so they wait for you"),
                 };
                 let again = (doing == Doing::LetGo).then(|| {
-                    push_button("timing-again", Some("play"), "Follow again", true).on_click(
+                    push_button("timing-again", Some("play"), t("Follow again"), true).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.timing.update(cx, |t, cx| t.follow_again(cx));
                         }),
@@ -96,7 +101,7 @@ impl OperatorWindow {
             }
             None => {
                 let play = own.is_recorded().then(|| {
-                    push_button("timing-play", Some("play"), "Play", true).on_click(cx.listener(
+                    push_button("timing-play", Some("play"), t("Play"), true).on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.timing.update(cx, |t, cx| t.play(id, cx));
                         },
@@ -104,14 +109,15 @@ impl OperatorWindow {
                 });
                 let record = changes.then(|| {
                     let name = if own.is_recorded() {
-                        "Record again"
+                        t("Record again")
                     } else {
-                        "Record"
+                        t("Record")
                     };
                     push_button("timing-record", Some("circle"), name, !own.is_recorded())
                         .tooltip(|_, cx| {
                             tooltip_view(
-                                "Shows the first slide on the outputs and starts the sound".into(),
+                                t("Shows the first slide on the outputs and starts the sound")
+                                    .into(),
                                 cx,
                             )
                         })
@@ -127,7 +133,7 @@ impl OperatorWindow {
         };
         first = first
             .child(div().flex_1())
-            .child(info("timing-info", ABOUT));
+            .child(info("timing-info", t(ABOUT)));
         let mut strip = div()
             .flex_none()
             .flex()
@@ -146,10 +152,10 @@ impl OperatorWindow {
             strip = strip.children(self.timing_settings(item, cx));
         }
         if own.is_recorded() && own.slides != item.slides.len() && doing != Some(Doing::Recording) {
-            strip = strip.child(div().text_color(theme::warm_gold()).child(
+            strip = strip.child(div().text_color(theme::warm_gold()).child(t(
                 "The slides have changed since this was recorded. Check their times, or record \
                  again.",
-            ));
+            )));
         }
         strip
     }
@@ -177,24 +183,24 @@ impl OperatorWindow {
                 .child(
                     row()
                         .gap_1()
-                        .child(detail("Move all"))
+                        .child(detail(t("Move all")))
                         .child(step(
                             "earlier",
                             "chevron-left",
-                            format!("{SHIFT} 0.1 seconds earlier"),
+                            tf("{SHIFT} 0.1 seconds earlier", &[&t(SHIFT)]),
                             -100,
                         ))
                         .child(step(
                             "later",
                             "chevron-right",
-                            format!("{SHIFT} 0.1 seconds later"),
+                            tf("{SHIFT} 0.1 seconds later", &[&t(SHIFT)]),
                             100,
                         )),
                 )
                 .child(
                     switch(
                         "timing-auto",
-                        "Start when the first slide is shown",
+                        t("Start when the first slide is shown"),
                         own.auto,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -209,17 +215,17 @@ impl OperatorWindow {
                 push_button(
                     "timing-lines",
                     None,
-                    "Use the song\u{2019}s line times",
+                    t("Use the song\u{2019}s line times"),
                     false,
                 )
-                .tooltip(|_, cx| tooltip_view(LINES.into(), cx))
+                .tooltip(|_, cx| tooltip_view(t(LINES).into(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.timing_from_lines(id, cx))),
             );
         }
         if own.is_recorded() {
             second = second.child(div().flex_1()).child(self.delete_button(
                 "timing-delete",
-                "Delete the times",
+                t("Delete the times"),
                 cx,
                 move |this, cx| {
                     this.document.update(cx, |d, cx| {
@@ -245,12 +251,12 @@ impl OperatorWindow {
             (Some(path), _) => (media_name(path), path.clone()),
             (None, Some(path)) => (
                 media_name(&path),
-                "The sound that the first slide plays".to_string(),
+                t("The sound that the first slide plays").to_string(),
             ),
             (None, None) => (
-                "Choose a recording\u{2026}".into(),
-                "The sound to play along. Without one, the slides go with the video behind them, \
-                 or with the time since the first slide."
+                t("Choose a recording\u{2026}").into(),
+                t("The sound to play along. Without one, the slides go with the video behind them, \
+                 or with the time since the first slide.")
                     .to_string(),
             ),
         };
@@ -259,18 +265,24 @@ impl OperatorWindow {
             .tooltip(move |_, cx| tooltip_view(tip.clone(), cx))
             .when(changes, |b| {
                 b.on_click(cx.listener(move |this, _, _, cx| {
-                    this.choose_file("Play with the slides", cx, move |this, path, cx| {
+                    this.choose_file(t("Play with the slides"), cx, move |this, path, cx| {
                         this.set_timing_sound(id, path, cx)
                     })
                 }))
             });
         let remove = (own.is_some() && changes).then(|| {
-            icon_button("timing-no-sound", "x", "Take the sound away", false, true)
-                .size(px(28.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.document
-                        .update(cx, |d, cx| d.change_timing(id, cx, |t| t.audio = None));
-                }))
+            icon_button(
+                "timing-no-sound",
+                "x",
+                t("Take the sound away"),
+                false,
+                true,
+            )
+            .size(px(28.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.document
+                    .update(cx, |d, cx| d.change_timing(id, cx, |t| t.audio = None));
+            }))
         });
         row().gap_1().child(choose).children(remove)
     }
@@ -280,7 +292,7 @@ impl OperatorWindow {
             if crate::music::is_audio(&path) {
                 d.change_timing(id, cx, |t| t.audio = Some(path));
             } else {
-                d.tell("That isn\u{2019}t a sound file".into(), cx);
+                d.tell(t("That isn\u{2019}t a sound file").into(), cx);
             }
         });
     }
@@ -300,7 +312,7 @@ impl OperatorWindow {
                     t.slides = slides;
                 }),
                 None => d.tell(
-                    "The words were changed too much to find their times".into(),
+                    t("The words were changed too much to find their times").into(),
                     cx,
                 ),
             }
@@ -355,7 +367,7 @@ impl OperatorWindow {
         div()
             .flex()
             .when(typing, |d| d.w(px(84.0)).h(px(18.0)).items_center())
-            .child(self.field(field, shown, "No time", cx))
+            .child(self.field(field, shown, t("No time"), cx))
             .into_any_element()
     }
 
@@ -372,7 +384,7 @@ impl OperatorWindow {
         }
         self.document.update(cx, |d, cx| {
             let Some(at_ms) = parse_place(text) else {
-                return d.tell("Type a time like 1:02.5".into(), cx);
+                return d.tell(t("Type a time like 1:02.5").into(), cx);
             };
             d.change_timing(ItemId(id), cx, |t| match mark {
                 Ok(n) => t.set_mark(n, at_ms),

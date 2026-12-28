@@ -1,6 +1,7 @@
 //! The Library's media: the videos, pictures and sound files in the folders
 //! the operator picks, with stills.
 
+use crate::language::{t, tf, tr};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -88,7 +89,7 @@ impl gpui::Render for MediaGhost {
 }
 
 /// What Find media is for.
-const FIND_ONLINE: &str = "Find pictures, videos and lessons online";
+const FIND_ONLINE: &str = tr!("Find pictures, videos and lessons online");
 
 /// Width of the picture that follows the pointer while media is dragged.
 const GHOST_WIDTH: f32 = 160.0;
@@ -320,8 +321,8 @@ impl OperatorWindow {
             .enumerate()
             .map(|(n, f)| (n, "folder", folder_name(f)))
             .chain([
-                (LIVE, "camera", "Cameras and screens".to_string()),
-                (WEB, "globe", "Web pages".to_string()),
+                (LIVE, "camera", t("Cameras and screens").to_string()),
+                (WEB, "globe", t("Web pages").to_string()),
             ]);
         let mut list = div().flex().flex_col().gap(px(2.0));
         let mut found = false;
@@ -376,9 +377,9 @@ impl OperatorWindow {
             if on {
                 let inside = if files.is_empty() {
                     crate::ui::detail(match place {
-                        LIVE => NO_LIVE,
-                        WEB => "No web pages yet. Add them in Library, Media.",
-                        _ => "No videos, pictures or sound files in this folder.",
+                        LIVE => t(NO_LIVE),
+                        WEB => t("No web pages yet. Add them in Library, Media."),
+                        _ => t("No videos, pictures or sound files in this folder."),
                     })
                 } else {
                     self.media_files(&files, &format!("pick-{place}"), Use::Drag, cx)
@@ -387,10 +388,11 @@ impl OperatorWindow {
             }
         }
         if folders.is_empty() && query.is_empty() {
-            list = list
-                .child(crate::ui::detail("No media folders yet. Add one in Library, Media.").p_2());
+            list = list.child(
+                crate::ui::detail(t("No media folders yet. Add one in Library, Media.")).p_2(),
+            );
         } else if !found {
-            list = list.child(crate::ui::detail("Nothing matches.").p_2());
+            list = list.child(crate::ui::detail(t("Nothing matches.")).p_2());
         }
         div()
             .id("media-picker")
@@ -408,7 +410,7 @@ impl OperatorWindow {
                     .child(search_box(&self.show_search).flex_1())
                     .child(self.media_look(cx))
                     .child(
-                        icon_button("media-find-online", "globe", FIND_ONLINE, false, true)
+                        icon_button("media-find-online", "globe", t(FIND_ONLINE), false, true)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_find_media(window, cx)),
                             ),
@@ -429,8 +431,8 @@ impl OperatorWindow {
     /// Opens Find media.
     fn find_online(&self, cx: &mut Context<Self>) -> Div {
         div().flex().child(
-            crate::ui::push_button("media-find", Some("search"), "Find online", false)
-                .tooltip(|_, cx| crate::present::tooltip_view(FIND_ONLINE.into(), cx))
+            crate::ui::push_button("media-find", Some("search"), t("Find online"), false)
+                .tooltip(|_, cx| crate::present::tooltip_view(t(FIND_ONLINE).into(), cx))
                 .on_click(cx.listener(|this, _, window, cx| this.open_find_media(window, cx))),
         )
     }
@@ -440,8 +442,8 @@ impl OperatorWindow {
         let as_list = self.settings.read(cx).get().media_as_list;
         let mut row = div().flex().flex_none();
         for (id, picture, tip, list) in [
-            ("media-tiles", "layout-grid", "Show pictures", false),
-            ("media-list", "list", "Show a list with lengths", true),
+            ("media-tiles", "layout-grid", t("Show pictures"), false),
+            ("media-list", "list", t("Show a list with lengths"), true),
         ] {
             row = row.child(
                 icon_button(id, picture, tip, as_list == list, true)
@@ -485,9 +487,9 @@ impl OperatorWindow {
                     .border_b_1()
                     .border_color(theme::line())
                     .child(div().w(px(56.0)).flex_none())
-                    .child(heading("Name").flex_1())
-                    .child(heading("Kind").w(px(90.0)).flex_none())
-                    .child(heading("Length").w(px(64.0)).flex_none().text_right()),
+                    .child(heading(t("Name")).flex_1())
+                    .child(heading(t("Kind")).w(px(90.0)).flex_none())
+                    .child(heading(t("Length")).w(px(64.0)).flex_none().text_right()),
             );
         }
         for (n, path) in files.iter().enumerate() {
@@ -535,7 +537,7 @@ impl OperatorWindow {
                             .object_fit(ObjectFit::Contain),
                     ),
                     None if failed && !is_live(path) && !is_web(path) && !is_sound(path) => {
-                        d.child(if as_list { "" } else { "No picture" })
+                        d.child(if as_list { "" } else { t("No picture") })
                     }
                     None => d.child(waiting(path, if as_list { 18.0 } else { 28.0 })),
                 });
@@ -677,19 +679,19 @@ impl OperatorWindow {
 fn kind(path: &Path) -> &'static str {
     let text = path.to_string_lossy();
     if text.starts_with(lucerna_media::CAMERA) {
-        "Camera"
+        t("Camera")
     } else if is_live(path) {
-        "Screen"
+        t("Screen")
     } else if lucerna_media::is_lyric_video(&text) {
-        "Lyric video"
+        t("Lyric video")
     } else if is_web(path) {
-        "Web page"
+        t("Web page")
     } else if is_sound(path) {
-        "Sound"
+        t("Sound")
     } else if crate::media::is_image(&text) {
-        "Picture"
+        t("Picture")
     } else {
-        "Video"
+        t("Video")
     }
 }
 
@@ -702,7 +704,7 @@ fn found_in(files: Vec<PathBuf>, query: &str) -> Vec<PathBuf> {
 }
 
 /// What the cameras and screens page says with nothing on it.
-const NO_LIVE: &str = "No cameras found. Plug one in and click Look again.";
+const NO_LIVE: &str = tr!("No cameras found. Plug one in and click Look again.");
 
 impl OperatorWindow {
     /// The place of the open media folder, and what is in it.
@@ -904,9 +906,9 @@ impl OperatorWindow {
                             .hover(|s| s.text_color(theme::soft_white()))
                             .tooltip(|_, cx| {
                                 crate::present::tooltip_view(
-                                    "Take this folder out of the library. The files stay where \
-                                     they are."
-                                        .into(),
+                                    t("Take this folder out of the library. The files stay where \
+                                     they are.")
+                                    .into(),
                                     cx,
                                 )
                             })
@@ -957,8 +959,13 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_1()
-            .child(source("media-live", LIVE, "camera", "Cameras and screens"))
-            .child(source("media-web", WEB, "globe", "Web pages"));
+            .child(source(
+                "media-live",
+                LIVE,
+                "camera",
+                t("Cameras and screens"),
+            ))
+            .child(source("media-web", WEB, "globe", t("Web pages")));
         let clips = crate::demo::clips_dir();
         let offer_clips = clips.is_dir()
             && !folders
@@ -975,18 +982,18 @@ impl OperatorWindow {
             .border_r_1()
             .border_color(theme::line())
             .scrolls("media-folders")
-            .child(heading("Sources"))
+            .child(heading(t("Sources")))
             .child(sources)
             .child(self.find_online(cx))
             .child(div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(heading("Folders"))
+                    .child(heading(t("Folders")))
                     .child(crate::present::info(
                         "media-folders-info",
-                        "Add the folders where you keep backgrounds and videos. Lucerna doesn't copy \
-                         or move the files.",
+                        t("Add the folders where you keep backgrounds and videos. Lucerna doesn't copy \
+                         or move the files."),
                     )))
             .child(list)
             .child(
@@ -996,12 +1003,12 @@ impl OperatorWindow {
                     .gap_2()
                     .child(small_action(
                         "media-add-folder",
-                        "+ Add folder",
+                        t("+ Add folder"),
                         cx,
                         add_folder,
                     ))
                     .children(offer_clips.then(|| {
-                        small_action("media-add-clips", "+ Test clips", cx, move |this, cx| {
+                        small_action("media-add-clips", t("+ Test clips"), cx, move |this, cx| {
                             let clips = crate::demo::clips_dir();
                             let clips = clips.canonicalize().unwrap_or(clips);
                             this.settings
@@ -1010,7 +1017,7 @@ impl OperatorWindow {
                     }))
                     .child(small_action(
                         "media-rescan",
-                        "Look again",
+                        t("Look again"),
                         cx,
                         |this, cx| {
                             this.media_library.update(cx, |l, cx| l.rescan(cx));
@@ -1032,15 +1039,17 @@ impl OperatorWindow {
         let nothing_found = shown.is_empty() && !files.is_empty();
         let grid = self.media_files(&shown, "media", Use::Choose, cx);
         let header = match folder {
-            Some(folder) => format!(
+            Some(folder) => tf(
                 "{} \u{00b7} {} file{}",
-                folder_name(folder),
-                files.len(),
-                if files.len() == 1 { "" } else { "s" }
+                &[
+                    &folder_name(folder),
+                    &files.len(),
+                    &(if files.len() == 1 { "" } else { "s" }),
+                ],
             ),
-            None if live => "Cameras and screens".into(),
-            None if web => "Web pages and lyric videos".into(),
-            None => "No folders yet".into(),
+            None if live => t("Cameras and screens").into(),
+            None if web => t("Web pages and lyric videos").into(),
+            None => t("No folders yet").into(),
         };
         div()
             .id("media-grid")
@@ -1081,16 +1090,24 @@ impl OperatorWindow {
                             .flex_none()
                             .gap_1()
                             .child(
-                                icon_button("folder-play", "play", "Play this folder", false, true)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                icon_button(
+                                    "folder-play",
+                                    "play",
+                                    t("Play this folder"),
+                                    false,
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
                                         this.play_media_folder(name.clone(), play.clone(), cx)
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
                                 icon_button(
                                     "folder-playlist",
                                     "list-video",
-                                    "Make a playlist of this folder",
+                                    t("Make a playlist of this folder"),
                                     false,
                                     true,
                                 )
@@ -1105,11 +1122,11 @@ impl OperatorWindow {
             .children((folder.is_some() && files.is_empty()).then(|| {
                 div()
                     .text_color(theme::mist())
-                    .child("No videos, pictures or sound files in this folder.")
+                    .child(t("No videos, pictures or sound files in this folder."))
             }))
-            .children((live && files.is_empty()).then(|| crate::ui::detail(NO_LIVE)))
+            .children((live && files.is_empty()).then(|| crate::ui::detail(t(NO_LIVE))))
             .children(web.then(|| self.web_page_tools(cx)))
-            .children(nothing_found.then(|| crate::ui::detail("Nothing matches.")))
+            .children(nothing_found.then(|| crate::ui::detail(t("Nothing matches."))))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {
@@ -1121,7 +1138,7 @@ impl OperatorWindow {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(heading("Playback tests"))
+                    .child(heading(t("Playback tests")))
                     .child(self.video(cx))
             }))
     }
@@ -1140,7 +1157,7 @@ impl OperatorWindow {
         });
         let rows = vec![context_row(
             "plus",
-            "Add to run of show",
+            t("Add to run of show"),
             move |this, _, cx| {
                 let after = this.after_selected(cx);
                 this.add_media_row(&add, after, cx)
@@ -1166,14 +1183,14 @@ impl OperatorWindow {
             address.to_string(),
         );
         let rows = vec![
-            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+            context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 let name = crate::background_bar::media_name(&rename);
                 this.edit_field(Field::WebPageName(rename.clone()), &name, window, cx)
             }),
-            context_row("copy", "Copy its address", move |_, _, cx| {
+            context_row("copy", t("Copy its address"), move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
             }),
-            context_row("trash-2", "Remove", move |this, _, cx| {
+            context_row("trash-2", t("Remove"), move |this, _, cx| {
                 this.forget_web_page(&remove, cx)
             }),
         ];
@@ -1244,7 +1261,7 @@ impl OperatorWindow {
             });
         let mut about = kind(&path).to_string();
         if let Some(time) = time {
-            about = format!("{about} \u{00b7} {}", length(time));
+            about = tf("{about} \u{00b7} {}", &[&about, &length(time)]);
         }
         let play = path.clone();
         let mut side = crate::library_screen::side("media-side", 310.0)
@@ -1257,12 +1274,12 @@ impl OperatorWindow {
             .child(still)
             .child(crate::ui::detail(about))
             .child(
-                push_button("media-play-now", Some("play"), "Play now", true)
+                push_button("media-play-now", Some("play"), t("Play now"), true)
                     .when(!sound, |d| {
                         d.tooltip(|_, cx| {
                             crate::present::tooltip_view(
-                                "Show it behind the live slides now, until a slide with its own \
-                                 background goes live."
+                                t("Show it behind the live slides now, until a slide with its own \
+                                 background goes live.")
                                     .into(),
                                 cx,
                             )
@@ -1293,14 +1310,15 @@ impl OperatorWindow {
                 push_button(
                     "media-use-background",
                     Some("image"),
-                    "Use as background",
+                    t("Use as background"),
                     false,
                 )
                 .tooltip(move |_, cx| {
                     crate::present::tooltip_view(
-                        format!(
+                        tf(
                             "Put it behind every slide of \u{201c}{target}\u{201d}. Choose \
-                                 the presentation in Prepare or Present."
+                                 the presentation in Prepare or Present.",
+                            &[&target],
                         ),
                         cx,
                     )
@@ -1314,14 +1332,16 @@ impl OperatorWindow {
             );
         }
         if !live && !web && !sound && !crate::media::is_image(&media.path) {
-            side = side.child(crate::ui::switch("media-loop", "Loop", looping).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.media_library.update(cx, |l, cx| {
-                        l.looping = !l.looping;
-                        cx.notify();
-                    });
-                }),
-            ));
+            side = side.child(
+                crate::ui::switch("media-loop", t("Loop"), looping).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.media_library.update(cx, |l, cx| {
+                            l.looping = !l.looping;
+                            cx.notify();
+                        });
+                    },
+                )),
+            );
         }
         let playlists = self.settings.read(cx).get().playlists.clone();
         if !live && !web && !playlists.is_empty() {
@@ -1331,14 +1351,14 @@ impl OperatorWindow {
                     let path = path.clone();
                     crate::ui::choice(p.name.clone(), move |this: &mut Self, _, cx| {
                         this.add_file_to_playlist(p.id, path.clone(), cx);
-                        let said = format!("Added to {}", p.name);
+                        let said = tf("Added to {}", &[&p.name]);
                         this.document.update(cx, |d, cx| d.tell(said, cx));
                     })
                 })
                 .collect();
             side = side.child(self.dropdown(
                 "media-to-playlist",
-                "Add to a playlist\u{2026}",
+                t("Add to a playlist\u{2026}"),
                 200.0,
                 choices,
                 cx,
@@ -1346,7 +1366,7 @@ impl OperatorWindow {
         }
         if sound {
             side = side
-                .child(heading("Details").pt_2())
+                .child(heading(t("Details")).pt_2())
                 .child(self.song_details(&path, cx));
         }
         if web {
@@ -1361,7 +1381,7 @@ fn add_folder(this: &mut OperatorWindow, cx: &mut Context<OperatorWindow>) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Add to the media library".into()),
+        prompt: Some(t("Add to the media library").into()),
     });
     let settings = this.settings.clone();
     cx.spawn(async move |_, cx| {

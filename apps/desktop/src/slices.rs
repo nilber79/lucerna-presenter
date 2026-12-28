@@ -3,6 +3,7 @@
 //! are laid out on one display. Where slices overlap, each fades out so
 //! that together they are as bright as one.
 
+use crate::language::{t, tf};
 use lucerna_storage::settings::{BlendSetting, SliceSetting};
 
 /// The smallest slice, in pixels.
@@ -90,12 +91,12 @@ pub(crate) fn side_by_side(
         let across = (u64::from(*w) * u64::from(height) / u64::from((*h).max(1))) as u32;
         slices.push(SliceSetting {
             name: match (screens.len(), i) {
-                (2, 0) => "Left".into(),
-                (2, 1) => "Right".into(),
-                (3, 0) => "Left".into(),
-                (3, 1) => "Middle".into(),
-                (3, 2) => "Right".into(),
-                _ => format!("Projector {}", i + 1),
+                (2, 0) => t("Left").into(),
+                (2, 1) => t("Right").into(),
+                (3, 0) => t("Left").into(),
+                (3, 1) => t("Middle").into(),
+                (3, 2) => t("Right").into(),
+                _ => tf("Projector {}", &[&(i + 1)]),
             },
             display: key.clone(),
             from: [x, 0, across, height],
@@ -152,7 +153,7 @@ pub(crate) fn pieces(key: Option<String>, (w, h): (u32, u32), count: u32) -> Vec
         .map(|i| {
             let (left, right) = (w * i / count, w * (i + 1) / count);
             SliceSetting {
-                name: format!("Panel {}", i + 1),
+                name: tf("Panel {}", &[&(i + 1)]),
                 display: key.clone(),
                 from: [left, 0, right - left, h],
                 at: [left as i32, 0],

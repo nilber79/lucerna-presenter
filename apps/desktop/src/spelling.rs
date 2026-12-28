@@ -2,6 +2,7 @@
 //! installed Bibles are right too, and so are the operator's own words and
 //! what is in other dictionaries in the folder `Dictionaries` of their files.
 
+use crate::language::{t, tf};
 use std::{
     collections::HashSet,
     ops::Range,
@@ -273,19 +274,21 @@ impl OperatorWindow {
         let added = word.clone();
         rows.push(context_row(
             "plus",
-            "Add to dictionary",
+            t("Add to dictionary"),
             move |this, _, cx| {
                 let told = match learn(&added) {
-                    Ok(()) => format!("\u{201c}{added}\u{201d} is in your dictionary"),
-                    Err(why) => format!("Could not write to your dictionary: {why}"),
+                    Ok(()) => tf("\u{201c}{added}\u{201d} is in your dictionary", &[&added]),
+                    Err(why) => tf("Could not write to your dictionary: {why}", &[&why]),
                 };
                 this.document.update(cx, |d, cx| d.tell(told, cx));
                 cx.notify();
             },
         ));
-        rows.push(context_row("x", "Turn off spell check", |this, _, cx| {
-            this.turn_spelling(false, cx)
-        }));
+        rows.push(context_row(
+            "x",
+            t("Turn off spell check"),
+            |this, _, cx| this.turn_spelling(false, cx),
+        ));
         self.open_context(at, format!("\u{201c}{word}\u{201d}"), rows, cx);
     }
 

@@ -3,6 +3,7 @@
 //! or a calendar) and the presentations; the other sections are in their
 //! own files.
 
+use crate::language::{t, tf, tr};
 use gpui::{AnyElement, Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px, size};
 use lucerna_storage::shows::ShowEntry;
 
@@ -67,11 +68,11 @@ type Groups = &'static [(&'static str, &'static [Section])];
 
 const LIBRARY: Groups = &[
     (
-        "Runs of show",
+        tr!("Runs of show"),
         &[Section::Shows, Section::Calendar, Section::Usage],
     ),
     (
-        "What you show",
+        tr!("What you show"),
         &[
             Section::Presentations,
             Section::Bibles,
@@ -80,7 +81,7 @@ const LIBRARY: Groups = &[
             Section::Replace,
         ],
     ),
-    ("How it looks", &[Section::Templates]),
+    (tr!("How it looks"), &[Section::Templates]),
 ];
 
 /// The kinds of templates, on tabs of one page.
@@ -93,7 +94,7 @@ const LOOKS: &[Section] = &[
 
 const SETUP: Groups = &[
     (
-        "Tools",
+        tr!("Tools"),
         &[
             Section::Timers,
             Section::Messages,
@@ -116,7 +117,7 @@ const SETUP: Groups = &[
 
 const OUTPUTS: Groups = &[
     (
-        "Displays",
+        tr!("Displays"),
         &[
             Section::Outputs,
             Section::Slices,
@@ -124,7 +125,7 @@ const OUTPUTS: Groups = &[
             Section::Layouts,
         ],
     ),
-    ("Equipment", &[Section::Tvs, Section::Browsers]),
+    (tr!("Equipment"), &[Section::Tvs, Section::Browsers]),
 ];
 
 impl Section {
@@ -142,33 +143,33 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
-            Section::Shows => "All runs of show",
-            Section::Calendar => "Calendar",
-            Section::Presentations => "Presentations",
-            Section::Replace => "Find and replace",
-            Section::Bibles => "Bibles",
-            Section::Media => "Media",
-            Section::Playlists => "Playlists",
-            Section::Templates => "Templates",
-            Section::Verses => "Bible verses",
-            Section::Layouts => "Layouts",
-            Section::Timers => "Timers",
-            Section::Messages | Section::MessageLooks => "Messages",
-            Section::Overlays => "Overlays",
-            Section::Actions => "Actions",
-            Section::Variables => "Variables",
-            Section::Commands => "Commands",
-            Section::Usage => "Song usage",
-            Section::Shortcuts => "Shortcuts",
-            Section::Appearance => "Appearance",
-            Section::Profiles => "Profiles",
-            Section::AddOns => "Add-ons",
-            Section::Files => "Files",
-            Section::Outputs => "Outputs",
-            Section::Slices => "Slices and blending",
-            Section::SavedLooks => "Looks",
-            Section::Tvs => "TVs and projectors",
-            Section::Browsers => "Phones and browsers",
+            Section::Shows => t("All runs of show"),
+            Section::Calendar => t("Calendar"),
+            Section::Presentations => t("Presentations"),
+            Section::Replace => t("Find and replace"),
+            Section::Bibles => t("Bibles"),
+            Section::Media => t("Media"),
+            Section::Playlists => t("Playlists"),
+            Section::Templates => t("Templates"),
+            Section::Verses => t("Bible verses"),
+            Section::Layouts => t("Layouts"),
+            Section::Timers => t("Timers"),
+            Section::Messages | Section::MessageLooks => t("Messages"),
+            Section::Overlays => t("Overlays"),
+            Section::Actions => t("Actions"),
+            Section::Variables => t("Variables"),
+            Section::Commands => t("Commands"),
+            Section::Usage => t("Song usage"),
+            Section::Shortcuts => t("Shortcuts"),
+            Section::Appearance => t("Appearance"),
+            Section::Profiles => t("Profiles"),
+            Section::AddOns => t("Add-ons"),
+            Section::Files => t("Files"),
+            Section::Outputs => t("Outputs"),
+            Section::Slices => t("Slices and blending"),
+            Section::SavedLooks => t("Looks"),
+            Section::Tvs => t("TVs and projectors"),
+            Section::Browsers => t("Phones and browsers"),
         }
     }
 
@@ -329,7 +330,7 @@ impl OperatorWindow {
         let mut kinds = tab_row();
         for &section in LOOKS {
             let label = match section {
-                Section::Templates => "Slides",
+                Section::Templates => t("Slides"),
                 other => other.label(),
             };
             kinds = kinds.child(
@@ -348,7 +349,7 @@ impl OperatorWindow {
             .flex_col()
             .gap_4()
             .child(
-                page("Templates", tip)
+                page(t("Templates"), tip)
                     .child(search_box(&self.show_search))
                     .child(new),
             )
@@ -482,7 +483,7 @@ impl OperatorWindow {
                 continue;
             }
             if n == 0 {
-                nav = nav.child(crate::ui::heading(*heading).px_3().pt_3().pb_1());
+                nav = nav.child(crate::ui::heading(t(heading)).px_3().pt_3().pb_1());
             }
             let looks = section == Section::Templates;
             let on = self.ui.section == section || looks && LOOKS.contains(&self.ui.section);
@@ -565,8 +566,8 @@ impl OperatorWindow {
 
         let mut pills = div().flex().flex_wrap().gap_2();
         let choices = [
-            ("All".to_string(), None),
-            ("Upcoming".into(), Some(String::new())),
+            (t("All").to_string(), None),
+            (t("Upcoming").into(), Some(String::new())),
         ];
         for (label, value) in choices {
             let on = filter == value;
@@ -579,17 +580,25 @@ impl OperatorWindow {
         }
         let pills = pills.children(self.tag_filter(tags, cx));
         let head = page(
-            "Runs of show",
-            "Every run of show in your Lucerna folder (Setup, Files), and others you opened. \
+            t("Runs of show"),
+            t(
+                "Every run of show in your Lucerna folder (Setup, Files), and others you opened. \
              Double-click one to open it.",
+            ),
         )
         .child(search_box(&self.show_search))
         .child(
-            icon_button("shows-calendar", "calendar", "On the calendar", false, true)
-                .on_click(cx.listener(|this, _, _, cx| this.go_to(Section::Calendar, cx))),
+            icon_button(
+                "shows-calendar",
+                "calendar",
+                t("On the calendar"),
+                false,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.go_to(Section::Calendar, cx))),
         )
         .child(
-            push_button("shows-new", Some("plus"), "New run of show", true)
+            push_button("shows-new", Some("plus"), t("New run of show"), true)
                 .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
         );
         let mut found: Vec<ShowEntry> = all
@@ -657,13 +666,13 @@ impl OperatorWindow {
                     .border_color(theme::line_strong())
                     .text_size(px(12.0))
                     .text_color(theme::mist())
-                    .child(div().flex_1().child("Name"))
-                    .child(cell(130.0).child("Date"))
-                    .child(cell(60.0).child("Items"))
-                    .child(cell(150.0).child("Tags")),
+                    .child(div().flex_1().child(t("Name")))
+                    .child(cell(130.0).child(t("Date")))
+                    .child(cell(60.0).child(t("Items")))
+                    .child(cell(150.0).child(t("Tags"))),
             );
         if found.is_empty() {
-            table = table.child(detail("No run of show matches.").p_3());
+            table = table.child(detail(t("No run of show matches.")).p_3());
         }
         for show in found {
             let on = picked == Some(show.path.as_path());
@@ -713,7 +722,7 @@ impl OperatorWindow {
                                 self.name_in_list(&Field::ShowName(show.path.clone()), &show.name)
                                     .font_weight(FontWeight::MEDIUM),
                             )
-                            .children(is_open.then(|| detail("open now"))),
+                            .children(is_open.then(|| detail(t("open now")))),
                     )
                     .child(cell(130.0).child(match &show.date {
                         Some(date) => show_date(date),
@@ -786,7 +795,11 @@ impl OperatorWindow {
                         push_button(
                             "side-open",
                             None,
-                            if is_open { "Go to Present" } else { "Open" },
+                            if is_open {
+                                t("Go to Present")
+                            } else {
+                                t("Open")
+                            },
                             true,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -796,7 +809,7 @@ impl OperatorWindow {
                     })
                     .child({
                         let path = path.clone();
-                        push_button("side-copy", Some("copy"), "Make a copy", false).on_click(
+                        push_button("side-copy", Some("copy"), t("Make a copy"), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 let copy = this.document.update(cx, |d, cx| d.copy_show(&path, cx));
                                 if copy.is_some() {
@@ -810,22 +823,21 @@ impl OperatorWindow {
                         icon_button(
                             "side-pdf",
                             "download",
-                            "Save as PDF, to print or send",
+                            t("Save as PDF, to print or send"),
                             false,
                             true,
                         )
                         .on_click(cx.listener({
                             let path = path.clone();
                             move |this, e: &gpui::ClickEvent, _, cx| {
-                                let rows = [("The order", false), ("With all words", true)].map(
-                                    |(label, words)| {
+                                let rows = [(t("The order"), false), (t("With all words"), true)]
+                                    .map(|(label, words)| {
                                         let path = path.clone();
                                         context_row("file-text", label, move |this, _, cx| {
                                             this.print_show(&path, words, cx)
                                         })
-                                    },
-                                );
-                                this.open_context(e.position(), "Save as PDF", rows.into(), cx);
+                                    });
+                                this.open_context(e.position(), t("Save as PDF"), rows.into(), cx);
                             }
                         })),
                     )
@@ -834,7 +846,7 @@ impl OperatorWindow {
                         icon_button(
                             "side-export",
                             "upload",
-                            "Export for another computer",
+                            t("Export for another computer"),
                             false,
                             true,
                         )
@@ -846,9 +858,9 @@ impl OperatorWindow {
                             "side-delete",
                             "trash-2",
                             if is_open {
-                                "This one is open. Open another one before deleting it."
+                                t("This one is open. Open another one before deleting it.")
                             } else {
-                                "Delete (it goes to Lucerna\u{2019}s Deleted folder)"
+                                t("Delete (it goes to Lucerna\u{2019}s Deleted folder)")
                             },
                             false,
                             !is_open,
@@ -862,26 +874,32 @@ impl OperatorWindow {
                     }),
             )
             .child(labeled(
-                "Date",
+                t("Date"),
                 div()
                     .flex()
                     .flex_1()
                     .items_center()
                     .child(
-                        icon_button("date-back", "chevron-left", "A week earlier", false, true)
-                            .size(px(26.0))
-                            .on_click(cx.listener(shift(-7, path.clone()))),
+                        icon_button(
+                            "date-back",
+                            "chevron-left",
+                            t("A week earlier"),
+                            false,
+                            true,
+                        )
+                        .size(px(26.0))
+                        .on_click(cx.listener(shift(-7, path.clone()))),
                     )
-                    .child(self.field(Field::ShowDate(path.clone()), &date, "Set a date", cx))
+                    .child(self.field(Field::ShowDate(path.clone()), &date, t("Set a date"), cx))
                     .child(
-                        icon_button("date-next", "chevron-right", "A week later", false, true)
+                        icon_button("date-next", "chevron-right", t("A week later"), false, true)
                             .size(px(26.0))
                             .on_click(cx.listener(shift(7, path.clone()))),
                     ),
             ))
             .child(self.tags_line(Field::ShowTags(path.clone()), &show.tags.join(", "), cx))
-            .child(labeled("Changed", detail(changed_on(show.changed))))
-            .child(heading("In this run of show"))
+            .child(labeled(t("Changed"), detail(changed_on(show.changed))))
+            .child(heading(t("In this run of show")))
             .child(rows)
     }
 
@@ -904,14 +922,14 @@ impl OperatorWindow {
         let title = name.to_string();
         let name = name.to_string();
         let mut rows = vec![
-            context_row("play", "Open", move |this, _, cx| {
+            context_row("play", t("Open"), move |this, _, cx| {
                 this.open_show(&open, cx);
                 this.screen = Screen::Present;
             }),
-            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+            context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 this.edit_field(Field::ShowName(rename.clone()), &name, window, cx)
             }),
-            context_row("copy", "Make a copy", move |this, _, cx| {
+            context_row("copy", t("Make a copy"), move |this, _, cx| {
                 let copy = this.document.update(cx, |d, cx| d.copy_show(&copy, cx));
                 if copy.is_some() {
                     this.ui.picked_show = copy;
@@ -919,8 +937,8 @@ impl OperatorWindow {
             }),
         ];
         for (label, words) in [
-            ("Save as PDF: the order", false),
-            ("Save as PDF: with all words", true),
+            (t("Save as PDF: the order"), false),
+            (t("Save as PDF: with all words"), true),
         ] {
             let path = path.to_path_buf();
             rows.push(context_row("download", label, move |this, _, cx| {
@@ -930,12 +948,12 @@ impl OperatorWindow {
         let export = path.to_path_buf();
         rows.push(context_row(
             "upload",
-            "Export for another computer",
+            t("Export for another computer"),
             move |this, _, cx| this.open_export(&export, cx),
         ));
         // The open one can't be deleted.
         if !is_open {
-            rows.push(context_row("trash-2", "Delete", move |this, _, cx| {
+            rows.push(context_row("trash-2", t("Delete"), move |this, _, cx| {
                 this.document.update(cx, |d, cx| d.delete_show(&delete, cx));
                 this.ui.picked_show = None;
             }));
@@ -962,19 +980,19 @@ impl OperatorWindow {
         let title = name.to_string();
         let name = name.to_string();
         let rows = vec![
-            context_row("pencil", "Edit", move |this, _, cx| {
+            context_row("pencil", t("Edit"), move |this, _, cx| {
                 this.edit_library(&edit, cx)
             }),
-            context_row("text-cursor-input", "Rename", move |this, window, cx| {
+            context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 this.edit_field(Field::LibraryName(rename.clone()), &name, window, cx)
             }),
-            context_row("plus", "Add to run of show", move |this, _, cx| {
+            context_row("plus", t("Add to run of show"), move |this, _, cx| {
                 this.add_from_library(&add, cx)
             }),
-            context_row("download", "Save as PDF", move |this, _, cx| {
+            context_row("download", t("Save as PDF"), move |this, _, cx| {
                 this.print_entry(&print, cx)
             }),
-            context_row("trash-2", "Delete", move |this, _, cx| {
+            context_row("trash-2", t("Delete"), move |this, _, cx| {
                 this.document
                     .update(cx, |d, cx| d.delete_from_library(&delete, cx));
                 this.ui.picked_show = None;
@@ -988,7 +1006,7 @@ impl OperatorWindow {
         self.add_library_row(path, after, cx);
         let name = self.document.read(cx).display_name();
         self.document
-            .update(cx, |d, cx| d.tell(format!("Added to {name}"), cx));
+            .update(cx, |d, cx| d.tell(tf("Added to {name}", &[&name]), cx));
     }
 
     /// Moves a run of show's date by `days`; without a date, to the next
@@ -1029,14 +1047,14 @@ impl OperatorWindow {
         let choices = std::iter::once(None)
             .chain(tags.into_iter().map(Some))
             .map(|tag| {
-                let label = tag.clone().unwrap_or("Any tag".into());
+                let label = tag.clone().unwrap_or(t("Any tag").into());
                 choice(label, move |this, _, cx| {
                     this.ui.show_tag = tag.clone();
                     cx.notify();
                 })
             })
             .collect();
-        let shown = self.ui.show_tag.clone().unwrap_or("Any tag".into());
+        let shown = self.ui.show_tag.clone().unwrap_or(t("Any tag").into());
         Some(self.dropdown("tag-filter", shown, 170.0, choices, cx))
     }
 
@@ -1048,9 +1066,9 @@ impl OperatorWindow {
         let tags: Vec<String> = entries.iter().flat_map(|e| e.tags.clone()).collect();
         let mut pills = div().flex().flex_wrap().items_center().gap_2();
         let choices = [
-            ("All".to_string(), None),
-            ("Songs".into(), Some("Song".to_string())),
-            ("Presentations".into(), Some("Presentation".into())),
+            (t("All").to_string(), None),
+            (t("Songs").into(), Some("Song".to_string())),
+            (t("Presentations").into(), Some("Presentation".into())),
         ];
         for (label, value) in choices {
             let on = filter == value;
@@ -1072,10 +1090,11 @@ impl OperatorWindow {
         let twice = self.ui.show_twins && !twins.is_empty();
         if !twins.is_empty() {
             pills = pills.child(
-                pill("lib-twins", format!("Saved twice: {}", twins.len()), twice)
+                pill("lib-twins", tf("Saved twice: {}", &[&twins.len()]), twice)
                     .tooltip(|_, cx| {
                         crate::present::tooltip_view(
-                            "Songs and presentations with the same name or the same words".into(),
+                            t("Songs and presentations with the same name or the same words")
+                                .into(),
                             cx,
                         )
                     })
@@ -1109,20 +1128,20 @@ impl OperatorWindow {
             .scrolls("presentations");
         if found.is_empty() {
             list = list.child(
-                detail(
+                detail(t(
                     "Nothing here yet. Songs and presentations you make are kept here, so you \
                      can use them again.",
-                )
+                ))
                 .p_3(),
             );
         }
         if twice {
             list = list.child(
-                detail(
+                detail(t(
                     "These have the same name or the same words. Click each to compare, and \
                      delete the one you don\u{2019}t need. It goes to Lucerna\u{2019}s Deleted \
                      folder, and runs of show that use it keep their copy.",
-                )
+                ))
                 .p_3(),
             );
         }
@@ -1196,7 +1215,7 @@ impl OperatorWindow {
                         let path = entry.path.clone();
                         self.delete_button(
                             format!("twin-delete-{}", path.display()),
-                            "Delete this one from the library",
+                            t("Delete this one from the library"),
                             cx,
                             move |this, cx| {
                                 this.document
@@ -1225,16 +1244,18 @@ impl OperatorWindow {
                     .p_5()
                     .child(
                         page(
-                            "Presentations",
-                            "Songs and presentations, ready for any run of show. Double-click \
+                            t("Presentations"),
+                            t(
+                                "Songs and presentations, ready for any run of show. Double-click \
                              one to edit it.",
+                            ),
                         )
                         .child(search_box(&self.show_search))
                         .child(
                             icon_button(
                                 "manage-tags",
                                 "tag",
-                                "Rename or delete a tag everywhere",
+                                t("Rename or delete a tag everywhere"),
                                 false,
                                 true,
                             )
@@ -1244,23 +1265,23 @@ impl OperatorWindow {
                         )
                         .child(self.menu_button(
                             "lib-new",
-                            "New",
+                            t("New"),
                             112.0,
                             true,
                             vec![
-                                choice("Presentation", |this: &mut Self, _, cx| {
+                                choice(t("Presentation"), |this: &mut Self, _, cx| {
                                     this.new_library_item(false, cx)
                                 }),
-                                choice("Song", |this: &mut Self, _, cx| {
+                                choice(t("Song"), |this: &mut Self, _, cx| {
                                     this.new_library_item(true, cx)
                                 }),
                                 choice(
-                                    "Find a song online\u{2026}",
+                                    t("Find a song online\u{2026}"),
                                     |this: &mut Self, window, cx| {
                                         this.open_find_song(false, window, cx)
                                     },
                                 ),
-                                choice("Import\u{2026}", |this: &mut Self, _, cx| {
+                                choice(t("Import\u{2026}"), |this: &mut Self, _, cx| {
                                     this.open_import(cx)
                                 }),
                             ],
@@ -1283,7 +1304,7 @@ impl OperatorWindow {
             .scrolls_over("tag-list");
         let tags = self.document.read(cx).all_tags();
         if tags.is_empty() {
-            list = list.child(detail("No tags yet.").py_2());
+            list = list.child(detail(t("No tags yet.")).py_2());
         }
         for (tag, count) in tags {
             let gone = tag.clone();
@@ -1296,13 +1317,13 @@ impl OperatorWindow {
                     .child(div().flex_1().min_w_0().flex().child(self.field(
                         Field::TagName(tag.clone()),
                         &tag,
-                        "Tag",
+                        t("Tag"),
                         cx,
                     )))
-                    .child(detail(format!("used {count}\u{00d7}")))
+                    .child(detail(tf("used {count}\u{00d7}", &[&count])))
                     .child(self.delete_button(
                         format!("tag-delete-{tag}"),
-                        "Take this tag off everything",
+                        t("Take this tag off everything"),
                         cx,
                         move |this, cx| {
                             this.document
@@ -1319,7 +1340,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_2()
-            .child(heading("Tags"))
+            .child(heading(t("Tags")))
             .child(list)
     }
 
@@ -1359,19 +1380,19 @@ impl OperatorWindow {
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("pres-edit", Some("pencil"), "Edit", true).on_click(
+                        push_button("pres-edit", Some("pencil"), t("Edit"), true).on_click(
                             cx.listener(move |this, _, _, cx| this.edit_library(&edit, cx)),
                         ),
                     )
                     .child(
-                        push_button("pres-add", Some("plus"), "Add to run of show", false)
+                        push_button("pres-add", Some("plus"), t("Add to run of show"), false)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.add_from_library(&add, cx)),
                             ),
                     )
                     .child(self.delete_button(
                         "pres-delete",
-                        "Delete from the library. Runs of show that use it keep their copy.",
+                        t("Delete from the library. Runs of show that use it keep their copy."),
                         cx,
                         move |this, cx| {
                             this.document
@@ -1385,11 +1406,11 @@ impl OperatorWindow {
                 self.usage
                     .read(cx)
                     .about(&entry.name)
-                    .map(|when| labeled("Last shown", detail(when))),
+                    .map(|when| labeled(t("Last shown"), detail(when))),
             )
             .children(
                 (!used.is_empty())
-                    .then(|| labeled("Used in", detail(used.join(", ")).flex_1().min_w_0())),
+                    .then(|| labeled(t("Used in"), detail(used.join(", ")).flex_1().min_w_0())),
             )
             .child(slides)
     }

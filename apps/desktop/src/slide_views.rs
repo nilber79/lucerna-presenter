@@ -2,6 +2,7 @@
 //! list with the words beside each picture, or as words alone. All three
 //! zoom, and a slide works the same way in each.
 
+use crate::language::{t, tr};
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, Hsla, MouseButton, MouseDownEvent,
     ScrollEvent, SharedString, Stateful, div, prelude::*, px, size,
@@ -27,9 +28,13 @@ pub(crate) const ZOOM_STEP: f32 = 1.15;
 
 /// The ways to look at slides, by their names in the settings.
 const VIEWS: [(&str, &str, &str); 3] = [
-    ("grid", "layout-grid", "Grid: the slides side by side"),
-    ("list", "list", "List: each slide with its words beside it"),
-    ("lyrics", "type", "Lyrics: only the words"),
+    ("grid", "layout-grid", tr!("Grid: the slides side by side")),
+    (
+        "list",
+        "list",
+        tr!("List: each slide with its words beside it"),
+    ),
+    ("lyrics", "type", tr!("Lyrics: only the words")),
 ];
 
 /// What stands under or beside a slide.
@@ -95,7 +100,7 @@ pub(crate) fn zoom_control(
         .items_center()
         .child(step(
             "zoom-out",
-            "Zoom out (Ctrl and the wheel)",
+            t("Zoom out (Ctrl and the wheel)"),
             1.0 / ZOOM_STEP,
             cx,
         ))
@@ -114,7 +119,7 @@ pub(crate) fn zoom_control(
         )
         .child(step(
             "zoom-in",
-            "Zoom in (Ctrl and the wheel)",
+            t("Zoom in (Ctrl and the wheel)"),
             ZOOM_STEP,
             cx,
         ))
@@ -165,7 +170,7 @@ impl OperatorWindow {
                     .id("timer-tag")
                     .child(crate::present::seconds_text(ms))
                     .tooltip(|_, cx| {
-                        tooltip_view("Goes to the next slide after this time".into(), cx)
+                        tooltip_view(t("Goes to the next slide after this time").into(), cx)
                     }),
             );
         }
@@ -222,7 +227,7 @@ impl OperatorWindow {
         let mut row = div().flex().flex_none().items_center().gap_1();
         for (name, picture, tip) in VIEWS {
             row = row.child(
-                icon_button(format!("view-{name}"), picture, tip, view == name, true)
+                icon_button(format!("view-{name}"), picture, t(tip), view == name, true)
                     .size(px(30.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.settings
@@ -234,7 +239,7 @@ impl OperatorWindow {
         row.child(div().w(px(8.0))).child(zoom_control(
             "present-zoom",
             format!("{:.0}%", zoom * 100.0),
-            "Back to 100%",
+            t("Back to 100%"),
             cx,
             |this, by, cx| this.zoom_present(by, cx),
         ))
@@ -243,7 +248,7 @@ impl OperatorWindow {
     /// Every slide of `item`, in the view chosen.
     pub(crate) fn slide_view(&self, item: &Item, index: usize, cx: &mut Context<Self>) -> Div {
         if item.slides.is_empty() {
-            return div().child(detail("No slides in this item."));
+            return div().child(detail(t("No slides in this item.")));
         }
         let (view, zoom) = {
             let settings = self.settings.read(cx).get();
@@ -494,7 +499,7 @@ impl OperatorWindow {
                     .child(self.slide_marks(s, cx)),
             )
             .child(if text.is_empty() {
-                detail("No words")
+                detail(t("No words"))
             } else {
                 div()
                     .text_size(px((15.0 * zoom).clamp(10.0, 40.0)))

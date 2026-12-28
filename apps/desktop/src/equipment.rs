@@ -3,6 +3,7 @@
 //! own, one for each address, so things for one device go out in order and a
 //! silent one holds up no other.
 
+use crate::language::{t, tf};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
@@ -58,16 +59,16 @@ impl Tv {
     /// It in words.
     pub fn words(&self) -> String {
         match self {
-            Tv::Unknown => "Not asked yet".into(),
-            Tv::Is(State::On(0)) => "On".into(),
-            Tv::Is(State::On(hdmi)) => format!("On, HDMI {hdmi}"),
-            Tv::Is(State::Off) => "Off".into(),
-            Tv::Is(State::Busy) => "Warming up or cooling down".into(),
-            Tv::Is(State::Silent) => "Off, or not on this network".into(),
-            Tv::Told(true) => "Told to turn on".into(),
-            Tv::Told(false) => "Told to turn off".into(),
-            Tv::Turning(true) => "Turning on\u{2026}".into(),
-            Tv::Turning(false) => "Turning off\u{2026}".into(),
+            Tv::Unknown => t("Not asked yet").into(),
+            Tv::Is(State::On(0)) => t("On").into(),
+            Tv::Is(State::On(hdmi)) => tf("On, HDMI {hdmi}", &[&hdmi]),
+            Tv::Is(State::Off) => t("Off").into(),
+            Tv::Is(State::Busy) => t("Warming up or cooling down").into(),
+            Tv::Is(State::Silent) => t("Off, or not on this network").into(),
+            Tv::Told(true) => t("Told to turn on").into(),
+            Tv::Told(false) => t("Told to turn off").into(),
+            Tv::Turning(true) => t("Turning on\u{2026}").into(),
+            Tv::Turning(false) => t("Turning off\u{2026}").into(),
             Tv::Problem(problem) => problem.clone(),
         }
     }
@@ -254,7 +255,7 @@ impl Equipment {
     pub fn send(&mut self, id: u32, cx: &mut Context<Self>) -> Option<String> {
         let settings = self.settings.read(cx).get();
         let Some(command) = settings.commands.iter().find(|c| c.id == id).cloned() else {
-            return Some("That command was deleted".into());
+            return Some(t("That command was deleted").into());
         };
         let message = message(&command, &self.live.read(cx).snapshot().variables);
         let line = match &message {
@@ -271,7 +272,7 @@ impl Equipment {
             cx,
             move |this, sent| {
                 if let Err(problem) = &sent {
-                    let _ = tell.try_send(format!("{name}: {problem}"));
+                    let _ = tell.try_send(tf("{name}: {problem}", &[&name, &problem]));
                 }
                 this.sent.insert(id, sent);
             },
@@ -303,14 +304,14 @@ impl Equipment {
             let mut tvs = tvs.clone();
             tvs.retain(|t| group.tvs.contains(&t.id));
             return if tvs.is_empty() {
-                Err(format!("{} has no TVs in it yet", group.name))
+                Err(tf("{} has no TVs in it yet", &[&group.name]))
             } else {
                 Ok(tvs)
             };
         }
         if id == ALL_TVS {
             return if tvs.is_empty() {
-                Err("There are no TVs or projectors in Outputs yet".into())
+                Err(t("There are no TVs or projectors in Outputs yet").into())
             } else {
                 Ok(tvs.clone())
             };
@@ -318,7 +319,7 @@ impl Equipment {
         tvs.iter()
             .find(|t| t.id == id)
             .map(|t| vec![t.clone()])
-            .ok_or("That TV was deleted".into())
+            .ok_or(t("That TV was deleted").into())
     }
 
     /// Turns a TV or a group on or off, or all TVs ([`ALL_TVS`]). Off cancels an On
@@ -334,7 +335,10 @@ impl Equipment {
                 let command = if on { tv.on_command } else { tv.off_command };
                 let problem = if command == 0 {
                     let which = if on { "on" } else { "off" };
-                    Some(format!("Choose the command that turns {} {which}", tv.name))
+                    Some(tf(
+                        "Choose the command that turns {} {which}",
+                        &[&tv.name, &which],
+                    ))
                 } else {
                     self.send(command, cx)
                 };
@@ -352,7 +356,7 @@ impl Equipment {
             let (tell, told) = async_channel::bounded(1);
             let current = turn.clone();
             self.on_line(
-                &format!("tv {}", tv.id),
+                &tf("tv {}", &[&tv.id]),
                 move || {
                     let late = || turn.load(Ordering::Relaxed) != mine;
                     if late() {
@@ -374,7 +378,7 @@ impl Equipment {
                         Ok(Some(state)) => Tv::Is(state),
                         Ok(None) => Tv::Unknown,
                         Err(problem) => {
-                            let _ = tell.try_send(format!("{}: {problem}", tv.name));
+                            let _ = tell.try_send(tf("{}: {problem}", &[&tv.name, &problem]));
                             Tv::Problem(problem)
                         }
                     };
@@ -397,7 +401,7 @@ impl Equipment {
         for tv in tvs {
             let Some(screen) = screen(&tv) else {
                 problems.extend(if tv.input_command == 0 {
-                    Some(format!("Choose the command that sets {}'s input", tv.name))
+                    Some(tf("Choose the command that sets {}'s input", &[&tv.name]))
                 } else {
                     self.send(tv.input_command, cx)
                 });
@@ -406,7 +410,7 @@ impl Equipment {
             let document = self.document.downgrade();
             let (tell, told) = async_channel::bounded(1);
             self.on_line(
-                &format!("tv {}", tv.id),
+                &tf("tv {}", &[&tv.id]),
                 move || screen.set_input(hdmi),
                 cx,
                 move |this, done| match done {
@@ -417,7 +421,7 @@ impl Equipment {
                         }
                     }
                     Err(problem) => {
-                        let _ = tell.try_send(format!("{}: {problem}", tv.name));
+                        let _ = tell.try_send(tf("{}: {problem}", &[&tv.name, &problem]));
                     }
                 },
             );
@@ -441,7 +445,7 @@ impl Equipment {
             seen.asked = true;
             let (id, code) = (tv.id, tv.code);
             self.on_line(
-                &format!("tv {id}"),
+                &tf("tv {id}", &[&id]),
                 move || screen.state(),
                 cx,
                 move |this, state| {

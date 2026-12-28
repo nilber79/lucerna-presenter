@@ -7,6 +7,7 @@
 //! never land on the operator's screen. When the display returns, the output
 //! reopens on it.
 
+use crate::language::{t, tf};
 use std::{collections::VecDeque, rc::Rc};
 
 use gpui::{
@@ -129,7 +130,7 @@ pub const RESOLUTIONS: [Option<(u32, u32)>; 4] = [
 /// A name for a resolution choice.
 pub fn resolution_label(resolution: Option<(u32, u32)>) -> String {
     match resolution {
-        None => "Match the display".into(),
+        None => t("Match the display").into(),
         Some((1920, 1080)) => "1920 \u{00d7} 1080".into(),
         Some((1280, 720)) => "1280 \u{00d7} 720".into(),
         Some((3840, 2160)) => "3840 \u{00d7} 2160".into(),
@@ -362,9 +363,10 @@ impl Outputs {
         }
         let name = output.name.clone();
         if self.displays.iter().any(|d| d.key == key && d.primary) {
-            self.note(format!(
+            self.note(tf(
                 "{name}: the main display usually has this window; the output will cover it \
-                 (Alt+Tab back, or Alt+F4 on the output to close it)"
+                 (Alt+Tab back, or Alt+F4 on the output to close it)",
+                &[&name],
             ));
         }
         if let Some(output) = self.find_mut(id) {
@@ -463,7 +465,7 @@ impl Outputs {
         }
         self.outputs.push(Output {
             id,
-            name: format!("Output {number}"),
+            name: tf("Output {number}", &[&number]),
             layout: lucerna_core::DEFAULT_LAYOUT.into(),
             resolution: None,
             target: None,
@@ -1157,20 +1159,24 @@ fn name_displays(list: &mut [DisplayInfo]) {
     let names: Vec<String> = list
         .iter()
         .map(|display| match main {
-            _ if display.primary => "Main display".to_string(),
+            _ if display.primary => t("Main display").to_string(),
             Some(main) => {
                 let dx = f32::from(display.bounds.center().x) - f32::from(main.center().x);
                 let dy = f32::from(display.bounds.center().y) - f32::from(main.center().y);
                 let side = if dx.abs() >= dy.abs() {
-                    if dx >= 0.0 { "right of" } else { "left of" }
+                    if dx >= 0.0 {
+                        t("right of")
+                    } else {
+                        t("left of")
+                    }
                 } else if dy >= 0.0 {
                     "below"
                 } else {
                     "above"
                 };
-                format!("Display {side} main")
+                tf("Display {side} main", &[&side])
             }
-            None => "Display".to_string(),
+            None => t("Display").to_string(),
         })
         .collect();
     for (index, display) in list.iter_mut().enumerate() {

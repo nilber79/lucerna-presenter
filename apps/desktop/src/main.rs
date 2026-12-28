@@ -38,6 +38,7 @@ mod fonts;
 mod guides;
 mod icons;
 mod imports;
+mod language;
 mod layout_view;
 mod layouts;
 mod library_lists;
@@ -116,6 +117,7 @@ mod weather;
 mod web_check;
 mod web_pages;
 
+use crate::language::tf;
 use gpui::{
     App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
     size,
@@ -183,6 +185,7 @@ fn main() -> std::process::ExitCode {
             cx.set_quit_mode(QuitMode::Explicit);
 
             let settings = cx.new(|_| AppSettings::load());
+            language::choose(settings.read(cx).get().language.as_deref());
             folders::keep_in(settings.read(cx).get().files_folder.clone());
             spelling::turn(!settings.read(cx).get().no_spell_check);
             layouts::load(cx);
@@ -271,12 +274,10 @@ fn main() -> std::process::ExitCode {
                 sequences.update(cx, |s, cx| s.carry_on(cx));
                 document.update(cx, |d, cx| {
                     let report = crash::newest().map_or(String::new(), |r| {
-                        format!(" What went wrong is in {}.", r.display())
+                        tf(" What went wrong is in {}.", &[&r.display()])
                     });
                     d.tell(
-                        format!(
-                            "Lucerna stopped working and started again. Everything is back as it was.{report}"
-                        ),
+                        tf("Lucerna stopped working and started again. Everything is back as it was.{report}", &[&report]),
                         cx,
                     )
                 });

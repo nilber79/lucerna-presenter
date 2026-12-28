@@ -1,6 +1,7 @@
 //! Setup's Files page: which folder the operator's files are in, and taking
 //! them along to another.
 
+use crate::language::{t, tf};
 use std::{
     collections::HashSet,
     fs,
@@ -80,9 +81,11 @@ fn home_in(picked: &Path) -> PathBuf {
 /// Why the files can't go from `from` to `to`, if they can't.
 fn problem(from: &Path, to: &Path) -> Option<&'static str> {
     if from == to {
-        Some("Your files are in that folder already")
+        Some(t("Your files are in that folder already"))
     } else if to.starts_with(from) {
-        Some("Choose a folder that isn\u{2019}t inside the one in use now")
+        Some(t(
+            "Choose a folder that isn\u{2019}t inside the one in use now",
+        ))
     } else {
         None
     }
@@ -94,7 +97,7 @@ impl OperatorWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Use this folder".into()),
+            prompt: Some(t("Use this folder").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -140,14 +143,15 @@ impl OperatorWindow {
                 this.ui.files_work = Some(match done {
                     Ok(()) => {
                         this.use_files_folder(&from, &to, cx);
-                        Work::Done(format!(
+                        Work::Done(tf(
                             "Your files are in the new folder now. The old ones are still in {}; \
                              delete them when you no longer want them.",
-                            from.display()
+                            &[&from.display()],
                         ))
                     }
-                    Err(error) => Work::Failed(format!(
-                        "The files could not be copied, so nothing changed: {error}"
+                    Err(error) => Work::Failed(tf(
+                        "The files could not be copied, so nothing changed: {error}",
+                        &[&error],
                     )),
                 });
                 cx.notify();
@@ -199,11 +203,11 @@ impl OperatorWindow {
         let live = self.on_screens(cx);
         let can = !copying && !live;
         let why = if live {
-            "Click Clear all in Present first, or turn the outputs off"
+            t("Click Clear all in Present first, or turn the outputs off")
         } else if copying {
-            "The files are being copied"
+            t("The files are being copied")
         } else {
-            "Your files are copied there; the old ones stay"
+            t("Your files are copied there; the old ones stay")
         };
         let button = |id: &'static str, picture, label: &'static str| {
             push_button(id, Some(picture), label, false)
@@ -212,24 +216,26 @@ impl OperatorWindow {
         };
         let show = folder.clone();
         let note = match &self.ui.files_work {
-            None if live => Some(detail(
+            None if live => Some(detail(t(
                 "Something is on the screens now. To move your files, click Clear all in Present or \
                  turn the outputs off.",
-            )),
-            Some(Work::Copying) => Some(detail("Copying your files\u{2026}")),
+            ))),
+            Some(Work::Copying) => Some(detail(t("Copying your files\u{2026}"))),
             Some(Work::Done(words)) => Some(detail(words.clone())),
             Some(Work::Failed(words)) => Some(detail(words.clone()).text_color(theme::alert())),
             None => None,
         };
         listing("files")
             .child(page(
-                "Files",
-                "Runs of show, presentations, templates, stage layouts, overlays, Bibles and \
+                t("Files"),
+                t(
+                    "Runs of show, presentations, templates, stage layouts, overlays, Bibles and \
                  imported slides are in this folder. Settings, sign-ins and backups stay on this \
                  computer, in its own place for app data.",
+                ),
             ))
             .child(labeled(
-                "Your files are in",
+                t("Your files are in"),
                 boxed(
                     div()
                         .py_1()
@@ -239,10 +245,10 @@ impl OperatorWindow {
                 .max_w(px(640.0)),
             ))
             .children((!there).then(|| {
-                detail(
+                detail(t(
                     "This folder can\u{2019}t be reached. If it is on another drive or on the \
                      network, connect that and start Lucerna again.",
-                )
+                ))
                 .text_color(theme::alert())
             }))
             .child(
@@ -251,7 +257,7 @@ impl OperatorWindow {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        button("files-choose", "folder", "Choose another folder\u{2026}").when(
+                        button("files-choose", "folder", t("Choose another folder\u{2026}")).when(
                             can,
                             |d| {
                                 d.on_click(
@@ -261,22 +267,27 @@ impl OperatorWindow {
                         ),
                     )
                     .children((!usual).then(|| {
-                        button("files-usual", "undo-2", "Back to Documents").when(can, |d| {
+                        button("files-usual", "undo-2", t("Back to Documents")).when(can, |d| {
                             d.on_click(
                                 cx.listener(|this, _, _, cx| this.move_files(folders::usual(), cx)),
                             )
                         })
                     }))
                     .child(
-                        push_button("files-open", Some("folder-open"), "Open the folder", false)
-                            .on_click(move |_, _, cx| cx.open_with_system(&show)),
+                        push_button(
+                            "files-open",
+                            Some("folder-open"),
+                            t("Open the folder"),
+                            false,
+                        )
+                        .on_click(move |_, _, cx| cx.open_with_system(&show)),
                     ),
             )
             .children(note)
-            .child(detail(
+            .child(detail(t(
                 "To take a run of show to another computer, right-click it in Library, Runs of \
                  show, and choose Export.",
-            ))
+            )))
     }
 }
 

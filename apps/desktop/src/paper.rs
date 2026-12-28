@@ -1,6 +1,7 @@
 //! Runs of show, songs and presentations on paper: saved as a PDF, which
 //! opens so it can be printed or sent.
 
+use crate::language::{look_up, tf};
 use gpui::Context;
 use lucerna_core::{Element, Item, ItemKind, Presentation};
 
@@ -58,10 +59,13 @@ pub fn show(presentation: &Presentation, all_words: bool) -> Option<Vec<u8>> {
         pdf.keep(34.0);
         let kind = match (&item.song, item.slides.len()) {
             (Some(song), _) if !song.details.key.trim().is_empty() => {
-                format!("Song, key of {}", song.details.key.trim())
+                tf("Song, key of {}", &[&song.details.key.trim()])
             }
-            (None, 2..) => format!("{}, {} slides", item.kind_name(), item.slides.len()),
-            _ => item.kind_name().to_string(),
+            (None, 2..) => tf(
+                "{}, {} slides",
+                &[&look_up(item.kind_name()), &item.slides.len()],
+            ),
+            _ => look_up(item.kind_name()),
         };
         pdf.at_right(&kind, SMALL, NAME.size);
         pdf.beside(&number.to_string(), SMALL, NAME.size);
@@ -121,7 +125,7 @@ fn words(pdf: &mut Pdf, item: &Item) {
         pdf.text(IN, wide, name, part);
         pdf.text(IN, wide, words.trim(), WORDS);
         if !notes.trim().is_empty() {
-            pdf.text(IN, wide, &format!("Notes: {}", notes.trim()), SMALL);
+            pdf.text(IN, wide, &tf("Notes: {}", &[&notes.trim()]), SMALL);
         }
         pdf.space(8.0);
     };
@@ -150,7 +154,7 @@ fn words(pdf: &mut Pdf, item: &Item) {
             .filter(|w| !w.trim().is_empty())
             .collect();
         block(
-            &format!("Slide {}", index + 1),
+            &tf("Slide {}", &[&(index + 1)]),
             &words.join("\n"),
             &slide.stage_notes,
         );
@@ -176,7 +180,10 @@ impl OperatorWindow {
                 self.save_pdf(&presentation.name, show(&presentation, all_words), cx)
             }
             Err(error) => self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not open that run of show: {error}"), cx)
+                d.tell(
+                    tf("Could not open that run of show: {error}", &[&error]),
+                    cx,
+                )
             }),
         }
     }
@@ -186,7 +193,10 @@ impl OperatorWindow {
         match lucerna_storage::library::open(path) {
             Ok(found) => self.print_item(&found, cx),
             Err(error) => self.document.update(cx, |d, cx| {
-                d.tell(format!("Could not open that presentation: {error}"), cx)
+                d.tell(
+                    tf("Could not open that presentation: {error}", &[&error]),
+                    cx,
+                )
             }),
         }
     }
@@ -216,9 +226,9 @@ impl OperatorWindow {
                     let said = match saved {
                         Ok(()) => {
                             cx.open_with_system(&path);
-                            format!("Saved {}", path.display())
+                            tf("Saved {}", &[&path.display()])
                         }
-                        Err(error) => format!("Could not save it: {error}"),
+                        Err(error) => tf("Could not save it: {error}", &[&error]),
                     };
                     this.document.update(cx, |d, cx| d.tell(said, cx));
                 });

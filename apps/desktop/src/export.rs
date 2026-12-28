@@ -2,6 +2,7 @@
 //! and a punch list of what the other computer still needs. Opening such a
 //! file shows what it will add first.
 
+use crate::language::{look_up, t, tf, tr};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -88,8 +89,8 @@ fn by_name(folders: &[PathBuf]) -> HashMap<String, Vec<PathBuf>> {
 /// "12 MB" or "3.4 GB".
 fn size(bytes: u64) -> String {
     match bytes as f64 {
-        b if b >= 1e9 => format!("{:.1} GB", b / 1e9),
-        b => format!("{:.0} MB", (b / 1e6).ceil()),
+        b if b >= 1e9 => tf("{} GB", &[&format!("{:.1}", b / 1e9)]),
+        b => tf("{} MB", &[&format!("{:.0}", (b / 1e6).ceil())]),
     }
 }
 
@@ -107,32 +108,49 @@ fn grouped(notes: &[Note]) -> Vec<(&'static str, Vec<&Note>)> {
 
 /// "3 songs" or "1 song".
 fn counted(kind: &str, n: usize) -> String {
-    let small = match kind {
-        "TV or projector" => "TV or projector".to_string(),
-        kind => kind.to_lowercase(),
+    let (one, more) = match kind {
+        "Song" => (t("1 song"), tr!("{n} songs")),
+        "Presentation" => (t("1 presentation"), tr!("{n} presentations")),
+        "Run of show" => (t("1 run of show"), tr!("{n} runs of show")),
+        "Template" => (t("1 template"), tr!("{n} templates")),
+        "Overlay" => (t("1 overlay"), tr!("{n} overlays")),
+        "Layout" => (t("1 layout"), tr!("{n} layouts")),
+        "Look" => (t("1 look"), tr!("{n} looks")),
+        "Timer" => (t("1 timer"), tr!("{n} timers")),
+        "Message" => (t("1 message"), tr!("{n} messages")),
+        "Action" => (t("1 action"), tr!("{n} actions")),
+        "Playlist" => (t("1 playlist"), tr!("{n} playlists")),
+        "Command" => (t("1 command"), tr!("{n} commands")),
+        "Variable" => (t("1 variable"), tr!("{n} variables")),
+        "Sound button" => (t("1 sound button"), tr!("{n} sound buttons")),
+        "Output" => (t("1 output"), tr!("{n} outputs")),
+        "TV or projector" => (t("1 TV or projector"), tr!("{n} TVs or projectors")),
+        "Font" => (t("1 font"), tr!("{n} fonts")),
+        "Folder" => (t("1 folder"), tr!("{n} folders")),
+        "Internet" => (t("1 from the internet"), tr!("{n} from the internet")),
+        "File" => (t("1 file"), tr!("{n} files")),
+        other => (t("1 more"), {
+            debug_assert!(false, "no words for {other}");
+            tr!("{n} more")
+        }),
     };
-    match (n, small.as_str()) {
-        (1, one) => format!("1 {one}"),
-        (n, "TV or projector") => format!("{n} TVs or projectors"),
-        (n, "run of show") => format!("{n} runs of show"),
-        (n, one) => format!("{n} {one}s"),
-    }
+    if n == 1 { one.into() } else { tf(more, &[&n]) }
 }
 
 /// The punch list on paper.
 fn punch_list(name: &str, to_do: &[Note], inside: &[Note]) -> Option<Vec<u8>> {
     let look = |size, bold, gray| Look { size, bold, gray };
     let small = look(9.0, false, 0.4);
-    let title = format!("{name}: punch list");
+    let title = tf("{name}: punch list", &[&name]);
     let mut pdf = Pdf::new(&title)?;
     let wide = Pdf::width();
     pdf.text(0.0, wide, &title, look(20.0, true, 0.0));
     let about = match to_do.is_empty() {
-        true => "Nothing is left to do on the other computer.",
-        false => {
+        true => t("Nothing is left to do on the other computer."),
+        false => t(
             "What the other computer needs besides the exported file. Lucerna checks this list \
-             again when the file is opened there."
-        }
+             again when the file is opened there.",
+        ),
     };
     pdf.text(0.0, wide, about, small);
     pdf.space(12.0);
@@ -148,7 +166,7 @@ fn punch_list(name: &str, to_do: &[Note], inside: &[Note]) -> Option<Vec<u8>> {
             pdf.beside("[  ]", look(11.0, false, 0.3), 11.0);
             pdf.text(26.0, wide - 26.0, &note.name, look(11.0, false, 0.0));
             if !note.more.is_empty() {
-                pdf.text(26.0, wide - 26.0, &note.more, small);
+                pdf.text(26.0, wide - 26.0, &look_up(&note.more), small);
             }
             pdf.space(6.0);
         }
@@ -156,7 +174,7 @@ fn punch_list(name: &str, to_do: &[Note], inside: &[Note]) -> Option<Vec<u8>> {
     if !inside.is_empty() {
         pdf.keep(60.0);
         pdf.space(14.0);
-        pdf.text(0.0, wide, "In the file", look(11.5, true, 0.0));
+        pdf.text(0.0, wide, t("In the file"), look(11.5, true, 0.0));
         pdf.space(2.0);
         pdf.rule();
         pdf.space(6.0);
@@ -174,7 +192,7 @@ fn punch_list(name: &str, to_do: &[Note], inside: &[Note]) -> Option<Vec<u8>> {
 /// Where the punch list for the export at `path` goes.
 fn list_beside(path: &Path) -> PathBuf {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    path.with_file_name(format!("{name} punch list.pdf"))
+    path.with_file_name(tf("{name} punch list.pdf", &[&name]))
 }
 
 impl OperatorWindow {
@@ -196,7 +214,7 @@ impl OperatorWindow {
         let mut show = match made {
             Ok(show) => show,
             Err(error) => {
-                let said = format!("Could not open that run of show: {error}");
+                let said = tf("Could not open that run of show: {error}", &[&error]);
                 self.document.update(cx, |d, cx| d.tell(said, cx));
                 return;
             }
@@ -321,7 +339,7 @@ impl OperatorWindow {
                             }
                         }
                         Err(_) if progress.is_stopped() => {}
-                        Err(why) => box_.failed = Some(format!("Could not export it: {why}")),
+                        Err(why) => box_.failed = Some(tf("Could not export it: {why}", &[&why])),
                     }
                     cx.notify();
                 });
@@ -341,7 +359,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open run of show".into()),
+            prompt: Some(t("Open run of show").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -384,7 +402,7 @@ impl OperatorWindow {
                         let done = false;
                         box_.what = Some(What::In(In { name, plan, done }));
                     }
-                    Err(why) => box_.failed = Some(format!("Could not open it: {why}")),
+                    Err(why) => box_.failed = Some(tf("Could not open it: {why}", &[&why])),
                 }
                 cx.notify();
             });
@@ -433,7 +451,7 @@ impl OperatorWindow {
                         Err(_) if progress.is_stopped() => {}
                         Err(why) => {
                             this.ui.export.failed =
-                                Some(format!("Nothing was added, because of this: {why}"));
+                                Some(tf("Nothing was added, because of this: {why}", &[&why]));
                         }
                     }
                     cx.notify();
@@ -473,7 +491,7 @@ impl OperatorWindow {
     fn save_punch_list(&mut self, cx: &mut Context<Self>) {
         if let Some(What::In(opened)) = &self.ui.export.what {
             let pdf = punch_list(&opened.name, &opened.plan.to_do, &[]);
-            let name = format!("{} punch list", opened.name);
+            let name = tf("{} punch list", &[&opened.name]);
             self.save_pdf(&name, pdf, cx);
         }
     }
@@ -485,7 +503,7 @@ impl OperatorWindow {
             Some(What::Out(out)) => self.export_view(out, height, cx),
             Some(What::In(opened)) => self.opening_view(opened, height, cx),
             None => div().child(detail(match self.ui.export.work {
-                Some(_) => "Looking at what is in the file\u{2026}",
+                Some(_) => t("Looking at what is in the file\u{2026}"),
                 None => "",
             })),
         };
@@ -506,9 +524,9 @@ impl OperatorWindow {
     fn export_view(&self, out: &Out, height: f32, cx: &mut Context<Self>) -> Div {
         let (files, bytes) = out.export.media();
         let media = match files {
-            0 => "Videos and sounds (none are used)".to_string(),
-            1 => format!("Videos and sounds (1 file, {})", size(bytes)),
-            n => format!("Videos and sounds ({n} files, {})", size(bytes)),
+            0 => t("Videos and sounds (none are used)").to_string(),
+            1 => tf("Videos and sounds (1 file, {})", &[&size(bytes)]),
+            n => tf("Videos and sounds ({n} files, {})", &[&n, &size(bytes)]),
         };
         let (inside, needs) = (out.export.inside(), out.export.needs());
         div()
@@ -516,14 +534,16 @@ impl OperatorWindow {
             .flex_col()
             .gap_3()
             .child(
-                title(format!("Export \u{201c}{}\u{201d}", out.export.name())).child(info(
+                title(tf("Export \u{201c}{}\u{201d}", &[&out.export.name()])).child(info(
                     "export-about",
-                    "Makes one file to open on another computer: in the menu with the runs of \
+                    t(
+                        "Makes one file to open on another computer: in the menu with the runs of \
                      show there, click Open a file. It has the songs, presentations, templates, \
                      layouts, overlays and everything else this run of show uses, with its \
                      pictures. Opening it never changes what is already on that computer.\n\
                      Outputs, TVs, passwords, keyboard shortcuts, the calendar and the mixer \
                      stay on each computer.",
+                    ),
                 )),
             )
             .child(
@@ -546,7 +566,7 @@ impl OperatorWindow {
                             .child(
                                 switch(
                                     "export-by-hand",
-                                    "What you start by hand in Present",
+                                    t("What you start by hand in Present"),
                                     out.by_hand,
                                 )
                                 .on_click(cx.listener(
@@ -557,9 +577,11 @@ impl OperatorWindow {
                             )
                             .child(info(
                                 "export-by-hand-about",
-                                "Every timer, action, message, overlay, playlist, sound button \
+                                t(
+                                    "Every timer, action, message, overlay, playlist, sound button \
                                  and variable that shows in Present. When this is off, only \
                                  those that the slides and rows start by themselves go along.",
+                                ),
                             )),
                     ),
             )
@@ -567,10 +589,14 @@ impl OperatorWindow {
                 div()
                     .flex()
                     .gap_4()
-                    .child(column("export-inside", "In the file", height).child(kinds(&inside)))
+                    .child(column("export-inside", t("In the file"), height).child(kinds(&inside)))
                     .child(
-                        column("export-needs", "Punch list for the other computer", height)
-                            .child(to_do(&needs)),
+                        column(
+                            "export-needs",
+                            t("Punch list for the other computer"),
+                            height,
+                        )
+                        .child(to_do(&needs)),
                     ),
             )
     }
@@ -583,26 +609,26 @@ impl OperatorWindow {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(title(format!(
+                .child(title(tf(
                     "\u{201c}{}\u{201d} is open. This is left to do:",
-                    opened.name
+                    &[&opened.name],
                 )))
-                .child(column("opened-to-do", "Punch list", height).child(list));
+                .child(column("opened-to-do", t("Punch list"), height).child(list));
         }
-        let mut left = column("opening-added", "Will be added", height);
+        let mut left = column("opening-added", t("Will be added"), height);
         left = left.child(if plan.added.is_empty() {
-            detail("Nothing new.")
+            detail(t("Nothing new."))
         } else {
             kinds(&plan.added)
         });
         if !plan.renamed.is_empty() {
             left = left
-                .child(heading("Will be added under another name").pt_2())
+                .child(heading(t("Will be added under another name")).pt_2())
                 .child(to_do(&plan.renamed));
         }
         if !plan.same.is_empty() {
             left = left
-                .child(heading("Already here, the same").pt_2())
+                .child(heading(t("Already here, the same")).pt_2())
                 .child(kinds(&plan.same));
         }
         div()
@@ -610,15 +636,15 @@ impl OperatorWindow {
             .flex_col()
             .gap_3()
             .child(
-                title(format!("Open \u{201c}{}\u{201d}", opened.name)).child(info(
+                title(tf("Open \u{201c}{}\u{201d}", &[&opened.name])).child(info(
                     "opening-about",
-                    "This run of show was exported on another computer. Nothing you have here is \
-                     changed or replaced: what differs from yours is added beside it.",
+                    t("This run of show was exported on another computer. Nothing you have here is \
+                     changed or replaced: what differs from yours is added beside it."),
                 )),
             )
             .child(
                 div().flex().gap_4().child(left).child(
-                    column("opening-to-do", "Punch list for this computer", height).child(list),
+                    column("opening-to-do", t("Punch list for this computer"), height).child(list),
                 ),
             )
     }
@@ -638,10 +664,12 @@ impl OperatorWindow {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .when(!words.is_empty(), |d| d.child(format!("Copying: {words}"))),
+                        .when(!words.is_empty(), |d| {
+                            d.child(tf("Copying: {words}", &[&words]))
+                        }),
                 )
                 .children(stop.map(|progress| {
-                    push_button("export-stop", None, "Stop", false)
+                    push_button("export-stop", None, t("Stop"), false)
                         .on_click(cx.listener(move |_, _, _, _| progress.stop()))
                 }));
         }
@@ -670,7 +698,7 @@ impl OperatorWindow {
         match &box_.what {
             None => row
                 .child(said.unwrap_or_else(|| div().flex_1()))
-                .child(close("Close")),
+                .child(close(t("Close"))),
             Some(What::Out(Out {
                 saved: Some(path), ..
             })) => {
@@ -679,37 +707,45 @@ impl OperatorWindow {
                 row.child(line(
                     "check",
                     theme::meter_green(),
-                    format!("Saved {name}, with the punch list as a PDF beside it"),
+                    tf(
+                        "Saved {name}, with the punch list as a PDF beside it",
+                        &[&name],
+                    ),
                 ))
                 .child(
-                    push_button("export-show", Some("folder-open"), "Show the file", false)
-                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                    push_button(
+                        "export-show",
+                        Some("folder-open"),
+                        t("Show the file"),
+                        false,
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
                 )
-                .child(close("Close"))
+                .child(close(t("Close")))
             }
             Some(What::Out(out)) => row
                 .child(said.unwrap_or_else(|| {
                     div()
                         .flex_1()
-                        .child(detail(format!("About {}", size(out.export.size() + 1))))
+                        .child(detail(tf("About {}", &[&size(out.export.size() + 1)])))
                 }))
-                .child(close("Cancel"))
+                .child(close(t("Cancel")))
                 .child(
-                    push_button("export-save", Some("upload"), "Export\u{2026}", true)
+                    push_button("export-save", Some("upload"), t("Export\u{2026}"), true)
                         .on_click(cx.listener(|this, _, _, cx| this.save_export(cx))),
                 ),
             Some(What::In(opened)) if opened.done => row
                 .child(div().flex_1())
                 .child(
-                    push_button("export-list", Some("download"), "Save as PDF", false)
+                    push_button("export-list", Some("download"), t("Save as PDF"), false)
                         .on_click(cx.listener(|this, _, _, cx| this.save_punch_list(cx))),
                 )
-                .child(close("Close")),
+                .child(close(t("Close"))),
             Some(What::In(_)) => row
                 .child(said.unwrap_or_else(|| div().flex_1()))
-                .child(close("Cancel"))
+                .child(close(t("Cancel")))
                 .child(
-                    push_button("export-add", Some("check"), "Add and open", true)
+                    push_button("export-add", Some("check"), t("Add and open"), true)
                         .on_click(cx.listener(|this, _, _, cx| this.add_export(cx))),
                 ),
         }
@@ -783,7 +819,7 @@ fn kinds(notes: &[Note]) -> Div {
 fn to_do(notes: &[Note]) -> Div {
     let mut list = div().flex().flex_col().gap_2();
     if notes.is_empty() {
-        return list.child(detail("Nothing. It has all it needs."));
+        return list.child(detail(t("Nothing. It has all it needs.")));
     }
     for note in notes {
         list = list.child(
@@ -798,7 +834,7 @@ fn to_do(notes: &[Note]) -> Div {
                         .child(detail(note.kind).flex_none().pt(px(2.0))),
                 )
                 .when(!note.more.is_empty(), |d| {
-                    d.child(detail(note.more.clone()))
+                    d.child(detail(look_up(&note.more)))
                 }),
         );
     }

@@ -2,6 +2,7 @@
 //! signing in and for making setlists. The mouse and the keys go to the
 //! page while it is open.
 
+use crate::language::{t, tf};
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
@@ -48,7 +49,10 @@ impl OperatorWindow {
         let page = match SignInPage::open((size.0 as u32, size.1 as u32), window.scale_factor()) {
             Ok(page) => page,
             Err(error) => {
-                let error = format!("Could not open {LYRIC_VIDEOS}: {error}");
+                let error = tf(
+                    "Could not open {LYRIC_VIDEOS}: {error}",
+                    &[&LYRIC_VIDEOS, &error],
+                );
                 self.document.update(cx, |d, cx| d.tell(error, cx));
                 return;
             }
@@ -101,10 +105,14 @@ impl OperatorWindow {
             Account::SignedIn => (
                 "check",
                 theme::meter_green(),
-                "Signed in. Close this when you are done.",
+                t("Signed in. Close this when you are done."),
             ),
-            Account::SignedOut => ("triangle-alert", theme::alert(), "Not signed in yet"),
-            _ => ("clock", theme::mist(), "Looking whether you are signed in"),
+            Account::SignedOut => ("triangle-alert", theme::alert(), t("Not signed in yet")),
+            _ => (
+                "clock",
+                theme::mist(),
+                t("Looking whether you are signed in"),
+            ),
         };
         let bar = div()
             .flex()
@@ -120,7 +128,7 @@ impl OperatorWindow {
                 icon_button(
                     "sign-in-back",
                     "chevron-left",
-                    "The page before",
+                    t("The page before"),
                     false,
                     true,
                 )
@@ -135,20 +143,23 @@ impl OperatorWindow {
                 icon_button(
                     "sign-in-window",
                     "external-link",
-                    "Open it in a window of its own, if something doesn\u{2019}t work here",
+                    t("Open it in a window of its own, if something doesn\u{2019}t work here"),
                     false,
                     true,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_sign_in(window, cx);
                     if let Err(error) = lucerna_media::sign_in() {
-                        let error = format!("Could not open {LYRIC_VIDEOS}: {error}");
+                        let error = tf(
+                            "Could not open {LYRIC_VIDEOS}: {error}",
+                            &[&LYRIC_VIDEOS, &error],
+                        );
                         this.document.update(cx, |d, cx| d.tell(error, cx));
                     }
                 })),
             )
             .child(
-                push_button("sign-in-close", None, "Close", true)
+                push_button("sign-in-close", None, t("Close"), true)
                     .on_click(cx.listener(|this, _, window, cx| this.close_sign_in(window, cx))),
             );
         let origin = open.origin.clone();
@@ -174,7 +185,7 @@ impl OperatorWindow {
                     .size_full()
                     .object_fit(ObjectFit::Fill)
                     .into_any_element(),
-                None => detail("Opening SongSelect\u{2026}")
+                None => detail(t("Opening SongSelect\u{2026}"))
                     .p_4()
                     .into_any_element(),
             })

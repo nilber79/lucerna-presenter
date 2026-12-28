@@ -2,6 +2,7 @@
 //! everywhere: icon buttons, buttons, tabs, search boxes, menus, and names
 //! that become a text box when clicked.
 
+use crate::language::{t, tr};
 use std::rc::Rc;
 
 use gpui::{
@@ -595,8 +596,10 @@ pub(crate) fn pill(
 }
 
 /// How tags are typed.
-const TAGS: &str = "Click to type tags. Put a comma between them: Christmas, choir, slow. The lists \
-                    can then show only what has a tag.";
+const TAGS: &str = tr!(
+    "Click to type tags. Put a comma between them: Christmas, choir, slow. The lists \
+                    can then show only what has a tag."
+);
 
 /// A small heading over a list.
 pub(crate) fn heading(text: impl Into<SharedString>) -> Div {
@@ -891,7 +894,7 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
         delete: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        self.sure_button(id, ("trash-2", tip, "Delete?"), cx, delete)
+        self.sure_button(id, ("trash-2", tip, t("Delete?")), cx, delete)
     }
 
     /// An icon that asks once before it does something: its picture, what
@@ -1016,7 +1019,7 @@ impl OperatorWindow {
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_menu(cx)));
             if choices.is_empty() {
-                list = list.child(detail("Nothing to choose from yet.").px_2().py_1());
+                list = list.child(detail(t("Nothing to choose from yet.")).px_2().py_1());
             }
             for (n, (label, pick)) in choices.into_iter().enumerate() {
                 list = list.child(
@@ -1095,7 +1098,7 @@ impl OperatorWindow {
                 .px_1()
                 .cursor_text()
                 .hover(|s| s.bg(theme::line()))
-                .tooltip(|_, cx| tooltip_view("Click to type a number".into(), cx))
+                .tooltip(|_, cx| tooltip_view(t("Click to type a number").into(), cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.edit_field(field.clone(), &value, window, cx);
@@ -1149,8 +1152,8 @@ impl OperatorWindow {
         let value_empty = value.is_empty();
         let value = value.to_string();
         let tip = match field {
-            Field::ItemTags => TAGS,
-            _ => "Click to change",
+            Field::ItemTags => t(TAGS),
+            _ => t("Click to change"),
         };
         div()
             .id(ElementId::Name(format!("field-{field:?}").into()))
@@ -1174,15 +1177,15 @@ impl OperatorWindow {
     /// The tags of something, in a form.
     pub(crate) fn tags_line(&self, field: Field, tags: &str, cx: &mut Context<Self>) -> Div {
         crate::library_screen::labeled(
-            "Tags",
+            t("Tags"),
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(self.boxed_field(field, tags, "Add tags", cx))
-                .child(crate::present::info("tags-info", TAGS)),
+                .child(self.boxed_field(field, tags, t("Add tags"), cx))
+                .child(crate::present::info("tags-info", t(TAGS))),
         )
     }
 

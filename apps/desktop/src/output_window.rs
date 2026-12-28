@@ -1,6 +1,7 @@
 //! An output window: its layout drawn full screen, at the shape of the
 //! output's resolution (letterboxed if that differs from the display's).
 
+use crate::language::t;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -282,7 +283,7 @@ fn overlay_box(lines: Vec<String>) -> impl IntoElement {
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::warm_gold())
-                .child("Measurements (F9)"),
+                .child(t("Measurements (F9)")),
         )
         .children(lines.into_iter().map(|line| div().child(line)))
 }

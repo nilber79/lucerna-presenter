@@ -1,6 +1,7 @@
 //! Finding a Bible passage from Present, and the Library's page of
 //! translations.
 
+use crate::language::{t, tf};
 use std::sync::Arc;
 
 use gpui::{
@@ -68,11 +69,11 @@ impl OperatorWindow {
     pub(crate) fn scripture_tip(&self, cx: &Context<Self>) -> String {
         let keys = crate::shortcuts::keys_shown("scripture", self.settings.read(cx).get());
         let does = match &self.live.read(cx).snapshot().aside {
-            Some(aside) => format!("{} is on. Find another Bible passage", aside.item.name),
-            None => "Show a Bible passage".to_string(),
+            Some(aside) => tf("{} is on. Find another Bible passage", &[&aside.item.name]),
+            None => t("Show a Bible passage").to_string(),
         };
         match keys {
-            Some(keys) => format!("{does} ({keys})"),
+            Some(keys) => tf("{does} ({keys})", &[&does, &keys]),
             None => does,
         }
     }
@@ -80,7 +81,7 @@ impl OperatorWindow {
     fn scripture_results(&self, cx: &Context<Self>) -> Results {
         let typed = self.passage_search.read(cx).text().trim().to_string();
         let Some(bible) = scripture::bible(cx) else {
-            return Results::Nothing("Reading the Bible\u{2026}".into());
+            return Results::Nothing(t("Reading the Bible\u{2026}").into());
         };
         if typed.is_empty() {
             return Results::Browse;
@@ -88,9 +89,9 @@ impl OperatorWindow {
         if let Some(reference) = bible.reference(&typed) {
             let (book, name) = (reference.book, &bible.books[reference.book].name);
             let Some(passage) = bible.passage(&reference) else {
-                return Results::Nothing(format!(
+                return Results::Nothing(tf(
                     "{name} has {} chapters, and nothing at \u{201c}{typed}\u{201d}.",
-                    bible.books[book].chapters.len()
+                    &[&name, &(bible.books[book].chapters.len()), &typed],
                 ));
             };
             let chapter = passage.verses[0].chapter;
@@ -116,7 +117,7 @@ impl OperatorWindow {
             }
         };
         if hits.is_empty() && bible.books_like(&typed).is_empty() {
-            Results::Nothing("Nothing matches.".into())
+            Results::Nothing(t("Nothing matches.").into())
         } else if hits.is_empty() {
             Results::Browse
         } else {
@@ -248,9 +249,12 @@ impl OperatorWindow {
         let bible = scripture::bible(cx)?;
         let name = &bible.books.get(book)?.name;
         Some(match self.ui.bible_picked {
-            Some((from, to)) if from != to => format!("{name} {chapter}:{from}-{to}"),
-            Some((from, _)) => format!("{name} {chapter}:{from}"),
-            None => format!("{name} {chapter}"),
+            Some((from, to)) if from != to => tf(
+                "{name} {chapter}:{from}-{to}",
+                &[&name, &chapter, &from, &to],
+            ),
+            Some((from, _)) => tf("{name} {chapter}:{from}", &[&name, &chapter, &from]),
+            None => tf("{name} {chapter}", &[&name, &chapter]),
         })
     }
 
@@ -301,7 +305,7 @@ impl OperatorWindow {
                 self.selected_item = at;
                 self.design = None;
                 self.document
-                    .update(cx, |d, cx| d.tell(format!("Added {typed}"), cx));
+                    .update(cx, |d, cx| d.tell(tf("Added {typed}", &[&typed]), cx));
             }
             Err(why) => self.document.update(cx, |d, cx| d.tell(why, cx)),
         }
@@ -356,7 +360,7 @@ impl OperatorWindow {
                     icon_button(
                         "passage-back",
                         "chevron-left",
-                        "The verse before (Left)",
+                        t("The verse before (Left)"),
                         false,
                         true,
                     )
@@ -366,14 +370,14 @@ impl OperatorWindow {
                     icon_button(
                         "passage-next",
                         "chevron-right",
-                        "The next verse (Right)",
+                        t("The next verse (Right)"),
                         false,
                         true,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.step_passage(true, cx))),
                 )
                 .child(
-                    push_button("passage-off", Some("x"), "Take it off", false).on_click(
+                    push_button("passage-off", Some("x"), t("Take it off"), false).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.live
                                 .update(cx, |l, cx| l.apply(lucerna_core::Command::ClearSlide, cx));
@@ -383,12 +387,12 @@ impl OperatorWindow {
                 );
         }
         let show = match self.picked_together(cx) {
-            1 => "Show".to_string(),
-            n => format!("Show {n} verses together"),
+            1 => t("Show").to_string(),
+            n => tf("Show {n} verses together", &[&n]),
         };
         foot = foot
             .child(
-                push_button("passage-add", Some("plus"), "Add to run of show", false)
+                push_button("passage-add", Some("plus"), t("Add to run of show"), false)
                     .on_click(cx.listener(|this, _, _, cx| this.add_passage(cx))),
             )
             .child(
@@ -417,18 +421,18 @@ impl OperatorWindow {
                     .child(search_box(&self.passage_search).flex_1())
                     .child(crate::present::info(
                         "passage-info",
-                        "Type a reference such as john 3 16 and press Enter, type words from a \
+                        t("Type a reference such as john 3 16 and press Enter, type words from a \
                          verse, or pick a book, a chapter and a verse. A click picks a verse; a \
                          double-click or Enter puts it on the screens. While a passage is on, \
                          one click moves to another verse, and Left and Right go back and on. \
                          Shift and a click picks several verses, to show together on one slide \
-                         or to add to the run of show. Nothing here is put in the run of show unless you add it.",
+                         or to add to the run of show. Nothing here is put in the run of show unless you add it."),
                     ))
                     .child(self.dropdown("passage-version", short, 100.0, versions, cx))
                     .child(self.dropdown(
                         "passage-template",
                         if setting.template.is_empty() {
-                            "Plain look".to_string()
+                            t("Plain look").to_string()
                         } else {
                             setting.template.clone()
                         },
@@ -437,7 +441,7 @@ impl OperatorWindow {
                         cx,
                     ))
                     .child(
-                        icon_button("passage-close", "x", "Close (Esc)", false, true).on_click(
+                        icon_button("passage-close", "x", t("Close (Esc)"), false, true).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.ui.scripture = None;
                                 window.focus(&this.focus, cx);
@@ -658,7 +662,7 @@ impl OperatorWindow {
             .chain(names)
             .map(|name| {
                 let label = if name.is_empty() {
-                    "Plain look".into()
+                    t("Plain look").into()
                 } else {
                     name.clone()
                 };
@@ -686,7 +690,8 @@ impl OperatorWindow {
             .iter()
             .map(|t| t.name.to_lowercase())
             .collect();
-        let name = crate::design_pages::free("Bible verses", |n| taken.contains(&n.to_lowercase()));
+        let name =
+            crate::design_pages::free(t("Bible verses"), |n| taken.contains(&n.to_lowercase()));
         let made = scripture::new_template(&name);
         self.document.update(cx, |d, cx| d.save_template(made, cx));
         let chosen = name.clone();
@@ -731,7 +736,7 @@ impl OperatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Add".into()),
+            prompt: Some(t("Add").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -743,7 +748,7 @@ impl OperatorWindow {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     this.take_bible(
-                        format!("Reading {name}\u{2026}"),
+                        tf("Reading {name}\u{2026}", &[&name]),
                         move || scripture::add_file(&path),
                         cx,
                     )
@@ -775,7 +780,7 @@ impl OperatorWindow {
                     .child(
                         pill(
                             format!("bible-use-{}", one.id),
-                            if on { "In use" } else { "Use" },
+                            if on { t("In use") } else { t("Use") },
                             on,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -785,7 +790,7 @@ impl OperatorWindow {
                     )
                     .child(self.delete_button(
                         format!("bible-delete-{}", one.id),
-                        "Delete this Bible from this computer",
+                        t("Delete this Bible from this computer"),
                         cx,
                         move |this, cx| {
                             let settings = this.settings.clone();
@@ -795,7 +800,7 @@ impl OperatorWindow {
             );
         }
         if kept.is_empty() {
-            list = list.child(detail("No Bible yet. Get one below, or add a file.").py_3());
+            list = list.child(detail(t("No Bible yet. Get one below, or add a file.")).py_3());
         }
         let mut offers = div().flex().flex_col();
         for offer in scripture::OFFERS
@@ -810,20 +815,20 @@ impl OperatorWindow {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(detail(offer.about).truncate()),
+                            .child(detail(t(offer.about)).truncate()),
                     )
                     .child(
                         push_button(
                             format!("bible-get-{}", offer.short),
                             Some("download"),
-                            "Get",
+                            t("Get"),
                             false,
                         )
                         .when(busy, |d| d.opacity(0.4))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !matches!(this.ui.bible_work, Some(Ok(_))) {
                                 this.take_bible(
-                                    format!("Getting the {}\u{2026}", offer.name),
+                                    tf("Getting the {}\u{2026}", &[&offer.name]),
                                     move || scripture::fetch(offer),
                                     cx,
                                 );
@@ -844,19 +849,21 @@ impl OperatorWindow {
                 .into_any_element(),
         });
         let head = page(
-            "Bibles",
-            "With a Bible here, Present has a book button at the bottom (or press S) to show \
+            t("Bibles"),
+            t(
+                "With a Bible here, Present has a book button at the bottom (or press S) to show \
              a passage. \
              The translations offered are free to use. For others, such as the NIV or ESV, \
              you need a file and permission from their owner. Lucerna reads USFX, OSIS, \
              Zefania, OpenSong and FreeShow files.",
+            ),
         )
         .child(div().flex_1())
         .child(
             push_button(
                 "bible-file",
                 Some("folder-open"),
-                "Add a file\u{2026}",
+                t("Add a file\u{2026}"),
                 true,
             )
             .on_click(cx.listener(|this, _, _, cx| this.choose_bible_file(cx))),
@@ -878,7 +885,7 @@ impl OperatorWindow {
                     .child(head)
                     .children(work)
                     .child(list)
-                    .child(heading("Free to get").pt_4())
+                    .child(heading(t("Free to get")).pt_4())
                     .child(offers),
             )
             .child(self.scripture_looks(cx))
@@ -888,9 +895,9 @@ impl OperatorWindow {
     fn scripture_looks(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let setting = self.settings.read(cx).get().scripture.clone();
         let each = |n: u8| match n {
-            0 => "As many as fit".to_string(),
-            1 => "1 verse".to_string(),
-            n => format!("{n} verses"),
+            0 => t("As many as fit").to_string(),
+            1 => t("1 verse").to_string(),
+            n => tf("{n} verses", &[&n]),
         };
         let counts = (0..=4)
             .map(|n| {
@@ -900,13 +907,13 @@ impl OperatorWindow {
             })
             .collect();
         side("bible-looks", 330.0)
-            .child(heading("How passages look"))
+            .child(heading(t("How passages look")))
             .child(labeled(
-                "On a slide",
+                t("On a slide"),
                 self.dropdown("bible-each", each(setting.each), 170.0, counts, cx),
             ))
             .child(labeled(
-                "Template",
+                t("Template"),
                 div()
                     .flex()
                     .items_center()
@@ -914,7 +921,7 @@ impl OperatorWindow {
                     .child(self.dropdown(
                         "bible-template",
                         if setting.template.is_empty() {
-                            "Plain look".to_string()
+                            t("Plain look").to_string()
                         } else {
                             setting.template.clone()
                         },
@@ -928,10 +935,10 @@ impl OperatorWindow {
                             "bible-template-edit",
                             "pencil",
                             if name.is_empty() {
-                                "The plain look can't be changed. Choose or make a template."
+                                t("The plain look can't be changed. Choose or make a template.")
                                     .to_string()
                             } else {
-                                format!("Edit \u{201c}{name}\u{201d}")
+                                tf("Edit \u{201c}{name}\u{201d}", &[&name])
                             },
                             false,
                             !name.is_empty(),
@@ -944,7 +951,7 @@ impl OperatorWindow {
                     }),
             ))
             .child(
-                switch("bible-numbers", "Verse numbers", setting.numbers).on_click(
+                switch("bible-numbers", t("Verse numbers"), setting.numbers).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.set_scripture(cx, |s| s.numbers = !s.numbers)
                     }),
@@ -954,13 +961,13 @@ impl OperatorWindow {
                 push_button(
                     "bible-template-new",
                     Some("plus"),
-                    "Make a verse template",
+                    t("Make a verse template"),
                     false,
                 )
                 .tooltip(|_, cx| {
                     crate::present::tooltip_view(
-                        "Makes a template that is ready to use, with a box for the verses and a \
-                         box for the reference, and opens it so you can change how they look."
+                        t("Makes a template that is ready to use, with a box for the verses and a \
+                         box for the reference, and opens it so you can change how they look.")
                             .into(),
                         cx,
                     )

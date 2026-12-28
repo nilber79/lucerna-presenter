@@ -4014,6 +4014,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "spellbook",
+ "sys-locale",
  "sysinfo 0.40.5",
  "tempfile",
  "ttf-parser",

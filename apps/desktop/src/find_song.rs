@@ -2,6 +2,7 @@
 //! songs on the internet when asked for. What is picked goes into the
 //! library.
 
+use crate::language::{t, tf};
 use std::{sync::Arc, time::Duration};
 
 use gpui::{Context, Div, ElementId, Focusable, FontWeight, Task, Window, div, prelude::*, px};
@@ -54,16 +55,17 @@ fn look(typed: &str) -> Result<Vec<Arc<Found>>, &'static str> {
     let mut answer = answer.map_err(|error| {
         eprintln!("Could not look for songs: {error}");
         match error {
-            ureq::Error::StatusCode(_) => "The song search is busy. Try again in a minute.",
-            _ => "No answer. Check the internet connection.",
+            ureq::Error::StatusCode(_) => t("The song search is busy. Try again in a minute."),
+            _ => t("No answer. Check the internet connection."),
         }
     })?;
     let text = answer
         .body_mut()
         .read_to_string()
-        .map_err(|_| "The answer broke off. Try again.")?;
-    let found = words::from_lrclib(&text)
-        .ok_or("The song search gave an answer Lucerna can\u{2019}t read.")?;
+        .map_err(|_| t("The answer broke off. Try again."))?;
+    let found = words::from_lrclib(&text).ok_or(t(
+        "The song search gave an answer Lucerna can\u{2019}t read.",
+    ))?;
     Ok(found.into_iter().map(Arc::new).collect())
 }
 
@@ -150,14 +152,17 @@ impl OperatorWindow {
             Ok((added, _)) => match added.into_iter().next() {
                 Some(path) => (
                     Some(path),
-                    format!("\u{201c}{name}\u{201d} is in your library"),
+                    tf("\u{201c}{name}\u{201d} is in your library", &[&name]),
                 ),
                 None => (
                     None,
-                    format!("\u{201c}{name}\u{201d} was in your library already"),
+                    tf(
+                        "\u{201c}{name}\u{201d} was in your library already",
+                        &[&name],
+                    ),
                 ),
             },
-            Err(why) => (None, format!("Could not write to the library: {why}")),
+            Err(why) => (None, tf("Could not write to the library: {why}", &[&why])),
         };
         self.ui.popover = None;
         self.document.update(cx, |d, cx| {
@@ -188,11 +193,16 @@ impl OperatorWindow {
             .h(px(height))
             .scrolls_over("song-found");
         if hymns > 0 {
-            list = list.child(heading("Hymns in the public domain").px_2().pt_1().pb_1());
+            list = list.child(
+                heading(t("Hymns in the public domain"))
+                    .px_2()
+                    .pt_1()
+                    .pb_1(),
+            );
         }
         for (n, found) in rows.iter().enumerate() {
             if n == hymns {
-                list = list.child(heading("From LRCLIB").px_2().pt_3().pb_1());
+                list = list.child(heading(t("From LRCLIB")).px_2().pt_3().pb_1());
             }
             list = list.child(
                 div()
@@ -222,13 +232,13 @@ impl OperatorWindow {
         let typed = self.song_search.read(cx).text().trim().to_string();
         let more = match &self.ui.find_song.online {
             _ if typed.is_empty() => None,
-            Online::Quiet => Some("Press Enter to look on the internet too."),
-            Online::Asking(_) => Some("Looking on the internet\u{2026}"),
+            Online::Quiet => Some(t("Press Enter to look on the internet too.")),
+            Online::Asking(_) => Some(t("Looking on the internet\u{2026}")),
             Online::Answer(_, Err(why)) => Some(*why),
             Online::Answer(asked, Ok(_)) if *asked != typed => {
-                Some("Press Enter to look for this on the internet.")
+                Some(t("Press Enter to look for this on the internet."))
             }
-            Online::Answer(_, Ok(found)) if found.is_empty() => Some("Nothing on the internet."),
+            Online::Answer(_, Ok(found)) if found.is_empty() => Some(t("Nothing on the internet.")),
             Online::Answer(..) => None,
         };
         list = list.children(more.map(|more| detail(more).px_2().py_3()));
@@ -257,15 +267,15 @@ impl OperatorWindow {
                     .child(detail(found.by.clone())),
             );
             if found.source == Source::Lrclib {
-                words = words.child(detail(
+                words = words.child(detail(t(
                     "Typed in by listeners, so read it through. Showing it in public needs a \
                      license, such as your church\u{2019}s CCLI license.",
-                ));
+                )));
                 if found.guessed {
-                    words = words.child(detail(
+                    words = words.child(detail(t(
                         "Verses and choruses weren\u{2019}t marked in these words. Lucerna \
                          assigned them automatically, so check the parts and their order too.",
-                    ));
+                    )));
                 }
             }
             for part in &found.song.parts {
@@ -277,9 +287,9 @@ impl OperatorWindow {
             }
         }
         let keep = if self.ui.popover == Some(Popover::FindSong(true)) {
-            "Add it"
+            t("Add it")
         } else {
-            "Add to library"
+            t("Add to library")
         };
         float()
             .top(px(70.0))
@@ -298,7 +308,7 @@ impl OperatorWindow {
                     .gap_3()
                     .child(search_box(&self.song_search))
                     .child(
-                        push_button("song-ask", Some("globe"), "Search the web", false)
+                        push_button("song-ask", Some("globe"), t("Search the web"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.ask_for_songs(cx))),
                     ),
             )
@@ -310,7 +320,7 @@ impl OperatorWindow {
                     .justify_end()
                     .gap_2()
                     .child(
-                        push_button("song-cancel", None, "Cancel", false).on_click(cx.listener(
+                        push_button("song-cancel", None, t("Cancel"), false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.ui.popover = None;
                                 cx.notify();

@@ -2,6 +2,7 @@
 //! of the app: starts and stops the server with the settings, publishes
 //! the show's state after every change, and carries out what browsers ask.
 
+use crate::language::tf;
 use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task};
@@ -159,7 +160,7 @@ impl Remote {
             media_loop: media
                 .background_status(cx)
                 .and_then(|s| s.playlist)
-                .map(|p| format!("{}, {} of {}", p.name, p.position, p.count)),
+                .map(|p| tf("{}, {} of {}", &[&p.name, &p.position, &p.count])),
             lists: self.lists(cx),
             stage_layouts: crate::layouts::all_shown(cx),
             stage_timers: self

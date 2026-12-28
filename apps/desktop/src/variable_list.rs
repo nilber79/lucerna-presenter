@@ -2,6 +2,7 @@
 //! slide. What is typed after it narrows the list. The arrows choose, Enter
 //! or Tab puts the variable in, and Escape leaves the brace as it is.
 
+use crate::language::t;
 use gpui::{Context, IntoElement, MouseButton, div, prelude::*, px};
 
 use crate::{
@@ -207,7 +208,7 @@ impl OperatorWindow {
                             })
                             .child(rows)
                             .child(
-                                detail("Enter puts it in. Esc keeps just the brace.")
+                                detail(t("Enter puts it in. Esc keeps just the brace."))
                                     .px_2()
                                     .pt_1(),
                             ),

@@ -2,6 +2,7 @@
 //! the left, and what is being edited on the right, as slides in the
 //! designer or as words.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::*, px, size};
 use lucerna_core::{Credits, Cursor, Item, ItemKind, Song};
 
@@ -200,10 +201,10 @@ impl OperatorWindow {
     fn prepare_left(&self, cx: &mut Context<Self>) -> Div {
         let mut tabs = tab_row().mx_3();
         for (id, label, value) in [
-            ("tab-order", "Run of show", LeftTab::RunOfShow),
-            ("tab-library", "Library", LeftTab::Library),
-            ("tab-media", "Media", LeftTab::Media),
-            ("tab-templates", "Templates", LeftTab::Templates),
+            ("tab-order", t("Run of show"), LeftTab::RunOfShow),
+            ("tab-library", t("Library"), LeftTab::Library),
+            ("tab-media", t("Media"), LeftTab::Media),
+            ("tab-templates", t("Templates"), LeftTab::Templates),
         ] {
             tabs = tabs.child(
                 tab(id, None, label, self.left_tab == value)
@@ -241,9 +242,9 @@ impl OperatorWindow {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(detail("No run of show is open."))
+                            .child(detail(t("No run of show is open.")))
                             .child(
-                                push_button("prepare-open", None, "Open or make one", false)
+                                push_button("prepare-open", None, t("Open or make one"), false)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_switcher(window, cx)
                                     })),
@@ -256,7 +257,7 @@ impl OperatorWindow {
             LeftTab::Library => self.library_dock(false, cx),
             LeftTab::Templates => self.library_dock(true, cx),
             LeftTab::Media => self.media_picker(
-                "Drag a video, picture or sound onto a slide, or into the layers.",
+                t("Drag a video, picture or sound onto a slide, or into the layers."),
                 cx,
             ),
         };
@@ -312,14 +313,14 @@ impl OperatorWindow {
             .flatten()
             .and_then(|i| i.library_id.clone());
         let kinds = [
-            ("Everything", None),
-            ("Songs", Some("Song")),
-            ("Presentations", Some("Presentation")),
+            (t("Everything"), None),
+            (t("Songs"), Some(t("Song"))),
+            (t("Presentations"), Some(t("Presentation"))),
         ];
         let shown = kinds
             .iter()
             .find(|(_, k)| *k == kind)
-            .map_or("Everything", |(n, _)| *n);
+            .map_or(t("Everything"), |(n, _)| *n);
         let kinds = kinds
             .into_iter()
             .map(|(name, kind)| {
@@ -328,7 +329,7 @@ impl OperatorWindow {
                 })
             })
             .collect();
-        let mut tag_choices = vec![choice("Any tag", |this: &mut Self, _, _| {
+        let mut tag_choices = vec![choice(t("Any tag"), |this: &mut Self, _, _| {
             this.library_tag = None
         })];
         tag_choices.extend(tags.into_iter().map(|name| {
@@ -352,9 +353,9 @@ impl OperatorWindow {
         } else if entries.is_empty() {
             list = list.child(
                 detail(if query.trim().is_empty() {
-                    "Nothing here yet. New songs and presentations are kept in the library."
+                    t("Nothing here yet. New songs and presentations are kept in the library.")
                 } else {
-                    "Nothing matches."
+                    t("Nothing matches.")
                 })
                 .p_2(),
             );
@@ -422,7 +423,7 @@ impl OperatorWindow {
                             icon_button(
                                 format!("dock-add-{}", add.display()),
                                 "plus",
-                                "Add it to the run of show, below the selected row",
+                                t("Add it to the run of show, below the selected row"),
                                 false,
                                 true,
                             )
@@ -455,12 +456,12 @@ impl OperatorWindow {
                     .child(crate::present::info(
                         "library-dock-info",
                         if templates {
-                            "A template is how the words of a slide look: font, color, place and \
+                            t("A template is how the words of a slide look: font, color, place and \
                              background. Click one to use it on the slide you are designing (a \
-                             song takes it whole), or drag it onto a slide. Right-click for more."
+                             song takes it whole), or drag it onto a slide. Right-click for more.")
                         } else {
-                            "Click one to open and edit it. To add one to the run of show, use \
-                             its + or drag it onto the tabs above."
+                            t("Click one to open and edit it. To add one to the run of show, use \
+                             its + or drag it onto the tabs above.")
                         },
                     )),
             )
@@ -474,7 +475,7 @@ impl OperatorWindow {
                     })
                     .child(self.dropdown(
                         "dock-tag",
-                        tag.unwrap_or_else(|| "Any tag".into()),
+                        tag.unwrap_or_else(|| t("Any tag").into()),
                         if templates { whole } else { half },
                         tag_choices,
                         cx,
@@ -509,10 +510,12 @@ impl OperatorWindow {
         if templates.is_empty() {
             grid = grid.child(
                 detail(if query.is_empty() && tag.is_none() {
-                    "No templates yet. Design a slide, then choose \u{201c}Save this look as a \
-                     new template\u{201d} in the template list at the top right."
+                    t(
+                        "No templates yet. Design a slide, then choose \u{201c}Save this look as a \
+                     new template\u{201d} in the template list at the top right.",
+                    )
                 } else {
-                    "Nothing matches."
+                    t("Nothing matches.")
                 })
                 .p_2(),
             );
@@ -578,9 +581,9 @@ impl OperatorWindow {
         let mut rows = vec![context_row(
             "check",
             if song {
-                "Use on this song"
+                t("Use on this song")
             } else {
-                "Use on this slide"
+                t("Use on this slide")
             },
             move |this, _, cx| this.use_template(&one, song, cx),
         )];
@@ -592,21 +595,21 @@ impl OperatorWindow {
             let name = name.to_string();
             rows.push(context_row(
                 "type",
-                "Use on the slide with the credits",
+                t("Use on the slide with the credits"),
                 move |this, _, cx| this.set_credits_template(Some(&name), cx),
             ));
         }
         if !song {
             rows.push(context_row(
                 "copy",
-                "Use on every slide",
+                t("Use on every slide"),
                 move |this, _, cx| this.use_template(&all, true, cx),
             ));
         }
         rows.push(context_line());
         rows.push(context_row(
             "pencil",
-            "Edit the template",
+            t("Edit the template"),
             move |this, _, cx| this.edit_template(&edit, cx),
         ));
         self.open_context(at, name.to_string(), rows, cx);
@@ -679,9 +682,9 @@ impl OperatorWindow {
         let col = div().flex_1().min_w_0().flex().flex_col();
         let presentation = self.work().read(cx).presentation();
         let Some(item) = presentation.items.get(self.work_item()).cloned() else {
-            return col.p_6().gap_3().child(detail(
+            return col.p_6().gap_3().child(detail(t(
                 "Choose something on the left to edit it, or use + to add a song or presentation.",
-            ));
+            )));
         };
         let col = col.child(self.editor_header(&item, cx));
         match item.kind {
@@ -689,13 +692,11 @@ impl OperatorWindow {
                 col.child(self.words_view(&item, cx))
             }
             ItemKind::Slides => col.child(self.designer(cx)),
-            ItemKind::Header => col.child(
-                div()
-                    .p_6()
-                    .child(detail("A heading over the rows below it, such as Worship.")),
-            ),
+            ItemKind::Header => col.child(div().p_6().child(detail(t(
+                "A heading over the rows below it, such as Worship.",
+            )))),
             ItemKind::Action(id) => col.child(div().p_6().flex().child(
-                push_button("edit-action", Some("zap"), "Edit this action", false).on_click(
+                push_button("edit-action", Some("zap"), t("Edit this action"), false).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.ui.picked_id = Some(id);
                         this.go_to(crate::library_screen::Section::Actions, cx);
@@ -703,14 +704,20 @@ impl OperatorWindow {
                     }),
                 ),
             )),
-            ItemKind::Playlist(id) => col.child(div().p_6().flex().child(
-                push_button("edit-list", Some("list-video"), "Edit this playlist", false).on_click(
-                    cx.listener(move |this, _, _, cx| {
+            ItemKind::Playlist(id) => col.child(
+                div().p_6().flex().child(
+                    push_button(
+                        "edit-list",
+                        Some("list-video"),
+                        t("Edit this playlist"),
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.go_to(crate::library_screen::Section::Playlists, cx);
                         this.ui.picked_id = Some(id);
-                    }),
+                    })),
                 ),
-            )),
+            ),
         }
     }
 
@@ -733,20 +740,20 @@ impl OperatorWindow {
             Some(Bench::Template(name)) => Some((
                 name,
                 if self.template_page(name, cx) == crate::library_screen::Section::MessageLooks {
-                    "Template. Every message that uses it changes with it."
+                    t("Template. Every message that uses it changes with it.")
                 } else {
-                    "Template. Every slide made from it changes with it."
+                    t("Template. Every slide made from it changes with it.")
                 },
                 self.template_page(name, cx),
             )),
             Some(Bench::Layout(name)) => Some((
                 name,
-                "Layout. Every output that uses it changes with it.",
+                t("Layout. Every output that uses it changes with it."),
                 crate::library_screen::Section::Layouts,
             )),
             Some(Bench::Overlay(name)) => Some((
                 name,
-                "Overlay. A box can show your words, the clock, a timer and more.",
+                t("Overlay. A box can show your words, the clock, a timer and more."),
                 crate::library_screen::Section::Overlays,
             )),
             _ => None,
@@ -761,7 +768,7 @@ impl OperatorWindow {
                             .flex()
                             .when(self.ui.field == Some(Field::DesignName), |d| d.w(px(320.0))),
                     )
-                    .child(self.field(Field::DesignName, name, "Name", cx)),
+                    .child(self.field(Field::DesignName, name, t("Name"), cx)),
                 )
                 .child(
                     div()
@@ -773,88 +780,89 @@ impl OperatorWindow {
                 .child(self.ribbon_tabs(cx))
                 .child(div().flex_1())
                 .child(
-                    push_button("design-done", Some("check"), "Done", true).on_click(cx.listener(
-                        move |this, _, _, cx| {
+                    push_button("design-done", Some("check"), t("Done"), true).on_click(
+                        cx.listener(move |this, _, _, cx| {
                             let picked = this.ui.picked_id;
                             this.leave_bench(cx);
                             this.go_to(section, cx);
                             this.ui.picked_id = picked;
-                        },
-                    )),
+                        }),
+                    ),
                 );
         }
         let index = self.work_item();
         let kept = bench.is_some() || self.work().read(cx).in_library(index);
         let slides = item.kind == ItemKind::Slides;
         let folded = self.settings.read(cx).get().prepare_left_hidden;
-        let header =
-            header
-                .px_3()
-                .gap_1()
-                .child(
-                    icon_button(
-                        "fold-left",
-                        if folded {
-                            "panel-left-open"
-                        } else {
-                            "panel-left-close"
-                        },
-                        if folded {
-                            "Show the left bar"
-                        } else {
-                            "Hide the left bar, for a larger slide"
-                        },
-                        false,
-                        true,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.fold_prepare_left(cx))),
-                )
-                .child(
-                    title(
-                        div()
-                            .min_w(px(56.0))
-                            .max_w(px(320.0))
-                            .flex()
-                            // Room to type in, whatever the name is now.
-                            .when(self.ui.field == Some(Field::ItemName), |d| d.w(px(320.0))),
-                    )
-                    .child(self.field(Field::ItemName, &item.name, "Name", cx)),
-                )
-                .children(slides.then(|| {
-                    let tags = item.tags.join(", ");
-                    if self.ui.field == Some(Field::ItemTags) {
-                        return div()
-                            .w(px(180.0))
-                            .flex_none()
-                            .text_size(px(13.0))
-                            .child(self.field(Field::ItemTags, &tags, "Add tags", cx));
-                    }
-                    let tip = if tags.is_empty() {
-                        "Add tags".to_string()
+        let header = header
+            .px_3()
+            .gap_1()
+            .child(
+                icon_button(
+                    "fold-left",
+                    if folded {
+                        "panel-left-open"
                     } else {
-                        format!("Tags: {tags}")
-                    };
-                    div().flex_none().child(
+                        "panel-left-close"
+                    },
+                    if folded {
+                        t("Show the left bar")
+                    } else {
+                        t("Hide the left bar, for a larger slide")
+                    },
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.fold_prepare_left(cx))),
+            )
+            .child(
+                title(
+                    div()
+                        .min_w(px(56.0))
+                        .max_w(px(320.0))
+                        .flex()
+                        // Room to type in, whatever the name is now.
+                        .when(self.ui.field == Some(Field::ItemName), |d| d.w(px(320.0))),
+                )
+                .child(self.field(Field::ItemName, &item.name, t("Name"), cx)),
+            )
+            .children(slides.then(|| {
+                let tags = item.tags.join(", ");
+                if self.ui.field == Some(Field::ItemTags) {
+                    return div()
+                        .w(px(180.0))
+                        .flex_none()
+                        .text_size(px(13.0))
+                        .child(self.field(Field::ItemTags, &tags, t("Add tags"), cx));
+                }
+                let tip = if tags.is_empty() {
+                    t("Add tags").to_string()
+                } else {
+                    tf("Tags: {tags}", &[&tags])
+                };
+                div()
+                    .flex_none()
+                    .child(
                         icon_button("item-tags", "tag", tip, false, true).on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.edit_field(Field::ItemTags, &tags, window, cx)
                             },
                         )),
                     )
+            }))
+            .children((slides && !kept).then(|| {
+                icon_button(
+                    "keep-in-library",
+                    "save",
+                    t("Only in this run of show. Click to keep it in the library too."),
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.document
+                        .update(cx, |d, cx| d.save_to_library(index, cx))
                 }))
-                .children((slides && !kept).then(|| {
-                    icon_button(
-                        "keep-in-library",
-                        "save",
-                        "Only in this run of show. Click to keep it in the library too.",
-                        false,
-                        true,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.document
-                            .update(cx, |d, cx| d.save_to_library(index, cx))
-                    }))
-                }));
+            }));
         if !slides {
             return header;
         }
@@ -866,7 +874,7 @@ impl OperatorWindow {
                 tab_row()
                     .w(px(140.0))
                     .child(
-                        tab("mode-design", None, "Design", !words).on_click(cx.listener(
+                        tab("mode-design", None, t("Design"), !words).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.finish_typing(cx);
                                 this.words_mode = false;
@@ -875,7 +883,7 @@ impl OperatorWindow {
                         )),
                     )
                     .child(
-                        tab("mode-words", None, "Words", words).on_click(cx.listener(
+                        tab("mode-words", None, t("Words"), words).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.finish_typing(cx);
                                 this.words_mode = true;
@@ -901,8 +909,8 @@ impl OperatorWindow {
         let song = item.song.is_some();
         let current = self.template_of(item);
         let shown = match current.as_deref() {
-            None => "No template".to_string(),
-            Some("") => "Its own design".to_string(),
+            None => t("No template").to_string(),
+            Some("") => t("Its own design").to_string(),
             Some(name) => name.to_string(),
         };
         let names: Vec<String> = self
@@ -916,11 +924,12 @@ impl OperatorWindow {
         let mut choices = Vec::new();
         let on_credits = item.song.as_ref().is_some_and(|s| self.on_credits(s));
         if on_credits {
-            choices.push(choice("The same as the song", |this: &mut Self, _, cx| {
-                this.set_credits_template(None, cx)
-            }));
+            choices.push(choice(
+                t("The same as the song"),
+                |this: &mut Self, _, cx| this.set_credits_template(None, cx),
+            ));
         } else if song {
-            choices.push(choice("No template", move |this: &mut Self, _, cx| {
+            choices.push(choice(t("No template"), move |this: &mut Self, _, cx| {
                 this.undoable(cx, |d, cx| d.set_song_template(index, None, cx))
             }));
         }
@@ -934,7 +943,7 @@ impl OperatorWindow {
             if !song && item.slides.len() > 1 {
                 let all = name.clone();
                 choices.push(choice(
-                    format!("Use \u{201c}{name}\u{201d} on every slide"),
+                    tf("Use \u{201c}{name}\u{201d} on every slide", &[&name]),
                     move |this: &mut Self, _, cx| {
                         let name = all.clone();
                         this.undoable(cx, |d, cx| d.use_template(cursor, &name, true, cx))
@@ -942,7 +951,7 @@ impl OperatorWindow {
                 ));
             }
             choices.push(choice(
-                format!("Save this look to \u{201c}{name}\u{201d}"),
+                tf("Save this look to \u{201c}{name}\u{201d}", &[&name]),
                 move |this: &mut Self, _, cx| {
                     if let Some(slide) = this.design_slide(cx) {
                         let template = lucerna_core::Template::from_slide(name.clone(), &slide);
@@ -953,17 +962,20 @@ impl OperatorWindow {
             ));
         }
         choices.push(choice(
-            "Save this look as a new template",
+            t("Save this look as a new template"),
             |this: &mut Self, _, cx| this.save_as_template(cx),
         ));
-        choices.push(choice("Choose from pictures", |this: &mut Self, _, cx| {
-            this.left_tab = LeftTab::Templates;
-            this.library_tag = None;
-            if this.settings.read(cx).get().prepare_left_hidden {
-                this.fold_prepare_left(cx);
-            }
-        }));
-        choices.push(choice("See all templates", |this: &mut Self, _, cx| {
+        choices.push(choice(
+            t("Choose from pictures"),
+            |this: &mut Self, _, cx| {
+                this.left_tab = LeftTab::Templates;
+                this.library_tag = None;
+                if this.settings.read(cx).get().prepare_left_hidden {
+                    this.fold_prepare_left(cx);
+                }
+            },
+        ));
+        choices.push(choice(t("See all templates"), |this: &mut Self, _, cx| {
             this.go_to(crate::library_screen::Section::Templates, cx)
         }));
         div()
@@ -973,10 +985,12 @@ impl OperatorWindow {
             .child(self.dropdown("template", shown, 140.0, choices, cx))
             .child(crate::present::info(
                 "template-info",
-                "A template is how the words of a slide look. What you design here is what the \
+                t(
+                    "A template is how the words of a slide look. What you design here is what the \
                  audience gets: an output whose layout (Outputs, Layouts) is Slides shows it just \
                  like this. Only a layout made for words, such as the ones for a stage, draws the \
                  words its own way.",
+                ),
             ))
     }
 
@@ -1004,9 +1018,7 @@ impl OperatorWindow {
         self.document.update(cx, |d, cx| {
             d.save_template(template, cx);
             d.tell(
-                format!(
-                    "Saved as the template \u{201c}{name}\u{201d}. Rename it in Library, Templates."
-                ),
+                tf("Saved as the template \u{201c}{name}\u{201d}. Rename it in Library, Templates.", &[&name]),
                 cx,
             );
         });
@@ -1031,10 +1043,12 @@ impl OperatorWindow {
             && !self.benching;
         let song = item.song.is_some();
         let hint = if song {
-            "Put each part\u{2019}s name in square brackets, such as [Chorus]. A blank line starts a \
-             new slide."
+            t(
+                "Put each part\u{2019}s name in square brackets, such as [Chorus]. A blank line starts a \
+             new slide.",
+            )
         } else {
-            "A blank line starts the next slide."
+            t("A blank line starts the next slide.")
         };
         div()
             .flex_1()
@@ -1057,11 +1071,11 @@ impl OperatorWindow {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(heading("Words"))
+                            .child(heading(t("Words")))
                             .child(crate::present::info("words-info", hint))
                             .child(div().flex_1())
                             .children(live.then(|| {
-                                detail("Live now: changes show when you leave the box (Esc)")
+                                detail(t("Live now: changes show when you leave the box (Esc)"))
                             })),
                     )
                     .child(self.words_editor.clone()),
@@ -1078,7 +1092,7 @@ impl OperatorWindow {
                     .pr_3()
                     .scrolls("words-slides")
                     .children(item.song.as_ref().map(|s| self.song_settings(item, s, cx)))
-                    .child(div().flex().child(heading("Slides")))
+                    .child(div().flex().child(heading(t("Slides"))))
                     .child(self.slide_grid(item, cx)),
             )
     }
@@ -1106,7 +1120,7 @@ impl OperatorWindow {
                     .flex_col()
                     .gap_1()
                     .cursor_pointer()
-                    .tooltip(|_, cx| tooltip_view("Click to design it".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Click to design it").into(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.finish_typing(cx);
                         this.words_mode = false;
@@ -1160,7 +1174,7 @@ impl OperatorWindow {
                             .id(ElementId::Name(format!("arrangement-forget-{n}").into()))
                             .text_color(theme::mist())
                             .hover(|s| s.text_color(theme::soft_white()))
-                            .tooltip(|_, cx| tooltip_view("Forget this arrangement".into(), cx))
+                            .tooltip(|_, cx| tooltip_view(t("Forget this arrangement").into(), cx))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 let name = gone.clone();
@@ -1187,24 +1201,26 @@ impl OperatorWindow {
                     .child(self.field(
                         Field::ArrangementName,
                         "",
-                        "+ Save this order under a name\u{2026}",
+                        t("+ Save this order under a name\u{2026}"),
                         cx,
                     )),
             )
             .child(crate::present::info(
                 "kept-orders",
-                "Sing the song in a different order on some days? Put the parts in that order, \
+                t(
+                    "Sing the song in a different order on some days? Put the parts in that order, \
                  save it under a name such as \u{201c}Short\u{201d}, and click the name to use it \
                  again. The words are shared.",
+                ),
             ));
         let details = &song.details;
         let mut boxes = div().flex().flex_wrap().gap_3();
         for (n, (label, value)) in [
-            ("Author", &details.author),
-            ("Copyright", &details.copyright),
-            ("CCLI number", &details.ccli),
-            ("Key", &details.key),
-            ("Tempo (beats a minute)", &details.tempo),
+            (t("Author"), &details.author),
+            (t("Copyright"), &details.copyright),
+            (t("CCLI number"), &details.ccli),
+            (t("Key"), &details.key),
+            (t("Tempo (beats a minute)"), &details.tempo),
         ]
         .into_iter()
         .enumerate()
@@ -1218,16 +1234,16 @@ impl OperatorWindow {
                     .child(div().flex().text_size(px(13.0)).child(self.field(
                         Field::SongDetail(n as u8),
                         value,
-                        "Add",
+                        t("Add"),
                         cx,
                     ))),
             );
         }
         let credits = |c: Credits| match c {
-            Credits::Hidden => "Don\u{2019}t show credits",
-            Credits::First => "Credits on the first slide",
-            Credits::Last => "Credits on the last slide",
-            Credits::Own => "Credits on their own slide",
+            Credits::Hidden => t("Don\u{2019}t show credits"),
+            Credits::First => t("Credits on the first slide"),
+            Credits::Last => t("Credits on the last slide"),
+            Credits::Own => t("Credits on their own slide"),
         };
         let credit_choices = [Credits::Hidden, Credits::First, Credits::Last, Credits::Own]
             .into_iter()
@@ -1253,13 +1269,13 @@ impl OperatorWindow {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(heading("Arrangement"))
+                            .child(heading(t("Arrangement")))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(detail("Lines on a slide"))
+                                    .child(detail(t("Lines on a slide")))
                                     .child(self.stepper(
                                         "lines-per-slide",
                                         (f32::from(song.lines_per_slide), 1.0),
@@ -1291,7 +1307,7 @@ impl OperatorWindow {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(heading("Song details"))
+                            .child(heading(t("Song details")))
                             .child(self.dropdown(
                                 "credits",
                                 credits(details.credits),
@@ -1328,7 +1344,7 @@ impl OperatorWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Make slides from the pictures in".into()),
+            prompt: Some(t("Make slides from the pictures in").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -1338,7 +1354,7 @@ impl OperatorWindow {
                 let name = folder
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "Pictures".into());
+                    .unwrap_or_else(|| t("Pictures").into());
                 let _ = this.update(cx, |this, cx| {
                     let after = this.after_selected(cx);
                     if pictures.is_empty() {

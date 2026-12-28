@@ -1,6 +1,7 @@
 //! The metronome: a click for the musicians on its own strip of the mixer,
 //! its button among the sounds in Present, and the page in Setup that turns add-ons on.
 
+use crate::language::{t, tf};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -127,7 +128,7 @@ impl Metronome {
         }
         let settings = self.settings.read(cx).get();
         if !settings.metronome.on {
-            return Some("Add the metronome in Present, Sounds, first.".into());
+            return Some(t("Add the metronome in Present, Sounds, first.").into());
         }
         if self.running() {
             return None;
@@ -136,11 +137,16 @@ impl Metronome {
         let beat = beat(&settings.metronome);
         let started = match self.media.read(cx).mixer() {
             Some(mixer) => Click::start(mixer, beat).map_err(|e| e.to_string()),
-            None => Err("the mixer isn\u{2019}t running".into()),
+            None => Err(t("the mixer isn\u{2019}t running").into()),
         };
         match started {
             Ok(click) => self.click = Some(click),
-            Err(problem) => return Some(format!("The metronome can\u{2019}t play: {problem}")),
+            Err(problem) => {
+                return Some(tf(
+                    "The metronome can\u{2019}t play: {problem}",
+                    &[&problem],
+                ));
+            }
         }
         // The window is drawn again on every beat, not all the time.
         self._tick = cx.spawn(async move |this, cx| {
@@ -161,7 +167,7 @@ impl Metronome {
         cx.notify();
         heard
             .is_empty()
-            .then(|| "The metronome runs, but isn\u{2019}t sent to any mix yet.".into())
+            .then(|| t("The metronome runs, but isn\u{2019}t sent to any mix yet.").into())
     }
 
     fn follow_settings(&mut self, cx: &mut Context<Self>) {
@@ -292,9 +298,9 @@ impl OperatorWindow {
             .tooltip(move |_, cx| {
                 tooltip_view(
                     if running {
-                        "Click to stop the metronome"
+                        t("Click to stop the metronome")
                     } else {
-                        "Click to start the metronome. Right-click for more."
+                        t("Click to start the metronome. Right-click for more.")
                     }
                     .into(),
                     cx,
@@ -312,20 +318,24 @@ impl OperatorWindow {
                     let rows = vec![
                         context_row(
                             "sliders-horizontal",
-                            if open { "Close settings" } else { "Settings" },
+                            if open {
+                                t("Close settings")
+                            } else {
+                                t("Settings")
+                            },
                             move |this, _, cx| turn_open(this, cx),
                         ),
                         context_line(),
-                        context_row("trash-2", "Remove the button", |this, _, cx| {
+                        context_row("trash-2", t("Remove the button"), |this, _, cx| {
                             this.turn_metronome(false, cx)
                         }),
                     ];
-                    this.open_context(e.position, "Metronome", rows, cx);
+                    this.open_context(e.position, t("Metronome"), rows, cx);
                 }),
             )
             .children(running.then_some(beats))
             .child(pad_icon(running))
-            .child(div().flex_1().min_w_0().truncate().child("Metronome"))
+            .child(div().flex_1().min_w_0().truncate().child(t("Metronome")))
             .child(detail(tempo.to_string()))
             .child(
                 div()
@@ -335,7 +345,7 @@ impl OperatorWindow {
                     .mr(px(-6.0))
                     .rounded_sm()
                     .hover(|s| s.bg(theme::line()))
-                    .tooltip(|_, cx| tooltip_view("Tempo and other settings".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Tempo and other settings").into(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         turn_open(this, cx)
@@ -352,10 +362,10 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get().clone();
         let setting = &settings.metronome;
         let splits = [
-            "Every beat",
-            "Twice a beat",
-            "3 times a beat",
-            "4 times a beat",
+            t("Every beat"),
+            t("Twice a beat"),
+            t("3 times a beat"),
+            t("4 times a beat"),
         ];
         let clicks = splits
             .iter()
@@ -376,7 +386,7 @@ impl OperatorWindow {
             .border_b_1()
             .border_color(theme::line_strong())
             .child(
-                line("Tempo")
+                line(t("Tempo"))
                     .child(self.stepper(
                         "metronome-tempo",
                         (setting.tempo as f32, 1.0),
@@ -388,7 +398,7 @@ impl OperatorWindow {
                         },
                     ))
                     .child(
-                        push_button("metronome-tap", None, "Tap", false)
+                        push_button("metronome-tap", None, t("Tap"), false)
                             .h(px(30.0))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -399,10 +409,10 @@ impl OperatorWindow {
                     )
                     .child(info(
                         "metronome-tempo-info",
-                        "Beats a minute, from 30 to 300. Click Tap along with the music to set it.",
+                        t("Beats a minute, from 30 to 300. Click Tap along with the music to set it."),
                     )),
             )
-            .child(line("Beats in a bar").child(self.stepper(
+            .child(line(t("Beats in a bar")).child(self.stepper(
                 "metronome-bar",
                 (setting.bar as f32, 1.0),
                 setting.bar.to_string(),
@@ -413,7 +423,7 @@ impl OperatorWindow {
                         .update(cx, |m, cx| m.change(|m| m.bar = bar, cx))
                 },
             )))
-            .child(line("Clicks").child(self.dropdown(
+            .child(line(t("Clicks")).child(self.dropdown(
                 "metronome-split",
                 splits[(setting.split.clamp(1, 4) - 1) as usize],
                 150.0,
@@ -423,7 +433,7 @@ impl OperatorWindow {
             .child(
                 switch(
                     "metronome-accent",
-                    "First beat sounds higher",
+                    t("First beat sounds higher"),
                     setting.accent,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -439,7 +449,7 @@ impl OperatorWindow {
                     .child(
                         switch(
                             "metronome-follow",
-                            "Use each song\u{2019}s tempo",
+                            t("Use each song\u{2019}s tempo"),
                             setting.follow,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -449,7 +459,7 @@ impl OperatorWindow {
                     )
                     .child(info(
                         "metronome-follow-info",
-                        "When a song comes on the screens, the metronome takes its tempo. Type a song\u{2019}s tempo in Prepare: click Words, and it is under Song details.",
+                        t("When a song comes on the screens, the metronome takes its tempo. Type a song\u{2019}s tempo in Prepare: click Words, and it is under Song details."),
                     )),
             )
             .child(if self.may(Right::Sound, cx) {
@@ -463,22 +473,22 @@ impl OperatorWindow {
                             .items_center()
                             .gap_2()
                             .text_size(px(13.0))
-                            .child("Heard in")
+                            .child(t("Heard in"))
                             .child(info(
                                 "metronome-heard",
-                                "The mixes the click goes to. For the musicians only, add a mix \
+                                t("The mixes the click goes to. For the musicians only, add a mix \
                                  on the Sound screen, give it the output their in-ears are on, \
-                                 and pick that mix here. In Main, everyone hears it.",
+                                 and pick that mix here. In Main, everyone hears it."),
                             )),
                     )
                     .child(self.send_buttons(SourceKind::Click, 200.0, &settings))
                     .children(heard.is_empty().then(|| {
-                        detail("Nobody hears it yet. Click a mix.").text_color(theme::soft_gold())
+                        detail(t("Nobody hears it yet. Click a mix.")).text_color(theme::soft_gold())
                     }))
             } else if heard.is_empty() {
-                detail("Heard in no mix.")
+                detail(t("Heard in no mix."))
             } else {
-                detail(format!("Heard in {}.", heard.join(", ")))
+                detail(tf("Heard in {}.", &[&heard.join(", ")]))
             });
         Some(settings_card)
     }
@@ -488,8 +498,8 @@ impl OperatorWindow {
         let on = self.settings.read(cx).get().metronome.on;
         listing("add-ons")
             .child(page(
-                "Add-ons",
-                "Not every church needs these, so they stay out of the way until you turn them on.",
+                t("Add-ons"),
+                t("Not every church needs these, so they stay out of the way until you turn them on."),
             ))
             .child(
                 div()
@@ -507,14 +517,14 @@ impl OperatorWindow {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Metronome"))
+                            .child(div().font_weight(FontWeight::MEDIUM).child(t("Metronome")))
                             .child(detail(
-                                "A click for the musicians, in the mixes you pick. It adds a \
-                                 button to Sounds in Present and a strip in the mixer.",
+                                t("A click for the musicians, in the mixes you pick. It adds a \
+                                 button to Sounds in Present and a strip in the mixer."),
                             )),
                     )
                     .child(
-                        switch("add-on-metronome", if on { "On" } else { "Off" }, on).on_click(
+                        switch("add-on-metronome", if on { t("On") } else { t("Off") }, on).on_click(
                             cx.listener(|this, _, _, cx| {
                                 let on = this.settings.read(cx).get().metronome.on;
                                 this.turn_metronome(!on, cx)

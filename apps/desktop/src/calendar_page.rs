@@ -1,6 +1,7 @@
 //! The Library's calendar: a month with the runs of show on their dates
 //! and what Lucerna does by itself.
 
+use crate::language::{date, t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::*, px};
 use jiff::{
     ToSpan,
@@ -55,7 +56,7 @@ impl OperatorWindow {
                 |s| {
                     s.events.push(EventSetting {
                         id,
-                        name: "New event".into(),
+                        name: t("New event").into(),
                         seconds: 10 * 3600,
                         repeat: RepeatSetting::Once(day),
                         ..Default::default()
@@ -64,7 +65,7 @@ impl OperatorWindow {
                 cx,
             )
         });
-        self.edit_field(Field::EventName(id), "New event", window, cx);
+        self.edit_field(Field::EventName(id), t("New event"), window, cx);
     }
 
     pub(crate) fn calendar_section(&self, cx: &mut Context<Self>) -> Div {
@@ -100,17 +101,17 @@ impl OperatorWindow {
                     .p_5()
                     .child(
                         page(
-                            "Calendar",
-                            "Your runs of show on their dates, and what Lucerna does by itself: \
+                            t("Calendar"),
+                            t("Your runs of show on their dates, and what Lucerna does by itself: \
                              start the pre-service loop every Sunday, or show a presentation. \
-                             Lucerna has to be open at the time. What it missed, it leaves.",
+                             Lucerna has to be open at the time. What it missed, it leaves."),
                         )
                         .child(div().flex_1())
                         .child(
                             icon_button(
                                 "month-back",
                                 "chevron-left",
-                                "The month before",
+                                t("The month before"),
                                 false,
                                 true,
                             )
@@ -122,19 +123,19 @@ impl OperatorWindow {
                                 .flex()
                                 .justify_center()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(first.strftime("%B %Y").to_string()),
+                                .child(date(first, tr!("%B %Y"))),
                         )
                         .child(
                             icon_button(
                                 "month-next",
                                 "chevron-right",
-                                "The next month",
+                                t("The next month"),
                                 false,
                                 true,
                             )
                             .on_click(cx.listener(go(month + 1))),
                         )
-                        .child(push_button("month-today", None, "Today", false).on_click(
+                        .child(push_button("month-today", None, t("Today"), false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.ui.calendar = 0;
                                 this.ui.picked_day = None;
@@ -143,7 +144,7 @@ impl OperatorWindow {
                             }),
                         ))
                         .child(
-                            push_button("event-new", Some("plus"), "New event", true).on_click(
+                            push_button("event-new", Some("plus"), t("New event"), true).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.new_event(picked.to_string(), window, cx)
                                 }),
@@ -176,8 +177,16 @@ impl OperatorWindow {
         events.sort_by_key(|e| e.seconds);
         let mut grid = div().flex_1().min_h_0().flex().flex_col().child(
             div().flex().flex_none().children(
-                ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-                    .map(|d| detail(d).flex_1().px_2().pb_1()),
+                [
+                    t("Sun"),
+                    t("Mon"),
+                    t("Tue"),
+                    t("Wed"),
+                    t("Thu"),
+                    t("Fri"),
+                    t("Sat"),
+                ]
+                .map(|d| detail(d).flex_1().px_2().pb_1()),
             ),
         );
         for week in 0..weeks {
@@ -318,12 +327,14 @@ impl OperatorWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(show_date(&text)),
             )
-            .children(
-                empty.then(|| detail("Nothing on this day. Double-click a day to add an event.")),
-            )
+            .children(empty.then(|| {
+                detail(t(
+                    "Nothing on this day. Double-click a day to add an event.",
+                ))
+            }))
             .child(list)
             .child(div().flex().child(
-                push_button("day-event-new", Some("plus"), "New event", false).on_click(
+                push_button("day-event-new", Some("plus"), t("New event"), false).on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.new_event(text.clone(), window, cx)
                     }),
@@ -355,28 +366,29 @@ impl OperatorWindow {
             day: day.weekday().to_monday_zero_offset() as u8,
         };
         let of_month = |week: u8| {
-            format!(
+            tf(
                 "{} {} of the month",
-                WEEKS[usize::from(week)],
-                day.strftime("%A")
+                &[&t(WEEKS[usize::from(week)]), &date(day, "%A")],
             )
         };
         let shown = match &event.repeat {
-            RepeatSetting::Once(_) => "Only once".to_string(),
-            RepeatSetting::Weekly { every: 0 | 1, .. } => "Every week".into(),
-            RepeatSetting::Weekly { every: 2, .. } => "Every other week".into(),
-            RepeatSetting::Weekly { every, .. } => format!("Every {every} weeks"),
-            RepeatSetting::Monthly { week, day } => format!(
+            RepeatSetting::Once(_) => t("Only once").to_string(),
+            RepeatSetting::Weekly { every: 0 | 1, .. } => t("Every week").into(),
+            RepeatSetting::Weekly { every: 2, .. } => t("Every other week").into(),
+            RepeatSetting::Weekly { every, .. } => tf("Every {every} weeks", &[&every]),
+            RepeatSetting::Monthly { week, day } => tf(
                 "{} {} of the month",
-                WEEKS[usize::from(*week).min(4)],
-                DAYS[usize::from(*day).min(6)]
+                &[
+                    &t(WEEKS[usize::from(*week).min(4)]),
+                    &t(DAYS[usize::from(*day).min(6)]),
+                ],
             ),
         };
         let mut choices = vec![
-            set("Only once", RepeatSetting::Once(day.to_string())),
-            set("Every week", weekly(1)),
-            set("Every other week", weekly(2)),
-            set("Every 4 weeks", weekly(4)),
+            set(t("Only once"), RepeatSetting::Once(day.to_string())),
+            set(t("Every week"), weekly(1)),
+            set(t("Every other week"), weekly(2)),
+            set(t("Every 4 weeks"), weekly(4)),
         ];
         if week <= 4 {
             choices.push(set(&of_month(week), monthly(week)));
@@ -403,11 +415,11 @@ impl OperatorWindow {
                             .flex()
                             .text_size(px(18.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::EventName(id), &event.name, "Name", cx)),
+                            .child(self.field(Field::EventName(id), &event.name, t("Name"), cx)),
                     )
                     .child(self.delete_button(
                         "event-delete",
-                        "Delete this event, on every day",
+                        t("Delete this event, on every day"),
                         cx,
                         move |this, cx| {
                             this.settings.update(cx, |s, cx| {
@@ -420,7 +432,7 @@ impl OperatorWindow {
             )
             .child(detail(when(&event)))
             .child(labeled(
-                "Time",
+                t("Time"),
                 self.boxed_field(
                     Field::EventTime(id),
                     &time_of_day(event.seconds),
@@ -429,14 +441,14 @@ impl OperatorWindow {
                 ),
             ))
             .child(labeled(
-                "Repeats",
+                t("Repeats"),
                 self.dropdown("event-repeats", repeats, 188.0, choices, cx),
             ));
         match &event.repeat {
             RepeatSetting::Once(date) => {
                 panel = panel.child(labeled(
-                    "Date",
-                    self.boxed_field(Field::EventDate(id), &show_date(date), "Set a date", cx),
+                    t("Date"),
+                    self.boxed_field(Field::EventDate(id), &show_date(date), t("Set a date"), cx),
                 ));
             }
             RepeatSetting::Weekly { days, from, .. } => {
@@ -445,7 +457,7 @@ impl OperatorWindow {
                 for n in [6usize, 0, 1, 2, 3, 4, 5] {
                     let on = days & (1 << n) != 0;
                     row = row.child(
-                        pill(format!("event-day-{n}"), DAYS[n], on)
+                        pill(format!("event-day-{n}"), t(DAYS[n]), on)
                             .px(px(7.0))
                             .text_size(px(12.0))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -462,7 +474,7 @@ impl OperatorWindow {
                     );
                 }
                 panel = panel.child(row).child(labeled(
-                    "Starting",
+                    t("Starting"),
                     self.boxed_field(
                         Field::EventDate(id),
                         &if from.is_empty() {
@@ -470,7 +482,7 @@ impl OperatorWindow {
                         } else {
                             show_date(from)
                         },
-                        "Any day",
+                        t("Any day"),
                         cx,
                     ),
                 ));
@@ -485,7 +497,7 @@ impl OperatorWindow {
             let name = event_steps()
                 .into_iter()
                 .find(|(_, s)| std::mem::discriminant(s) == std::mem::discriminant(&step))
-                .map_or("Do this", |(name, _)| name);
+                .map_or(t("Do this"), |(name, _)| name);
             steps = steps.child(
                 div()
                     .flex()
@@ -506,7 +518,7 @@ impl OperatorWindow {
                                 icon_button(
                                     format!("event-step-remove-{index}"),
                                     "x",
-                                    "Remove this",
+                                    t("Remove this"),
                                     false,
                                     true,
                                 )
@@ -543,9 +555,9 @@ impl OperatorWindow {
         let skipped = event.skip.contains(&text);
         let (on, run) = (!event.off, event.clone());
         panel
-            .child(heading("What it does"))
+            .child(heading(t("What it does")))
             .child(steps)
-            .child(self.dropdown("event-step-new", "Add something", 200.0, adds, cx))
+            .child(self.dropdown("event-step-new", t("Add something"), 200.0, adds, cx))
             .child(
                 div()
                     .pt_3()
@@ -556,7 +568,7 @@ impl OperatorWindow {
                     .items_center()
                     .gap_3()
                     .child(
-                        switch("event-on", if on { "On" } else { "Off" }, on).on_click(
+                        switch("event-on", if on { t("On") } else { t("Off") }, on).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.change_event(id, |e| e.off = !e.off, cx)
                             }),
@@ -568,16 +580,16 @@ impl OperatorWindow {
                             "event-skip",
                             None,
                             if skipped {
-                                format!("Run it on {}", show_date(&text))
+                                tf("Run it on {}", &[&show_date(&text)])
                             } else {
-                                format!("Skip {}", show_date(&text))
+                                tf("Skip {}", &[&show_date(&text)])
                             },
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.skip_event(id, &text, cx)))
                     }))
                     .child(
-                        icon_button("event-run", "play", "Do it now, to try it", false, true)
+                        icon_button("event-run", "play", t("Do it now, to try it"), false, true)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.sequences.update(cx, |s, cx| s.run_event(&run, cx))
                             })),
@@ -636,13 +648,13 @@ impl OperatorWindow {
                     time_of_day(event.seconds),
                     event.name,
                     match minutes {
-                        0 => "in less than a minute".into(),
-                        1 => "in 1 minute".to_string(),
-                        n => format!("in {n} minutes"),
+                        0 => t("in less than a minute").into(),
+                        1 => t("in 1 minute").to_string(),
+                        n => tf("in {n} minutes", &[&n]),
                     }
                 )))
                 .child(
-                    icon_button("event-skip-now", "x", "Skip it this time", false, true)
+                    icon_button("event-skip-now", "x", t("Skip it this time"), false, true)
                         .size(px(24.0))
                         .on_click(cx.listener(move |this, _, _, cx| this.skip_event(id, &day, cx))),
                 ),
@@ -686,7 +698,7 @@ fn text_of(date: Date) -> String {
 
 fn entry(id: String, name: &'static str, label: &str, off: bool) -> Stateful<Div> {
     let full = if off {
-        format!("{label} (doesn\u{2019}t run)")
+        tf("{label} (doesn\u{2019}t run)", &[&label])
     } else {
         label.to_string()
     };
@@ -706,8 +718,10 @@ fn entry(id: String, name: &'static str, label: &str, off: bool) -> Stateful<Div
         .child(icon(name, 12.0, theme::mist()))
         .child(
             // The tooltip says which half of the day.
-            div()
-                .truncate()
-                .child(label.replacen(" AM ", " ", 1).replacen(" PM ", " ", 1)),
+            div().truncate().child(
+                label
+                    .replacen(t(" AM "), " ", 1)
+                    .replacen(t(" PM "), " ", 1),
+            ),
         )
 }

@@ -3,6 +3,7 @@
 //! and take little memory, so a deck of a hundred pictures is no burden;
 //! whole ones not shown for a while are let go.
 
+use crate::language::t;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -75,7 +76,7 @@ fn read(path: &Path, most: u32, filter: PictureFilter) -> Result<Arc<RenderImage
     if !filter.is_none() {
         let (width, height, changed) =
             lucerna_media::filtered(pixels.width(), pixels.height(), &pixels, &filter);
-        pixels = RgbaImage::from_raw(width, height, changed).ok_or("no room")?;
+        pixels = RgbaImage::from_raw(width, height, changed).ok_or(t("no room"))?;
     }
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }

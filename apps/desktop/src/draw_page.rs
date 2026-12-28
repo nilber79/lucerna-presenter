@@ -1,6 +1,7 @@
 //! Drawing on the live slide and zooming into it, in the middle of
 //! Present: the slide as the audience sees it, with a toolbar over it.
 
+use crate::language::{t, tr};
 use gpui::{Context, Div, Hsla, MouseButton, Pixels, Point, div, prelude::*, px, size};
 
 use crate::{
@@ -61,16 +62,20 @@ impl Drawing {
 
 /// The colors to draw in, by hue, saturation and lightness.
 const COLORS: [(&str, f32, f32, f32); 6] = [
-    ("Yellow", 0.14, 1.0, 0.55),
-    ("Red", 0.0, 0.85, 0.55),
-    ("Blue", 0.58, 0.9, 0.6),
-    ("Green", 0.37, 0.7, 0.5),
-    ("White", 0.0, 0.0, 1.0),
-    ("Black", 0.0, 0.0, 0.0),
+    (tr!("Yellow"), 0.14, 1.0, 0.55),
+    (tr!("Red"), 0.0, 0.85, 0.55),
+    (tr!("Blue"), 0.58, 0.9, 0.6),
+    (tr!("Green"), 0.37, 0.7, 0.5),
+    (tr!("White"), 0.0, 0.0, 1.0),
+    (tr!("Black"), 0.0, 0.0, 0.0),
 ];
 
 /// How thick lines are, as shares of the slide's height.
-const WIDTHS: [(&str, f32); 3] = [("Thin", 0.005), ("Medium", 0.01), ("Thick", 0.02)];
+const WIDTHS: [(&str, f32); 3] = [
+    (tr!("Thin"), 0.005),
+    (tr!("Medium"), 0.01),
+    (tr!("Thick"), 0.02),
+];
 
 /// How much one click on a zoom button zooms.
 const STEP: f32 = 1.5;
@@ -254,9 +259,9 @@ impl OperatorWindow {
                     })),
             )
             .when(!shows, |d| {
-                d.child(crate::ui::detail(
+                d.child(crate::ui::detail(t(
                     "Nothing is on the screens. Click a slide first, then draw on it here.",
-                ))
+                )))
             })
     }
 
@@ -264,30 +269,30 @@ impl OperatorWindow {
         let drawing = &self.ui.drawing;
         let mut tools = div().flex().items_center().gap_1();
         for (tool, id, picture, tip) in [
-            (Tool::Pen, "draw-pen", "signature", "Pen"),
+            (Tool::Pen, "draw-pen", "signature", t("Pen")),
             (
                 Tool::Highlighter,
                 "draw-highlighter",
                 "highlighter",
-                "Highlighter",
+                t("Highlighter"),
             ),
             (
                 Tool::Eraser,
                 "draw-eraser",
                 "eraser",
-                "Eraser: takes away the lines it touches",
+                t("Eraser: takes away the lines it touches"),
             ),
             (
                 Tool::Pointer,
                 "draw-pointer",
                 "pointer",
-                "Pointer: a red dot follows the mouse",
+                t("Pointer: a red dot follows the mouse"),
             ),
             (
                 Tool::Zoom,
                 "draw-zoom",
                 "zoom-in",
-                "Zoom: click to come closer, drag to move the slide",
+                t("Zoom: click to come closer, drag to move the slide"),
             ),
         ] {
             tools = tools.child(
@@ -314,6 +319,7 @@ impl OperatorWindow {
             .child(line());
         let mut colors = div().flex().items_center().gap_1();
         for (n, (name, h, s, l)) in COLORS.into_iter().enumerate() {
+            let name = t(name);
             colors = colors.child(
                 div()
                     .id(("draw-color", n))
@@ -337,6 +343,7 @@ impl OperatorWindow {
         }
         let mut widths = div().flex().items_center();
         for (n, (name, _)) in WIDTHS.into_iter().enumerate() {
+            let name = t(name);
             let dot = px(4.0 + 4.0 * n as f32);
             widths = widths.child(
                 div()
@@ -367,7 +374,7 @@ impl OperatorWindow {
                 icon_button(
                     "draw-undo",
                     "undo-2",
-                    "Take the last line away",
+                    t("Take the last line away"),
                     false,
                     strokes,
                 )
@@ -377,7 +384,7 @@ impl OperatorWindow {
                 icon_button(
                     "draw-clear",
                     "trash-2",
-                    "Take all lines away",
+                    t("Take all lines away"),
                     false,
                     strokes,
                 )
@@ -387,7 +394,7 @@ impl OperatorWindow {
             )
             .child(line())
             .child(
-                icon_button("draw-out", "zoom-out", "Zoom out", false, scale > 1.0).on_click(
+                icon_button("draw-out", "zoom-out", t("Zoom out"), false, scale > 1.0).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.change_marks(cx, |m| m.zoom(1.0 / STEP, (0.5, 0.5)))
                     }),
@@ -395,24 +402,24 @@ impl OperatorWindow {
             )
             .child(
                 push_button("draw-whole", None, format!("{:.0}%", scale * 100.0), false)
-                    .tooltip(|_, cx| tooltip_view("Show the whole slide".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Show the whole slide").into(), cx))
                     .on_click(cx.listener(|this, _, _, cx| this.change_marks(cx, Marks::whole))),
             )
             .child(
-                icon_button("draw-in", "zoom-in", "Zoom in", false, true).on_click(cx.listener(
+                icon_button("draw-in", "zoom-in", t("Zoom in"), false, true).on_click(cx.listener(
                     |this, _, _, cx| this.change_marks(cx, |m| m.zoom(STEP, (0.5, 0.5))),
                 )),
             )
             .child(line())
             .child(
-                push_button("draw-done", Some("check"), "Done", true)
+                push_button("draw-done", Some("check"), t("Done"), true)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_drawing(cx))),
             )
             .child(info(
                 "draw-info",
-                "What you draw shows at once on every screen that shows slides. The mouse wheel \
+                t("What you draw shows at once on every screen that shows slides. The mouse wheel \
              zooms too. Lines and zoom go away when another slide comes up or the slide is \
-             cleared, and nothing is saved in the presentation.",
+             cleared, and nothing is saved in the presentation."),
             ))
     }
 }

@@ -4,6 +4,7 @@
 //! Animations, Format (looks, order, alignment, place and size) and View.
 //! Songs, presentations, templates, overlays and layouts all use it.
 
+use crate::language::{t, tf};
 use gpui::{Context, Div, MouseButton, Stateful, div, prelude::*, px};
 use lucerna_core::{
     BoxContent, DataLook, Element, ElementKind, HAlign, ListKind, Rect, RunFormat, ShapeKind,
@@ -70,13 +71,13 @@ impl OperatorWindow {
     fn ribbon_offers(&self, cx: &gpui::App) -> Vec<(RibbonTab, &'static str)> {
         let layout = self.designing_layout(cx);
         [
-            (RibbonTab::Home, "Home", true),
-            (RibbonTab::Insert, "Insert", true),
-            (RibbonTab::Slide, "Slide", !self.designing_overlay(cx)),
-            (RibbonTab::Animations, "Animations", !layout),
-            (RibbonTab::Format, "Format", true),
-            (RibbonTab::Table, "Table", self.table_is_picked(cx)),
-            (RibbonTab::View, "View", true),
+            (RibbonTab::Home, t("Home"), true),
+            (RibbonTab::Insert, t("Insert"), true),
+            (RibbonTab::Slide, t("Slide"), !self.designing_overlay(cx)),
+            (RibbonTab::Animations, t("Animations"), !layout),
+            (RibbonTab::Format, t("Format"), true),
+            (RibbonTab::Table, t("Table"), self.table_is_picked(cx)),
+            (RibbonTab::View, t("View"), true),
         ]
         .into_iter()
         .filter(|(_, _, on)| *on)
@@ -155,26 +156,14 @@ impl OperatorWindow {
         let design = self.design.as_ref().expect("open");
         let (undo, redo) = (!design.undo.is_empty(), !design.redo.is_empty());
         tools(
-            "Undo",
+            t("Undo"),
             div().child(
-                tool(
-                    "undo",
-                    "undo-2",
-                    format!("Undo ({})", key("Z")),
-                    false,
-                    undo,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
+                tool("undo", "undo-2", tf("Undo ({})", &[&key("Z")]), false, undo)
+                    .on_click(cx.listener(|this, _, _, cx| this.undo_redo(false, cx))),
             ),
             div().child(
-                tool(
-                    "redo",
-                    "redo-2",
-                    format!("Redo ({})", key("Y")),
-                    false,
-                    redo,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
+                tool("redo", "redo-2", tf("Redo ({})", &[&key("Y")]), false, redo)
+                    .on_click(cx.listener(|this, _, _, cx| this.undo_redo(true, cx))),
             ),
         )
     }
@@ -192,16 +181,16 @@ impl OperatorWindow {
             self.paragraph_tools(selected, cx),
             self.box_tools(selected, cx),
             tall(
-                "Arrange",
+                t("Arrange"),
                 div().child(
                     self.drop_under(
                         "arrange",
-                        add_tool("arrange-button", "bring-to-front", "Arrange", false)
+                        add_tool("arrange-button", "bring-to-front", t("Arrange"), false)
                             .when(!some, |d| d.opacity(0.4))
                             .when(self.ui.menu.as_deref() != Some("arrange"), |d| {
                                 d.tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Order, group and align what is selected".into(),
+                                        t("Order, group and align what is selected").into(),
                                         cx,
                                     )
                                 })
@@ -218,13 +207,13 @@ impl OperatorWindow {
     fn clipboard_tools(&self, cx: &mut Context<Self>) -> Div {
         let can = self.can_copy(cx);
         tools(
-            "Clipboard",
+            t("Clipboard"),
             div()
                 .child(
                     tool(
                         "design-paste",
                         "clipboard-paste",
-                        format!("Paste ({})", key("V")),
+                        tf("Paste ({})", &[&key("V")]),
                         false,
                         true,
                     )
@@ -236,7 +225,7 @@ impl OperatorWindow {
                     tool(
                         "design-cut",
                         "scissors",
-                        format!("Cut ({})", key("X")),
+                        tf("Cut ({})", &[&key("X")]),
                         false,
                         can,
                     )
@@ -247,10 +236,10 @@ impl OperatorWindow {
                     tool(
                         "design-paste-plain",
                         "clipboard-type",
-                        format!(
+                        tf(
                             "Paste as plain text ({}). The words take the look of the box they \
                              go into.",
-                            key("Shift+V")
+                            &[&key("Shift+V")],
                         ),
                         false,
                         true,
@@ -263,7 +252,7 @@ impl OperatorWindow {
                     tool(
                         "design-copy",
                         "copy",
-                        format!("Copy ({})", key("C")),
+                        tf("Copy ({})", &[&key("C")]),
                         false,
                         can,
                     )
@@ -295,7 +284,7 @@ impl OperatorWindow {
             })
         };
         tools(
-            "Font",
+            t("Font"),
             div()
                 .child(self.font_menu(&look, has_text, cx))
                 .child(self.size_menu(&look, has_text, cx))
@@ -305,7 +294,7 @@ impl OperatorWindow {
                 .child(flag(
                     "text-bold",
                     "bold",
-                    format!("Bold ({})", key("B")),
+                    tf("Bold ({})", &[&key("B")]),
                     look.bold,
                     Self::toggle_bold,
                     cx,
@@ -313,7 +302,7 @@ impl OperatorWindow {
                 .child(flag(
                     "text-italic",
                     "italic",
-                    format!("Italic ({})", key("I")),
+                    tf("Italic ({})", &[&key("I")]),
                     look.italic,
                     Self::toggle_italic,
                     cx,
@@ -321,7 +310,7 @@ impl OperatorWindow {
                 .child(flag(
                     "text-underline",
                     "underline",
-                    format!("Underline ({})", key("U")),
+                    tf("Underline ({})", &[&key("U")]),
                     look.underline,
                     Self::toggle_underline,
                     cx,
@@ -329,7 +318,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "words-color",
                     (HexTarget::Words, has_text.then_some(look.color)),
-                    ("Text color", None),
+                    (t("Text color"), None),
                     has_text,
                     None,
                     cx,
@@ -337,7 +326,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "text-outline",
                     (HexTarget::Outline, style.outline),
-                    ("Text outline", Some("letter-outline")),
+                    (t("Text outline"), Some("letter-outline")),
                     is_box,
                     style.outline.map(|_| self.outline_width(&style, cx)),
                     cx,
@@ -345,7 +334,7 @@ impl OperatorWindow {
                 .child(self.color_tool(
                     "text-shadow",
                     (HexTarget::Shadow, style.shadow),
-                    ("Text shadow", Some("letter-shadow")),
+                    (t("Text shadow"), Some("letter-shadow")),
                     is_box,
                     is_box.then(|| self.shadow_choices(&style, cx)),
                     cx,
@@ -354,8 +343,8 @@ impl OperatorWindow {
                     tool(
                         "text-plain",
                         "format-clear",
-                        "Clear formatting: words with a font, size or color of their own get the \
-                         look of the rest of the box",
+                        t("Clear formatting: words with a font, size or color of their own get the \
+                         look of the rest of the box"),
                         false,
                         formatted,
                     )
@@ -393,14 +382,14 @@ impl OperatorWindow {
             let tip = if typing {
                 tip
             } else {
-                "Click into the words first, then make a line a sub-bullet or take it back"
+                t("Click into the words first, then make a line a sub-bullet or take it back")
             };
             tool(id, icon_name, tip, false, typing)
         };
         let lists = [
-            ("minus", "No list", ListKind::None),
-            ("list", "Bullets", ListKind::Bullets),
-            ("list-ordered", "Numbers", ListKind::Numbers),
+            ("minus", t("No list"), ListKind::None),
+            ("list", t("Bullets"), ListKind::Bullets),
+            ("list-ordered", t("Numbers"), ListKind::Numbers),
         ]
         .map(|(icon, name, kind)| {
             let on = style.list == kind;
@@ -414,9 +403,9 @@ impl OperatorWindow {
             )
         });
         let across = [
-            ("align-left", "Left", HAlign::Left),
-            ("align-center", "Center", HAlign::Center),
-            ("align-right", "Right", HAlign::Right),
+            ("align-left", t("Left"), HAlign::Left),
+            ("align-center", t("Center"), HAlign::Center),
+            ("align-right", t("Right"), HAlign::Right),
         ]
         .map(|(icon, name, at)| {
             let on = style.align == at;
@@ -431,9 +420,9 @@ impl OperatorWindow {
             )
         });
         let up_down = [
-            ("align-start-horizontal", "Top", VAlign::Top),
-            ("align-center-horizontal", "Middle", VAlign::Middle),
-            ("align-end-horizontal", "Bottom", VAlign::Bottom),
+            ("align-start-horizontal", t("Top"), VAlign::Top),
+            ("align-center-horizontal", t("Middle"), VAlign::Middle),
+            ("align-end-horizontal", t("Bottom"), VAlign::Bottom),
         ]
         .map(|(icon, name, at)| {
             let on = style.valign == at;
@@ -453,7 +442,7 @@ impl OperatorWindow {
                 .map_or(all[0].0, |a| a.0)
         };
         tools(
-            "Paragraph",
+            t("Paragraph"),
             div()
                 .child(self.look_menu(
                     "text-list",
@@ -464,8 +453,10 @@ impl OperatorWindow {
                         } else {
                             "list"
                         },
-                        "Bullets or numbers. Tab makes a sub-bullet, Ctrl+Enter a new line \
+                        t(
+                            "Bullets or numbers. Tab makes a sub-bullet, Ctrl+Enter a new line \
                          without one",
+                        ),
                         (has_text && style.list != ListKind::None, open("text-list")),
                         has_text,
                     ),
@@ -474,15 +465,20 @@ impl OperatorWindow {
                     cx,
                 ))
                 .child(
-                    level("text-level-less", "indent-less", "One level up (Shift+Tab)")
-                        .when(typing, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.indent(false, cx)))
-                        }),
+                    level(
+                        "text-level-less",
+                        "indent-less",
+                        t("One level up (Shift+Tab)"),
+                    )
+                    .when(typing, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| this.indent(false, cx)))
+                    }),
                 )
                 .child(
-                    level("text-level-more", "indent-more", "Sub-bullet (Tab)").when(typing, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.indent(true, cx)))
-                    }),
+                    level("text-level-more", "indent-more", t("Sub-bullet (Tab)"))
+                        .when(typing, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| this.indent(true, cx)))
+                        }),
                 ),
             div()
                 .child(self.look_menu(
@@ -494,7 +490,7 @@ impl OperatorWindow {
                             (across[1].0, across[1].2),
                             (across[2].0, across[2].2),
                         ]),
-                        "Align text: left, center or right",
+                        t("Align text: left, center or right"),
                         (false, open("text-align")),
                         placed,
                     ),
@@ -511,7 +507,7 @@ impl OperatorWindow {
                             (up_down[1].0, up_down[1].2),
                             (up_down[2].0, up_down[2].2),
                         ]),
-                        "Align text: top, middle or bottom of its box",
+                        t("Align text: top, middle or bottom of its box"),
                         (false, open("text-valign")),
                         placed,
                     ),
@@ -524,7 +520,7 @@ impl OperatorWindow {
                     menu_tool(
                         "line-spacing-button",
                         "line-spacing",
-                        "Line spacing",
+                        t("Line spacing"),
                         (false, open("line-spacing")),
                         has_text,
                     ),
@@ -616,7 +612,9 @@ impl OperatorWindow {
             .collect();
         let charts = crate::data_page::CHARTS
             .map(|(look, _, name)| {
-                choice(name, move |this: &mut Self, _, cx| this.add_data(look, cx))
+                choice(t(name), move |this: &mut Self, _, cx| {
+                    this.add_data(look, cx)
+                })
             })
             .into();
         let shape = |id: &'static str,
@@ -629,33 +627,31 @@ impl OperatorWindow {
         };
         vec![
             tall(
-                "Text",
+                t("Text"),
                 div()
-                    .child(
-                        add_tool("add-text", "type", "Text box", false).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                this.commit_typing(cx);
-                                this.add_element(
-                                    ElementKind::Text(TextBox::plain("New words")),
-                                    NEW_WORDS,
-                                    cx,
-                                );
-                                if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
-                                    this.edit_words(at, None, window, cx);
-                                }
-                            },
-                        )),
-                    )
+                    .child(add_tool("add-text", "type", t("Text box"), false).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.commit_typing(cx);
+                            this.add_element(
+                                ElementKind::Text(TextBox::plain(t("New words"))),
+                                NEW_WORDS,
+                                cx,
+                            );
+                            if let Some(at) = this.design.as_ref().and_then(|d| d.selected) {
+                                this.edit_words(at, None, window, cx);
+                            }
+                        }),
+                    ))
                     .child(self.menu_under(
                         "insert-variable",
-                        add_tool("add-variable", "variable", "Variable", false).when(
+                        add_tool("add-variable", "variable", t("Variable"), false).when(
                             self.ui.menu.as_deref() != Some("insert-variable"),
                             |d| {
                                 d.tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Words that change by themselves: your own variables, or \
+                                        t("Words that change by themselves: your own variables, or \
                                          the title, artist and other details of the music that \
-                                         plays. While typing, { opens the same list."
+                                         plays. While typing, { opens the same list.")
                                             .into(),
                                         cx,
                                     )
@@ -667,16 +663,16 @@ impl OperatorWindow {
                     )),
             ),
             tall(
-                "Live",
+                t("Live"),
                 div().child(self.menu_under(
                     "insert-live",
                     add_tool(
                         "add-live",
                         "clock",
                         if self.designing_layout(cx) {
-                            "Live content"
+                            t("Live content")
                         } else {
-                            "Clock"
+                            t("Clock")
                         },
                         false,
                     ),
@@ -685,63 +681,63 @@ impl OperatorWindow {
                 )),
             ),
             tall(
-                "Pictures",
+                t("Pictures"),
                 div()
                     .child(
-                        add_tool("add-picture", "image", "Picture", false)
+                        add_tool("add-picture", "image", t("Picture"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.add_picture(cx))),
                     )
                     .child(
-                        add_tool("add-qr", "qr-code", "QR code", false).on_click(
+                        add_tool("add-qr", "qr-code", t("QR code"), false).on_click(
                             cx.listener(|this, _, window, cx| this.add_qr_code(window, cx)),
                         ),
                     ),
             ),
             tall(
-                "Data",
+                t("Data"),
                 div()
                     .child(
-                        add_tool("add-table", "table", "Table", false).on_click(
+                        add_tool("add-table", "table", t("Table"), false).on_click(
                             cx.listener(|this, _, _, cx| this.add_data(DataLook::Table, cx)),
                         ),
                     )
                     .child(self.menu_under(
                         "insert-chart",
-                        add_tool("add-chart", "chart-column", "Chart", false),
+                        add_tool("add-chart", "chart-column", t("Chart"), false),
                         charts,
                         cx,
                     ))
                     .child(
-                        add_tool("add-weather", "cloud-sun", "Weather", false).on_click(
+                        add_tool("add-weather", "cloud-sun", t("Weather"), false).on_click(
                             cx.listener(|this, _, window, cx| this.open_weather(window, cx)),
                         ),
                     ),
             ),
             tall(
-                "Shapes",
+                t("Shapes"),
                 div()
                     .child(shape(
                         "add-rectangle",
                         "square",
-                        "Rectangle",
+                        t("Rectangle"),
                         ShapeKind::Rectangle,
                         cx,
                     ))
                     .child(shape(
                         "add-rounded",
                         "corners",
-                        "Rounded",
+                        t("Rounded"),
                         ShapeKind::RoundedRectangle,
                         cx,
                     ))
                     .child(shape(
                         "add-ellipse",
                         "circle",
-                        "Ellipse",
+                        t("Ellipse"),
                         ShapeKind::Ellipse,
                         cx,
                     ))
-                    .child(shape("add-line", "slash", "Line", ShapeKind::Line, cx)),
+                    .child(shape("add-line", "slash", t("Line"), ShapeKind::Line, cx)),
             ),
         ]
     }
@@ -756,7 +752,7 @@ impl OperatorWindow {
         let layout = self.designing_layout(cx);
         let behind = s.background.is_some();
         let mut groups = vec![tall(
-            "Background",
+            t("Background"),
             div()
                 .child(
                     div()
@@ -765,27 +761,27 @@ impl OperatorWindow {
                         .items_center()
                         .gap_1()
                         .child(self.color_button("ribbon-slide-color", HexTarget::Slide, color, cx))
-                        .child(div().text_size(px(11.0)).child("Background color")),
+                        .child(div().text_size(px(11.0)).child(t("Background color"))),
                 )
                 .when(!layout, |d| {
                     d.child(
-                        add_tool("slide-media", "image", "Video or picture", behind)
+                        add_tool("slide-media", "image", t("Video or picture"), behind)
                             .on_click(cx.listener(|this, _, _, cx| this.choose_background(cx))),
                     )
                 })
                 .when(!layout && behind, |d| {
-                    d.child(add_tool("slide-media-off", "x", "Remove", false).on_click(
+                    d.child(add_tool("slide-media-off", "x", t("Remove"), false).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.design_edit(cx, |s, _| s.background = None)
                         }),
                     ))
                 })
                 .child(
-                    add_tool("slide-more", "blend", "Gradient and playback", false)
+                    add_tool("slide-more", "blend", t("Gradient and playback"), false)
                         .tooltip(|_, cx| {
                             tooltip_view(
-                                "Opens the background\u{2019}s settings in the panel on the right: \
-                                 a gradient of two colors, and how its video plays and fits"
+                                t("Opens the background\u{2019}s settings in the panel on the right: \
+                                 a gradient of two colors, and how its video plays and fits")
                                     .into(),
                                 cx,
                             )
@@ -830,11 +826,18 @@ impl OperatorWindow {
         let can_group = picked.len() >= 2 && !grouped;
         [
             vec![
-                order("front", "bring-to-front", "Bring to front", None, true, cx),
+                order(
+                    "front",
+                    "bring-to-front",
+                    t("Bring to front"),
+                    None,
+                    true,
+                    cx,
+                ),
                 order(
                     "forward",
                     "bring-forward",
-                    "Bring forward one step",
+                    t("Bring forward one step"),
                     Some(1),
                     true,
                     cx,
@@ -843,9 +846,9 @@ impl OperatorWindow {
                     "group",
                     "group",
                     if picked.len() >= 2 {
-                        "Group"
+                        t("Group")
                     } else {
-                        "Group: select two or more things first (Shift+click)"
+                        t("Group: select two or more things first (Shift+click)")
                     },
                     false,
                     can_group,
@@ -855,16 +858,16 @@ impl OperatorWindow {
                 }),
             ],
             vec![
-                order("back", "send-to-back", "Send to back", None, false, cx),
+                order("back", "send-to-back", t("Send to back"), None, false, cx),
                 order(
                     "backward",
                     "send-backward",
-                    "Send backward one step",
+                    t("Send backward one step"),
                     Some(-1),
                     false,
                     cx,
                 ),
-                tool("ungroup", "ungroup", "Ungroup", false, grouped).when(grouped, |d| {
+                tool("ungroup", "ungroup", t("Ungroup"), false, grouped).when(grouped, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.ungroup_picked(cx)))
                 }),
             ],
@@ -876,12 +879,12 @@ impl OperatorWindow {
     fn align_tools(&self, cx: &mut Context<Self>) -> [Vec<Stateful<Div>>; 2] {
         let count = self.picked(cx).len();
         let to = if count > 1 {
-            "to each other"
+            t("to each other")
         } else {
-            "to the slide"
+            t("to the slide")
         };
         let edge = |how: Align, name: &'static str, tip: &'static str, cx: &mut Context<Self>| {
-            let tip = format!("{tip} {to}");
+            let tip = tf("{tip} {to}", &[&tip, &to]);
             tool(format!("arrange-{name}"), name, tip, false, count > 0).when(count > 0, |d| {
                 d.on_click(
                     cx.listener(move |this, _, _, cx| this.arrange(cx, |rects| align(rects, how))),
@@ -894,7 +897,10 @@ impl OperatorWindow {
                 let tip = if can {
                     tip.to_string()
                 } else {
-                    format!("{tip}: select three or more things first (Shift+click)")
+                    tf(
+                        "{tip}: select three or more things first (Shift+click)",
+                        &[&tip],
+                    )
                 };
                 tool(format!("arrange-{name}"), name, tip, false, can).when(can, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
@@ -904,24 +910,34 @@ impl OperatorWindow {
             };
         [
             vec![
-                edge(Align::Left, "align-start-vertical", "Align left", cx),
-                edge(Align::Center, "align-center-vertical", "Align center", cx),
-                edge(Align::Right, "align-end-vertical", "Align right", cx),
+                edge(Align::Left, "align-start-vertical", t("Align left"), cx),
+                edge(
+                    Align::Center,
+                    "align-center-vertical",
+                    t("Align center"),
+                    cx,
+                ),
+                edge(Align::Right, "align-end-vertical", t("Align right"), cx),
                 spread(
                     true,
                     "align-horizontal-space-around",
-                    "Distribute horizontally",
+                    t("Distribute horizontally"),
                     cx,
                 ),
             ],
             vec![
-                edge(Align::Top, "align-start-horizontal", "Align top", cx),
-                edge(Align::Middle, "align-center-horizontal", "Align middle", cx),
-                edge(Align::Bottom, "align-end-horizontal", "Align bottom", cx),
+                edge(Align::Top, "align-start-horizontal", t("Align top"), cx),
+                edge(
+                    Align::Middle,
+                    "align-center-horizontal",
+                    t("Align middle"),
+                    cx,
+                ),
+                edge(Align::Bottom, "align-end-horizontal", t("Align bottom"), cx),
                 spread(
                     false,
                     "align-vertical-space-around",
-                    "Distribute vertically",
+                    t("Distribute vertically"),
                     cx,
                 ),
             ],
@@ -941,8 +957,18 @@ impl OperatorWindow {
 
     fn turn_tools(&self, can: bool, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
         [
-            ("rotate-left", "rotate-ccw", "Rotate left 90\u{00b0}", -90.0),
-            ("rotate-right", "rotate-cw", "Rotate right 90\u{00b0}", 90.0),
+            (
+                "rotate-left",
+                "rotate-ccw",
+                t("Rotate left 90\u{00b0}"),
+                -90.0,
+            ),
+            (
+                "rotate-right",
+                "rotate-cw",
+                t("Rotate right 90\u{00b0}"),
+                90.0,
+            ),
         ]
         .map(|(id, icon_name, tip, by)| {
             tool(id, icon_name, tip, false, can).when(can, |d| {
@@ -962,8 +988,8 @@ impl OperatorWindow {
             .p_2()
             .flex()
             .gap_4()
-            .child(part("Order and group", self.order_tools(s, cx).into()))
-            .child(part("Align and distribute", self.align_tools(cx).into()))
+            .child(part(t("Order and group"), self.order_tools(s, cx).into()))
+            .child(part(t("Align and distribute"), self.align_tools(cx).into()))
             .into_any_element()
     }
 
@@ -984,10 +1010,10 @@ impl OperatorWindow {
             .map(|e| (e.turn, format!("{}\u{00b0}", e.turn)));
         vec![
             self.box_tools(selected, cx),
-            tools("Arrange", div().children(order), div().children(group)),
-            tools("Align", div().children(across), div().children(down)),
+            tools(t("Arrange"), div().children(order), div().children(group)),
+            tools(t("Align"), div().children(across), div().children(down)),
             tools(
-                "Rotate",
+                t("Rotate"),
                 div().justify_center().child(left).child(right),
                 div().child(self.number_box(
                     "place-turn",
@@ -1039,7 +1065,7 @@ impl OperatorWindow {
                 let shown = if percent {
                     percent_of(value)
                 } else {
-                    format!("{:.0} px", value * full)
+                    tf("{} px", &[&format!("{:.0}", value * full)])
                 };
                 (value * whole, shown)
             });
@@ -1066,7 +1092,7 @@ impl OperatorWindow {
                     cx,
                 ))
         };
-        let measures = [("Pixels", false), ("Percent", true)]
+        let measures = [(t("Pixels"), false), (t("Percent"), true)]
             .into_iter()
             .map(|(name, percent)| {
                 choice(name, move |this: &mut Self, _, cx| {
@@ -1077,11 +1103,11 @@ impl OperatorWindow {
             })
             .collect();
         tools(
-            "Position and size",
+            t("Position and size"),
             div()
                 .child(place(
                     "X",
-                    "Distance from the slide's left edge",
+                    t("Distance from the slide's left edge"),
                     "place-left",
                     |b| b.x,
                     wide,
@@ -1090,7 +1116,7 @@ impl OperatorWindow {
                 ))
                 .child(place(
                     "W",
-                    "Width",
+                    t("Width"),
                     "place-width",
                     |b| b.width,
                     wide,
@@ -1099,7 +1125,7 @@ impl OperatorWindow {
                 ))
                 .child(self.dropdown(
                     "places-in",
-                    if percent { "Percent" } else { "Pixels" },
+                    if percent { t("Percent") } else { t("Pixels") },
                     92.0,
                     measures,
                     cx,
@@ -1107,7 +1133,7 @@ impl OperatorWindow {
             div()
                 .child(place(
                     "Y",
-                    "Distance from the slide's top edge",
+                    t("Distance from the slide's top edge"),
                     "place-top",
                     |b| b.y,
                     high,
@@ -1116,7 +1142,7 @@ impl OperatorWindow {
                 ))
                 .child(place(
                     "H",
-                    "Height",
+                    t("Height"),
                     "place-height",
                     |b| b.height,
                     high,
@@ -1125,8 +1151,8 @@ impl OperatorWindow {
                 ))
                 .child(crate::present::info(
                     "places-info",
-                    "Counted on a slide 1920 pixels wide and 1080 high, whatever the size of the \
-                     screen. The arrow keys move things one pixel, with Shift ten.",
+                    t("Counted on a slide 1920 pixels wide and 1080 high, whatever the size of the \
+                     screen. The arrow keys move things one pixel, with Shift ten."),
                 )),
         )
     }
@@ -1136,22 +1162,22 @@ impl OperatorWindow {
     fn view_tab(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let show_rulers = !self.settings.read(cx).get().hide_rulers;
         let guides = vec![
-            choice("Guide down the middle", |this: &mut Self, _, cx| {
+            choice(t("Guide down the middle"), |this: &mut Self, _, cx| {
                 this.add_middle_guide(true, cx)
             }),
-            choice("Guide across the middle", |this: &mut Self, _, cx| {
+            choice(t("Guide across the middle"), |this: &mut Self, _, cx| {
                 this.add_middle_guide(false, cx)
             }),
-            choice("Remove all guides", |this: &mut Self, _, cx| {
+            choice(t("Remove all guides"), |this: &mut Self, _, cx| {
                 this.clear_guides(cx)
             }),
         ];
         let mut show = div()
             .child(
-                add_tool("rulers", "ruler", "Rulers", show_rulers)
+                add_tool("rulers", "ruler", t("Rulers"), show_rulers)
                     .tooltip(|_, cx| {
                         tooltip_view(
-                            "Rulers and guides. Drag a guide out of the ruler at the top or left."
+                            t("Rulers and guides. Drag a guide out of the ruler at the top or left.")
                                 .into(),
                             cx,
                         )
@@ -1160,16 +1186,16 @@ impl OperatorWindow {
             )
             .child(self.menu_under(
                 "guides",
-                add_tool("guides-button", "guides", "Guides", false),
+                add_tool("guides-button", "guides", t("Guides"), false),
                 guides,
                 cx,
             ))
             .child(
-                add_tool("snapping", "magnet", "Snapping", !self.no_snapping)
+                add_tool("snapping", "magnet", t("Snapping"), !self.no_snapping)
                     .tooltip(|_, cx| {
                         tooltip_view(
-                            "Things stick to guides, to the slide's middle and edges and to each \
-                             other while you drag. Hold Alt to do the opposite for one drag."
+                            t("Things stick to guides, to the slide's middle and edges and to each \
+                             other while you drag. Hold Alt to do the opposite for one drag.")
                                 .into(),
                             cx,
                         )
@@ -1180,38 +1206,39 @@ impl OperatorWindow {
                     })),
             );
         let checks = !self.settings.read(cx).get().no_spell_check;
-        show = show.child(
-            add_tool("spell-check", "spell-check", "Spelling", checks)
-                .tooltip(|_, cx| {
-                    tooltip_view(
-                        "Underlines misspelled words while you type. Right-click one for other \
-                         spellings, or to add it to your dictionary."
+        show =
+            show.child(
+                add_tool("spell-check", "spell-check", t("Spelling"), checks)
+                    .tooltip(|_, cx| {
+                        tooltip_view(
+                        t("Underlines misspelled words while you type. Right-click one for other \
+                         spellings, or to add it to your dictionary.")
                             .into(),
                         cx,
                     )
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.turn_spelling(!checks, cx))),
-        );
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.turn_spelling(!checks, cx))),
+            );
         if !self.designing_one(cx) {
             let hidden = self.settings.read(cx).get().prepare_left_hidden;
             show = show.child(
-                add_tool("view-left", "panel-left-close", "Left bar", !hidden)
+                add_tool("view-left", "panel-left-close", t("Left bar"), !hidden)
                     .on_click(cx.listener(|this, _, _, cx| this.fold_prepare_left(cx))),
             );
         }
         vec![
-            tall("Show", show),
+            tall(t("Show"), show),
             tall(
-                "Zoom",
+                t("Zoom"),
                 div()
                     .child(
-                        add_tool("zoom-fit", "maximize", "Fit slide", false)
+                        add_tool("zoom-fit", "maximize", t("Fit slide"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.zoom_design(None, cx))),
                     )
                     .child(
-                        add_tool("zoom-all", "zoom-out", "Fit everything", false)
+                        add_tool("zoom-all", "zoom-out", t("Fit everything"), false)
                             .tooltip(|_, cx| {
-                                tooltip_view("With what is parked beside the slide".into(), cx)
+                                tooltip_view(t("With what is parked beside the slide").into(), cx)
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.zoom_to_all(cx))),
                     ),
@@ -1222,7 +1249,7 @@ impl OperatorWindow {
     /// How large the slide is drawn, for the bar under it.
     pub(crate) fn zoom_tools(&self, cx: &mut Context<Self>) -> Div {
         let step = crate::slide_views::ZOOM_STEP;
-        let zooms = std::iter::once(choice("Fit", |this: &mut Self, _, cx| {
+        let zooms = std::iter::once(choice(t("Fit"), |this: &mut Self, _, cx| {
             this.zoom_design(None, cx)
         }))
         .chain([0.5_f32, 0.75, 1.5, 2.0, 3.0, 4.0].map(|to| {
@@ -1240,19 +1267,24 @@ impl OperatorWindow {
         let shown = self
             .ui
             .design_zoom
-            .map_or("Fit".to_string(), |z| format!("{:.0}%", z * 100.0));
+            .map_or(t("Fit").to_string(), |z| format!("{:.0}%", z * 100.0));
         div()
             .flex()
             .flex_none()
             .items_center()
             .child(button(
                 "zoom-out",
-                "Zoom out (Ctrl and the wheel)",
+                t("Zoom out (Ctrl and the wheel)"),
                 1.0 / step,
                 cx,
             ))
             .child(self.dropdown("design-zoom", shown, 84.0, zooms, cx))
-            .child(button("zoom-in", "Zoom in (Ctrl and the wheel)", step, cx))
+            .child(button(
+                "zoom-in",
+                t("Zoom in (Ctrl and the wheel)"),
+                step,
+                cx,
+            ))
     }
 
     /// Folds Prepare's left bar away, or brings it back.
@@ -1268,23 +1300,23 @@ impl OperatorWindow {
         let sound = s.cue.audio.clone();
         let next = s.cue.next_after_sound;
         tools(
-            "Timing",
+            t("Timing"),
             div()
                 .gap_2()
-                .child(label("Next slide after"))
+                .child(label(t("Next slide after")))
                 .child(div().w(px(60.0)).flex().child(self.boxed_field(
                     Field::NextAfter(None),
                     &crate::slide_menu::next_after_text(s.cue.next_after_ms),
-                    "Off",
+                    t("Off"),
                     cx,
                 )))
                 .child(label("seconds")),
             div()
                 .gap_2()
-                .child(label("Play sound"))
+                .child(label(t("Play sound")))
                 .child(self.sound_button(sound.as_deref(), cx))
                 .children(sound.is_some().then(|| {
-                    switch("slide-sound-next", "Next slide when it ends", next).on_click(
+                    switch("slide-sound-next", t("Next slide when it ends"), next).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.design_edit(cx, |s, _| s.cue.next_after_sound = !next)
                         }),

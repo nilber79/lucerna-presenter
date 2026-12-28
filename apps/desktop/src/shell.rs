@@ -2,6 +2,7 @@
 //! the screen tabs, output status and clock, and the screen shown when no
 //! presentation is open.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     Context, Div, ElementId, Focusable, FontWeight, MouseButton, Stateful, Window, div, img,
     prelude::*, px,
@@ -39,9 +40,9 @@ fn pill_text(output: &OutputInfo) -> (bool, String) {
     let name = output.name.clone();
     match output.status {
         Status::Off => (false, name),
-        Status::Opening => (false, format!("{name} opening")),
+        Status::Opening => (false, tf("{name} opening", &[&name])),
         Status::Live(_) => (true, name),
-        Status::Lost => (false, format!("{name} lost")),
+        Status::Lost => (false, tf("{name} lost", &[&name])),
     }
 }
 
@@ -111,17 +112,17 @@ impl OperatorWindow {
         let count = self.outputs.read(cx).list().len();
         let parts = Parts {
             tabs: (tabs.iter().sum(), tabs.len()),
-            button: 52.0 + wide("Update screens", 14.0, FontWeight::MEDIUM),
+            button: 52.0 + wide(t("Update screens"), 14.0, FontWeight::MEDIUM),
             waits: self.screens_wait(cx),
             state: if self.document.read(cx).is_closed() {
                 0.0
             } else {
                 // The longest it says.
-                wide("Saving\u{2026}", 12.0, FontWeight::NORMAL)
+                wide(t("Saving\u{2026}"), 12.0, FontWeight::NORMAL)
             },
             profile: 8.0
                 + wide(
-                    limits.map_or(crate::profiles::FULL, |p| &p.name),
+                    limits.map_or(t(crate::profiles::FULL), |p| &p.name),
                     12.0,
                     FontWeight::NORMAL,
                 )
@@ -130,7 +131,12 @@ impl OperatorWindow {
                 .iter()
                 .map(|o| 50.0 + wide(&pill_text(o).1, 12.0, FontWeight::NORMAL))
                 .sum(),
-            few: 50.0 + wide(&format!("{count} of {count} on"), 12.0, FontWeight::MEDIUM),
+            few: 50.0
+                + wide(
+                    &tf("{count} of {count} on", &[&count, &count]),
+                    12.0,
+                    FontWeight::MEDIUM,
+                ),
             clock: wide(clock, 16.0, FontWeight::SEMIBOLD),
             // The search and the lock.
             icons: 2 + usize::from(updates) + usize::from(self.has_equipment(cx)),
@@ -183,15 +189,15 @@ impl OperatorWindow {
     /// The button that puts edits on the screens, while there are any.
     fn update_screens_button(&self, named: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.screens_wait(cx).then(|| {
-            let name = if named { "Update screens" } else { "" };
+            let name = if named { t("Update screens") } else { "" };
             push_button("update-screens", Some("refresh-cw"), name, true)
                 .when(!named, |d| d.w(px(34.0)).px_0().gap_0())
                 .tooltip(|_, cx| {
                     tooltip_view(
-                        "The screens still show what was there before your edits. \
+                        t("The screens still show what was there before your edits. \
                          Click to show the edits now. Going to another slide and \
-                         back shows them too."
-                            .into(),
+                         back shows them too.")
+                        .into(),
                         cx,
                     )
                 })
@@ -203,14 +209,21 @@ impl OperatorWindow {
     fn output_tip(&self, output: &OutputInfo, cx: &Context<Self>) -> String {
         let name = &output.name;
         match (&output.status, output.target.is_some()) {
-            (_, false) => format!(
+            (_, false) => tf(
                 "{name} ({}): no display chosen yet. Click to choose one in Outputs.",
-                crate::layouts::find(&output.layout, cx).name.to_lowercase()
+                &[
+                    &name,
+                    &crate::layouts::find(&output.layout, cx).name.to_lowercase(),
+                ],
             ),
-            (Status::Off, true) => {
-                format!("Click to turn {name} on. Right-click for output settings.")
-            }
-            _ => format!("Click to turn {name} off. Right-click for output settings."),
+            (Status::Off, true) => tf(
+                "Click to turn {name} on. Right-click for output settings.",
+                &[&name],
+            ),
+            _ => tf(
+                "Click to turn {name} off. Right-click for output settings.",
+                &[&name],
+            ),
         }
     }
 
@@ -257,11 +270,11 @@ impl OperatorWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (on, text) = match output.status {
-            _ if output.target.is_none() => (false, "No display"),
-            Status::Off => (false, "Off"),
-            Status::Opening => (false, "Opening"),
-            Status::Live(_) => (true, "On"),
-            Status::Lost => (false, "Display lost"),
+            _ if output.target.is_none() => (false, t("No display")),
+            Status::Off => (false, t("Off")),
+            Status::Opening => (false, t("Opening")),
+            Status::Live(_) => (true, t("On")),
+            Status::Lost => (false, t("Display lost")),
         };
         let button = power_pill(format!("switch-{}", output.id), on, text);
         self.switches_output(button, output, cx)
@@ -328,9 +341,9 @@ impl OperatorWindow {
                 "outputs-all",
                 "monitor",
                 if all_on {
-                    "Turn every output off"
+                    t("Turn every output off")
                 } else {
-                    "Turn every output on"
+                    t("Turn every output on")
                 },
                 all_on,
                 true,
@@ -354,7 +367,7 @@ impl OperatorWindow {
 
     pub(crate) fn toggle_outputs_lock(&mut self, cx: &mut Context<Self>) {
         if !self.may(Right::SwitchOutputs, cx) {
-            let said = "This profile can\u{2019}t change the outputs.";
+            let said = t("This profile can\u{2019}t change the outputs.");
             return self.document.update(cx, |d, cx| d.tell(said.into(), cx));
         }
         self.settings.update(cx, |s, cx| {
@@ -371,9 +384,9 @@ impl OperatorWindow {
     ) {
         if self.outputs_locked(cx) {
             let said = if self.may(Right::SwitchOutputs, cx) {
-                "The outputs are locked. The lock at the top right unlocks them."
+                t("The outputs are locked. The lock at the top right unlocks them.")
             } else {
-                "This profile can\u{2019}t change the outputs."
+                t("This profile can\u{2019}t change the outputs.")
             };
             self.document.update(cx, |d, cx| d.tell(said.into(), cx));
         } else {
@@ -388,11 +401,15 @@ impl OperatorWindow {
             "outputs-lock",
             if locked { "lock" } else { "lock-open" },
             if locked {
-                "The outputs are locked: a click can\u{2019}t turn them on or off or change \
-                 their settings. Actions still can. Click to unlock."
+                t(
+                    "The outputs are locked: a click can\u{2019}t turn them on or off or change \
+                 their settings. Actions still can. Click to unlock.",
+                )
             } else {
-                "Lock the outputs, so that a stray click can\u{2019}t turn them off or change \
-                 them. Slides still go on."
+                t(
+                    "Lock the outputs, so that a stray click can\u{2019}t turn them off or change \
+                 them. Slides still go on.",
+                )
             },
             locked,
             true,
@@ -418,10 +435,10 @@ impl OperatorWindow {
                         .flex_1()
                         .min_w_0()
                         .text_size(px(13.0))
-                        .child("The outputs are locked, so nothing here changes them."),
+                        .child(t("The outputs are locked, so nothing here changes them.")),
                 )
                 .child(
-                    push_button("outputs-unlock", Some("lock-open"), "Unlock", false)
+                    push_button("outputs-unlock", Some("lock-open"), t("Unlock"), false)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_outputs_lock(cx))),
                 )
         })
@@ -460,16 +477,16 @@ impl OperatorWindow {
         let document = self.document.read(cx);
         let closed = document.is_closed();
         let name = if closed {
-            "Nothing open".to_string()
+            t("Nothing open").to_string()
         } else {
             document.display_name()
         };
         let (state, state_color) = if closed {
             ("", theme::mist())
         } else if document.dirty() {
-            ("Saving\u{2026}", theme::soft_gold())
+            (t("Saving\u{2026}"), theme::soft_gold())
         } else {
-            ("Saved", theme::mist())
+            (t("Saved"), theme::mist())
         };
         let open = self.ui.popover == Some(Popover::Switcher);
         let name_button = div()
@@ -493,7 +510,7 @@ impl OperatorWindow {
             .hover(|s| s.border_color(theme::mist()))
             .tooltip(|_, cx| {
                 tooltip_view(
-                    format!("Switch to another run of show ({})", shortcut("O")),
+                    tf("Switch to another run of show ({})", &[&shortcut("O")]),
                     cx,
                 )
             })
@@ -566,11 +583,11 @@ impl OperatorWindow {
                 push_button(
                     "outputs-menu",
                     None,
-                    format!("{on} of {} on", outputs.len()),
+                    tf("{on} of {} on", &[&on, &outputs.len()]),
                     false,
                 )
                 .text_size(px(12.0))
-                .tooltip(|_, cx| tooltip_view("Turn single outputs on or off".into(), cx))
+                .tooltip(|_, cx| tooltip_view(t("Turn single outputs on or off").into(), cx))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_popover(Popover::Outputs, cx)))
                 .child(icon("chevron-down", 14.0, theme::mist())),
             )
@@ -602,7 +619,7 @@ impl OperatorWindow {
                 crate::ui::icon_button(
                     "update-out",
                     "download",
-                    format!("Version {version} is out"),
+                    tf("Version {version} is out", &[&version]),
                     false,
                     true,
                 )
@@ -612,7 +629,7 @@ impl OperatorWindow {
                 crate::ui::icon_button(
                     "find",
                     "search",
-                    format!("Find anything ({})", shortcut("F")),
+                    tf("Find anything ({})", &[&shortcut("F")]),
                     self.ui.popover == Some(Popover::Search),
                     true,
                 )
@@ -708,7 +725,7 @@ impl OperatorWindow {
             .filter(|s| !coming.iter().any(|c| c.path == s.path))
             .take(6)
             .collect();
-        [("Coming up", coming), ("Recent", recent)]
+        [(t("Coming up"), coming), (t("Recent"), recent)]
     }
 
     /// The switcher: find a run of show and open it.
@@ -734,9 +751,9 @@ impl OperatorWindow {
                 let path = entry.path.clone();
                 let mut under = entry.date.as_deref().map(show_date).unwrap_or_default();
                 if is_open {
-                    under = "Open now".into();
+                    under = t("Open now").into();
                 } else if under.is_empty() {
-                    under = format!("Changed {}", changed_on(entry.changed));
+                    under = tf("Changed {}", &[&changed_on(entry.changed)]);
                 }
                 list = list.child(
                     div()
@@ -772,9 +789,9 @@ impl OperatorWindow {
         if nothing {
             list = list.child(
                 detail(if query.trim().is_empty() {
-                    "No saved runs of show yet."
+                    t("No saved runs of show yet.")
                 } else {
-                    "No run of show matches."
+                    t("No run of show matches.")
                 })
                 .p_3(),
             );
@@ -797,12 +814,12 @@ impl OperatorWindow {
                     .flex()
                     .gap_2()
                     .children(changes.then(|| {
-                        push_button("switch-new", Some("plus"), "New", false)
+                        push_button("switch-new", Some("plus"), t("New"), false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx)))
                     }))
                     .child(
-                        push_button("switch-file", None, "Open a file\u{2026}", false)
+                        push_button("switch-file", None, t("Open a file\u{2026}"), false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ui.popover = None;
@@ -811,7 +828,7 @@ impl OperatorWindow {
                             })),
                     )
                     .children(changes.then(|| {
-                        push_button("switch-all", None, "See all", false)
+                        push_button("switch-all", None, t("See all"), false)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.go_to(crate::library_screen::Section::Shows, cx);
@@ -822,7 +839,7 @@ impl OperatorWindow {
                 crate::ui::menu_row(
                     "switch-export",
                     "upload",
-                    "Export for another computer\u{2026}",
+                    t("Export for another computer\u{2026}"),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.open_export(&path, cx)))
             }))
@@ -834,7 +851,7 @@ impl OperatorWindow {
         let row = || div().flex().items_center().gap_2();
         let kind = updates::kind();
         if kind == updates::Kind::Store {
-            return row().child(detail(format!("Lucerna {VERSION}")));
+            return row().child(detail(tf("Lucerna {VERSION}", &[&VERSION])));
         }
         let updates = self.updates.read(cx);
         let known = updates.known().clone();
@@ -843,43 +860,48 @@ impl OperatorWindow {
         let settings = self.settings.read(cx).get();
         let daily = settings.check_updates;
         let text = match (&known, &getting) {
-            _ if asking => "Looking for a newer version\u{2026}".to_string(),
-            (Known::Newer(newer), Getting::Percent(percent)) => {
-                format!("Getting version {}, {percent}%", newer.version)
-            }
-            (Known::Newer(newer), Getting::Ready(_)) if updates::for_everyone() => format!(
+            _ if asking => t("Looking for a newer version\u{2026}").to_string(),
+            (Known::Newer(newer), Getting::Percent(percent)) => tf(
+                "Getting version {}, {percent}%",
+                &[&newer.version, &percent],
+            ),
+            (Known::Newer(newer), Getting::Ready(_)) if updates::for_everyone() => tf(
                 "Version {} is ready. Windows will ask for an administrator.",
-                newer.version
+                &[&newer.version],
             ),
             (Known::Newer(newer), Getting::Ready(_)) => {
-                format!("Version {} is ready", newer.version)
+                tf("Version {} is ready", &[&newer.version])
             }
-            (_, Getting::Failed) => "The download didn\u{2019}t work".into(),
-            (Known::Newer(newer), Getting::No) => format!("Version {} is out", newer.version),
-            (Known::Newest, _) => format!("Lucerna {VERSION}, the newest version"),
-            (Known::NoAnswer, _) => "Could not check for updates".into(),
-            (Known::Nothing, _) => format!("Lucerna {VERSION}"),
+            (_, Getting::Failed) => t("The download didn\u{2019}t work").into(),
+            (Known::Newer(newer), Getting::No) => tf("Version {} is out", &[&newer.version]),
+            (Known::Newest, _) => tf("Lucerna {VERSION}, the newest version", &[&VERSION]),
+            (Known::NoAnswer, _) => t("Could not check for updates").into(),
+            (Known::Nothing, _) => tf("Lucerna {VERSION}", &[&VERSION]),
         };
         let button = match (known, getting) {
             (Known::Newer(_), Getting::Percent(_)) => None,
             (Known::Newer(_), Getting::Ready(path)) => Some(
-                push_button("update-run", Some("refresh-cw"), "Restart and update", true).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        let path = path.clone();
-                        let document = this.document.clone();
-                        crate::file_actions::save_then(document.clone(), window, cx, move |cx| {
-                            match updates::run(&path) {
-                                Ok(()) => cx.quit(),
-                                Err(error) => document.update(cx, |d, cx| {
-                                    d.tell(format!("The update could not start: {error}"), cx)
-                                }),
-                            }
-                        });
-                    }),
-                ),
+                push_button(
+                    "update-run",
+                    Some("refresh-cw"),
+                    t("Restart and update"),
+                    true,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let path = path.clone();
+                    let document = this.document.clone();
+                    crate::file_actions::save_then(document.clone(), window, cx, move |cx| {
+                        match updates::run(&path) {
+                            Ok(()) => cx.quit(),
+                            Err(error) => document.update(cx, |d, cx| {
+                                d.tell(tf("The update could not start: {error}", &[&error]), cx)
+                            }),
+                        }
+                    });
+                })),
             ),
             (Known::Newer(newer), _) => Some(
-                push_button("update-get", Some("download"), "Download", true).on_click(
+                push_button("update-get", Some("download"), t("Download"), true).on_click(
                     cx.listener(move |this, _, _, cx| match &newer.setup {
                         Some(setup) if kind == updates::Kind::Installed => {
                             this.updates.update(cx, |u, cx| u.get(setup.clone(), cx));
@@ -896,7 +918,7 @@ impl OperatorWindow {
                 crate::ui::icon_button(
                     "update-check",
                     "refresh-cw",
-                    "Check for a newer version",
+                    t("Check for a newer version"),
                     false,
                     !asking,
                 )
@@ -915,7 +937,7 @@ impl OperatorWindow {
                     .children(button),
             )
             .child(row().gap_4().child(
-                crate::ui::switch("update-daily", "Check daily", daily).on_click(cx.listener(
+                crate::ui::switch("update-daily", t("Check daily"), daily).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.settings.update(cx, |s, cx| {
                             s.update(|s| s.check_updates = !s.check_updates, cx)
@@ -939,7 +961,7 @@ impl OperatorWindow {
                 div()
                     .text_size(px(22.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("No run of show is open"),
+                    .child(t("No run of show is open")),
             )
             .children(message.map(detail))
             .child(
@@ -947,13 +969,13 @@ impl OperatorWindow {
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("start-switch", Some("list-video"), "Open\u{2026}", true)
+                        push_button("start-switch", Some("list-video"), t("Open\u{2026}"), true)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_switcher(window, cx)),
                             ),
                     )
                     .child(
-                        push_button("start-new", Some("plus"), "New run of show", false)
+                        push_button("start-new", Some("plus"), t("New run of show"), false)
                             .on_click(cx.listener(|this, _, window, cx| this.new_show(window, cx))),
                     ),
             )
@@ -965,7 +987,7 @@ pub(crate) fn shortcut(key: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("\u{2318}{key}")
     } else {
-        format!("Ctrl+{key}")
+        tf("Ctrl+{key}", &[&key])
     }
 }
 
@@ -980,20 +1002,19 @@ pub(crate) fn show_date(date: &str) -> String {
         return date.to_string();
     };
     let format = if day.year() == jiff::Zoned::now().year() {
-        "%a, %b %-d"
+        tr!("%a, %b %-d")
     } else {
-        "%a, %b %-d, %Y"
+        tr!("%a, %b %-d, %Y")
     };
-    day.strftime(format).to_string()
+    crate::language::date(day, format)
 }
 
 /// A file's change time as "Dec 24".
 pub(crate) fn changed_on(seconds: u64) -> String {
     jiff::Timestamp::from_second(seconds as i64)
         .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%b %-d")
-                .to_string()
+            let day = t.to_zoned(jiff::tz::TimeZone::system()).datetime();
+            crate::language::date(day, tr!("%b %-d"))
         })
         .unwrap_or_default()
 }

@@ -1,6 +1,7 @@
 //! The operator's actions (lists of steps): kept in the settings, run with core's
 //! `SequenceRun`, and carried out on the show, the media and the timers.
 
+use crate::language::{t, tf};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -361,7 +362,7 @@ impl Sequences {
         let step = sequence.steps[index].clone();
         let outcome = self
             .carry_out(step, cx)
-            .unwrap_or_else(|| format!("Step {} ran", index + 1));
+            .unwrap_or_else(|| tf("Step {} ran", &[&(index + 1)]));
         self.outcomes.insert(id, outcome);
         cx.notify();
     }
@@ -409,7 +410,7 @@ impl Sequences {
                         .map(|s| (Some(id), fresh, s)),
                 );
                 if run.is_done() {
-                    self.outcomes.insert(sequence.id, "Finished".into());
+                    self.outcomes.insert(sequence.id, t("Finished").into());
                 }
                 changed |= *run != before;
             }
@@ -425,9 +426,9 @@ impl Sequences {
                 (Some(id), Some(problem)) => {
                     self.outcomes.insert(id, problem);
                 }
-                (None, Some(problem)) => self
-                    .document
-                    .update(cx, |d, cx| d.tell(format!("This slide: {problem}"), cx)),
+                (None, Some(problem)) => self.document.update(cx, |d, cx| {
+                    d.tell(tf("This slide: {problem}", &[&problem]), cx)
+                }),
                 _ => {}
             }
         }
@@ -456,13 +457,13 @@ impl Sequences {
                     .position(|i| i.name.eq_ignore_ascii_case(row.trim()));
                 return match found {
                     Some(item) => self.show(item, slide, cx),
-                    None => Some(format!("This run of show has no \u{201c}{row}\u{201d}")),
+                    None => Some(tf("This run of show has no \u{201c}{row}\u{201d}", &[&row])),
                 };
             }
             Step::OpenShow(path) => {
                 let path = Path::new(&path);
                 if !path.is_file() {
-                    return Some("That run of show is gone".into());
+                    return Some(t("That run of show is gone").into());
                 }
                 self.document.update(cx, |d, cx| {
                     if d.path() != Some(path) || d.is_closed() {
@@ -477,7 +478,7 @@ impl Sequences {
                 let items = &self.document.read(cx).presentation().items;
                 return match items.iter().position(|i| !i.slides.is_empty()) {
                     Some(first) => self.show(first, 0, cx),
-                    None => Some("That run of show has no slides".into()),
+                    None => Some(t("That run of show has no slides").into()),
                 };
             }
             Step::ShowPresentation(path) => {
@@ -494,7 +495,7 @@ impl Sequences {
                 });
                 return match at {
                     Some(at) => self.show(at, 0, cx),
-                    None => Some("That presentation is gone".into()),
+                    None => Some(t("That presentation is gone").into()),
                 };
             }
             Step::ShowPassage(reference) => {
@@ -546,9 +547,9 @@ impl Sequences {
                     .map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
                 if files.is_empty() {
                     return Some(if folder.is_empty() {
-                        "No folder chosen".into()
+                        t("No folder chosen").into()
                     } else {
-                        format!("Nothing to play in {name}")
+                        tf("Nothing to play in {name}", &[&name])
                     });
                 }
                 self.media
@@ -556,7 +557,7 @@ impl Sequences {
             }
             Step::PlayBackground(path) => {
                 if path.is_empty() {
-                    return Some("No file chosen".into());
+                    return Some(t("No file chosen").into());
                 }
                 self.media.update(cx, |m, cx| {
                     m.set_background(Some(MediaRef::looping(path)), cx)
@@ -569,7 +570,7 @@ impl Sequences {
             Step::PauseBackground => self.media.update(cx, |m, cx| m.toggle_pause(cx)),
             Step::PlaySound(path) => {
                 if path.is_empty() {
-                    return Some("No file chosen".into());
+                    return Some(t("No file chosen").into());
                 }
                 self.music.update(cx, |m, cx| m.play_file(&path, cx));
                 return self.music.read(cx).last_error().map(str::to_string);
@@ -626,9 +627,9 @@ impl Sequences {
                     .find(|o| o.id == id)
                     .map(|o| (o.status == Status::Off, o.target.is_some()));
                 match status {
-                    None => return Some("That output was deleted".into()),
+                    None => return Some(t("That output was deleted").into()),
                     Some((_, false)) if on => {
-                        return Some("That output has no display chosen".into());
+                        return Some(t("That output has no display chosen").into());
                     }
                     Some((off, _)) if off == on => {
                         self.outputs.update(cx, |o, cx| o.toggle(id, cx))
@@ -638,12 +639,12 @@ impl Sequences {
             }
             Step::SetLayout(id, layout) => {
                 if !self.outputs.read(cx).list().iter().any(|o| o.id == id) {
-                    return Some("That output was deleted".into());
+                    return Some(t("That output was deleted").into());
                 }
                 let renamed = &self.settings.read(cx).get().renamed_layouts;
                 let layout = crate::layouts::current_id(&layout, renamed, cx);
                 if !crate::layouts::all(cx).iter().any(|l| l.id == layout) {
-                    return Some("That layout was deleted".into());
+                    return Some(t("That layout was deleted").into());
                 }
                 self.outputs
                     .update(cx, |o, cx| o.set_layout(id, &layout, cx));
@@ -659,7 +660,7 @@ impl Sequences {
                     .cloned();
                 match look {
                     Some(look) => self.outputs.update(cx, |o, cx| o.use_look(&look, cx)),
-                    None => return Some("That look was deleted".into()),
+                    None => return Some(t("That look was deleted").into()),
                 }
             }
             Step::SendCommand(id) => {
@@ -679,10 +680,10 @@ impl Sequences {
                 // would never stop: one that is running isn't started again.
                 // A slide that comes on starts it over.
                 if self.runs.contains_key(&id) && self.stepping.is_some() {
-                    return Some("That action is already running".into());
+                    return Some(t("That action is already running").into());
                 }
                 if !self.list.iter().any(|s| s.id == id) {
-                    return Some("That action was deleted".into());
+                    return Some(t("That action was deleted").into());
                 }
                 self.runs.insert(id, SequenceRun::start());
                 self.outcomes.remove(&id);
@@ -704,7 +705,7 @@ impl Sequences {
         self.live.update(cx, |l, cx| {
             l.show(Cursor::new(item, slide), cx);
             l.last_error()
-                .map(|problem| format!("Could not show a slide: {problem}"))
+                .map(|problem| tf("Could not show a slide: {problem}", &[&problem]))
         })
     }
 
@@ -851,7 +852,7 @@ impl Sequences {
             .filter_map(|step| self.carry_out(step, cx))
             .collect();
         let told = if problems.is_empty() {
-            format!("The calendar ran {}", event.name)
+            tf("The calendar ran {}", &[&event.name])
         } else {
             format!("{}: {}", event.name, problems.join(". "))
         };
@@ -864,7 +865,7 @@ impl Sequences {
         let id = self.list.iter().map(|s| s.id).max().unwrap_or(0) + 1;
         self.list.push(Sequence {
             id,
-            name: "New action".into(),
+            name: t("New action").into(),
             in_order: false,
             steps: Vec::new(),
             triggers: Vec::new(),
@@ -879,7 +880,7 @@ impl Sequences {
     pub fn copy(&mut self, id: u32, cx: &mut Context<Self>) -> Option<u32> {
         let mut copy = self.list.iter().find(|s| s.id == id)?.clone();
         copy.id = self.add(cx);
-        copy.name = format!("{} copy", copy.name);
+        copy.name = tf("{} copy", &[&copy.name]);
         copy.triggers.clear();
         let new = copy.id;
         self.edit(new, |s| *s = copy, cx);
@@ -953,10 +954,10 @@ pub fn play_playlist(
         .find(|p| p.id == id)
         .cloned()
     else {
-        return Some("That playlist was deleted".into());
+        return Some(t("That playlist was deleted").into());
     };
     if playlist.items.is_empty() {
-        return Some(format!("{} is empty", playlist.name));
+        return Some(tf("{} is empty", &[&playlist.name]));
     }
     if crate::music::is_music(&playlist) {
         music.update(cx, |m, cx| m.play_list(&playlist, cx));

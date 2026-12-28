@@ -2,6 +2,7 @@
 //! them. The show's keys and any action can have keys of the operator's
 //! choice; file and editing keys are the usual ones and stay.
 
+use crate::language::{t, tf, tr};
 use gpui::{
     Action, App, Context, Div, KeyBinding, Keystroke, NoAction, Stateful, Window, div, prelude::*,
     px,
@@ -57,47 +58,47 @@ const FIND: &str = "ctrl-f";
 const COMMANDS: [Command; 9] = [
     Command {
         id: "next",
-        label: "Next slide",
+        label: tr!("Next slide"),
         usual: &["right", "down", "space", "pagedown"],
     },
     Command {
         id: "previous",
-        label: "Back a slide",
+        label: tr!("Back a slide"),
         usual: &["left", "up", "pageup"],
     },
     Command {
         id: "go",
-        label: "Show the picked slide",
+        label: tr!("Show the picked slide"),
         usual: &["enter"],
     },
     Command {
         id: "clear_slide",
-        label: "Clear the slide",
+        label: tr!("Clear the slide"),
         usual: &["c"],
     },
     Command {
         id: "clear_background",
-        label: "Clear the background",
+        label: tr!("Clear the background"),
         usual: &[],
     },
     Command {
         id: "clear_all",
-        label: "Clear everything",
+        label: tr!("Clear everything"),
         usual: &[],
     },
     Command {
         id: "black",
-        label: "Black on or off",
+        label: tr!("Black on or off"),
         usual: &["b"],
     },
     Command {
         id: "scripture",
-        label: "Show a Bible passage",
+        label: tr!("Show a Bible passage"),
         usual: &["s"],
     },
     Command {
         id: "search",
-        label: "Find anything",
+        label: tr!("Find anything"),
         usual: &[FIND],
     },
 ];
@@ -135,9 +136,11 @@ fn midi_of(what: &str, settings: &Settings) -> Vec<String> {
         .unwrap_or_default()
 }
 
-const BY_NUMBER_TIP: &str = "For a sequencer or another program that sends MIDI. A note or \
+const BY_NUMBER_TIP: &str = tr!(
+    "For a sequencer or another program that sends MIDI. A note or \
      control carries the number in its value (velocity): 3 shows the third one. With a program \
-     change, the program is the number. Slides are counted in the item that is live.";
+     change, the program is the number. Slides are counted in the item that is live."
+);
 
 /// The first keys that do `what`, as people write them.
 pub(crate) fn keys_shown(what: &str, settings: &Settings) -> Option<String> {
@@ -259,22 +262,22 @@ pub(crate) fn shown(keys: &str) -> String {
     let mut out = String::new();
     loop {
         let found = [
-            ("ctrl-", "Ctrl+"),
+            ("ctrl-", t("Ctrl+")),
             (
                 "alt-",
                 if cfg!(target_os = "macos") {
-                    "Option+"
+                    t("Option+")
                 } else {
-                    "Alt+"
+                    t("Alt+")
                 },
             ),
-            ("shift-", "Shift+"),
+            ("shift-", t("Shift+")),
             (
                 "cmd-",
                 if cfg!(target_os = "macos") {
-                    "Cmd+"
+                    t("Cmd+")
                 } else {
-                    "Win+"
+                    t("Win+")
                 },
             ),
         ]
@@ -293,8 +296,8 @@ pub(crate) fn shown(keys: &str) -> String {
         "right" => "\u{2192}".into(),
         "up" => "\u{2191}".into(),
         "down" => "\u{2193}".into(),
-        "pageup" => "Page Up".into(),
-        "pagedown" => "Page Down".into(),
+        "pageup" => t("Page Up").into(),
+        "pagedown" => t("Page Down").into(),
         key => {
             let mut chars = key.chars();
             chars
@@ -340,7 +343,7 @@ impl OperatorWindow {
             return true;
         }
         if by_number(&what) {
-            self.ui.keys_note = Some("This needs MIDI: a key has no number to send.".into());
+            self.ui.keys_note = Some(t("This needs MIDI: a key has no number to send.").into());
             cx.notify();
             return true;
         }
@@ -348,9 +351,9 @@ impl OperatorWindow {
             || keys == "f9"
             || binding(&keys, Box::new(NoAction), None, cx).is_none();
         if taken {
-            self.ui.keys_note = Some(format!(
+            self.ui.keys_note = Some(tf(
                 "{} can\u{2019}t be used here. Press other keys.",
-                shown(&keys)
+                &[&shown(&keys)],
             ));
             cx.notify();
             return true;
@@ -372,8 +375,12 @@ impl OperatorWindow {
         }
         self.set_keys(&what, has, cx);
         self.stop_listening(cx);
-        self.ui.keys_note =
-            before.map(|label| format!("{} did \u{201c}{label}\u{201d} before.", shown(&keys)));
+        self.ui.keys_note = before.map(|label| {
+            tf(
+                "{} did \u{201c}{label}\u{201d} before.",
+                &[&shown(&keys), &label],
+            )
+        });
         true
     }
 
@@ -404,9 +411,9 @@ impl OperatorWindow {
         self.set_midi(what, has, cx);
         let any = by_number(what);
         self.ui.keys_note = before.map(|label| {
-            format!(
+            tf(
                 "{} did \u{201c}{label}\u{201d} before.",
-                midi_part::shown(press, any)
+                &[&midi_part::shown(press, any), &label],
             )
         });
     }
@@ -454,7 +461,7 @@ impl OperatorWindow {
             .iter()
             .map(|c| (c.id, c.label))
             .chain(midi_part::BY_NUMBER)
-            .map(|(id, label)| (id.to_string(), label.to_string()))
+            .map(|(id, label)| (id.to_string(), t(label).to_string()))
             .chain(
                 self.sequences
                     .read(cx)
@@ -474,7 +481,7 @@ impl OperatorWindow {
         for (what, label) in all {
             if !in_actions && action_id(&what).is_some() {
                 in_actions = true;
-                list = list.child(heading("Your actions").pt_4().pb_1());
+                list = list.child(heading(t("Your actions")).pt_4().pb_1());
             }
             let waiting = self.ui.keys_for.as_ref() == Some(&what);
             let keys = keys_of(&what, &settings);
@@ -498,7 +505,7 @@ impl OperatorWindow {
                         .cursor_pointer()
                         .hover(|s| s.border_color(theme::alert()))
                         .tooltip(|_, cx| {
-                            crate::present::tooltip_view("Click to take this off".into(), cx)
+                            crate::present::tooltip_view(t("Click to take this off").into(), cx)
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let settings = this.settings.read(cx).get();
@@ -533,9 +540,9 @@ impl OperatorWindow {
                     .border_color(theme::preview_blue())
                     .text_size(px(13.0))
                     .child(if numbered {
-                        "Press something on the MIDI device\u{2026} (Esc to stop)"
+                        t("Press something on the MIDI device\u{2026} (Esc to stop)")
                     } else {
-                        "Press the keys, or a MIDI button\u{2026} (Esc to stop)"
+                        t("Press the keys, or a MIDI button\u{2026} (Esc to stop)")
                     });
                 div()
                     .flex()
@@ -546,7 +553,7 @@ impl OperatorWindow {
                         push_button(
                             format!("midi-hand-{what}"),
                             None,
-                            "Enter a MIDI message",
+                            t("Enter a MIDI message"),
                             false,
                         )
                         .h(px(28.0))
@@ -563,9 +570,9 @@ impl OperatorWindow {
                     format!("keys-{what}"),
                     "plus",
                     if numbered {
-                        "Add a MIDI message"
+                        t("Add a MIDI message")
                     } else {
-                        "Add a key or MIDI button"
+                        t("Add a key or MIDI button")
                     },
                     false,
                     true,
@@ -578,36 +585,37 @@ impl OperatorWindow {
                 .into_any_element()
             });
             let back = what.clone();
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .min_h(px(44.0))
-                    .py_1()
-                    .border_b_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .w(px(330.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(label)
-                            .children(
-                                numbered.then(|| crate::present::info("By number", BY_NUMBER_TIP)),
-                            ),
-                    )
-                    .child(caps.flex_1())
-                    .children(changed.then(|| {
-                        push_button(format!("keys-back-{what}"), None, "Usual keys", false)
-                            .h(px(28.0))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_keys(&back, usual(&back), cx);
-                            }))
-                    })),
-            );
+            list =
+                list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_4()
+                        .min_h(px(44.0))
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme::line())
+                        .child(
+                            div()
+                                .w(px(330.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(label)
+                                .children(numbered.then(|| {
+                                    crate::present::info(t("By number"), t(BY_NUMBER_TIP))
+                                })),
+                        )
+                        .child(caps.flex_1())
+                        .children(changed.then(|| {
+                            push_button(format!("keys-back-{what}"), None, t("Usual keys"), false)
+                                .h(px(28.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_keys(&back, usual(&back), cx);
+                                }))
+                        })),
+                );
         }
         div()
             .id("shortcuts")
@@ -618,12 +626,14 @@ impl OperatorWindow {
             .p_5()
             .scrolls("shortcuts")
             .child(page(
-                "Shortcuts",
-                "Keys for running the show. They work in every window, but not while you type \
+                t("Shortcuts"),
+                t(
+                    "Keys for running the show. They work in every window, but not while you type \
                  in a text box, unless they use Ctrl, Alt or Cmd. Actions you make in the Library \
                  can have keys too. Click + and press the keys. To use a pad or button of a MIDI \
                  device (a small keyboard or pad controller, or another program that sends MIDI), \
                  click + and press it there, or enter the message it sends.",
+                ),
             ))
             .child(self.midi_devices(cx))
             .children(

@@ -1,6 +1,7 @@
 //! The Present screen: the service order, the selected item's slides with
 //! its arrangement, Preview and Live, and the controls to run the show.
 
+use crate::language::{t, tf};
 use gpui::{
     Context, Div, ElementId, FontWeight, Hsla, Render, Stateful, Window, div, prelude::*, px,
 };
@@ -132,9 +133,9 @@ impl OperatorWindow {
                     .items_center()
                     .justify_center()
                     .gap_3()
-                    .child(detail("This run of show is empty."))
+                    .child(detail(t("This run of show is empty.")))
                     .child(
-                        push_button("empty-add", Some("plus"), "Add to it", true).on_click(
+                        push_button("empty-add", Some("plus"), t("Add to it"), true).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.screen = Screen::Prepare;
                                 cx.notify();
@@ -161,7 +162,7 @@ impl OperatorWindow {
         let mut area = area.child(
             header
                 .children(self.may(Right::Slides, cx).then(|| {
-                    icon_button("edit-item", "pencil", "Edit in Prepare", false, true).on_click(
+                    icon_button("edit-item", "pencil", t("Edit in Prepare"), false, true).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.leave_bench(cx);
                             this.screen = Screen::Prepare;
@@ -186,7 +187,7 @@ impl OperatorWindow {
     fn action_card(&self, id: u32, cx: &mut Context<Self>) -> Div {
         let sequences = self.sequences.read(cx);
         let Some(sequence) = sequences.list().iter().find(|s| s.id == id).cloned() else {
-            return div().child(detail("This action was deleted."));
+            return div().child(detail(t("This action was deleted.")));
         };
         let at = sequences.run_of(id).map(|r| r.next_step());
         let mut steps = div().flex().flex_col().gap_1();
@@ -217,7 +218,7 @@ impl OperatorWindow {
             .items_start()
             .gap_4()
             .child(
-                push_button("run-action", Some("play"), "Run", true)
+                push_button("run-action", Some("play"), t("Run"), true)
                     .h(px(42.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.sequences.update(cx, |s, cx| s.run(id, cx))
@@ -347,9 +348,9 @@ impl OperatorWindow {
             })
             .collect();
         let label = if live_entry.is_some() {
-            "Add after live"
+            t("Add after live")
         } else {
-            "Add a part"
+            t("Add a part")
         };
         chips.child(self.dropdown("add-part", label, 140.0, choices, cx))
     }
@@ -380,7 +381,7 @@ impl OperatorWindow {
                     .cursor_pointer()
                     .when(open, |d| d.bg(theme::selected()))
                     .hover(|s| s.bg(theme::line()))
-                    .tooltip(|_, cx| tooltip_view("Mixer".into(), cx))
+                    .tooltip(|_, cx| tooltip_view(t("Mixer").into(), cx))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.toggle_popover(Popover::Mixer, cx)),
                     )
@@ -442,7 +443,7 @@ impl OperatorWindow {
                 icon_button(
                     "open-mixer",
                     "volume-2",
-                    "Mixer",
+                    t("Mixer"),
                     self.ui.popover == Some(Popover::Mixer),
                     true,
                 )
@@ -455,7 +456,7 @@ impl OperatorWindow {
 pub(crate) fn seconds_text(ms: u32) -> String {
     let rest = f64::from(ms % 60_000) / 1000.0;
     if ms < 60_000 {
-        format!("{rest} s")
+        tf("{rest} s", &[&rest])
     } else if ms.is_multiple_of(1000) {
         format!("{}:{:02}", ms / 60_000, rest)
     } else {
@@ -470,13 +471,12 @@ pub(crate) fn describe_slide(presentation: &lucerna_core::Presentation, c: Curso
     };
     let count = format!("{}/{}", c.slide + 1, item.slides.len());
     if item.song.is_some() {
-        format!(
+        tf(
             "{} \u{00b7} {} \u{00b7} {count}",
-            item.name,
-            item.slide_label(c.slide)
+            &[&item.name, &item.slide_label(c.slide), &count],
         )
     } else {
-        format!("{} \u{00b7} {count}", item.name)
+        tf("{} \u{00b7} {count}", &[&item.name, &count])
     }
 }
 

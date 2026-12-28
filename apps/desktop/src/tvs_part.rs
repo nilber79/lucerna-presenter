@@ -1,6 +1,7 @@
 //! TVs and projectors: how they are set up on the Outputs screen, and their
 //! controls in the top bar's pop-up.
 
+use crate::language::{t, tf, tr};
 use gpui::{Context, Div, ElementId, FontWeight, MouseButton, Stateful, div, prelude::*, px};
 use lucerna_control::screen::State;
 use lucerna_core::ALL_TVS;
@@ -28,8 +29,8 @@ const KINDS: [(&str, &str); 5] = [
     ("lg", "LG (webOS)"),
     ("sony", "Sony Bravia"),
     ("roku", "Roku TV"),
-    ("pjlink", "PJLink projector"),
-    ("commands", "My own commands"),
+    ("pjlink", tr!("PJLink projector")),
+    ("commands", tr!("My own commands")),
 ];
 
 /// How many HDMI inputs there are to choose from.
@@ -38,38 +39,38 @@ const INPUTS: u8 = 6;
 /// What to set on the TV first.
 fn prepare(kind: &str) -> &'static str {
     match kind {
-        "sony" => {
+        "sony" => t(
             "On the TV, open Settings, Network, Home network, IP control. Set Authentication to \
              Normal and Pre-Shared Key, and choose a Pre-Shared Key: that is the key here. Turn on \
              Remote start too, so it can be turned on over the network. Names differ a little \
-             from model to model."
-        }
-        "roku" => {
+             from model to model.",
+        ),
+        "roku" => t(
             "On the TV, open Settings, System, Advanced system settings, Control by mobile apps, \
-             and turn it on. Turn on Fast TV start too, so it can be turned on over the network."
-        }
-        "pjlink" => {
+             and turn it on. Turn on Fast TV start too, so it can be turned on over the network.",
+        ),
+        "pjlink" => t(
             "Most network projectors speak PJLink. Turn it on in the projector\u{2019}s network \
              settings, with a standby mode that keeps the network on. The password is only needed \
-             if one is set there."
-        }
-        "commands" => {
+             if one is set there.",
+        ),
+        "commands" => t(
             "For everything else: make commands under Setup, Commands, and choose them here. \
-             Lucerna can\u{2019}t know then whether the TV is on."
-        }
-        _ => {
+             Lucerna can\u{2019}t know then whether the TV is on.",
+        ),
+        _ => t(
             "On the TV, open Settings, go to Network and type 82888 on the remote. Turn on \
              Network IP Control and generate the keycode. Turn on Wake on LAN too. The keycode is \
-             shown only once, so write it down. Older models don\u{2019}t have this."
-        }
+             shown only once, so write it down. Older models don\u{2019}t have this.",
+        ),
     }
 }
 
 /// The word for an input.
 fn input_name(input: u8) -> String {
     match input {
-        0 => "Leave as it is".into(),
-        n => format!("HDMI {n}"),
+        0 => t("Leave as it is").into(),
+        n => tf("HDMI {n}", &[&n]),
     }
 }
 
@@ -135,10 +136,10 @@ impl OperatorWindow {
         }
         let (on, off) = (tvs.clone(), tvs.clone());
         let mut rows = vec![
-            context_row("tv", "Turn on", move |this, _, cx| {
+            context_row("tv", t("Turn on"), move |this, _, cx| {
                 on.iter().for_each(|id| this.turn_tv(*id, true, cx))
             }),
-            context_row("monitor-off", "Turn off", move |this, _, cx| {
+            context_row("monitor-off", t("Turn off"), move |this, _, cx| {
                 off.iter().for_each(|id| this.turn_tv(*id, false, cx))
             }),
         ];
@@ -147,14 +148,14 @@ impl OperatorWindow {
             if !tvs.iter().all(|t| group.tvs.contains(t)) {
                 rows.push(context_row(
                     "group",
-                    format!("Add to {}", group.name),
+                    tf("Add to {}", &[&group.name]),
                     move |this, _, cx| this.add_to_group(id, &tvs, cx),
                 ));
             }
         }
         let settings = self.settings.read(cx).get();
         let title = match settings.tvs.iter().find(|t| t.id == id) {
-            _ if tvs.len() > 1 => format!("{} TVs", tvs.len()),
+            _ if tvs.len() > 1 => tf("{} TVs", &[&tvs.len()]),
             Some(tv) => tv.name.clone(),
             None => String::new(),
         };
@@ -209,9 +210,9 @@ impl OperatorWindow {
             .when(!menu, |d| {
                 d.tooltip(move |_, cx| {
                     let tip = if to {
-                        "Click to turn on. Right-click for more."
+                        t("Click to turn on. Right-click for more.")
                     } else {
-                        "Click to turn off. Right-click for more."
+                        t("Click to turn off. Right-click for more.")
                     };
                     tooltip_view(tip.into(), cx)
                 })
@@ -225,10 +226,10 @@ impl OperatorWindow {
                 cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     let mut rows = vec![
-                        context_row("tv", "Turn on", move |this, _, cx| {
+                        context_row("tv", t("Turn on"), move |this, _, cx| {
                             this.turn_tv(id, true, cx)
                         }),
-                        context_row("monitor-off", "Turn off", move |this, _, cx| {
+                        context_row("monitor-off", t("Turn off"), move |this, _, cx| {
                             this.turn_tv(id, false, cx)
                         }),
                     ];
@@ -237,10 +238,14 @@ impl OperatorWindow {
                         && this.ui.section == Section::Tvs
                         && this.ui.popover.is_none();
                     if !there {
-                        rows.push(context_row("settings", "Settings", move |this, _, cx| {
-                            this.go_to(Section::Tvs, cx);
-                            this.ui.picked_id = Some(id);
-                        }));
+                        rows.push(context_row(
+                            "settings",
+                            t("Settings"),
+                            move |this, _, cx| {
+                                this.go_to(Section::Tvs, cx);
+                                this.ui.picked_id = Some(id);
+                            },
+                        ));
                     }
                     let tvs = &this.settings.read(cx).get().tvs;
                     let title = tvs.iter().find(|t| t.id == id).map(|t| t.name.clone());
@@ -269,17 +274,17 @@ impl OperatorWindow {
                 this.turn_tv(id, to, cx)
             }))
         };
-        row.child(button("On", true, cx))
-            .child(button("Off", false, cx))
+        row.child(button(t("On"), true, cx))
+            .child(button(t("Off"), false, cx))
     }
 
     /// The switch of several TVs together.
     fn tvs_switch(&self, id: u32, tvs: &[u32], cx: &mut Context<Self>) -> Stateful<Div> {
         let (on, count) = self.equipment.read(cx).together(tvs);
         let word = match on {
-            Some(true) => "On".to_string(),
-            Some(false) => "Off".into(),
-            None => format!("{count} of {} on", tvs.len()),
+            Some(true) => t("On").to_string(),
+            Some(false) => t("Off").into(),
+            None => tf("{count} of {} on", &[&count, &tvs.len()]),
         };
         self.tv_switch(id, on, word, cx)
     }
@@ -327,14 +332,14 @@ impl OperatorWindow {
             .collect();
         if tvs.len() > 1 {
             let all = tvs.iter().map(|t| t.id).collect();
-            together.push((ALL_TVS, "All".into(), all));
+            together.push((ALL_TVS, t("All").into(), all));
         }
         let lines = !together.is_empty();
         for (id, name, tvs) in together {
             rows = rows.child(
                 row(name, None)
                     .font_weight(FontWeight::MEDIUM)
-                    .child(self.tv_input(id, "Input".into(), cx))
+                    .child(self.tv_input(id, t("Input").into(), cx))
                     .child(switches().child(self.tvs_switch(id, &tvs, cx))),
             );
         }
@@ -347,12 +352,12 @@ impl OperatorWindow {
             let input = if tv.kind != "commands" {
                 let shown = match now {
                     Tv::Is(State::On(hdmi)) if hdmi > 0 => input_name(hdmi),
-                    _ => "Input".into(),
+                    _ => t("Input").into(),
                 };
                 Some(self.tv_input(id, shown, cx).into_any_element())
             } else {
                 (tv.input_command > 0).then(|| {
-                    push_button(format!("tv-input-{id}"), None, "Set input", false)
+                    push_button(format!("tv-input-{id}"), None, t("Set input"), false)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let problem = this.equipment.update(cx, |e, cx| e.set_input(id, 1, cx));
                             this.tell_problem(problem, cx);
@@ -410,9 +415,9 @@ impl OperatorWindow {
         let adds = KINDS
             .iter()
             .map(|(kind, label)| {
-                choice(*label, move |this: &mut Self, window, cx| {
+                choice(t(label), move |this: &mut Self, window, cx| {
                     let id = this.new_tv_id(cx);
-                    let name = format!("TV {id}");
+                    let name = tf("TV {id}", &[&id]);
                     let tv = TvSetting {
                         id,
                         name: name.clone(),
@@ -446,15 +451,15 @@ impl OperatorWindow {
         };
         let mut list = div().flex().flex_col().gap_2().child(
             title(
-                "TVs and projectors",
-                "Turns TVs and projectors on and off over the network and sets their input. They \
+                t("TVs and projectors"),
+                t("Turns TVs and projectors on and off over the network and sets their input. They \
                  have to be on the same network as this computer. The TV button in the top bar \
-                 controls them, and actions and the calendar can too.",
+                 controls them, and actions and the calendar can too."),
             )
-            .child(self.dropdown("add-tv", "Add a TV or projector", 210.0, adds, cx)),
+            .child(self.dropdown("add-tv", t("Add a TV or projector"), 210.0, adds, cx)),
         );
         if tvs.is_empty() {
-            list = list.child(detail("No TVs or projectors yet."));
+            list = list.child(detail(t("No TVs or projectors yet.")));
         }
         for (index, tv) in tvs.iter().enumerate() {
             let now = self.equipment.read(cx).tv(tv.id);
@@ -475,7 +480,7 @@ impl OperatorWindow {
             };
             let ghost = match dragged.len() {
                 1 => tv.name.clone(),
-                n => format!("{n} TVs"),
+                n => tf("{n} TVs", &[&n]),
             };
             let card = card
                 .on_drag(TvDrag(dragged), move |_, _, _, cx| {
@@ -493,25 +498,25 @@ impl OperatorWindow {
         }
         let mut together = div().flex().flex_col().gap_2().child(
             title(
-                "Groups",
-                "TVs that are controlled as one, such as the two at the front of house. A group \
+                t("Groups"),
+                t("TVs that are controlled as one, such as the two at the front of house. A group \
                  has one switch and one input list in the top bar, and actions, the calendar and \
                  phones can use it like a TV. Drag TVs from the list above onto a group; click \
-                 with Ctrl or Shift to pick several first. A TV can be in more than one.",
+                 with Ctrl or Shift to pick several first. A TV can be in more than one."),
             )
             .child(
-                push_button("add-tv-group", Some("plus"), "Add group", false).on_click(
+                push_button("add-tv-group", Some("plus"), t("Add group"), false).on_click(
                     cx.listener(|this, _, window, cx| {
                         let id = this.new_tv_id(cx);
                         let group = TvGroupSetting {
                             id,
-                            name: "New group".into(),
+                            name: t("New group").into(),
                             tvs: Vec::new(),
                         };
                         this.settings
                             .update(cx, |s, cx| s.update(|s| s.tv_groups.push(group), cx));
                         this.ui.picked_id = Some(id);
-                        this.edit_field(Field::TvName(id), "New group", window, cx);
+                        this.edit_field(Field::TvName(id), t("New group"), window, cx);
                     }),
                 ),
             ),
@@ -524,7 +529,7 @@ impl OperatorWindow {
                 names = names.child(self.tv_in_group(group, tv, cx));
             }
             if inside.is_empty() {
-                names = names.child(detail("Drag TVs here"));
+                names = names.child(detail(t("Drag TVs here")));
             }
             let switch = (!inside.is_empty()).then(|| self.tvs_switch(group, &inside, cx));
             together = together.child(
@@ -572,7 +577,7 @@ impl OperatorWindow {
                     .flex()
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::TvName(id), name, "Name", cx)),
+                    .child(self.field(Field::TvName(id), name, t("Name"), cx)),
             )
             .child(
                 self.delete_button(format!("tv-delete-{id}"), tip, cx, move |this, cx| {
@@ -602,7 +607,7 @@ impl OperatorWindow {
                 icon_button(
                     format!("ungroup-{group}-{id}"),
                     "x",
-                    "Take it out of this group",
+                    t("Take it out of this group"),
                     false,
                     true,
                 )
@@ -627,20 +632,23 @@ impl OperatorWindow {
             .child(self.tv_head(
                 id,
                 &group.name,
-                "Delete this group. Its TVs stay.",
+                t("Delete this group. Its TVs stay."),
                 cx,
                 move |s| s.tv_groups.retain(|g| g.id != id),
             ))
-            .children(
-                some.then(|| labeled("Set input", self.tv_input(id, "Choose\u{2026}".into(), cx))),
-            )
+            .children(some.then(|| {
+                labeled(
+                    t("Set input"),
+                    self.tv_input(id, t("Choose\u{2026}").into(), cx),
+                )
+            }))
     }
 
     /// The settings of a TV.
     fn tv_side(&self, tv: &TvSetting, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = tv.id;
         // First, as Tab goes through the fields in the order they are made.
-        let head = self.tv_head(id, &tv.name, "Delete this TV", cx, move |s| {
+        let head = self.tv_head(id, &tv.name, t("Delete this TV"), cx, move |s| {
             s.tvs.retain(|t| t.id != id);
             for group in &mut s.tv_groups {
                 group.tvs.retain(|t| *t != id);
@@ -650,7 +658,7 @@ impl OperatorWindow {
         let kinds = KINDS
             .iter()
             .map(|(kind, label)| {
-                choice(*label, move |this: &mut Self, _, cx| {
+                choice(t(label), move |this: &mut Self, _, cx| {
                     this.change_tv(id, |t| t.kind = kind.to_string(), cx);
                     this.equipment.update(cx, |e, cx| e.changed(id, cx));
                 })
@@ -660,7 +668,7 @@ impl OperatorWindow {
             self.boxed_field(Field::TvText(id, part), value, empty, cx)
         };
         let mut fields = div().flex().flex_col().gap_2().child(labeled(
-            "Controlled as",
+            t("Controlled as"),
             told(
                 self.dropdown(
                     format!("tv-kind-{id}"),
@@ -676,15 +684,15 @@ impl OperatorWindow {
         if tv.kind == "commands" {
             fields = fields
                 .child(labeled(
-                    "Turn on",
+                    t("Turn on"),
                     self.tv_command(tv, "on", tv.on_command, |t, c| t.on_command = c, cx),
                 ))
                 .child(labeled(
-                    "Turn off",
+                    t("Turn off"),
                     self.tv_command(tv, "off", tv.off_command, |t, c| t.off_command = c, cx),
                 ))
                 .child(labeled(
-                    "Set input",
+                    t("Set input"),
                     self.tv_command(
                         tv,
                         "input",
@@ -702,19 +710,19 @@ impl OperatorWindow {
                 })
                 .collect();
             let code = match tv.kind.as_str() {
-                "lg" => Some(("Keycode", "8 letters and numbers")),
-                "sony" => Some(("Pre-Shared Key", "As set on the TV")),
-                "pjlink" => Some(("Password", "None")),
+                "lg" => Some((t("Keycode"), t("8 letters and numbers"))),
+                "sony" => Some((t("Pre-Shared Key"), t("As set on the TV"))),
+                "pjlink" => Some((t("Password"), t("None"))),
                 _ => None,
             };
             fields = fields
                 .child(labeled(
-                    "IP address",
+                    t("IP address"),
                     told(
                         typed(TvPart::Address, &tv.address, "192.168.1.50", cx),
                         "tv-address",
-                        "It is in the TV\u{2019}s network settings. Have your router always give \
-                         it the same one, or set a fixed one on the TV.",
+                        t("It is in the TV\u{2019}s network settings. Have your router always give \
+                         it the same one, or set a fixed one on the TV."),
                     ),
                 ))
                 .children(
@@ -724,17 +732,17 @@ impl OperatorWindow {
                 )
                 .children((tv.kind != "pjlink").then(|| {
                     labeled(
-                        "MAC address",
+                        t("MAC address"),
                         told(
                             typed(TvPart::Mac, &tv.mac, "AA:BB:CC:DD:EE:FF", cx),
                             "tv-mac",
-                            "Wakes the TV when it is off. It is in the TV\u{2019}s network \
-                             settings; take the one for the connection in use, cable or Wi-Fi.",
+                            t("Wakes the TV when it is off. It is in the TV\u{2019}s network \
+                             settings; take the one for the connection in use, cable or Wi-Fi."),
                         ),
                     )
                 }))
                 .child(labeled(
-                    "When turned on",
+                    t("When turned on"),
                     self.dropdown(
                         format!("tv-goes-{id}"),
                         input_name(tv.input),
@@ -754,10 +762,10 @@ impl OperatorWindow {
             .child(fields)
             .children(match &now {
                 Tv::Problem(problem) => Some(detail(problem.clone()).text_color(theme::alert())),
-                _ if unproven => Some(detail(
+                _ if unproven => Some(detail(t(
                     "It is off or not on this network. Whether the keycode is right shows once \
                      it is on.",
-                )),
+                ))),
                 _ => None,
             })
     }
@@ -776,8 +784,8 @@ impl OperatorWindow {
         let shown = commands
             .iter()
             .find(|c| c.id == now)
-            .map_or("None".to_string(), |c| c.name.clone());
-        let choices = [(0, "None".to_string())]
+            .map_or(t("None").to_string(), |c| c.name.clone());
+        let choices = [(0, t("None").to_string())]
             .into_iter()
             .chain(commands.iter().map(|c| (c.id, c.name.clone())))
             .map(|(command, name)| {
@@ -799,13 +807,13 @@ fn members(group: &TvGroupSetting, tvs: &[TvSetting]) -> Vec<u32> {
 /// The word on a TV's switch.
 fn word(now: &Tv) -> &'static str {
     match now {
-        Tv::Is(State::On(_)) | Tv::Told(true) => "On",
-        Tv::Is(State::Off | State::Silent) | Tv::Told(false) => "Off",
-        Tv::Is(State::Busy) => "Busy",
-        Tv::Turning(true) => "Turning on",
-        Tv::Turning(false) => "Turning off",
-        Tv::Unknown => "Not known",
-        Tv::Problem(_) => "Problem",
+        Tv::Is(State::On(_)) | Tv::Told(true) => t("On"),
+        Tv::Is(State::Off | State::Silent) | Tv::Told(false) => t("Off"),
+        Tv::Is(State::Busy) => t("Busy"),
+        Tv::Turning(true) => t("Turning on"),
+        Tv::Turning(false) => t("Turning off"),
+        Tv::Unknown => t("Not known"),
+        Tv::Problem(_) => t("Problem"),
     }
 }
 
@@ -813,7 +821,7 @@ fn word(now: &Tv) -> &'static str {
 fn tv_note(tv: &TvSetting, now: &Tv) -> Option<String> {
     match now {
         Tv::Is(State::On(_) | State::Off) | Tv::Turning(_) => None,
-        Tv::Unknown if tv.kind == "commands" => Some("Run by your commands".into()),
+        Tv::Unknown if tv.kind == "commands" => Some(t("Run by your commands").into()),
         now => Some(now.words()),
     }
 }
