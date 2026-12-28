@@ -4,10 +4,12 @@
 
 use gpui::{Context, IntoElement, MouseButton, div, prelude::*, px};
 
-use crate::{operator::OperatorWindow, text_edit::EditorEvent, theme, ui::detail};
+use crate::{
+    operator::OperatorWindow, scrollbar::Scrolls, text_edit::EditorEvent, theme, ui::detail,
+};
 
-/// How many variables show at once.
-const SHOWN: usize = 8;
+/// What the list is called where it scrolls.
+const LIST: &str = "variable-list-rows";
 
 /// The open list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +83,10 @@ impl OperatorWindow {
             (EditorEvent::Left | EditorEvent::Done, _) => (None, false),
             _ => (open, false),
         };
+        if let Some(list) = next.filter(|l| open != Some(*l)) {
+            // The bar is the list's first part.
+            crate::scrollbar::show(LIST, list.at + 1);
+        }
         self.set_variable_list(next, cx);
         done
     }
@@ -139,9 +145,13 @@ impl OperatorWindow {
         let at = self.design_words.read(cx).seen_at(list.from)?;
         let offered = self.variables_offered(list, cx);
         let snapshot = self.live.read(cx).snapshot();
-        let first = list.at.saturating_sub(SHOWN - 1);
-        let mut rows = div().flex().flex_col();
-        for (n, name) in offered.iter().enumerate().skip(first).take(SHOWN) {
+        let mut rows = div()
+            .id("variable-rows")
+            .max_h(px(320.0))
+            .scrolls_over(LIST)
+            .flex()
+            .flex_col();
+        for (n, name) in offered.iter().enumerate() {
             let now = snapshot.variables.get(name).cloned().unwrap_or_default();
             let pick = name.clone();
             rows = rows.child(
@@ -149,6 +159,7 @@ impl OperatorWindow {
                     .id(n)
                     .flex()
                     .items_center()
+                    .flex_none()
                     .gap_3()
                     .px_2()
                     .py(px(5.0))

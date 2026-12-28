@@ -1178,19 +1178,14 @@ impl Media {
         }
         let m = &mut self.measure;
         m.prune();
+        lines.extend(m.whole.line(m.skipped_total));
         lines.push(format!(
-            "New frames shown: {} per second (output redraws {} per second)",
+            "In the last second: {} new frames, longest wait {:.0} ms, {} skipped by us, {} \
+             output redraws",
             m.frames.len(),
-            m.draws.len()
-        ));
-        lines.push(format!(
-            "Longest wait between two frames: {:.0} ms last second",
-            ms(m.longest_wait())
-        ));
-        lines.push(format!(
-            "Frames skipped by us: {} last second, {} since start",
+            ms(m.longest_wait()),
             m.skipped_recent(),
-            m.skipped_total
+            m.draws.len()
         ));
         lines.push(format!(
             "Dropped by player: decoder {}, output {}",
@@ -1239,6 +1234,7 @@ struct Measure {
     frames: VecDeque<(Instant, u64)>,
     draws: VecDeque<Instant>,
     skipped_total: u64,
+    whole: Whole,
     last_convert: Duration,
     last_latency: Duration,
     system: Option<System>,
@@ -1247,12 +1243,58 @@ struct Measure {
     cpu: Option<f32>,
 }
 
+/// The new frames of a video since it started, still there after it ended.
+#[derive(Default)]
+struct Whole {
+    last: Option<Instant>,
+    shown: u64,
+    /// The time between them, without pauses.
+    playing: Duration,
+    longest: Duration,
+    /// How many came more than one and a half times later than the average.
+    late: u64,
+}
+
+impl Whole {
+    fn frame(&mut self, now: Instant) {
+        let wait = self.last.map(|last| now - last);
+        self.last = Some(now);
+        // Longer than a second is a pause, not a hitch.
+        let Some(wait) = wait.filter(|w| *w < Duration::from_secs(1)) else {
+            return;
+        };
+        let usual = self.playing.checked_div(self.shown as u32);
+        self.shown += 1;
+        self.playing += wait;
+        self.longest = self.longest.max(wait);
+        // The first ones are too few for an average.
+        if self.shown > 10 && usual.is_some_and(|usual| wait > usual * 3 / 2) {
+            self.late += 1;
+        }
+    }
+
+    fn line(&self, skipped: u64) -> Option<String> {
+        let seconds = self.playing.as_secs_f64();
+        (self.shown > 0 && seconds > 0.0).then(|| {
+            format!(
+                "Since it started: {} new frames in {seconds:.0} s, {:.1} per second; longest \
+                 wait {:.0} ms, {} came late, {skipped} skipped by us",
+                self.shown,
+                self.shown as f64 / seconds,
+                ms(self.longest),
+                self.late,
+            )
+        })
+    }
+}
+
 impl Measure {
     fn new() -> Self {
         Self {
             frames: VecDeque::new(),
             draws: VecDeque::new(),
             skipped_total: 0,
+            whole: Whole::default(),
             last_convert: Duration::ZERO,
             last_latency: Duration::ZERO,
             system: System::new().ok(),
@@ -1266,12 +1308,15 @@ impl Measure {
         self.frames.clear();
         self.draws.clear();
         self.skipped_total = 0;
+        self.whole = Whole::default();
         self.last_convert = Duration::ZERO;
         self.last_latency = Duration::ZERO;
     }
 
     fn new_frame(&mut self, skipped: u64, convert: Duration, latency: Duration) {
-        self.frames.push_back((Instant::now(), skipped));
+        let now = Instant::now();
+        self.frames.push_back((now, skipped));
+        self.whole.frame(now);
         self.skipped_total += skipped;
         self.last_convert = convert;
         self.last_latency = latency;
@@ -1381,6 +1426,30 @@ pub fn is_image(path: &str) -> bool {
 mod tests {
     use super::*;
     use lucerna_core::{Item, Presentation, Slide};
+
+    #[test]
+    fn the_numbers_of_a_whole_video_leave_pauses_out() {
+        let start = Instant::now();
+        let mut whole = Whole::default();
+        let mut at = start;
+        for n in 0..121 {
+            // One hitch, and a pause.
+            at += Duration::from_millis(match n {
+                60 => 60,
+                90 => 5000,
+                _ => 20,
+            });
+            whole.frame(at);
+        }
+        assert_eq!((whole.shown, whole.late), (119, 1));
+        assert_eq!(whole.longest, Duration::from_millis(60));
+        let line = whole.line(3).unwrap();
+        assert!(
+            line.contains("119 new frames in 2 s, 49.2 per second"),
+            "{line}"
+        );
+        assert!(Whole::default().line(0).is_none());
+    }
 
     #[test]
     fn lyric_videos_around_the_live_slide_are_loaded() {

@@ -184,6 +184,9 @@ pub struct TextEditor {
     /// Whether a list of things to put in is open: the arrows, Enter, Tab
     /// and Escape are for that then.
     pub(crate) choosing: bool,
+    /// Whether the words typed on the slide are a cell's: Tab goes to the
+    /// next one then.
+    pub(crate) in_table: bool,
     /// Whether Enter leaves the keyboard here.
     stays: bool,
     /// Whether words that are spelled wrong are marked.
@@ -237,6 +240,7 @@ impl TextEditor {
             over_a_list: false,
             choosing: false,
             stays: false,
+            in_table: false,
             spells: false,
             misspelled: Default::default(),
             asked_about: None,
@@ -338,6 +342,13 @@ impl TextEditor {
         } else {
             0..self.content.len()
         };
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    /// Puts the cursor after the last word.
+    pub(crate) fn cursor_to_end(&mut self, cx: &mut Context<Self>) {
+        self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         cx.notify();
     }
@@ -644,6 +655,9 @@ impl TextEditor {
         if self.choosing {
             return cx.emit(EditorEvent::Entered);
         }
+        if self.in_table {
+            return cx.emit(EditorEvent::Tab(true));
+        }
         if self.on_slide.is_some() {
             let Range { start, end } = self.selected_range.clone();
             let (line, level) = self.level_at(start);
@@ -659,6 +673,9 @@ impl TextEditor {
     }
 
     fn previous_field(&mut self, _: &PreviousField, _: &mut Window, cx: &mut Context<Self>) {
+        if self.in_table {
+            return cx.emit(EditorEvent::Tab(false));
+        }
         if self.on_slide.is_some() {
             return self.change_level(false, cx);
         }

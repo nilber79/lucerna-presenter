@@ -309,7 +309,12 @@ impl OperatorWindow {
                     .child(heading("Sync between computers"))
                     .child(info(
                         "sync-about",
-                        "Pick a folder that your computers can all reach: one in OneDrive, Google \
+                        "Why not choose the same folder in \u{201c}Your files are in\u{201d} on \
+                         both computers? Then both work in the same files: Lucerna needs that \
+                         folder all the time, and when both are open, one can undo what the other \
+                         saved. That is fine when only one computer is used at a time and it can \
+                         always reach the folder.\n\
+                         To sync, pick a folder that your computers can all reach: one in OneDrive, Google \
                          Drive or Dropbox, one on your network, or one on a USB stick. Pick the \
                          same one on each computer. Runs of show, songs, presentations, \
                          templates, layouts, overlays, Bibles and your dictionary then stay the \
@@ -318,8 +323,9 @@ impl OperatorWindow {
                     )),
             )
             .child(detail(
-                "Each computer keeps its own copy, so Lucerna works without the shared folder too. \
-                 Nothing changes while something is on the screens.",
+                "For two or more computers, such as one at home and one at church. Each keeps its \
+                 own copy, so it works offline, and nothing changes while something is on the \
+                 screens. With one computer you don\u{2019}t need this.",
             ))
             .children(shared.map(|folder| {
                 labeled(

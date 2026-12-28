@@ -20,6 +20,7 @@ pub mod playlist;
 pub mod projection;
 pub mod sequence;
 pub mod song;
+pub mod table;
 pub mod template;
 pub mod timer;
 
@@ -49,5 +50,6 @@ pub use song::{
     Credits, NamedArrangement, ParsedSong, PartExtra, Song, SongDetails, SongPart, SongSlide,
     parts_from_text,
 };
+pub use table::{CellLook, CellPlace, CellRange, Edge, Side, TableDesign, TableLook};
 pub use template::{CREDITS, MESSAGE, REFERENCE, Slot, Template, WORDS, main_text};
 pub use timer::{TimerKind, TimerRun, format_seconds};

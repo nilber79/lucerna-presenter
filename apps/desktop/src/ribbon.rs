@@ -31,6 +31,8 @@ pub(crate) enum RibbonTab {
     Slide,
     Animations,
     Format,
+    /// Only while a table is selected.
+    Table,
     View,
 }
 
@@ -73,6 +75,7 @@ impl OperatorWindow {
             (RibbonTab::Slide, "Slide", !self.designing_overlay(cx)),
             (RibbonTab::Animations, "Animations", !layout),
             (RibbonTab::Format, "Format", true),
+            (RibbonTab::Table, "Table", self.table_is_picked(cx)),
             (RibbonTab::View, "View", true),
         ]
         .into_iter()
@@ -132,6 +135,7 @@ impl OperatorWindow {
             RibbonTab::Slide => self.slide_tab(s, cx),
             RibbonTab::Animations => vec![self.animation_tools(self.one_picked(s, cx), cx)],
             RibbonTab::Format => self.format_tab(s, cx),
+            RibbonTab::Table => self.table_tab(s, cx),
             RibbonTab::View => self.view_tab(cx),
         };
         groups
@@ -197,7 +201,7 @@ impl OperatorWindow {
                             .when(self.ui.menu.as_deref() != Some("arrange"), |d| {
                                 d.tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Order, group, align and rotate what is selected".into(),
+                                        "Order, group and align what is selected".into(),
                                         cx,
                                     )
                                 })
@@ -271,10 +275,10 @@ impl OperatorWindow {
     fn font_tools(&self, selected: Option<&Element>, cx: &mut Context<Self>) -> Div {
         let text = selected.and_then(Element::text_box);
         let is_box = text.is_some();
-        let table = selected.and_then(crate::data_page::words_look);
+        let table = selected.and_then(|e| self.data_look(e, cx));
         let has_text = is_box || table.is_some();
         let look = match table {
-            Some(look) => look.clone(),
+            Some(look) => look,
             None => text.map(|t| self.chosen_look(t, cx)).unwrap_or_default(),
         };
         let style = text.map(|t| t.style.clone()).unwrap_or_default();
@@ -372,7 +376,13 @@ impl OperatorWindow {
     fn paragraph_tools(&self, selected: Option<&Element>, cx: &mut Context<Self>) -> Div {
         let text = selected.and_then(Element::text_box);
         let has_text = text.is_some();
-        let style = text.map(|t| t.style.clone()).unwrap_or_default();
+        // The words in a table's cells are placed with the same tools.
+        let cells = selected.and_then(|e| {
+            crate::table_edit::table_in(e)?;
+            self.data_look(e, cx)
+        });
+        let placed = has_text || cells.is_some();
+        let style = text.map(|t| t.style.clone()).or(cells).unwrap_or_default();
         let open = |id: &str| self.ui.menu.as_deref() == Some(id);
         // Sub-bullets are for the lines being typed or selected.
         let typing = self
@@ -394,7 +404,14 @@ impl OperatorWindow {
         ]
         .map(|(icon, name, kind)| {
             let on = style.list == kind;
-            (icon, name, on, move |t: &mut TextBox| t.style.list = kind)
+            (
+                icon,
+                name,
+                on,
+                move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.edit_text(cx, |t| t.style.list = kind)
+                },
+            )
         });
         let across = [
             ("align-left", "Left", HAlign::Left),
@@ -403,7 +420,15 @@ impl OperatorWindow {
         ]
         .map(|(icon, name, at)| {
             let on = style.align == at;
-            (icon, name, on, move |t: &mut TextBox| t.style.align = at)
+            (
+                icon,
+                name,
+                on,
+                move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.align_cells(Some(at), None, cx);
+                    this.edit_text(cx, |t| t.style.align = at)
+                },
+            )
         });
         let up_down = [
             ("align-start-horizontal", "Top", VAlign::Top),
@@ -412,7 +437,15 @@ impl OperatorWindow {
         ]
         .map(|(icon, name, at)| {
             let on = style.valign == at;
-            (icon, name, on, move |t: &mut TextBox| t.style.valign = at)
+            (
+                icon,
+                name,
+                on,
+                move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.align_cells(None, Some(at), cx);
+                    this.edit_text(cx, |t| t.style.valign = at)
+                },
+            )
         });
         let now = |all: [(&'static str, bool); 3]| {
             all.into_iter()
@@ -463,9 +496,9 @@ impl OperatorWindow {
                         ]),
                         "Align text: left, center or right",
                         (false, open("text-align")),
-                        has_text,
+                        placed,
                     ),
-                    has_text,
+                    placed,
                     across,
                     cx,
                 ))
@@ -480,9 +513,9 @@ impl OperatorWindow {
                         ]),
                         "Align text: top, middle or bottom of its box",
                         (false, open("text-valign")),
-                        has_text,
+                        placed,
                     ),
-                    has_text,
+                    placed,
                     up_down,
                     cx,
                 ))
@@ -513,7 +546,7 @@ impl OperatorWindow {
             &'static str,
             &'static str,
             bool,
-            impl Fn(&mut TextBox) + Copy + 'static,
+            impl Fn(&mut Self, &mut Context<Self>) + Copy + 'static,
         ); 3],
         cx: &mut Context<Self>,
     ) -> Div {
@@ -534,7 +567,7 @@ impl OperatorWindow {
                     .hover(|s| s.bg(theme::line()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.ui.menu = None;
-                        this.edit_text(cx, set);
+                        set(this, cx);
                         cx.notify();
                     }))
                     .child(icon(icon_name, 16.0, theme::soft_white()))
@@ -725,7 +758,15 @@ impl OperatorWindow {
         let mut groups = vec![tall(
             "Background",
             div()
-                .child(self.color_button("ribbon-slide-color", HexTarget::Slide, color, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .child(self.color_button("ribbon-slide-color", HexTarget::Slide, color, cx))
+                        .child(div().text_size(px(11.0)).child("Background color")),
+                )
                 .when(!layout, |d| {
                     d.child(
                         add_tool("slide-media", "image", "Video or picture", behind)
@@ -740,11 +781,11 @@ impl OperatorWindow {
                     ))
                 })
                 .child(
-                    add_tool("slide-more", "sliders-horizontal", "Options", false)
+                    add_tool("slide-more", "blend", "Gradient and playback", false)
                         .tooltip(|_, cx| {
                             tooltip_view(
-                                "Blends, and how a video or picture plays, in the panel on the \
-                                 right"
+                                "Opens the background\u{2019}s settings in the panel on the right: \
+                                 a gradient of two colors, and how its video plays and fits"
                                     .into(),
                                 cx,
                             )
@@ -917,17 +958,12 @@ impl OperatorWindow {
                 .child(crate::ui::detail(name))
                 .children(rows.into_iter().map(|row| div().flex().children(row)))
         };
-        let can = self.can_turn(s, cx);
         div()
             .p_2()
             .flex()
             .gap_4()
             .child(part("Order and group", self.order_tools(s, cx).into()))
             .child(part("Align and distribute", self.align_tools(cx).into()))
-            .child(part(
-                "Rotate",
-                self.turn_tools(can, cx).map(|t| vec![t]).into(),
-            ))
             .into_any_element()
     }
 

@@ -172,8 +172,12 @@ impl Find {
                         in_box(text);
                     }
                     if let ElementKind::Data(data) = &mut element.kind {
-                        for cell in data.rows.iter_mut().flatten() {
-                            *cell = self.replaced(cell, with);
+                        for row in 0..data.rows.len() {
+                            for column in 0..data.rows[row].len() {
+                                let mut words = data.cell_words(&data.rows, row, column);
+                                in_box(&mut words);
+                                data.set_cell_words(row, column, &words);
+                            }
                         }
                     }
                 }

@@ -93,15 +93,22 @@ impl OperatorWindow {
             let slide = self.design_slide(cx);
             let Some(words) = slide
                 .as_ref()
-                .and_then(|s| s.elements.get(index)?.text_box())
+                .and_then(|s| self.words_in(s.elements.get(index)?, cx))
             else {
                 return;
             };
             let Some(text) = words.text().get(range.clone()).map(str::to_string) else {
                 return;
             };
-            (text, What::Words(pieces(words, range.start, range.end)))
+            (text, What::Words(pieces(&words, range.start, range.end)))
         } else {
+            if self.copy_cells(cx) {
+                self.copied = Copied::default();
+                if cut {
+                    self.empty_cells(cx);
+                }
+                return cx.notify();
+            }
             let picked = self.picked(cx);
             let Some(slide) = self.design_slide(cx).filter(|_| !picked.is_empty()) else {
                 return;
@@ -138,6 +145,9 @@ impl OperatorWindow {
             What::Words(pieces) if own && !plain => pieces.clone(),
             _ => Vec::new(),
         };
+        if !text.is_empty() && self.paste_in_cells(&text, cx) {
+            return;
+        }
         if self
             .design
             .as_ref()

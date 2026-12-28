@@ -4,7 +4,7 @@
 use gpui::{
     AnyElement, Context, Div, ElementId, PathPromptOptions, Window, div, prelude::*, px, relative,
 };
-use lucerna_core::{DataBox, DataLook, Element, ElementKind, Rect, cells_from_text};
+use lucerna_core::{DataBox, DataLook, ElementKind, Rect, cells_from_text};
 
 use crate::{
     designer::{file_name, line},
@@ -44,7 +44,12 @@ impl OperatorWindow {
         };
         let place = Rect::new(0.15, 0.2, 0.7, 0.6);
         self.add_element(ElementKind::Data(data), place, cx);
-        self.ui.popover = Some(Popover::Cells);
+        if look == DataLook::Table {
+            // Its cells are typed on the slide.
+            self.ui.ribbon = crate::ribbon::RibbonTab::Table;
+        } else {
+            self.ui.popover = Some(Popover::Cells);
+        }
         cx.notify();
     }
 
@@ -178,11 +183,6 @@ impl OperatorWindow {
             }),
         ];
         let chart = data.look != DataLook::Table;
-        let heading_label = if chart {
-            "First row has names"
-        } else {
-            "First row is a heading"
-        };
         panel
             .child(line(
                 "Show as",
@@ -218,7 +218,7 @@ impl OperatorWindow {
                     "data-cells",
                     Some("table"),
                     if data.file.is_empty() {
-                        "Edit the cells"
+                        "Edit all cells"
                     } else {
                         "See the cells"
                     },
@@ -229,24 +229,27 @@ impl OperatorWindow {
                     cx.notify();
                 })),
             )
-            .child(
-                switch("data-heading", heading_label, data.heading).on_click(
-                    cx.listener(|this, _, _, cx| this.edit_data(cx, |d| d.heading = !d.heading)),
-                ),
-            )
+            // The rest of a table is in the ribbon.
             .when(chart, |d| {
                 d.child(
+                    switch("data-heading", "First row has names", data.heading).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.edit_data(cx, |d| d.heading = !d.heading)
+                        }),
+                    ),
+                )
+                .child(
                     switch("data-numbers", "Show the numbers", data.numbers).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.edit_data(cx, |d| d.numbers = !d.numbers)
                         }),
                     ),
                 )
+                .child(line(
+                    "First color",
+                    self.color_button("data-color", HexTarget::Data, Some(data.color), cx),
+                ))
             })
-            .child(line(
-                if chart { "First color" } else { "Heading" },
-                self.color_button("data-color", HexTarget::Data, Some(data.color), cx),
-            ))
     }
 
     /// The box with the cells of the selected table or chart.
@@ -281,9 +284,7 @@ impl OperatorWindow {
             }
             if own {
                 across = across.child(self.cell_remover(format!("row-{r}"), rows.len() > 1, cx, {
-                    move |d| {
-                        d.rows.remove(r);
-                    }
+                    move |d| d.remove_lines(false, (r, r))
                 }));
             }
             grid = grid.child(across);
@@ -293,11 +294,7 @@ impl OperatorWindow {
             for c in 0..wide {
                 under = under.child(div().flex_none().w(px(CELL)).flex().justify_center().child(
                     self.cell_remover(format!("column-{c}"), true, cx, move |d| {
-                        for row in &mut d.rows {
-                            if c < row.len() {
-                                row.remove(c);
-                            }
-                        }
+                        d.remove_lines(true, (c, c))
                     }),
                 ));
             }
@@ -359,7 +356,8 @@ impl OperatorWindow {
                                 push_button("cells-row", Some("plus"), "Row", false).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         this.edit_data(cx, |d| {
-                                            d.rows.push(vec![String::new(); wide])
+                                            let last = d.rows.len();
+                                            d.insert_line(false, last, last - 1)
                                         })
                                     }),
                                 ),
@@ -369,11 +367,7 @@ impl OperatorWindow {
                             d.child(
                                 push_button("cells-column", Some("plus"), "Column", false)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.edit_data(cx, |d| {
-                                            for row in &mut d.rows {
-                                                row.resize(wide + 1, String::new());
-                                            }
-                                        })
+                                        this.edit_data(cx, |d| d.insert_line(true, wide, wide - 1))
                                     })),
                             )
                         })
@@ -448,13 +442,5 @@ impl OperatorWindow {
                 d.on_click(cx.listener(move |this, _, _, cx| this.edit_data(cx, &take)))
             })
             .into_any_element()
-    }
-}
-
-/// The text look of a table or chart, for the toolbar.
-pub(crate) fn words_look(element: &Element) -> Option<&lucerna_core::TextStyle> {
-    match &element.kind {
-        ElementKind::Data(data) => Some(&data.style),
-        _ => None,
     }
 }

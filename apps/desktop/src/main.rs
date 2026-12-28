@@ -83,6 +83,7 @@ mod sound_screen;
 mod spelling;
 mod sync;
 mod sync_part;
+mod table_edit;
 mod text_edit;
 mod theme;
 mod timers;

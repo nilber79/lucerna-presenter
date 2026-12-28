@@ -643,8 +643,8 @@ impl OperatorWindow {
         let at = self.design.as_ref()?.selected?;
         let slide = self.typed_slide(cx)?;
         let element = slide.elements.get(at)?;
-        if let Some(look) = crate::data_page::words_look(element) {
-            return Some(look.clone());
+        if let Some(look) = self.data_look(element, cx) {
+            return Some(look);
         }
         Some(self.chosen_look(element.text_box()?, cx))
     }
@@ -822,6 +822,7 @@ impl OperatorWindow {
             HexTarget::Slide
                 | HexTarget::ShapeInside
                 | HexTarget::ShapeEdge
+                | HexTarget::CellFill
                 | HexTarget::BoxFill
                 | HexTarget::BoxBorder
                 | HexTarget::Outline

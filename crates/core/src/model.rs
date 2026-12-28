@@ -74,6 +74,20 @@ impl Rect {
         }
     }
 
+    /// Where this box goes when `whole`, which it is a part of, is turned by
+    /// `degrees` about its middle. It has to be turned as much itself.
+    pub fn carried(self, whole: Rect, degrees: f32, aspect: f32) -> Rect {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let middle = (whole.x + whole.width / 2.0, whole.y + whole.height / 2.0);
+        let x = (self.x + self.width / 2.0 - middle.0) * aspect;
+        let y = self.y + self.height / 2.0 - middle.1;
+        Rect {
+            x: middle.0 + (x * cos - y * sin) / aspect - self.width / 2.0,
+            y: middle.1 + x * sin + y * cos - self.height / 2.0,
+            ..self
+        }
+    }
+
     /// The upright box around this one when it is turned by `degrees`
     /// about its middle, on a slide `aspect` times as wide as it is high.
     pub fn turned(self, degrees: f32, aspect: f32) -> Rect {

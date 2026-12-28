@@ -36,6 +36,8 @@ icons! {
     "chart-bar" "chart-column" "chart-line" "chart-pie" "cloud-sun" "scissors" "sparkles" "spell-check" "bring-forward" "send-backward"
     "corners" "fill" "format-clear" "guides" "indent-less" "indent-more" "letter-outline"
     "letter-shadow" "line-spacing" "text-larger" "text-smaller"
+    "row-above" "row-below" "column-left" "column-right" "row-delete" "column-delete"
+    "cells-merge" "cells-split" "rows-even" "columns-even" "borders"
     "video" "volume-2" "volume-x" "wand-sparkles" "x" "zap" "zoom-in" "zoom-out"
 }
 

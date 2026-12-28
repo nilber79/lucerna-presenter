@@ -3,7 +3,8 @@
 //! that everything that draws slides can draw them.
 
 use crate::{
-    Color, Element, ElementKind, HAlign, Rect, Shape, ShapeKind, TextBox, TextStyle, VAlign,
+    Color, Element, ElementKind, HAlign, Rect, Shape, ShapeKind, TableLook, TextBox, TextStyle,
+    VAlign,
 };
 
 /// How the rows are shown.
@@ -41,6 +42,8 @@ pub struct DataBox {
     pub style: TextStyle,
     /// The color of the heading, and of the first numbers in a chart.
     pub color: Color,
+    /// How it looks as a table.
+    pub table: TableLook,
 }
 
 /// The colors after the first one.
@@ -76,12 +79,13 @@ impl Default for DataBox {
                 ..TextStyle::default()
             },
             color: Color::rgb(0xf5, 0xa6, 0x23),
+            table: TableLook::default(),
         }
     }
 }
 
 /// The number in a cell: "$1,250" is 1250 and "45%" is 45.
-fn number(cell: &str) -> Option<f32> {
+pub(crate) fn number(cell: &str) -> Option<f32> {
     let bare: String = cell
         .trim()
         .chars()
@@ -94,7 +98,7 @@ fn number(cell: &str) -> Option<f32> {
 }
 
 /// Dark or light, whichever reads better on `color`.
-fn on(color: Color) -> Color {
+pub(crate) fn on(color: Color) -> Color {
     let light =
         0.299 * f32::from(color.r) + 0.587 * f32::from(color.g) + 0.114 * f32::from(color.b);
     if light > 140.0 {
@@ -236,82 +240,13 @@ impl DataBox {
             }
         }
         if turn != 0.0 {
-            let (sin, cos) = turn.to_radians().sin_cos();
-            let middle = (
-                bounds.x + bounds.width / 2.0,
-                bounds.y + bounds.height / 2.0,
-            );
             for part in &mut out {
-                let b = &mut part.bounds;
-                let x = (b.x + b.width / 2.0 - middle.0) * aspect;
-                let y = b.y + b.height / 2.0 - middle.1;
-                b.x = middle.0 + (x * cos - y * sin) / aspect - b.width / 2.0;
-                b.y = middle.1 + x * sin + y * cos - b.height / 2.0;
+                part.bounds = part.bounds.carried(bounds, turn, aspect);
                 let turned = part.turn + turn;
                 part.set_turn(turned);
             }
         }
         out
-    }
-
-    fn table(&self, rows: &[Vec<String>], b: Rect, aspect: f32, out: &mut Vec<Element>) {
-        let wide = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        // Columns are as wide as their longest cell needs, within reason.
-        let long: Vec<f32> = (0..wide)
-            .map(|n| {
-                let longest = rows
-                    .iter()
-                    .filter_map(|r| r.get(n))
-                    .map(|c| c.chars().count());
-                (longest.max().unwrap_or(0) as f32).clamp(4.0, 30.0)
-            })
-            .collect();
-        let all: f32 = long.iter().sum();
-        let high = b.height / rows.len() as f32;
-        let gap = (high * 0.25).min(self.style.size * 0.5) / aspect;
-        for (n, row) in rows.iter().enumerate() {
-            let y = b.y + high * n as f32;
-            let head = self.heading && n == 0;
-            let fill = if head {
-                self.color
-            } else {
-                Color {
-                    a: if n % 2 == 0 { 34 } else { 14 },
-                    ..Color::WHITE
-                }
-            };
-            out.push(Element::new(
-                ElementKind::Shape(Shape::filled(ShapeKind::Rectangle, fill)),
-                Rect::new(b.x, y, b.width, high),
-            ));
-            let mut x = b.x;
-            for (column, long) in long.iter().enumerate() {
-                let width = b.width * long / all;
-                let text = row.get(column).map_or("", String::as_str);
-                if !text.is_empty() {
-                    // Numbers end below each other, and so do their names.
-                    let below = &rows[usize::from(self.heading).min(rows.len() - 1)..];
-                    let count = below
-                        .iter()
-                        .filter_map(|r| r.get(column))
-                        .filter(|c| !c.is_empty())
-                        .all(|c| number(c).is_some());
-                    let align = if count { HAlign::Right } else { HAlign::Left };
-                    let color = if head {
-                        on(self.color)
-                    } else {
-                        self.style.color
-                    };
-                    let place = Rect::new(x + gap, y, (width - 2.0 * gap).max(0.001), high);
-                    let mut words = self.words(text, place, high * 0.62, align, color);
-                    if let Some(words) = words.text_box_mut() {
-                        words.style.bold |= head;
-                    }
-                    out.push(words);
-                }
-                x += width;
-            }
-        }
     }
 
     /// The names of the colors in a row, at the top of `b`. Gives what is

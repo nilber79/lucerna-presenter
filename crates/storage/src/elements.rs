@@ -2,9 +2,10 @@
 //! `#rrggbbaa`) strings; sizes are shares of the slide's height, as in core.
 
 use lucerna_core::{
-    BoxContent, ClockFormat, Color, Condition, DataBox, DataLook, Element, ElementKind, Entrance,
-    EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit, Rect, Run, RunFormat, Scroll, Shape,
-    ShapeKind, Slot, Test, TextBox, TextPick, TextStyle, VAlign,
+    BoxContent, CellLook, CellRange, ClockFormat, Color, Condition, DataBox, DataLook, Edge,
+    Element, ElementKind, Entrance, EntranceKind, Fill, HAlign, ListKind, Picture, PictureFit,
+    Rect, Run, RunFormat, Scroll, Shape, ShapeKind, Slot, TableDesign, TableLook, Test, TextBox,
+    TextPick, TextStyle, VAlign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -300,6 +301,9 @@ pub enum KindData {
         style: Box<TextStyleData>,
         /// The color of the heading and the first numbers.
         color: String,
+        /// How it looks as a table, when that isn't the usual look.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table: Option<Box<TableData>>,
     },
 }
 
@@ -311,6 +315,186 @@ const LOOKS: [(DataLook, &str); 5] = [
     (DataLook::Line, "line"),
     (DataLook::Pie, "pie"),
 ];
+
+/// The names of the designs of tables.
+const DESIGNS: [(TableDesign, &str); 6] = [
+    (TableDesign::Shaded, "shaded"),
+    (TableDesign::Tinted, "tinted"),
+    (TableDesign::Grid, "grid"),
+    (TableDesign::Lines, "lines"),
+    (TableDesign::Light, "light"),
+    (TableDesign::Plain, "plain"),
+];
+
+/// How a table looks, as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TableData {
+    /// `shaded`, `tinted`, `grid`, `lines`, `light` or `plain`.
+    pub design: String,
+    /// Every other row differs.
+    #[serde(default = "yes")]
+    pub banded: bool,
+    /// The first column stands out.
+    #[serde(default)]
+    pub first_column: bool,
+    /// The last row stands out.
+    #[serde(default)]
+    pub last_row: bool,
+    /// The columns' shares of the width.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widths: Vec<f32>,
+    /// The rows' shares of the height.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heights: Vec<f32>,
+    /// Cells with a look of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<CellData>,
+    /// Merged cells: first row, first column, last row, last column.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged: Vec<[usize; 4]>,
+}
+
+/// A cell's own look, as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellData {
+    /// Its row, from 0.
+    pub row: usize,
+    /// Its column, from 0.
+    pub column: usize,
+    /// What is behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    /// How its words differ; its `text` is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<RunData>,
+    /// `left`, `center` or `right`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    /// `top`, `middle` or `bottom`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valign: Option<String>,
+    /// The lines around it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<EdgeData>,
+    /// Its words in pieces with formats of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<RunData>,
+}
+
+/// A line along one side of a cell, as stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EdgeData {
+    /// `top`, `right`, `bottom` or `left`.
+    pub side: String,
+    /// Its color.
+    pub color: String,
+    /// How thick it is; 0 for no line.
+    pub width: f32,
+}
+
+const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+const ACROSS: [(HAlign, &str); 3] = [
+    (HAlign::Left, "left"),
+    (HAlign::Center, "center"),
+    (HAlign::Right, "right"),
+];
+const UP_DOWN: [(VAlign, &str); 3] = [
+    (VAlign::Top, "top"),
+    (VAlign::Middle, "middle"),
+    (VAlign::Bottom, "bottom"),
+];
+
+/// The name `all` has for `value`.
+fn name_of<T: PartialEq>(all: &[(T, &str)], value: &T) -> String {
+    let found = all.iter().find(|(v, _)| v == value);
+    found.map(|(_, name)| name.to_string()).unwrap_or_default()
+}
+
+/// What `all` calls `name`.
+fn named<T: Copy>(all: &[(T, &str)], name: &str) -> Option<T> {
+    all.iter().find(|(_, n)| *n == name).map(|(v, _)| *v)
+}
+
+impl TableData {
+    fn from_core(t: &TableLook) -> Self {
+        let cells = t.cells.iter().map(|((row, column), c)| CellData {
+            row: *row,
+            column: *column,
+            fill: c.fill.map(Color::to_hex),
+            words: (c.words != RunFormat::default()).then(|| {
+                RunData::from_core(&Run {
+                    text: String::new(),
+                    format: c.words.clone(),
+                })
+            }),
+            align: c.align.map(|a| name_of(&ACROSS, &a)),
+            valign: c.valign.map(|a| name_of(&UP_DOWN, &a)),
+            edges: SIDES
+                .iter()
+                .zip(c.edges)
+                .filter_map(|(side, edge)| {
+                    let edge = edge?;
+                    Some(EdgeData {
+                        side: side.to_string(),
+                        color: edge.color.to_hex(),
+                        width: edge.width,
+                    })
+                })
+                .collect(),
+            runs: c.runs.iter().map(RunData::from_core).collect(),
+        });
+        let merged = t.merged.iter();
+        TableData {
+            design: name_of(&DESIGNS, &t.design),
+            banded: t.banded,
+            first_column: t.first_column,
+            last_row: t.last_row,
+            widths: t.widths.clone(),
+            heights: t.heights.clone(),
+            cells: cells.collect(),
+            merged: merged
+                .map(|m| [m.rows.0, m.columns.0, m.rows.1, m.columns.1])
+                .collect(),
+        }
+    }
+
+    fn into_core(self) -> TableLook {
+        let cells = self.cells.into_iter().map(|c| {
+            let mut edges = [None; 4];
+            for edge in c.edges {
+                if let Some(at) = SIDES.iter().position(|s| *s == edge.side) {
+                    edges[at] = Color::from_hex(&edge.color).map(|color| Edge {
+                        color,
+                        width: edge.width.clamp(0.0, 0.1),
+                    });
+                }
+            }
+            let look = CellLook {
+                fill: c.fill.as_deref().and_then(Color::from_hex),
+                words: c.words.map(|w| w.into_core().format).unwrap_or_default(),
+                align: c.align.and_then(|a| named(&ACROSS, &a)),
+                valign: c.valign.and_then(|a| named(&UP_DOWN, &a)),
+                edges,
+                runs: c.runs.into_iter().map(RunData::into_core).collect(),
+            };
+            ((c.row, c.column), look)
+        });
+        TableLook {
+            design: named(&DESIGNS, &self.design).unwrap_or_default(),
+            banded: self.banded,
+            first_column: self.first_column,
+            last_row: self.last_row,
+            widths: self.widths,
+            heights: self.heights,
+            cells: cells.collect(),
+            merged: self
+                .merged
+                .into_iter()
+                .map(|[a, b, c, d]| CellRange::between((a, b), (c, d)))
+                .collect(),
+        }
+    }
+}
 
 /// A rectangle in slide coordinates, 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -502,6 +686,10 @@ fn is_zero(value: &f32) -> bool {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn one() -> f32 {
@@ -710,6 +898,8 @@ impl ElementData {
                 numbers: d.numbers,
                 style: Box::new(TextStyleData::from(&d.style)),
                 color: d.color.to_hex(),
+                table: (d.table != TableLook::default())
+                    .then(|| Box::new(TableData::from_core(&d.table))),
             },
         };
         ElementData {
@@ -790,6 +980,7 @@ impl ElementData {
                 numbers,
                 style,
                 color,
+                table,
             } => ElementKind::Data(DataBox {
                 file: match file.as_str() {
                     "" => file,
@@ -804,6 +995,7 @@ impl ElementData {
                 numbers,
                 style: (*style).into(),
                 color: Color::from_hex(&color).unwrap_or(DataBox::default().color),
+                table: table.map(|t| t.into_core()).unwrap_or_default(),
             }),
         };
         let mut element = Element {
@@ -903,6 +1095,19 @@ mod tests {
         shape.source = Some(BoxContent::NextText {
             text_box: Some(TextPick::Nth(1)),
         });
+        let mut table = DataBox::default();
+        table.table.design = TableDesign::Grid;
+        table.table.banded = false;
+        table.table.widths = vec![0.5, 0.25, 0.25];
+        table.merge(CellRange::between((1, 0), (2, 0)));
+        table.edit_cells(CellRange::between((0, 1), (0, 1)), |look| {
+            look.fill = Some(Color::rgb(1, 2, 3));
+            look.words.size = Some(0.1);
+            look.align = Some(HAlign::Center);
+            look.valign = Some(VAlign::Bottom);
+            look.edges[1] = Some(Edge::NONE);
+            look.runs = vec![Run::plain("2025")];
+        });
         let elements = vec![
             Element::new(ElementKind::Text(words), Rect::FULL),
             Element::new(
@@ -913,6 +1118,7 @@ mod tests {
                 }),
                 Rect::FULL,
             ),
+            Element::new(ElementKind::Data(table), Rect::FULL),
             Element::new(ElementKind::Picture(picture), Rect::FULL),
             shape,
         ];

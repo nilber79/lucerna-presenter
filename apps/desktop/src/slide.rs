@@ -189,7 +189,12 @@ fn draw_as(element: &Element, width: f32, height: f32, moving: bool) -> Div {
         let rows = crate::sheets::rows(data);
         let parts = data.parts(&rows, element.bounds, element.turn, width / height);
         let parts = parts.iter().map(|p| draw_as(p, width, height, moving));
-        return div().absolute().size_full().children(parts);
+        return div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .children(parts);
     }
     let b = element.bounds;
     let frame = div()

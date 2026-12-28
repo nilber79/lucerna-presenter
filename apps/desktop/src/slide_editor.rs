@@ -18,6 +18,7 @@ use crate::{
     guides::FULL,
     operator::OperatorWindow,
     slide,
+    table_edit::{CellPick, LineDrag, format_cells, table_in},
     text_edit::{self, EditorEvent},
     theme,
     variable_list::VariableList,
@@ -346,6 +347,12 @@ pub(crate) struct Design {
     /// Words chosen in a text box (element, bytes): word settings change
     /// only them until "Whole box".
     pub(crate) chosen: Option<(usize, std::ops::Range<usize>)>,
+    /// The cells selected in the selected table.
+    pub(crate) cells: Option<CellPick>,
+    /// The mouse went down on a cell, and selects more when it moves on.
+    pub(crate) reaching: bool,
+    /// The line between rows or columns being dragged.
+    pub(crate) line: Option<LineDrag>,
     /// The list of variables that a typed brace opened.
     pub(crate) variables: Option<VariableList>,
     /// How long the words being typed were before the last change.
@@ -369,9 +376,30 @@ pub(crate) enum HexTarget {
     Slide,
     /// The heading of a table, or the first color of a chart.
     Data,
+    /// Behind the selected cells of a table.
+    CellFill,
+    /// The lines around them.
+    CellLine,
     /// The two ends of the slide's blend.
     BlendFrom,
     BlendTo,
+}
+
+/// Puts typed words in a text box, or in a cell of a table.
+fn put_words(element: &mut Element, cell: Option<(usize, usize)>, text: &str) {
+    if let Some(words) = element.text_box_mut() {
+        words.set_text(text);
+    }
+    if let (ElementKind::Data(data), Some((row, column))) = (&mut element.kind, cell) {
+        let mut words = data.cell_words(&data.rows, row, column);
+        if words.text() == text {
+            return;
+        }
+        // The columns don't move under what is typed.
+        data.table.widths = data.column_shares(&data.rows);
+        words.set_text(text);
+        data.set_cell_words(row, column, &words);
+    }
 }
 
 impl Design {
@@ -387,6 +415,9 @@ impl Design {
             canvas: Rc::default(),
             editing_words: None,
             chosen: None,
+            cells: None,
+            reaching: false,
+            line: None,
             variables: None,
             typed_long: 0,
         }
@@ -683,7 +714,12 @@ impl OperatorWindow {
         });
     }
 
+    /// Changes the selected text box, or the cell of a table that is
+    /// selected.
     pub(crate) fn edit_text(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut TextBox)) {
+        if self.one_cell(cx).is_some() {
+            return self.edit_cell_words(cx, change);
+        }
         self.edit_selected(cx, |e| {
             if let ElementKind::Text(text) = &mut e.kind {
                 change(text);
@@ -761,6 +797,10 @@ impl OperatorWindow {
     }
 
     fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        let way = |by: f32| (by > 0.0) as i32 - (by < 0.0) as i32;
+        if self.step_cell(way(dx), way(dy), cx) {
+            return;
+        }
         self.edit_picked(cx, |e| {
             if !e.locked {
                 e.bounds.x += dx / FULL.0;
@@ -847,6 +887,7 @@ impl OperatorWindow {
             if design.chosen.as_ref().map(|c| c.0) != index {
                 design.chosen = None;
             }
+            design.cells = design.cells.filter(|c| Some(c.element) == index);
         }
         cx.notify();
     }
@@ -888,6 +929,9 @@ impl OperatorWindow {
         let Some(design) = self.design.as_mut() else {
             return;
         };
+        if handle == Handle::Move && design.cells.take().is_some() {
+            design.editing_words = None;
+        }
         if handle == Handle::Move && event.modifiers.shift {
             // Shift+click adds to the selection or takes out of it.
             let mut all = picked;
@@ -945,6 +989,9 @@ impl OperatorWindow {
     }
 
     fn drag_to(&mut self, position: Point<Pixels>, keys: gpui::Modifiers, cx: &mut Context<Self>) {
+        if self.drag_line(position, cx) {
+            return;
+        }
         let free = keys.alt;
         let guides = self.guides(cx);
         let Some(slide) = self.design_slide(cx) else {
@@ -1088,6 +1135,10 @@ impl OperatorWindow {
         let Some(design) = self.design.as_mut() else {
             return;
         };
+        design.reaching = false;
+        if design.line.take().is_some() {
+            return cx.notify();
+        }
         let Some(drag) = design.drag.take() else {
             return;
         };
@@ -1120,6 +1171,9 @@ impl OperatorWindow {
         let Some(element) = slide.elements.get(index) else {
             return;
         };
+        if table_in(element).is_some() {
+            return self.click_cell(index, click, window, cx);
+        }
         if let ElementKind::Data(_) = element.kind {
             self.ui.popover = Some(crate::ui::Popover::Cells);
             cx.notify();
@@ -1139,6 +1193,7 @@ impl OperatorWindow {
         design.variables = None;
         design.typed_long = words.len();
         self.design_words.update(cx, |e, cx| {
+            e.in_table = false;
             e.set_text(&words, cx);
             e.begin_at(click, cx);
         });
@@ -1152,12 +1207,9 @@ impl OperatorWindow {
         let mut slide = self.design_slide(cx)?;
         if let Some(index) = self.design.as_ref()?.editing_words {
             let text = self.design_words.read(cx).text();
-            if let Some(words) = slide
-                .elements
-                .get_mut(index)
-                .and_then(Element::text_box_mut)
-            {
-                words.set_text(text);
+            let cell = self.one_cell(cx).map(|(_, cell)| cell);
+            if let Some(element) = slide.elements.get_mut(index) {
+                put_words(element, cell, text);
             }
         }
         Some(slide)
@@ -1169,13 +1221,10 @@ impl OperatorWindow {
             return;
         };
         let text = self.design_words.read(cx).text().to_string();
+        let cell = self.one_cell(cx).map(|(_, cell)| cell);
         self.change_slide(true, cx, |slide, _| {
-            if let Some(words) = slide
-                .elements
-                .get_mut(index)
-                .and_then(Element::text_box_mut)
-            {
-                words.set_text(&text);
+            if let Some(element) = slide.elements.get_mut(index) {
+                put_words(element, cell, &text);
             }
         });
     }
@@ -1189,7 +1238,7 @@ impl OperatorWindow {
         if let Some(design) = self.design.as_mut() {
             design.typed_long = long;
         }
-        if handled {
+        if handled || self.cell_event(event, cx) {
             return;
         }
         if matches!(event, EditorEvent::Done | EditorEvent::Left) {
@@ -1236,7 +1285,8 @@ impl OperatorWindow {
     pub(crate) fn chosen_words(&self, cx: &App) -> Option<std::ops::Range<usize>> {
         let design = self.design.as_ref()?;
         let index = design.selected?;
-        let len = self.design_slide(cx)?.elements.get(index)?.words()?.len();
+        let slide = self.design_slide(cx)?;
+        let len = self.words_in(slide.elements.get(index)?, cx)?.text().len();
         let range = if design.editing_words == Some(index) {
             self.design_words.read(cx).selection()
         } else {
@@ -1257,9 +1307,10 @@ impl OperatorWindow {
         let chosen = self.chosen_words(cx);
         self.commit_typing(cx);
         let Some(range) = chosen else {
+            let cells = self.picked_cells(cx).map(|(_, range)| range);
             self.edit_picked(cx, |e| {
                 if let ElementKind::Data(d) = &mut e.kind {
-                    whole(&mut d.style);
+                    format_cells(d, cells, &whole, &part);
                 }
                 if let ElementKind::Text(t) = &mut e.kind {
                     whole(&mut t.style);
@@ -1317,6 +1368,12 @@ impl OperatorWindow {
             HexTarget::BoxBorder => self.edit_text(cx, |t| t.style.border = color),
             HexTarget::Outline => self.edit_text(cx, |t| t.style.outline = color),
             HexTarget::Shadow => self.edit_text(cx, |t| t.style.shadow = color),
+            HexTarget::CellFill => self.fill_cells(color, cx),
+            HexTarget::CellLine => {
+                if let Some(c) = color {
+                    self.pen_color(c, cx);
+                }
+            }
             HexTarget::Data => {
                 if let Some(c) = color {
                     self.edit_data(cx, |d| d.color = c);
@@ -1368,7 +1425,13 @@ impl OperatorWindow {
             .on_action(cx.listener(|this, _: &DuplicateElement, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo_redo(false, cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.undo_redo(true, cx)))
-            .on_action(cx.listener(|this, _: &Deselect, _, cx| this.select(None, cx)))
+            .on_action(cx.listener(|this, _: &Deselect, _, cx| {
+                // From the cells to the table, and then to nothing.
+                match this.design.as_mut().and_then(|d| d.cells.take()) {
+                    Some(_) => cx.notify(),
+                    None => this.select(None, cx),
+                }
+            }))
             .on_action(cx.listener(|this, _: &CutElements, _, cx| this.copy_design(true, cx)))
             .on_action(cx.listener(|this, _: &CopyElements, _, cx| this.copy_design(false, cx)))
             .on_action(cx.listener(|this, _: &PasteElements, window, cx| {
@@ -1391,6 +1454,9 @@ impl OperatorWindow {
     }
 
     pub(crate) fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        if self.empty_cells(cx) {
+            return;
+        }
         let picked = self.picked(cx);
         self.design_edit(cx, |slide, _| {
             for i in picked.iter().rev() {
@@ -1468,7 +1534,7 @@ impl OperatorWindow {
         let backdrop = self.slide_backdrop(s, cx);
         let store = design.canvas.clone();
         let me = cx.entity().downgrade();
-        let dragging = design.drag.is_some();
+        let dragging = design.drag.is_some() || design.line.is_some();
         // Draws nothing; keeps where the canvas is, and follows drags
         // outside it.
         let tracker = gpui::canvas(
@@ -1617,13 +1683,28 @@ impl OperatorWindow {
                     theme::preview_blue()
                 },
             ));
-            if editing {
-                if let Some(text) = element.text_box().cloned() {
+            overlay = overlay.children(self.table_overlay(element, index, canvas, cx));
+            let in_cells = self.picked_cells(cx).is_some();
+            if editing || in_cells {
+                // In a table, the words of one cell are typed.
+                let typed = if table_in(element).is_some() {
+                    self.typed_cell(element, cx)
+                } else {
+                    Some(element.clone())
+                };
+                let typed = typed.filter(|_| editing);
+                let around = reach(typed.as_ref().unwrap_or(element));
+                if let Some(typed) = &typed
+                    && let Some(text) = typed.text_box().cloned()
+                {
+                    let size = gpui::size(
+                        px(typed.bounds.width * width),
+                        px(typed.bounds.height * height),
+                    );
                     self.design_words.update(cx, |e, _| {
-                        e.set_on_slide(text, height, (element.turn, gpui::size(px(w), px(h))))
+                        e.set_on_slide(text, height, (element.turn, size))
                     });
                 }
-                let around = reach(element);
                 let (ax, ay, aw, ah) = (
                     around.x * width,
                     around.y * height,
@@ -1679,15 +1760,15 @@ impl OperatorWindow {
                     );
                 }
                 // Last, so that clicks on the words reach them first.
-                overlay = overlay.child(
+                overlay = overlay.children(typed.map(|_| {
                     div()
                         .absolute()
                         .left(px(ax))
                         .top(px(ay))
                         .w(px(aw))
                         .h(px(ah))
-                        .child(self.design_words.clone()),
-                );
+                        .child(self.design_words.clone())
+                }));
             }
             if !element.locked && design.also.iter().all(|i| *i == index) {
                 const KNOB: f32 = 9.0;
@@ -1938,7 +2019,7 @@ fn strokes(lines: Vec<[(f32, f32); 2]>, color: gpui::Hsla) -> Div {
 }
 
 /// The edges of an element on a canvas of this size.
-fn outline(e: &Element, canvas: gpui::Size<Pixels>, color: gpui::Hsla) -> Div {
+pub(crate) fn outline(e: &Element, canvas: gpui::Size<Pixels>, color: gpui::Hsla) -> Div {
     let (width, height) = (f32::from(canvas.width), f32::from(canvas.height));
     let b = e.bounds;
     let (w, h) = (b.width * width, b.height * height);

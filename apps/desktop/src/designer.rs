@@ -188,7 +188,7 @@ impl Shows {
     /// can be several.
     fn which(self) -> Option<&'static str> {
         match self {
-            Shows::LiveWords | Shows::NextWords => Some("Which words"),
+            Shows::LiveWords | Shows::NextWords => Some("Text from"),
             Shows::Clock => Some("Format"),
             Shows::Timers | Shows::Timer => Some("Which"),
             Shows::Output => Some("Output"),
@@ -256,14 +256,17 @@ pub(crate) fn placeholder_name(name: &str) -> &str {
     }
 }
 
-/// The choice that shows only the text box called `name`.
-fn only_words(name: &str) -> String {
+/// The choice that shows the slide's typed words, whatever box they are in.
+const WHOLE_SLIDE: &str = "Whole slide";
+
+/// The choice that shows the text box called `name`.
+fn box_choice(name: &str) -> String {
     match name {
-        WORDS => "Only the verse or main text".into(),
-        "Title" => "Only the title".into(),
-        REFERENCE => "Only the Bible reference".into(),
-        lucerna_core::CREDITS => "Only the song credits".into(),
-        own => format!("Only \u{201c}{own}\u{201d}"),
+        WORDS => "Main text".into(),
+        "Title" => "Title".into(),
+        REFERENCE => "Bible reference".into(),
+        lucerna_core::CREDITS => "Song credits".into(),
+        own => format!("Box \u{201c}{own}\u{201d}"),
     }
 }
 
@@ -748,7 +751,17 @@ impl OperatorWindow {
     fn status_line(&self, s: &Slide, cx: &mut Context<Self>) -> Div {
         let design = self.design.as_ref().expect("open");
         let one = design.selected.and_then(|i| s.elements.get(i));
-        let hint = if design.editing_words.is_some() {
+        let cells = self.picked_cells(cx).map(|(_, range)| range);
+        let hint = if let Some(range) = cells {
+            if self.chosen_words(cx).is_some() {
+                "Home changes the selected words."
+            } else if range.is_one() || self.one_cell(cx).is_some() {
+                "Tab goes to the next cell. Drag over cells, or Shift+click, to select more. Esc selects \
+                 the whole table."
+            } else {
+                "Home changes the words of the selected cells, and Table their color, borders and size."
+            }
+        } else if design.editing_words.is_some() {
             if self.chosen_words(cx).is_some() {
                 "The toolbar changes the selected words."
             } else {
@@ -759,9 +772,13 @@ impl OperatorWindow {
         } else {
             match one {
                 Some(e) if e.locked => "This layer is locked. Unlock it in the list to move it.",
-                Some(e) if matches!(e.kind, ElementKind::Data(_)) => {
+                Some(e) if matches!(&e.kind, ElementKind::Data(d) if d.look != lucerna_core::DataLook::Table) => {
                     "Click it again to edit the cells, drag to move it. Its words get their font, size \
                      and color in Home."
+                }
+                Some(e) if matches!(e.kind, ElementKind::Data(_)) => {
+                    "Click a cell to type in it. Drag a line between cells to resize a row or column, or \
+                     double-click it to fit the words."
                 }
                 Some(e) if e.words().is_some() && e.source.is_none() => {
                     "The toolbar changes the whole text box. Click in it to type, drag to move it."
@@ -1034,7 +1051,7 @@ impl OperatorWindow {
                 "Background",
                 background_name(&media.path),
             ),
-            (None, Some(Fill::Gradient { .. })) => ("palette", "Background", "Blend".into()),
+            (None, Some(Fill::Gradient { .. })) => ("palette", "Background", "Gradient".into()),
             (None, Some(Fill::Color(_))) => ("palette", "Background", "Color".into()),
             (None, None) => ("palette", "Background", "Black".into()),
         };
@@ -1218,8 +1235,8 @@ impl OperatorWindow {
             let named = self
                 .text_box_names(cx)
                 .into_iter()
-                .map(|n| (only_words(&n), make(Some(TextPick::Named(n)))));
-            std::iter::once(("All the words".into(), make(None)))
+                .map(|n| (box_choice(&n), make(Some(TextPick::Named(n)))));
+            std::iter::once((WHOLE_SLIDE.into(), make(None)))
                 .chain(named)
                 .collect()
         };
@@ -1309,8 +1326,8 @@ impl OperatorWindow {
                     text_box: Some(pick),
                 },
             ) => match pick {
-                TextPick::Nth(at) => format!("Only text box {}", at + 1),
-                TextPick::Named(name) => only_words(name),
+                TextPick::Nth(at) => format!("Text box {}", at + 1),
+                TextPick::Named(name) => box_choice(name),
             },
             (None, BoxContent::Variable(name)) => name.clone(),
             _ => "It was deleted".into(),
@@ -1331,10 +1348,12 @@ impl OperatorWindow {
         Some(if informed {
             info_line(
                 label,
-                "A slide can have several text boxes: a verse and its reference, or a title and \
-                 the lines under it. This box can show the words of all of them, or of only one. \
-                 A text box has the name you gave it in the Layers list when you designed the \
-                 slide or its template.",
+                "Whole slide: everything typed on the slide. Boxes with a clock or a variable in \
+                 them, such as the weather, are left out.\n\
+                 Main text: the verse, or the slide\u{2019}s first text box.\n\
+                 Title, Bible reference, Song credits: that part of the slide, and nothing when \
+                 the slide doesn\u{2019}t have it.\n\
+                 Box \u{201c}name\u{201d}: the text box you gave that name in the Layers list.",
                 list,
             )
         } else {
@@ -1874,7 +1893,7 @@ impl OperatorWindow {
                 "Color",
                 self.color_button("slide-color", HexTarget::Slide, color, cx),
             ))
-            .child(line("Blend", div()))
+            .child(line("Gradient", div()))
             .child(blends);
         if let Some(Fill::Gradient { from, to, angle }) = s.fill {
             panel = panel

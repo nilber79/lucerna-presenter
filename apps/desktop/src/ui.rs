@@ -190,6 +190,8 @@ pub(crate) enum TvPart {
 #[derive(Default)]
 pub(crate) struct UiState {
     pub popover: Option<Popover>,
+    /// How new lines around the cells of a table look.
+    pub pen: crate::table_edit::Pen,
     /// The screen the box for Bible passages is open on. It stays there while
     /// other things open and close over it.
     pub(crate) scripture: Option<crate::operator::Screen>,

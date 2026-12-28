@@ -57,6 +57,11 @@ pub fn fill_elements(elements: &[Element], variables: &BTreeMap<String, String>)
                 for cell in data.rows.iter_mut().flatten() {
                     *cell = fill(cell, variables);
                 }
+                for look in data.table.cells.values_mut() {
+                    for run in &mut look.runs {
+                        run.text = fill(&run.text, variables);
+                    }
+                }
             }
             if let Some(text) = element.text_box_mut() {
                 let had_words = !text.text().trim().is_empty();

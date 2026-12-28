@@ -61,6 +61,15 @@ fn scroller(id: String) -> Scroller {
     })
 }
 
+/// Scrolls the list called `id` to its part `index`.
+pub(crate) fn show(id: &str, index: usize) {
+    KNOWN.with_borrow(|known| {
+        if let Some(scroller) = known.get(id) {
+            scroller.handle.scroll_to_item(index);
+        }
+    });
+}
+
 /// Scrolling up and down with a bar that shows it.
 pub(crate) trait Scrolls {
     /// For a page or a part of one.
