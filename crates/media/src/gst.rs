@@ -1123,8 +1123,9 @@ mod tests {
             "{before} -> {on_main}"
         );
         mixer.set_effects(strip, Effects::default());
-        settle();
-        assert!((loudest(&mixer, main) - before).abs() < 1.0);
+        wait("the sound as it was, once the effects are off", || {
+            (loudest(&mixer, main) - before).abs() < 1.0
+        });
         assert_eq!(mixer.turned_down(strip), 0.0);
     }
 
