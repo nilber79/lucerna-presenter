@@ -36,16 +36,26 @@ fn network() -> Option<ServiceDaemon> {
 
 /// Our name for a source: the computer and, in parentheses, what it shows.
 pub fn full_name(name: &str) -> String {
-    let computer = gethostname::gethostname();
+    named(&gethostname::gethostname().to_string_lossy(), name)
+}
+
+fn named(computer: &str, name: &str) -> String {
     // A dot ends a name on the network.
-    let computer = computer.to_string_lossy().to_uppercase().replace('.', "-");
+    let computer = computer.to_uppercase().replace('.', "-");
     let name = name.replace('.', " ");
-    let room = LONGEST.saturating_sub(computer.len() + 3);
-    let mut end = name.len().min(room);
-    while !name.is_char_boundary(end) {
+    // Some computers have names that leave no room for the source's.
+    let computer = cut(&computer, LONGEST - 3 - name.len().min(LONGEST / 2));
+    let name = cut(&name, LONGEST - 3 - computer.len());
+    format!("{computer} ({})", name.trim())
+}
+
+/// As much of `text` as fits in `room` bytes.
+fn cut(text: &str, room: usize) -> &str {
+    let mut end = text.len().min(room);
+    while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{computer} ({})", name[..end].trim())
+    &text[..end]
 }
 
 /// A source of ours that others are told about until this is dropped.
@@ -187,6 +197,12 @@ mod tests {
         assert!(name.ends_with(" (Audience)"), "{name}");
         let name = full_name(&"\u{e9}".repeat(60));
         assert!(name.len() <= LONGEST && name.ends_with("\u{e9})"), "{name}");
+        let name = named(&"mac-".repeat(30), "Audience");
+        assert!(
+            name.len() <= LONGEST && name.ends_with(" (Audience)"),
+            "{name}"
+        );
+        assert_eq!(named("pc.local", "Stage"), "PC-LOCAL (Stage)");
     }
 
     #[test]
