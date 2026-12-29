@@ -349,7 +349,8 @@ mod tests {
             assert_eq!(length, 638);
             (packet[111], packet[112], packet[126], packet[127])
         };
-        let fade = Duration::from_millis(300);
+        // Long enough for several steps on a computer with a lot to do.
+        let fade = Duration::from_millis(1500);
         sender.go([(1, values(&[(1, 200), (2, 100)]))].into(), fade);
         let mut steps = vec![next()];
         while steps.last().unwrap().2 != 200 {
