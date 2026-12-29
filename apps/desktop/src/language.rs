@@ -271,6 +271,8 @@ mod tests {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         for file in std::fs::read_dir(folder).unwrap() {
             let code = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            // Windows may have its own line ends.
+            let code = code.replace("\r\n", "\n");
             let code = code.split("#[cfg(test)]\nmod tests").next().unwrap();
             for call in ["t(", "tf(", "tr!("] {
                 for (at, _) in code.match_indices(call) {

@@ -49,7 +49,7 @@ jobs:
         run: |
           # Test programs live in target\debug\deps; Chromium's DLLs are one up.
           $env:PATH = "$PWD\target\debug;$env:PATH"
-          cargo test --workspace
+          cargo test --workspace --no-fail-fast
       # What Lucerna downloads for live captions, tried on this system. A
       # download can fail for a moment, so it holds nothing up: read the log.
       - name: Live captions with their real download

@@ -43,7 +43,7 @@ jobs:
         if: ${{ github.ref_type == 'tag' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test, with a virtual display for Chromium
-        run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace
+        run: LD_LIBRARY_PATH="$PWD/target/debug" xvfb-run -a cargo test --workspace --no-fail-fast
       # What Lucerna downloads for live captions, tried on this system. A
       # download can fail for a moment, so it holds nothing up: read the log.
       - name: Live captions with their real download
