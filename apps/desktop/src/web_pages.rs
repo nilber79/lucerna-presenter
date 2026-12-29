@@ -63,6 +63,11 @@ pub(crate) fn name(address: &str) -> String {
         .to_string()
 }
 
+/// What the tags of the page at `address` are kept under.
+pub(crate) fn tags_key(address: &str) -> String {
+    format!("web:{address}")
+}
+
 /// The address in what was typed or pasted, if there is one.
 fn address(text: &str) -> Option<String> {
     let text = text.trim();
@@ -124,10 +129,11 @@ impl OperatorWindow {
                         t(
                             "Paste the address of a web page, a YouTube or Vimeo video, slides on \
                          Canva or Google, or a SongSelect lyric video setlist. Then drag it onto \
-                         a slide in Prepare; it starts when that slide goes live. Canva and \
+                         a slide in Prepare, or add it to the run of show as a row of its own; \
+                         it starts when that slide goes live. Canva and \
                          Google slides must be shared so that anyone with the link can see them, \
                          and YouTube doesn\u{2019}t allow anything on top of its videos, so give \
-                         them a slide of their own. Right-click a page to rename it.",
+                         them a slide of their own. Right-click a page to rename it or give it tags.",
                         ),
                     )),
             )
@@ -294,6 +300,64 @@ impl OperatorWindow {
         });
     }
 
+    /// Gives the page at `from` the address that was typed. Slides in the
+    /// open run of show go along.
+    pub(crate) fn move_web_page(&mut self, from: &str, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() || text == from {
+            return;
+        }
+        let said = match address(text) {
+            None => tf("\u{201c}{text}\u{201d} is not a web address", &[&text]),
+            Some(to) if to == from => return,
+            Some(to) if self.web_addresses(cx).contains(&to) => {
+                t("This address is in the library already.").into()
+            }
+            Some(to) => {
+                self.settings.update(cx, |s, cx| {
+                    s.update(
+                        |s| {
+                            if let Some(page) = s.web_pages.iter_mut().find(|p| p.address == from) {
+                                page.address.clone_from(&to);
+                            }
+                        },
+                        cx,
+                    )
+                });
+                self.move_design_tags(&tags_key(from), Some(&tags_key(&to)), cx);
+                self.media_library.update(cx, |l, cx| {
+                    if l.selected.as_deref() == Some(std::path::Path::new(from)) {
+                        l.selected = Some(to.clone().into());
+                    }
+                    cx.notify();
+                });
+                let shown = self
+                    .document
+                    .update(cx, |d, cx| d.move_web_page(from, &to, cx));
+                self.ask_for_name(to, cx);
+                if !shown {
+                    return;
+                }
+                t("The slides in this run of show use the new address too.").into()
+            }
+        };
+        self.document.update(cx, |d, cx| d.tell(said, cx));
+    }
+
+    /// The page's address, to change by clicking in it.
+    pub(crate) fn web_address_line(&self, address: &str, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(detail(t("Address")))
+            .child(self.boxed_field(
+                Field::WebPageAddress(address.to_string()),
+                address,
+                t("Address"),
+                cx,
+            ))
+    }
+
     /// Takes a page out of the library; slides that show it keep it.
     pub(crate) fn remove_web_page(&self, address: String, cx: &mut Context<Self>) -> Stateful<Div> {
         icon_button(
@@ -310,6 +374,7 @@ impl OperatorWindow {
         self.settings.update(cx, |s, cx| {
             s.update(|s| s.web_pages.retain(|p| p.address != address), cx)
         });
+        self.move_design_tags(&tags_key(address), None, cx);
         self.media_library.update(cx, |l, cx| l.deselect(cx));
     }
 }

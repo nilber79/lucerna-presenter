@@ -385,6 +385,9 @@ impl OperatorWindow {
                             .child(div().min_w_0().truncate().child(shown.name.clone()))
                             .children(shown.seconds.filter(|s| *s > 0).map(|s| detail(length(s)))),
                     );
+                    if !shown.notes.is_empty() {
+                        list = list.child(detail(shown.notes.clone()).pl_6().line_clamp(3));
+                    }
                 }
                 if lesson.shown.is_empty() {
                     list = list.child(detail(t("This one has no videos or pictures.")));
@@ -465,9 +468,20 @@ impl OperatorWindow {
                         .on_click(cx.listener(|this, _, _, cx| this.keep_lesson(cx))),
                 )
                 .child(detail(t(
-                    "Downloads the videos and pictures and makes a presentation of them. What the \
-                     leaders say and do is in the stage notes.",
+                    "Downloads the videos and pictures and makes a presentation of them.",
                 )))
+                .child(detail(match lesson.with_notes() {
+                    0 => t(
+                        "This plan has no words for the leaders, only what is shown. Another plan \
+                         of the same lesson may have them.",
+                    )
+                    .to_string(),
+                    notes => tf(
+                        "What the leaders say and do comes with {} of the slides, as stage notes. \
+                         Read them in Prepare, or on the stage screen.",
+                        &[&notes],
+                    ),
+                }))
             })
             .when(!lesson.about.is_empty(), |d| {
                 d.child(detail(lesson.about.clone()))

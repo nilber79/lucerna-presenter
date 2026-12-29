@@ -17,6 +17,7 @@ use image::{Frame, RgbaImage};
 use lucerna_core::{MediaRef, PictureFilter};
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
+use crate::web_pages::tags_key;
 use crate::{
     icons::icon,
     operator::OperatorWindow,
@@ -327,7 +328,7 @@ impl OperatorWindow {
         let mut list = div().flex().flex_col().gap(px(2.0));
         let mut found = false;
         for (place, picture, name) in places {
-            let files = found_in(self.media_in(place, &folders, cx), &query);
+            let files = self.found_in(self.media_in(place, &folders, cx), &query, cx);
             // Searching looks in every folder, and shows those with a find.
             if !query.is_empty() && files.is_empty() {
                 continue;
@@ -564,6 +565,9 @@ impl OperatorWindow {
                     .when(!on, |d| d.hover(|s| s.bg(theme::raised())))
                     .child(still)
                     .child(name)
+                    .when(purpose == Use::Choose && is_web(path), |d| {
+                        d.child(self.address_in_list(path, n, cx).flex_1().min_w_0())
+                    })
                     .when(purpose == Use::Choose, |d| {
                         d.child(
                             div()
@@ -606,6 +610,10 @@ impl OperatorWindow {
                             .child(name)
                             .child(div().text_color(theme::mist()).child(time)),
                     )
+                    .children(
+                        (purpose == Use::Choose && is_web(path))
+                            .then(|| self.address_in_list(path, n, cx)),
+                    )
             };
             all = all.child(match purpose {
                 Use::Drag => {
@@ -620,18 +628,15 @@ impl OperatorWindow {
                                 }
                             }))
                         })
-                        .when(
-                            !playlists && !is_web(path) && crate::run_list::can_be_a_row(path),
-                            |d| {
-                                let path = path.clone();
-                                d.on_mouse_down(
-                                    gpui::MouseButton::Right,
-                                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                                        this.media_file_menu(&path, e.position, cx)
-                                    }),
-                                )
-                            },
-                        )
+                        .when(!playlists && crate::run_list::can_be_a_row(path), |d| {
+                            let path = path.clone();
+                            d.on_mouse_down(
+                                gpui::MouseButton::Right,
+                                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                    this.media_file_menu(&path, e.position, cx)
+                                }),
+                            )
+                        })
                         .tooltip(move |_, cx| crate::present::tooltip_view(full.clone(), cx))
                         .on_drag(drag, |drag, _, _, cx| {
                             let name = file_name(&drag.path);
@@ -676,7 +681,7 @@ impl OperatorWindow {
 }
 
 /// What kind of media `path` is, for the list.
-fn kind(path: &Path) -> &'static str {
+pub(crate) fn kind(path: &Path) -> &'static str {
     let text = path.to_string_lossy();
     if text.starts_with(lucerna_media::CAMERA) {
         t("Camera")
@@ -695,18 +700,33 @@ fn kind(path: &Path) -> &'static str {
     }
 }
 
-/// The files whose names have `query` in them.
-fn found_in(files: Vec<PathBuf>, query: &str) -> Vec<PathBuf> {
-    files
-        .into_iter()
-        .filter(|f| query.is_empty() || file_name(f).to_lowercase().contains(query))
-        .collect()
-}
-
 /// What the cameras and screens page says with nothing on it.
 const NO_LIVE: &str = tr!("No cameras found. Plug one in and click Look again.");
 
 impl OperatorWindow {
+    /// The files whose names have `query` in them. Web pages are found by
+    /// their address and tags too.
+    fn found_in(&self, files: Vec<PathBuf>, query: &str, cx: &Context<Self>) -> Vec<PathBuf> {
+        files
+            .into_iter()
+            .filter(|f| self.media_fits(f, query, cx))
+            .collect()
+    }
+
+    /// Whether `query`, in lower case, is in what a file is called.
+    pub(crate) fn media_fits(&self, file: &Path, query: &str, cx: &gpui::App) -> bool {
+        if query.is_empty() || file_name(file).to_lowercase().contains(query) {
+            return true;
+        }
+        let address = file.to_string_lossy();
+        crate::web_pages::is_web(&address)
+            && (address.to_lowercase().contains(query)
+                || self
+                    .design_tags(&tags_key(&address), cx)
+                    .iter()
+                    .any(|t| t.to_lowercase().contains(query)))
+    }
+
     /// The place of the open media folder, and what is in it.
     fn open_media(&self, folders: &[PathBuf], cx: &mut Context<Self>) -> (usize, Vec<PathBuf>) {
         let place = match self.media_library.read(cx).folder {
@@ -1035,7 +1055,16 @@ impl OperatorWindow {
         let place = self.media_library.read(cx).folder;
         let (live, web) = (place == LIVE, place == WEB);
         let query = self.show_search.read(cx).text().trim().to_lowercase();
-        let shown = found_in(files.to_vec(), &query);
+        let mut shown = self.found_in(files.to_vec(), &query, cx);
+        let mut tags = None;
+        if web {
+            shown.retain(|p| self.has_picked_tag(&tags_key(&p.to_string_lossy()), cx));
+            let all = files
+                .iter()
+                .flat_map(|p| self.design_tags(&tags_key(&p.to_string_lossy()), cx))
+                .collect();
+            tags = self.tag_filter(all, cx);
+        }
         let nothing_found = shown.is_empty() && !files.is_empty();
         let grid = self.media_files(&shown, "media", Use::Choose, cx);
         let header = match folder {
@@ -1125,7 +1154,13 @@ impl OperatorWindow {
                     .child(t("No videos, pictures or sound files in this folder."))
             }))
             .children((live && files.is_empty()).then(|| crate::ui::detail(t(NO_LIVE))))
-            .children(web.then(|| self.web_page_tools(cx)))
+            .children(web.then(|| {
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(self.web_page_tools(cx).flex_1().min_w_0())
+                    .children(tags)
+            }))
             .children(nothing_found.then(|| crate::ui::detail(t("Nothing matches."))))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
@@ -1166,6 +1201,31 @@ impl OperatorWindow {
         self.open_context(at, file_name(path), rows, cx);
     }
 
+    /// A web page's address on its card. A click on it types in it at the
+    /// right.
+    fn address_in_list(&self, path: &Path, n: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let address = path.to_string_lossy().into_owned();
+        let (tip, shown) = (address.clone(), address.clone());
+        div()
+            .id(("web-address", n))
+            .truncate()
+            .text_size(px(11.0))
+            .text_color(theme::mist())
+            .cursor_text()
+            .hover(|s| s.text_color(theme::soft_white()))
+            .tooltip(move |_, cx| crate::present::tooltip_view(tip.clone(), cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.media_library.update(cx, |l, cx| {
+                    l.selected = Some(PathBuf::from(&address));
+                    cx.notify();
+                });
+                let field = Field::WebPageAddress(address.clone());
+                this.edit_field(field, &address, window, cx);
+            }))
+            .child(shown)
+    }
+
     /// Selects a web page's card and opens its right-click menu.
     fn web_page_menu(
         &mut self,
@@ -1182,13 +1242,23 @@ impl OperatorWindow {
             address.to_string(),
             address.to_string(),
         );
+        let add = PathBuf::from(address);
+        let key = tags_key(address);
+        let tags = self.design_tags(&key, cx).join(", ");
         let rows = vec![
+            context_row("plus", t("Add to run of show"), move |this, _, cx| {
+                let after = this.after_selected(cx);
+                this.add_media_row(&add, after, cx)
+            }),
             context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 let name = crate::background_bar::media_name(&rename);
                 this.edit_field(Field::WebPageName(rename.clone()), &name, window, cx)
             }),
             context_row("copy", t("Copy its address"), move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+            }),
+            context_row("tag", t("Edit tags"), move |this, window, cx| {
+                this.edit_field(Field::DesignTags(key.clone()), &tags, window, cx)
             }),
             context_row("trash-2", t("Remove"), move |this, _, cx| {
                 this.forget_web_page(&remove, cx)
@@ -1272,6 +1342,8 @@ impl OperatorWindow {
                     .child(file_name(&path)),
             )
             .child(still)
+            .children(web.then(|| self.web_address_line(&media.path, cx)))
+            .children(web.then(|| self.design_tags_line(tags_key(&media.path), cx)))
             .child(crate::ui::detail(about))
             .child(
                 push_button("media-play-now", Some("play"), t("Play now"), true)
@@ -1295,6 +1367,21 @@ impl OperatorWindow {
                         }
                     })),
             );
+        if crate::run_list::can_be_a_row(&path) {
+            let add = path.clone();
+            side = side.child(
+                push_button(
+                    "media-add-row",
+                    Some("plus"),
+                    t("Add to run of show"),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let after = this.after_selected(cx);
+                    this.add_media_row(&add, after, cx)
+                })),
+            );
+        }
         let index = self.selected_item;
         let target = self
             .document

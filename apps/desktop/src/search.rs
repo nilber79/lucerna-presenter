@@ -68,6 +68,7 @@ impl OperatorWindow {
             .media_folders
             .iter()
             .flat_map(|f| crate::media_library::list_media(f))
+            .chain(self.web_addresses(cx).into_iter().map(Into::into))
             .collect();
     }
 
@@ -203,11 +204,7 @@ impl OperatorWindow {
                     if crate::music::is_audio(&p) {
                         step(t("Media"), "volume-2", name, t("Play"), Step::PlaySound(p))
                     } else {
-                        let kind = if crate::media::is_image(&p) {
-                            "image"
-                        } else {
-                            "video"
-                        };
+                        let kind = crate::background_bar::file_icon(&p);
                         step(
                             t("Media"),
                             kind,

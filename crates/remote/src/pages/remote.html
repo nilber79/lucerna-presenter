@@ -12,6 +12,7 @@
   header { flex:none; background:var(--deep); border-bottom:1px solid var(--line); padding:10px 14px 0; }
   footer { flex:none; background:var(--deep); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
   main { flex:1; min-height:0; overflow-y:auto; padding:12px 14px; }
+  #draw { background:var(--raised); color:var(--white); border:1px solid var(--line); text-decoration:none; padding:8px 14px; }
   .row { display:flex; gap:8px; align-items:center; }
   h1 { font-size:16px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chip { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--gold); color:#14110a; font-weight:600; }
@@ -51,6 +52,7 @@
 <header>
   <div class="row">
     <h1 id="title">Lucerna</h1>
+    <a class="chip" id="draw" href="/draw">Draw</a>
     <span class="chip" id="loop" hidden></span>
     <span class="chip" id="live" hidden>Live</span>
   </div>

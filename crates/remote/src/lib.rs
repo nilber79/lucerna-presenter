@@ -28,10 +28,12 @@ use std::{
 
 mod action;
 pub mod audience;
+mod draw;
 mod socket;
 mod stage;
 
 pub use action::{Action, Which};
+pub use draw::{DrawStep, Drawn};
 use lucerna_core::{BoxContent, Layout, LiveSnapshot, layout::slide_text};
 use serde_json::{Value, json};
 use socket::Listener;
@@ -248,6 +250,7 @@ struct Shared {
     /// Changes with every state.
     version: u64,
     pin: String,
+    picture: draw::Picture,
 }
 
 /// The running server. Dropping it stops it.
@@ -256,6 +259,7 @@ pub struct Server {
     shared: Arc<Mutex<Shared>>,
     actions: Receiver<Action>,
     send: Sender<Action>,
+    drawn: Receiver<Drawn>,
     port: u16,
     socket: Option<(Listener, u16)>,
     osc: Option<(Listener, u16)>,
@@ -280,15 +284,17 @@ impl Server {
             state: "{}".into(),
             version: 0,
             pin: pin.to_string(),
+            picture: draw::Picture::default(),
         }));
         let (send, actions) = channel();
+        let (draw, drawn) = channel();
         let thread = {
             let server = server.clone();
             let shared = shared.clone();
             let send = send.clone();
             std::thread::Builder::new()
                 .name("lucerna-remote".into())
-                .spawn(move || serve(&server, &shared, &send))
+                .spawn(move || serve(&server, &shared, &send, &draw))
                 .map_err(|e| e.to_string())?
         };
         // Without the WebSocket, phones and the web requests still work.
@@ -301,6 +307,7 @@ impl Server {
             shared,
             actions,
             send,
+            drawn,
             port,
             socket,
             osc: None,
@@ -349,6 +356,24 @@ impl Server {
         }
     }
 
+    /// Whether someone looks at the picture of the screens, to draw on it.
+    pub fn wants_picture(&self) -> bool {
+        self.shared.lock().is_ok_and(|s| s.picture.wanted())
+    }
+
+    /// Replaces that picture, a JPEG file.
+    pub fn show_picture(&self, file: Vec<u8>) {
+        if let Ok(mut shared) = self.shared.lock() {
+            shared.picture.file = file;
+            shared.picture.version += 1;
+        }
+    }
+
+    /// What was drawn next on a phone, if anything.
+    pub fn try_drawn(&self) -> Option<Drawn> {
+        self.drawn.try_recv().ok()
+    }
+
     /// The next action asked for, if any.
     pub fn try_recv(&self) -> Option<Action> {
         self.actions.try_recv().ok()
@@ -366,9 +391,15 @@ impl Drop for Server {
 
 const REMOTE_PAGE: &str = include_str!("pages/remote.html");
 const STAGE_PAGE: &str = include_str!("pages/stage.html");
+const DRAW_PAGE: &str = include_str!("pages/draw.html");
 const API_HELP: &str = include_str!("pages/api.txt");
 
-fn serve(server: &tiny_http::Server, shared: &Mutex<Shared>, send: &Sender<Action>) {
+fn serve(
+    server: &tiny_http::Server,
+    shared: &Mutex<Shared>,
+    send: &Sender<Action>,
+    draw: &Sender<Drawn>,
+) {
     for mut request in server.incoming_requests() {
         let url = request.url().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
@@ -376,20 +407,14 @@ fn serve(server: &tiny_http::Server, shared: &Mutex<Shared>, send: &Sender<Actio
         let response = match (&method, path) {
             (tiny_http::Method::Get, "/") => page(REMOTE_PAGE, "text/html; charset=utf-8"),
             (tiny_http::Method::Get, "/stage") => page(STAGE_PAGE, "text/html; charset=utf-8"),
+            (tiny_http::Method::Get, "/draw") => page(DRAW_PAGE, "text/html; charset=utf-8"),
             (tiny_http::Method::Get, "/api") => page(API_HELP, "text/plain; charset=utf-8"),
             (tiny_http::Method::Get, "/api/state") => {
                 let state = shared.lock().map(|s| s.state.clone()).unwrap_or_default();
                 page(&state, "application/json")
             }
             (tiny_http::Method::Post | tiny_http::Method::Get, "/api/action") => {
-                let expected = shared.lock().map(|s| s.pin.clone()).unwrap_or_default();
-                let given = request
-                    .headers()
-                    .iter()
-                    .find(|h| h.field.equiv("X-Pin"))
-                    .map(|h| h.value.as_str().to_string())
-                    .unwrap_or_else(|| pin_in(query));
-                if !expected.is_empty() && given.trim() != expected {
+                if !knows_pin(&request, query, shared) {
                     reply(403, "Wrong or missing PIN")
                 } else {
                     let action = if method == tiny_http::Method::Get {
@@ -412,10 +437,64 @@ fn serve(server: &tiny_http::Server, shared: &Mutex<Shared>, send: &Sender<Actio
                     }
                 }
             }
+            (tiny_http::Method::Get, "/api/picture") => {
+                if knows_pin(&request, query, shared) {
+                    let seen = query.strip_prefix("seen=").and_then(|n| n.parse().ok());
+                    picture(shared, seen.unwrap_or(0))
+                } else {
+                    reply(403, "Wrong or missing PIN")
+                }
+            }
+            (tiny_http::Method::Post, "/api/draw") => {
+                let mut body = String::new();
+                let read = request
+                    .as_reader()
+                    .take(256 * 1024)
+                    .read_to_string(&mut body);
+                if !knows_pin(&request, query, shared) {
+                    reply(403, "Wrong or missing PIN")
+                } else if let Some(drawn) = read.ok().and_then(|_| draw::read(&body)) {
+                    draw.send(drawn).ok();
+                    reply(200, "{\"ok\":true}")
+                } else {
+                    reply(400, "Not a drawing")
+                }
+            }
             _ => reply(404, "Not found"),
         };
         request.respond(response).ok();
     }
+}
+
+/// Whether a request brings the PIN, or none is needed.
+fn knows_pin(request: &tiny_http::Request, query: &str, shared: &Mutex<Shared>) -> bool {
+    let expected = shared.lock().map(|s| s.pin.clone()).unwrap_or_default();
+    let given = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("X-Pin"))
+        .map(|h| h.value.as_str().to_string())
+        .unwrap_or_else(|| pin_in(query));
+    expected.is_empty() || given.trim() == expected
+}
+
+/// The newest picture of the screens, if there is one after `seen`.
+fn picture(shared: &Mutex<Shared>, seen: u64) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    let Ok(mut shared) = shared.lock() else {
+        return reply(204, "");
+    };
+    shared.picture.asked = Some(Instant::now());
+    if [0, seen].contains(&shared.picture.version) {
+        return reply(204, "");
+    }
+    let version = shared.picture.version.to_string();
+    let header = |name: &str, value: &str| {
+        tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
+    };
+    tiny_http::Response::from_data(shared.picture.file.clone())
+        .with_header(header("Content-Type", "image/jpeg"))
+        .with_header(header("Cache-Control", "no-store"))
+        .with_header(header("X-Version", &version))
 }
 
 /// The PIN in the part of a web address after the "?".
@@ -531,6 +610,37 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(server.try_recv(), Some(Action::Next));
         assert_eq!(server.try_recv(), None);
+
+        let draw = |pin: &str| {
+            let body = r#"{"pen":3,"steps":[{"do":"undo"}]}"#;
+            http(
+                port,
+                &format!(
+                    "POST /api/draw HTTP/1.1\r\nHost: x\r\nX-Pin: {pin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ),
+            )
+        };
+        assert!(draw("9").contains("403"));
+        assert_eq!(server.try_drawn(), None);
+        assert!(draw("1234").contains("200 OK"));
+        assert_eq!(server.try_drawn().unwrap().steps, [DrawStep::Undo]);
+
+        let look = |seen: u64, pin: &str| {
+            http(
+                port,
+                &format!(
+                    "GET /api/picture?seen={seen} HTTP/1.1\r\nHost: x\r\nX-Pin: {pin}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+        };
+        assert!(look(0, "").contains("403"));
+        assert!(!server.wants_picture());
+        assert!(look(0, "1234").contains("204"));
+        assert!(server.wants_picture());
+        server.show_picture(b"a picture".to_vec());
+        assert!(look(0, "1234").ends_with("a picture"));
+        assert!(look(1, "1234").contains("204"));
 
         let page = http(
             port,

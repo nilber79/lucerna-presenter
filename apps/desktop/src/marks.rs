@@ -74,6 +74,8 @@ pub struct Stroke {
     pub color: Hsla,
     /// How thick it is, as a share of the slide's height.
     pub width: f32,
+    /// Who draws it: 0 is the operator, others are phones.
+    pub pen: u32,
 }
 
 impl Stroke {
@@ -159,17 +161,19 @@ impl Marks {
     }
 
     /// Starts a line at `at` on the slide.
-    pub fn start(&mut self, at: (f32, f32), color: Hsla, width: f32) {
+    pub fn start(&mut self, pen: u32, at: (f32, f32), color: Hsla, width: f32) {
         self.strokes.push(Stroke {
+            pen,
             points: vec![at],
             color,
             width,
         });
     }
 
-    /// Draws on to `at`. Returns whether that changed anything.
-    pub fn draw_to(&mut self, at: (f32, f32)) -> bool {
-        let Some(points) = self.strokes.last_mut().map(|s| &mut s.points) else {
+    /// Draws `pen`'s line on to `at`. Returns whether that changed anything.
+    pub fn draw_to(&mut self, pen: u32, at: (f32, f32)) -> bool {
+        let line = self.strokes.iter_mut().rfind(|s| s.pen == pen);
+        let Some(points) = line.map(|s| &mut s.points) else {
             return false;
         };
         let far = points
@@ -192,6 +196,13 @@ impl Marks {
     /// Takes the last line away.
     pub fn undo(&mut self) {
         self.strokes.pop();
+    }
+
+    /// Takes the last line of `pen` away.
+    pub fn undo_of(&mut self, pen: u32) {
+        if let Some(last) = self.strokes.iter().rposition(|s| s.pen == pen) {
+            self.strokes.remove(last);
+        }
     }
 
     pub fn clear_strokes(&mut self) {
@@ -366,10 +377,10 @@ mod tests {
     fn the_eraser_takes_only_what_it_touches() {
         let mut marks = Marks::default();
         let color = gpui::white();
-        marks.start((0.1, 0.1), color, 0.01);
-        assert!(marks.draw_to((0.9, 0.1)));
-        assert!(!marks.draw_to((0.9, 0.1)));
-        marks.start((0.1, 0.8), color, 0.01);
+        marks.start(0, (0.1, 0.1), color, 0.01);
+        assert!(marks.draw_to(0, (0.9, 0.1)));
+        assert!(!marks.draw_to(0, (0.9, 0.1)));
+        marks.start(0, (0.1, 0.8), color, 0.01);
         assert!(!marks.erase((0.5, 0.5)));
         assert!(marks.erase((0.5, 0.1)));
         assert!(marks.has_strokes());

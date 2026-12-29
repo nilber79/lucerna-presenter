@@ -102,3 +102,4 @@ PAGES
 
   /        phone remote
   /stage   stage screen in a browser
+  /draw    drawing on the live slide, pointing and zooming

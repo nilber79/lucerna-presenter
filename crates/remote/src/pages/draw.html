@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Lucerna drawing</title>
+<style>
+  :root { --navy:#071629; --deep:#0D2138; --raised:#14294a; --line:#1f3658; --gold:#F5A623; --white:#F5F7FA; --mist:#9fb0c8; --blue:#5b9cf5; }
+  * { box-sizing:border-box; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; background:var(--navy); color:var(--white); font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { height:100dvh; display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #room { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:8px; }
+  #slide { position:relative; background:#000; outline:1px solid var(--line); touch-action:none; cursor:crosshair; }
+  #slide canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #tools { flex:none; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px 14px; padding:8px; background:var(--deep); border-top:1px solid var(--line); }
+  .group { display:flex; align-items:center; gap:4px; }
+  button, input { font:inherit; color:var(--white); border:1px solid var(--line); border-radius:10px; }
+  button { display:flex; align-items:center; justify-content:center; min-width:44px; height:44px; padding:0 10px; background:var(--raised); cursor:pointer; }
+  button:active { border-color:var(--mist); }
+  button.on { border-color:var(--gold); color:var(--gold); }
+  button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .color { min-width:36px; width:36px; height:36px; padding:0; border-radius:50%; border:3px solid var(--deep); outline:1px solid var(--line); }
+  .color.on { outline:3px solid var(--blue); }
+  .width { min-width:38px; padding:0; }
+  .width i { display:block; border-radius:50%; background:currentColor; }
+  #top { flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; padding:8px 12px; background:var(--deep); color:var(--gold); font-size:14px; }
+  #top input { width:150px; height:44px; padding:0 12px; background:var(--navy); }
+  /* A phone on its side: the tools beside the slide leave it more room. */
+  @media (orientation:landscape) and (max-height:500px) {
+    body { flex-direction:row; }
+    #tools { width:158px; align-content:center; gap:6px; padding:6px; border-top:none; border-left:1px solid var(--line); overflow-y:auto; }
+    .group { flex-wrap:wrap; justify-content:center; }
+    button { height:38px; }
+    .color { width:32px; min-width:32px; height:32px; }
+    #top { position:absolute; left:0; right:158px; z-index:1; }
+  }
+</style>
+</head>
+<body>
+<div id="top" hidden><span id="msg"></span><span class="group" id="pinbar" hidden><input id="pin" inputmode="numeric" autocomplete="off" placeholder="PIN from Lucerna" aria-label="PIN"><button id="savepin">Use</button></span></div>
+<div id="room"><div id="slide"><canvas id="picture" width="960" height="540"></canvas><canvas id="ink"></canvas></div></div>
+<div id="tools">
+  <div class="group">
+    <button id="prev" title="Previous slide" aria-label="Previous slide"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button id="next" title="Next slide" aria-label="Next slide"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+  </div>
+  <div class="group" id="kinds"></div>
+  <div class="group" id="colors"></div>
+  <div class="group" id="widths"></div>
+  <div class="group">
+    <button id="undo" title="Take the last line away" aria-label="Take the last line away"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+    <button id="clear" title="Take all lines away" aria-label="Take all lines away"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
+    <button id="whole" title="Show the whole slide">Whole slide</button>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const pin = () => localStorage.getItem("lucerna-pin") || "";
+// The icons are Lucide's (ISC).
+const KINDS = [
+  ["pen", "Pen", '<path d="m21 17-2.156-1.868A.5.5 0 0 0 18 15.5v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.545-3.991-3.97-8.5-4a1 1 0 0 0 0 5c4.153 0 4.745-11.295 5.708-13.5a2.5 2.5 0 1 1 3.31 3.284"/><path d="M3 21h18"/>'],
+  ["highlighter", "Highlighter", '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'],
+  ["eraser", "Eraser: takes away the lines it touches", '<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/>'],
+  ["pointer", "Pointer: a red dot follows your finger", '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'],
+  ["zoom", "Zoom: tap to come closer, drag to move the slide. Two fingers zoom with every tool.", '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M11 8v6M8 11h6"/>'],
+];
+// The same colors and widths, in the same order, as in Lucerna's draw_page.rs.
+const COLORS = [["Yellow", "hsl(50 100% 55%)"], ["Red", "hsl(0 85% 55%)"], ["Blue", "hsl(209 90% 60%)"], ["Green", "hsl(133 70% 50%)"], ["White", "#fff"], ["Black", "#000"]];
+const WIDTHS = [["Thin", 0.005], ["Medium", 0.01], ["Thick", 0.02]];
+let kind = "pen", color = 0, width = 1;
+
+function say(text, ask) {
+  $("msg").textContent = text;
+  $("pinbar").hidden = !ask;
+  $("top").hidden = !text;
+}
+const askPin = () => say(pin() ? "That PIN didn\u2019t match. Look on Lucerna\u2019s Outputs screen." : "Enter the PIN from Lucerna\u2019s Outputs screen to draw.", true);
+
+function pick(list, at) { [...list.children].forEach((b, n) => { b.classList.toggle("on", n === at); b.setAttribute("aria-pressed", n === at); }); }
+function show() {
+  pick($("kinds"), KINDS.findIndex((k) => k[0] === kind));
+  pick($("colors"), color);
+  pick($("widths"), width);
+}
+function choice(list, name, css, body, run) {
+  const b = document.createElement("button");
+  b.className = css; b.title = name; b.setAttribute("aria-label", name); b.innerHTML = body;
+  b.addEventListener("click", () => { run(); show(); });
+  list.appendChild(b);
+  return b;
+}
+const draws = () => { if (kind !== "pen" && kind !== "highlighter") kind = "pen"; };
+for (const [id, name, icon] of KINDS) choice($("kinds"), name, "", `<svg viewBox="0 0 24 24">${icon}</svg>`, () => { kind = id; });
+COLORS.forEach(([name, css], n) => { choice($("colors"), name, "color", "", () => { color = n; draws(); }).style.background = css; });
+WIDTHS.forEach(([name], n) => choice($("widths"), name, "width", `<i style="width:${6 + 5 * n}px;height:${6 + 5 * n}px"></i>`, () => { width = n; draws(); }));
+show();
+
+// The slide as large as it fits.
+function place() {
+  const room = $("room"), wide = room.clientWidth - 16, high = room.clientHeight - 16;
+  const w = Math.max(80, Math.min(wide, high * 16 / 9));
+  $("slide").style.width = w + "px";
+  $("slide").style.height = w * 9 / 16 + "px";
+  const ink = $("ink"), dots = window.devicePixelRatio || 1;
+  ink.width = w * dots; ink.height = w * 9 / 16 * dots;
+  paint();
+}
+new ResizeObserver(place).observe($("room"));
+
+// What is drawn here shows at once, and goes when Lucerna's picture has it.
+let lines = [];
+function paint() {
+  const c = $("ink"), g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineCap = g.lineJoin = "round";
+  for (const line of lines) {
+    g.globalAlpha = line.high ? 0.4 : 1;
+    g.strokeStyle = COLORS[line.color][1];
+    g.lineWidth = WIDTHS[line.width][1] * c.height * (line.high ? 5 : 1);
+    g.beginPath();
+    line.points.forEach(([x, y], n) => n ? g.lineTo(x * c.width, y * c.height) : g.moveTo(x * c.width, y * c.height));
+    if (line.points.length === 1) g.lineTo(line.points[0][0] * c.width + 0.01, line.points[0][1] * c.height);
+    g.stroke();
+  }
+}
+
+// Steps are sent one bundle at a time, so they arrive in order.
+const pen = 1 + Math.floor(Math.random() * 4e9);
+let steps = [], sending = false, sent = 0;
+function step(one) {
+  const last = steps[steps.length - 1];
+  if (last && last.do === one.do && one.do === "line" && !one.start) last.points.push(...one.points);
+  else if (last && last.do === one.do && one.do === "erase") last.points.push(...one.points);
+  else if (last && last.do === one.do && one.do === "point") last.at = one.at;
+  else if (last && last.do === one.do && one.do === "move") { last.by[0] += one.by[0]; last.by[1] += one.by[1]; }
+  else steps.push(one);
+  send();
+}
+async function send() {
+  if (sending) return;
+  sending = true;
+  while (steps.length) {
+    const now = steps; steps = [];
+    try {
+      const r = await fetch("/api/draw", { method: "POST", headers: { "X-Pin": pin(), "Content-Type": "application/json" }, body: JSON.stringify({ pen, steps: now }) });
+      if (r.status === 403) { askPin(); steps = []; lines = []; paint(); }
+    } catch (e) { say("Lost connection to Lucerna"); steps = []; }
+    sent = performance.now();
+    // Not more often than Lucerna looks.
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  sending = false;
+}
+async function act(action) {
+  const r = await fetch("/api/action", { method: "POST", headers: { "X-Pin": pin(), "Content-Type": "application/json" }, body: JSON.stringify({ action }) }).catch(() => null);
+  if (!r) say("Lost connection to Lucerna"); else if (r.status === 403) askPin();
+}
+
+const slide = $("slide"), fingers = new Map();
+let pinch = null, moved = false;
+const at = (e) => { const b = slide.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+const short = (p) => [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4];
+const spread = () => { const [a, b] = [...fingers.values()]; return { far: Math.hypot(a[0] - b[0], (a[1] - b[1]) * 9 / 16), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; };
+
+slide.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  if (e.button > 0) return;
+  slide.setPointerCapture(e.pointerId);
+  const p = short(at(e));
+  fingers.set(e.pointerId, p);
+  if (fingers.size === 2) {
+    // The first finger didn't mean to draw.
+    const line = lines[lines.length - 1];
+    if (line && line.held) { lines.pop(); paint(); step({ do: "undo" }); }
+    if (kind === "pointer") step({ do: "point", at: null });
+    pinch = spread();
+    return;
+  }
+  if (fingers.size > 2) return;
+  moved = false;
+  if (kind === "pen" || kind === "highlighter") {
+    const high = kind === "highlighter";
+    lines.push({ points: [p], color, width, high, held: true });
+    paint();
+    step({ do: "line", start: true, color, width, high, points: [p] });
+  } else if (kind === "eraser") step({ do: "erase", points: [p] });
+  else if (kind === "pointer") step({ do: "point", at: p });
+});
+slide.addEventListener("pointermove", (e) => {
+  const from = fingers.get(e.pointerId);
+  if (!from) {
+    if (kind === "pointer" && e.pointerType === "mouse") step({ do: "point", at: short(at(e)) });
+    return;
+  }
+  const p = short(at(e));
+  if (pinch) {
+    fingers.set(e.pointerId, p);
+    if (fingers.size !== 2) return;
+    const now = spread();
+    step({ do: "move", by: [now.mid[0] - pinch.mid[0], now.mid[1] - pinch.mid[1]] });
+    if (pinch.far > 0.01 && Math.abs(now.far / pinch.far - 1) > 0.02) { step({ do: "zoom", by: now.far / pinch.far, at: now.mid }); pinch = now; }
+    else pinch.mid = now.mid;
+    return;
+  }
+  if (kind === "pen" || kind === "highlighter") {
+    const line = lines[lines.length - 1];
+    if (!line || !line.held) return;
+    const all = (e.getCoalescedEvents ? e.getCoalescedEvents() : []).map((c) => short(at(c)));
+    const points = all.length ? all : [p];
+    line.points.push(...points);
+    paint();
+    step({ do: "line", points });
+  } else if (kind === "eraser") step({ do: "erase", points: [p] });
+  else if (kind === "pointer") step({ do: "point", at: p });
+  else if (moved || Math.hypot(p[0] - from[0], p[1] - from[1]) > 0.01) { moved = true; step({ do: "move", by: [p[0] - from[0], p[1] - from[1]] }); }
+  else return;
+  fingers.set(e.pointerId, p);
+});
+function up(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (pinch) { if (!fingers.size) pinch = null; return; }
+  const line = lines[lines.length - 1];
+  if (line) line.held = false;
+  if (kind === "pointer" && e.pointerType !== "mouse") step({ do: "point", at: null });
+  if (kind === "zoom" && !moved && e.type === "pointerup") step({ do: "zoom", by: 2, at: short(at(e)) });
+}
+slide.addEventListener("pointerup", up);
+slide.addEventListener("pointercancel", up);
+slide.addEventListener("pointerleave", (e) => { if (kind === "pointer" && e.pointerType === "mouse") step({ do: "point", at: null }); });
+slide.addEventListener("contextmenu", (e) => e.preventDefault());
+slide.addEventListener("wheel", (e) => { e.preventDefault(); step({ do: "zoom", by: Math.exp(-e.deltaY / 400), at: short(at(e)) }); }, { passive: false });
+
+$("undo").addEventListener("click", () => step({ do: "undo" }));
+$("clear").addEventListener("click", () => step({ do: "clear" }));
+$("whole").addEventListener("click", () => step({ do: "whole" }));
+$("next").addEventListener("click", () => act("next"));
+$("prev").addEventListener("click", () => act("previous"));
+$("savepin").addEventListener("click", () => { localStorage.setItem("lucerna-pin", $("pin").value.trim()); say(""); });
+$("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savepin").click(); });
+
+// The live picture, asked for again as soon as one is here.
+let seen = 0;
+async function look() {
+  let wait = 60;
+  try {
+    if (document.hidden) wait = 400;
+    else {
+      const asked = performance.now();
+      const r = await fetch("/api/picture?seen=" + seen, { headers: { "X-Pin": pin() }, cache: "no-store" });
+      if (r.status === 403) { if ($("pinbar").hidden) askPin(); wait = 1000; }
+      else {
+        if (!$("top").hidden) say("");
+        if (r.status === 200) {
+          seen = Number(r.headers.get("X-Version")) || 0;
+          const picture = await createImageBitmap(await r.blob());
+          $("picture").getContext("2d").drawImage(picture, 0, 0, 960, 540);
+          picture.close();
+        }
+        // Lucerna draws the picture after it has the lines.
+        if (lines.length && !sending && asked - sent > 450) { lines = lines.filter((l) => l.held); paint(); }
+      }
+    }
+  } catch (e) { say("Lost connection to Lucerna"); wait = 1000; }
+  setTimeout(look, wait);
+}
+// The code on Lucerna's screen brings the PIN along after the "#", a part
+// of an address that browsers keep to themselves.
+const scanned = location.hash.match(/^#pin=(\w+)$/);
+if (scanned) { localStorage.setItem("lucerna-pin", scanned[1]); history.replaceState(null, "", location.pathname); }
+look();
+</script>
+</body>
+</html>

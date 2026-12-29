@@ -39,9 +39,68 @@ pub struct Remote {
     version: u64,
     _observers: [Subscription; 6],
     _poll: Task<()>,
+    /// Makes the picture for those who draw on a phone.
+    picture: Option<Task<()>>,
 }
 
 impl Remote {
+    /// What the picture for phones is made of.
+    pub(crate) fn shown(&self) -> (Entity<Live>, Entity<Media>, Entity<Outputs>, Entity<Timers>) {
+        (
+            self.live.clone(),
+            self.media.clone(),
+            self.outputs.clone(),
+            self.timers.clone(),
+        )
+    }
+
+    /// Whether a phone has the page to draw on open.
+    pub(crate) fn is_drawn_on(&self) -> bool {
+        self.server.as_ref().is_some_and(Server::wants_picture)
+    }
+
+    pub(crate) fn show_picture(&self, file: Vec<u8>) {
+        if let Some(server) = &self.server {
+            server.show_picture(file);
+        }
+    }
+
+    pub(crate) fn pointer_off(&mut self, cx: &mut Context<Self>) {
+        self.picture = None;
+        self.live.update(cx, |live, cx| {
+            live.change_marks(
+                |m| {
+                    m.point(None);
+                },
+                cx,
+            )
+        });
+    }
+
+    /// Carries out what was drawn on phones, and starts their picture.
+    fn draw(&mut self, cx: &mut Context<Self>) {
+        let Some(server) = &self.server else { return };
+        let drawn: Vec<_> = std::iter::from_fn(|| server.try_drawn()).collect();
+        if !drawn.is_empty() {
+            self.live.update(cx, |live, cx| {
+                live.change_marks(
+                    |m| {
+                        for one in &drawn {
+                            crate::speaker::draw(m, one);
+                        }
+                    },
+                    cx,
+                )
+            });
+        }
+        if self.picture.is_none() && self.is_drawn_on() {
+            self.picture = Some(cx.spawn(async move |this, cx| {
+                crate::speaker::show(this.clone(), cx).await;
+                this.update(cx, |this, _| this.picture = None).ok();
+            }));
+        }
+    }
+
     /// Follows the settings: starts the server if browser access is on.
     pub fn new(
         live: Entity<Live>,
@@ -82,6 +141,7 @@ impl Remote {
             version: 0,
             _observers: observers,
             _poll: poll,
+            picture: None,
         };
         this.follow_settings(cx);
         this
@@ -311,6 +371,7 @@ impl Remote {
     }
 
     fn run_actions(&mut self, cx: &mut Context<Self>) {
+        self.draw(cx);
         let mut actions = Vec::new();
         if let Some(server) = self.server.as_ref() {
             while let Some(action) = server.try_recv() {

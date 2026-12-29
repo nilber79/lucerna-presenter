@@ -1164,6 +1164,7 @@ impl OperatorWindow {
             Field::MessageText(id) => self.change_message(id, |m| m.text = text, cx),
             Field::NewWebPage => self.add_web_page(&text, cx),
             Field::WebPageName(address) => self.name_web_page(&address, text, cx),
+            Field::WebPageAddress(from) => self.move_web_page(&from, &text, cx),
             Field::PlaylistName(id) => {
                 if !text.is_empty() {
                     self.change_playlist(id, |p| p.name = text, cx);

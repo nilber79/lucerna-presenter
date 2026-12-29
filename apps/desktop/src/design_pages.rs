@@ -59,14 +59,19 @@ impl OperatorWindow {
     }
 
     /// Whether a template or layout has the tag its page is filtered by.
-    fn has_picked_tag(&self, key: &str, cx: &gpui::App) -> bool {
+    pub(crate) fn has_picked_tag(&self, key: &str, cx: &gpui::App) -> bool {
         let tag = self.ui.show_tag.as_ref();
         tag.is_none_or(|t| crate::library_screen::has_tag(&self.design_tags(key, cx), t))
     }
 
     /// Keeps the tags of a template or layout with its new name, or drops
     /// them when it is gone.
-    fn move_design_tags(&mut self, from: &str, to: Option<&str>, cx: &mut Context<Self>) {
+    pub(crate) fn move_design_tags(
+        &mut self,
+        from: &str,
+        to: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.update(cx, |s, cx| {
             if s.get().design_tags.contains_key(from) {
                 s.update(
@@ -82,7 +87,7 @@ impl OperatorWindow {
     }
 
     /// The tags in the settings of a template or layout, to type.
-    fn design_tags_line(&self, key: String, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn design_tags_line(&self, key: String, cx: &mut Context<Self>) -> Div {
         let tags = self.design_tags(&key, cx).join(", ");
         self.tags_line(Field::DesignTags(key), &tags, cx)
     }

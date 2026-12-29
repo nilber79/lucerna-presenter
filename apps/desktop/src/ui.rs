@@ -62,7 +62,7 @@ pub(crate) enum Popover {
     /// TVs, projectors and commands.
     Equipment,
     /// The code for phones to scan: the remote, or else the stage screen.
-    Code(bool),
+    Code(crate::outputs_screen::Page),
     /// The cells of the selected table or chart.
     Cells,
     /// The place whose weather slides show.
@@ -129,6 +129,8 @@ pub(crate) enum Field {
     /// The address of a web page to add, and a page's name by its address.
     NewWebPage,
     WebPageName(String),
+    /// A page's address, by the one it has now.
+    WebPageAddress(String),
     PlaylistName(u32),
     /// One picture's own seconds in a playlist, by its place.
     PlaylistItemSeconds(u32, usize),
@@ -849,7 +851,7 @@ impl OperatorWindow {
             Popover::Mixer => self.mixer_popover(cx),
             Popover::Outputs => self.outputs_popover(cx),
             Popover::Equipment => self.equipment_popover(cx),
-            Popover::Code(remote) => self.code_popover(*remote, cx),
+            Popover::Code(page) => self.code_popover(*page, cx),
             Popover::AddRow => self.add_row_menu(cx),
             Popover::Playlists => self.playlists_popover(cx),
             Popover::Tags => self.tags_popover(cx),

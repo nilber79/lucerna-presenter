@@ -3970,7 +3970,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-bible"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "roxmltree",
  "serde",
@@ -3979,7 +3979,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-control"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "aes 0.8.4",
  "base64 0.23.1",
@@ -3996,14 +3996,14 @@ dependencies = [
 
 [[package]]
 name = "lucerna-core"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "lucerna-desktop"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-import"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-media"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "cef",
  "gstreamer",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-omt"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "cc",
  "gethostname",
@@ -4089,7 +4089,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-remote"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "if-addrs 0.16.0",
  "lucerna-core",
@@ -4101,7 +4101,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-storage"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "lucerna-core",
  "serde",
@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "lucerna-web-helper"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "cef",
 ]

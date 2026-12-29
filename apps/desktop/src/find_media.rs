@@ -584,11 +584,13 @@ impl OperatorWindow {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(tf("Connect {name}", &[&name])),
                 )
-                .child(tf(
-                    "{name} has free pictures and videos. It wants to know who is asking, so it \
-                         gives everyone a key of their own, which is free too.",
-                    &[&name],
-                ))
+                .when(place == Place::Pixabay, |d| {
+                    d.child(tf(
+                        "{name} has free pictures and videos. It wants to know who is asking, so \
+                         it gives everyone a key of their own, which is free too.",
+                        &[&name],
+                    ))
+                })
                 .child(match place {
                     Place::Pixabay => t(
                         "1. Open the page and sign in, or make a free account.\n2. On the same \
@@ -596,9 +598,9 @@ impl OperatorWindow {
                          the key after it.\n3. Paste it here and press Enter.",
                     ),
                     Place::Pexels => t(
-                        "1. Open the page and sign in, or make a free account.\n2. Choose \
-                         \u{201c}Your API Key\u{201d} and copy the key.\n3. Paste it here and \
-                         press Enter.",
+                        "Pexels gives out no new keys at the moment. If you got one earlier, \
+                         paste it here and press Enter. If not, Pixabay has free pictures and \
+                         videos too.",
                     ),
                 })
                 .child(

@@ -345,6 +345,8 @@ fn plain(text: &str) -> String {
 pub fn lesson(answer: &str) -> Option<Lesson> {
     let feed: Value = serde_json::from_str(answer).ok()?;
     let mut shown: Vec<Shown> = Vec::new();
+    // What leaders say and do before the lesson shows anything.
+    let mut early = String::new();
     for section in feed["sections"].as_array()? {
         let part = text(section, "name").trim().to_string();
         for action in section["actions"].as_array().into_iter().flatten() {
@@ -401,17 +403,22 @@ pub fn lesson(answer: &str) -> Option<Lesson> {
                 });
             }
             let said = plain(&text(action, "content"));
-            if !any
-                && matches!(kind, "say" | "do" | "note")
-                && !said.is_empty()
-                && let Some(last) = shown.last_mut()
-            {
-                if !last.notes.is_empty() {
-                    last.notes.push_str("\n\n");
+            if !any && matches!(kind, "say" | "do" | "note") && !said.is_empty() {
+                let notes = shown.last_mut().map_or(&mut early, |s| &mut s.notes);
+                if !notes.is_empty() {
+                    notes.push_str("\n\n");
                 }
-                last.notes.push_str(&said);
+                notes.push_str(&said);
             }
         }
+    }
+    if let Some(first) = shown.first_mut()
+        && !early.is_empty()
+    {
+        if !first.notes.is_empty() {
+            early.push_str("\n\n");
+        }
+        first.notes.insert_str(0, &early);
     }
     let (name, plan) = (text(&feed, "lessonName"), text(&feed, "name"));
     let name = [name.trim(), plan.trim()]
@@ -427,6 +434,11 @@ pub fn lesson(answer: &str) -> Option<Lesson> {
 }
 
 impl Lesson {
+    /// How many of its slides have something for the leaders.
+    pub fn with_notes(&self) -> usize {
+        self.shown.iter().filter(|s| !s.notes.is_empty()).count()
+    }
+
     /// The lesson as a presentation: a slide for each thing it shows, with
     /// what is said and done as its stage notes. `files` are where they
     /// were kept, in the same order.
@@ -558,5 +570,16 @@ mod tests {
     #[test]
     fn names_fit_every_system() {
         assert_eq!(for_a_file("a/b: \"c\"  d?."), "a b c d");
+    }
+
+    #[test]
+    fn a_lesson_keeps_the_notes_before_its_first_video() {
+        let answer = r#"{"lessonName":"L","name":"P","sections":[{"name":"A","actions":[
+            {"actionType":"note","content":"Bring paper"},
+            {"actionType":"play","files":[{"name":"One","url":"https://c/1.mp4"}]},
+            {"actionType":"say","content":"Hello"}]}]}"#;
+        let one = lesson(answer).unwrap();
+        assert_eq!(one.shown[0].notes, "Bring paper\n\nHello");
+        assert_eq!(one.with_notes(), 1);
     }
 }

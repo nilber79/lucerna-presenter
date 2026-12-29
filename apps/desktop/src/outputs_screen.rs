@@ -200,39 +200,82 @@ fn qr_code(text: &str, width: f32) -> Option<Div> {
     )
 }
 
+/// The pages for phones and tablets that have a code to scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Remote,
+    Stage,
+    Draw,
+}
+
 impl OperatorWindow {
-    fn code_button(&self, remote: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(crate) fn code_button(&self, page: Page, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tip = if page == Page::Draw {
+            t("Draw from a phone or tablet")
+        } else {
+            t("Show a code to scan with a phone")
+        };
         icon_button(
-            format!("code-{remote}"),
+            format!("code-{page:?}"),
             "qr-code",
-            t("Show a code to scan with a phone"),
-            self.ui.popover == Some(Popover::Code(remote)),
+            tip,
+            self.ui.popover == Some(Popover::Code(page)),
             true,
         )
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_popover(Popover::Code(remote), cx)))
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle_popover(Popover::Code(page), cx)))
+    }
+
+    /// The switch that lets phones and browsers connect.
+    fn connect_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = self.settings.read(cx).get().remote_enabled;
+        switch("remote-toggle", t("Let them connect"), on).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.settings.update(cx, |s, cx| {
+                    s.update(
+                        |s| {
+                            s.remote_enabled = !s.remote_enabled;
+                            if s.remote_pin.is_empty() {
+                                s.remote_pin = crate::remote::new_pin();
+                            }
+                        },
+                        cx,
+                    )
+                });
+            },
+        ))
     }
 
     /// A large code to scan. The remote's brings the PIN along.
-    pub(crate) fn code_popover(&self, remote: bool, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn code_popover(&self, page: Page, cx: &mut Context<Self>) -> Div {
         let addresses = self.remote.read(cx).addresses().unwrap_or_default();
         let pin = self.settings.read(cx).get().remote_pin.clone();
         let width = 380.0;
         let left = (f32::from(self.viewport.width) - width) / 2.0;
-        let (title, page, about) = if remote {
-            (
+        let connected = !addresses.is_empty();
+        let (title, page, about) = match page {
+            Page::Remote => (
                 t("Phone remote"),
                 format!("#pin={pin}"),
                 t(
                     "Scan it with a phone on this network. It connects without asking for the PIN, \
                  so show it only to people who may run the show.",
                 ),
-            )
-        } else {
-            (
+            ),
+            Page::Draw => (
+                t("Draw from a phone or tablet"),
+                format!("draw#pin={pin}"),
+                t(
+                    "The speaker scans it with a phone or tablet on this network, sees the live \
+                     slide there, and draws on it, points at it or zooms with two fingers. It \
+                     connects without asking for the PIN, and with the PIN a phone can also run \
+                     the show.",
+                ),
+            ),
+            Page::Stage => (
                 t("Stage screen"),
                 "stage".to_string(),
                 t("Scan it with a phone or tablet on this network to see the stage screen there."),
-            )
+            ),
         };
         float()
             .top(px(90.0))
@@ -255,6 +298,7 @@ impl OperatorWindow {
                     .and_then(|main| qr_code(&format!("{main}/{page}"), 320.0)),
             )
             .child(detail(about).text_center())
+            .when(!connected, |d| d.child(self.connect_switch(cx)))
     }
 
     /// How much room there is beside the list of pages.
@@ -932,8 +976,8 @@ impl OperatorWindow {
     /// Browser access: on or off, the addresses to open, and the PIN.
     fn browser_access(&self, cx: &mut Context<Self>) -> Div {
         let settings = self.settings.read(cx).get().clone();
+        let connect = self.connect_switch(cx);
         let remote = self.remote.read(cx);
-        let on = settings.remote_enabled;
         let mut col = div()
             .flex()
             .flex_col()
@@ -943,23 +987,7 @@ impl OperatorWindow {
                 t("Run the show from a phone, Stream Deck or Companion, or show a stage screen in any \
                  browser on the same network."),
             ))
-            .child(
-                switch("remote-toggle", t("Let them connect"), on).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.settings.update(cx, |s, cx| {
-                            s.update(
-                                |s| {
-                                    s.remote_enabled = !s.remote_enabled;
-                                    if s.remote_pin.is_empty() {
-                                        s.remote_pin = crate::remote::new_pin();
-                                    }
-                                },
-                                cx,
-                            )
-                        });
-                    },
-                )),
-            );
+            .child(connect);
         if let Some(error) = remote.error() {
             col = col.child(
                 div()
@@ -986,13 +1014,20 @@ impl OperatorWindow {
             col = col
                 .child(labeled(
                     t("Phone remote"),
-                    with_code(address(main.clone()), self.code_button(true, cx)),
+                    with_code(address(main.clone()), self.code_button(Page::Remote, cx)),
                 ))
                 .child(labeled(
                     t("Stage screen"),
                     with_code(
                         address(format!("{main}/stage")),
-                        self.code_button(false, cx),
+                        self.code_button(Page::Stage, cx),
+                    ),
+                ))
+                .child(labeled(
+                    t("Drawing"),
+                    with_code(
+                        address(format!("{main}/draw")),
+                        self.code_button(Page::Draw, cx),
                     ),
                 ))
                 .child(labeled(t("For programs"), address(format!("{main}/api"))))

@@ -55,7 +55,7 @@ async-channel = "2"
 unicode-segmentation = "1"
 spellbook = "0.4"
 # Same major version as GPUI uses, so its image types match.
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # The app's CPU use, for the measurement overlay.
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 

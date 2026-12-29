@@ -111,6 +111,7 @@ mod slide_views;
 mod song_details;
 mod sound_pads;
 mod sound_screen;
+mod speaker;
 mod spelling;
 mod table_edit;
 mod text_edit;

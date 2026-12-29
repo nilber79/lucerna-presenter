@@ -644,6 +644,24 @@ impl Document {
         cx.notify();
     }
 
+    /// Slides that show the web page at `from` show the one at `to`. Says
+    /// whether there were any.
+    pub fn move_web_page(&mut self, from: &str, to: &str, cx: &mut Context<Self>) -> bool {
+        let before = self.edits;
+        self.edit(cx, |p| {
+            for item in &mut p.items {
+                let song = item.song.as_mut().map(|s| &mut s.background);
+                let slides = item.slides.iter_mut().map(|s| &mut s.background);
+                for media in song.into_iter().chain(slides).flatten() {
+                    if media.path == from {
+                        media.path = to.to_string();
+                    }
+                }
+            }
+        });
+        self.edits != before
+    }
+
     /// Puts `media` behind the slide at `cursor`; for a song, behind every
     /// slide of the song.
     pub fn set_background(&mut self, cursor: Cursor, media: MediaRef, cx: &mut Context<Self>) {

@@ -9,6 +9,7 @@ use crate::{
     live::Live,
     marks::Marks,
     operator::OperatorWindow,
+    outputs_screen::Page,
     present::{info, tooltip_view},
     slide, theme,
     ui::{icon_button, push_button},
@@ -60,8 +61,9 @@ impl Drawing {
     }
 }
 
-/// The colors to draw in, by hue, saturation and lightness.
-const COLORS: [(&str, f32, f32, f32); 6] = [
+/// The colors to draw in, by hue, saturation and lightness. The page for
+/// phones, draw.html, has them and the widths too.
+pub(crate) const COLORS: [(&str, f32, f32, f32); 6] = [
     (tr!("Yellow"), 0.14, 1.0, 0.55),
     (tr!("Red"), 0.0, 0.85, 0.55),
     (tr!("Blue"), 0.58, 0.9, 0.6),
@@ -71,7 +73,7 @@ const COLORS: [(&str, f32, f32, f32); 6] = [
 ];
 
 /// How thick lines are, as shares of the slide's height.
-const WIDTHS: [(&str, f32); 3] = [
+pub(crate) const WIDTHS: [(&str, f32); 3] = [
     (tr!("Thin"), 0.005),
     (tr!("Medium"), 0.01),
     (tr!("Thick"), 0.02),
@@ -81,7 +83,7 @@ const WIDTHS: [(&str, f32); 3] = [
 const STEP: f32 = 1.5;
 
 /// The highlighter is wider than the pen, and lets the words through.
-const HIGHLIGHTER: (f32, f32) = (5.0, 0.4);
+pub(crate) const HIGHLIGHTER: (f32, f32) = (5.0, 0.4);
 
 /// What the slide's place is kept under.
 const PLACE: &str = "draw-slide";
@@ -126,9 +128,9 @@ impl OperatorWindow {
             // Lines are as thick as they look, however near the slide is.
             let (on, width) = (view.on_slide(place), width / view.scale);
             match tool {
-                Tool::Pen => m.start(on, color, width),
+                Tool::Pen => m.start(0, on, color, width),
                 Tool::Highlighter => {
-                    m.start(on, color.opacity(HIGHLIGHTER.1), width * HIGHLIGHTER.0)
+                    m.start(0, on, color.opacity(HIGHLIGHTER.1), width * HIGHLIGHTER.0)
                 }
                 Tool::Eraser => {
                     m.erase(on);
@@ -157,7 +159,7 @@ impl OperatorWindow {
                 m.point(inside.then_some(on));
             }),
             (Tool::Pen | Tool::Highlighter, Some(_)) => self.change_marks(cx, |m| {
-                m.draw_to(m.view().on_slide(place));
+                m.draw_to(0, m.view().on_slide(place));
             }),
             (Tool::Eraser, Some(_)) => self.change_marks(cx, |m| {
                 m.erase(m.view().on_slide(place));
@@ -411,6 +413,7 @@ impl OperatorWindow {
                 )),
             )
             .child(line())
+            .child(self.code_button(Page::Draw, cx))
             .child(
                 push_button("draw-done", Some("check"), t("Done"), true)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_drawing(cx))),

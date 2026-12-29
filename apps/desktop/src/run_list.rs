@@ -80,7 +80,10 @@ impl Render for Ghost {
 pub(crate) fn row_icon(item: &Item) -> &'static str {
     match item.kind_name() {
         "Song" => "music",
-        "Video" => "video",
+        "Video" => item.slides[0]
+            .background
+            .as_ref()
+            .map_or("video", |b| crate::background_bar::file_icon(&b.path)),
         "Action" => "zap",
         "Playlist" => "list-video",
         "Heading" => "heading",
@@ -110,7 +113,11 @@ impl OperatorWindow {
                 }
             }
             ItemKind::Playlist(_) => tf("Playlist{reach}", &[&reach]),
-            ItemKind::Slides if item.is_video() => t("Video").into(),
+            ItemKind::Slides if item.is_video() => item.slides[0]
+                .background
+                .as_ref()
+                .map_or(t("Video"), |b| crate::media_library::kind(b.path.as_ref()))
+                .into(),
             ItemKind::Slides if item.slides.len() == 1 => t("1 slide").into(),
             ItemKind::Slides => tf("{} slides", &[&item.slides.len()]),
         }
@@ -652,11 +659,16 @@ impl OperatorWindow {
             AddKind::Media => {
                 let files = self.ui.search_media.iter();
                 files
-                    .filter(|p| can_be_a_row(p))
-                    .map(|p| (p, crate::background_bar::media_name(&p.to_string_lossy())))
-                    .filter(|(_, name)| named(name))
+                    .filter(|p| can_be_a_row(p) && self.media_fits(p, &words, cx))
                     .take(200)
-                    .map(|(p, name)| (media_icon(p), name, AddChoice::Media(p.clone())))
+                    .map(|p| (p, crate::background_bar::media_name(&p.to_string_lossy())))
+                    .map(|(p, name)| {
+                        (
+                            crate::background_bar::file_icon(&p.to_string_lossy()),
+                            name,
+                            AddChoice::Media(p.clone()),
+                        )
+                    })
                     .collect()
             }
             AddKind::Actions => {
@@ -825,21 +837,17 @@ pub(crate) fn can_be_a_row(path: &std::path::Path) -> bool {
     !crate::music::is_audio(&path.to_string_lossy())
 }
 
-fn media_icon(path: &std::path::Path) -> &'static str {
-    if crate::media::is_image(&path.to_string_lossy()) {
-        "image"
-    } else {
-        "video"
-    }
-}
-
 /// A row that is one video, played once, or one picture. The file stays
 /// where it is.
 pub(crate) fn video_item(path: &std::path::Path) -> Item {
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| t("Video").into());
+    let address = path.to_string_lossy();
+    let name = if crate::web_pages::is_web(&address) {
+        crate::web_pages::name(&address)
+    } else {
+        path.file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| t("Video").into())
+    };
     let mut slide = lucerna_core::Slide::text(1, "");
     slide.elements.clear();
     slide.background = Some(MediaRef {

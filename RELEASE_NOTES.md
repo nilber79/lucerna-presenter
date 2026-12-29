@@ -30,6 +30,11 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 - Visual effects: turn them on in Setup, Add-ons. Snow, rain, confetti, embers, bubbles, light spots and stars, with their own amount, size, speed and color. Make one an overlay to put it over everything with one click (Library, Templates, Overlays, New overlay), or put it on a slide with Insert, Effect.
 - Less work for the computer: while a video plays or a timer counts, only the parts of the operator window that change are drawn again. F9 also shows how long each window takes.
 - Lucerna in Spanish: in Setup, Appearance, pick the language, or leave it on the computer's own. Songs, slides and names stay as they were written. The Spanish is a first version that no native speaker has checked yet, so please report anything that reads wrong. Messages that come from equipment or from Windows can still be in English.
+- Draw, point and zoom from a phone or tablet: the speaker sees the live slide there and draws on it, points at it, or zooms with two fingers, and it shows on every screen at once. In Present, click the pen above the previews, then the code beside Done, and scan it. Nothing has to be installed; the phone has to be on the same network.
+- Web pages in Library, Media: the address is under the preview, and a click changes it. Give pages tags and pick a tag to see only those. They can be rows in the run of show, like videos: use Add to run of show, or the + in Present under Media.
+- YouTube and Vimeo videos have the same progress bar as other videos: see how far it is, go to another place, and loop it.
+- Lessons.church: read what the leaders say and do before you download a lesson. Words that come before the first video were left out and now come along. Some plans there are only a video.
+- Pexels gives out no new keys for now, and Lucerna says so. A key you have already keeps working, and Pixabay has free pictures and videos too.
 
 **New in 0.2.12**
 
