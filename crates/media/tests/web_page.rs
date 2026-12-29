@@ -46,9 +46,67 @@ fn main() {
     drop(page);
 
     lyric_video();
+    online_video();
     // Leave without shutting CEF down: the spike app doesn't either, and the
     // helper processes exit with this one.
     std::process::exit(0);
+}
+
+/// A site's own player says where its video is, goes to another place, holds
+/// its last picture at the end, and starts over when it should.
+fn online_video() {
+    use lucerna_core::MediaRef;
+    use lucerna_media::{AudioOutput, AudioRoute, Linked, Player, PlayerState, web, web::WebPage};
+
+    // Eight seconds of silence that the page makes itself.
+    let html = r#"<!doctype html><body style="margin:0;background:black">
+<div style="width:200px;height:200px;background:white"></div><video id="v"></video>
+<script>
+const n = 64000, b = new DataView(new ArrayBuffer(44 + n));
+const text = (at, s) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
+text(0, 'RIFF'); b.setUint32(4, 36 + n, true); text(8, 'WAVEfmt ');
+b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+b.setUint32(24, 8000, true); b.setUint32(28, 8000, true);
+b.setUint16(32, 1, true); b.setUint16(34, 8, true);
+text(36, 'data'); b.setUint32(40, n, true);
+for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+v.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+v.play();
+</script>"#;
+    let file = std::env::temp_dir().join(format!("lucerna-video-{}.html", std::process::id()));
+    std::fs::write(&file, html).expect("the page is written");
+    let path = file.to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/'));
+    let route = AudioRoute::Device(AudioOutput::default());
+    let page = WebPage::open_player(Linked::Video, &url, &MediaRef::once(&url), &route)
+        .expect("the page opens");
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            let now = (page.state(), page.position(), page.duration());
+            assert!(Instant::now() < deadline, "{what}: {now:?}");
+            web::wait(Duration::from_millis(50));
+        }
+    };
+    let at = || page.position().unwrap_or_default().as_secs_f64();
+    until("plays", &|| at() > 0.5);
+    assert_eq!(page.duration(), Some(Duration::from_secs(8)));
+    page.pause();
+    assert_eq!(page.state(), PlayerState::Paused);
+    page.play();
+    page.seek(Duration::from_secs(5));
+    assert_eq!(at(), 5.0);
+    until("ends", &|| page.state() == PlayerState::Ended);
+    until("holds the last picture", &|| at() > 7.5);
+    assert!(at() < 8.0, "it stopped just before the end");
+    assert!(page.set_looping(true));
+    page.play();
+    until("plays again", &|| at() < 7.0 && at() > 0.5);
+    page.seek(Duration::from_secs(6));
+    until("starts over", &|| at() < 3.0);
+    assert_eq!(page.state(), PlayerState::Playing);
+    std::fs::remove_file(&file).ok();
+    println!("online video test: ok");
 }
 
 /// A page that answers the keys of CCLI's player and shows its icons, but

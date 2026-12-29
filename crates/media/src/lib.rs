@@ -195,6 +195,11 @@ pub trait Player: Send {
     }
     /// Jumps to `position`.
     fn seek(&self, _position: Duration) {}
+    /// Whether it starts over at its end, changed while it plays. Players
+    /// that can't have to be opened again: they answer false.
+    fn set_looping(&self, _looping: bool) -> bool {
+        false
+    }
     /// Turns this item down for a fade: 1 is as set, 0 silent. Only sound
     /// that goes through the mixer fades.
     fn set_fade(&self, _level: f64) {}

@@ -16,7 +16,7 @@
 
 use std::{
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -206,6 +206,8 @@ struct Shared {
     sound_error: Mutex<Option<String>>,
     /// For a SongSelect lyric video: its address and what it is doing.
     lyric: Option<Lyric>,
+    /// For a site's own video player.
+    video: Option<LinkedVideo>,
     /// For the page the operator uses inside Lucerna: its size, and how
     /// many pixels the screen has to a unit.
     used: Option<((u32, u32), f32)>,
@@ -225,11 +227,23 @@ impl Shared {
         locked(&self.browser).as_ref().map(|b| b.0.clone())
     }
 
+    /// What keeps the page's answers coming, for a page that is asked.
+    fn watching(&self) -> Option<&Mutex<Option<SendRegistration>>> {
+        let video = self.video.as_ref().map(|v| &v.watching);
+        video.or(self.lyric.as_ref().map(|l| &l.watching))
+    }
+
+    fn run(&self, script: &str) {
+        if let Some(frame) = self.browser().and_then(|b| b.main_frame()) {
+            frame.execute_java_script(Some(&script.into()), None, 0);
+        }
+    }
+
     /// Closes the browser, now or as soon as it exists.
     fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         let browser = locked(&self.browser).take();
-        let watching = self.lyric.as_ref().and_then(|l| locked(&l.watching).take());
+        let watching = self.watching().and_then(|w| locked(w).take());
         if let Some(browser) = browser {
             // Never from inside the caller: its answers use our locks.
             let browser = Mutex::new(Some(browser));
@@ -262,6 +276,24 @@ unsafe impl Send for SendBrowser {}
 struct SendRegistration(#[expect(dead_code, reason = "held, not used")] Registration);
 // SAFETY: only moved between threads, used and dropped on CEF's UI thread.
 unsafe impl Send for SendRegistration {}
+
+/// The video in a site's own player.
+#[derive(Default)]
+struct LinkedVideo {
+    /// Whether it starts over at its end.
+    looping: AtomicBool,
+    now: Mutex<VideoNow>,
+    watching: Mutex<Option<SendRegistration>>,
+}
+
+/// Where such a video is, as its page last said.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(default)]
+struct VideoNow {
+    at: Option<f64>,
+    length: Option<f64>,
+    ended: bool,
+}
 
 /// A web page drawn offscreen.
 pub struct WebPage {
@@ -307,14 +339,44 @@ impl WebPage {
         if lyric::is_lyric_video(&media.path) {
             return Self::open_lyric_video(media.path.trim(), media.trim_db, route);
         }
+        match link::player(&media.path) {
+            Some((what, player)) => Self::open_player(what, &player, media, route),
+            None => Self::open_page(None, &page_url(&media.path)?, media, route),
+        }
+    }
+
+    /// Opens a site's own player at `url`. `media` says how it plays.
+    pub fn open_player(
+        what: Linked,
+        url: &str,
+        media: &MediaRef,
+        route: &AudioRoute,
+    ) -> Result<Self, OpenError> {
+        Self::open_page(Some(what), url, media, route)
+    }
+
+    fn open_page(
+        linked: Option<Linked>,
+        url: &str,
+        media: &MediaRef,
+        route: &AudioRoute,
+    ) -> Result<Self, OpenError> {
         start()?;
-        let shared = Shared::new(route, media.trim_db, None);
-        let linked = link::player(&media.path);
-        let (linked, url) = match linked {
-            Some((what, player)) => (Some(what), player),
-            None => (None, page_url(&media.path)?),
-        };
-        create(&url, &shared)?;
+        let video = (linked == Some(Linked::Video)).then(|| LinkedVideo {
+            looping: AtomicBool::new(media.looping),
+            ..LinkedVideo::default()
+        });
+        let shared = Arc::new(Shared {
+            route: Mutex::new(Some(route.clone())),
+            trim: Trim::new(media.trim_db),
+            video,
+            ..Shared::default()
+        });
+        create(url, &shared)?;
+        if shared.video.is_some() {
+            locked(&VIDEOS).push(Arc::downgrade(&shared));
+            keep_looking();
+        }
         Ok(Self {
             shared,
             linked,
@@ -345,14 +407,11 @@ impl WebPage {
             return;
         }
         self.paused.store(!play, Ordering::Relaxed);
-        let script = if play {
-            "document.querySelector('video')?.play()"
+        self.shared.run(if play {
+            link::PLAY
         } else {
             "document.querySelector('video')?.pause()"
-        };
-        if let Some(frame) = self.shared.browser().and_then(|b| b.main_frame()) {
-            frame.execute_java_script(Some(&script.into()), None, 0);
-        }
+        });
     }
 }
 
@@ -396,11 +455,30 @@ impl Player for WebPage {
     }
 
     fn position(&self) -> Option<Duration> {
-        self.shared.seconds(|page| page.at)
+        self.shared.seconds(|page| page.at, |video| video.at)
     }
 
     fn duration(&self) -> Option<Duration> {
-        self.shared.seconds(|page| page.length)
+        self.shared
+            .seconds(|page| page.length, |video| video.length)
+    }
+
+    fn seek(&self, position: Duration) {
+        if let Some(video) = &self.shared.video {
+            let seconds = position.as_secs_f64();
+            self.shared.run(&link::seek_to(seconds));
+            // Until the page says so itself.
+            let mut now = locked(&video.now);
+            (now.at, now.ended) = (Some(seconds), false);
+        }
+    }
+
+    fn set_looping(&self, looping: bool) -> bool {
+        let Some(video) = &self.shared.video else {
+            return false;
+        };
+        video.looping.store(looping, Ordering::Relaxed);
+        true
     }
 
     fn needs_sign_in(&self) -> bool {
@@ -456,8 +534,11 @@ impl Player for WebPage {
         if let Some(lyric) = &self.shared.lyric {
             return lyric.state();
         }
+        let video = self.shared.video.as_ref();
         if self.paused.load(Ordering::Relaxed) {
             PlayerState::Paused
+        } else if video.is_some_and(|v| locked(&v.now).ended) {
+            PlayerState::Ended
         } else if self.shared.frames.load(Ordering::Relaxed) == 0 {
             PlayerState::Loading
         } else {
@@ -553,9 +634,16 @@ impl Shared {
         }
     }
 
-    fn seconds(&self, which: impl Fn(&Page) -> Option<f64>) -> Option<Duration> {
-        let lyric = self.lyric.as_ref()?;
-        let seconds = which(&locked(&lyric.doing).1)?;
+    fn seconds(
+        &self,
+        of_lyric: impl Fn(&Page) -> Option<f64>,
+        of_video: impl Fn(&VideoNow) -> Option<f64>,
+    ) -> Option<Duration> {
+        let seconds = match (&self.video, &self.lyric) {
+            (Some(video), _) => of_video(&locked(&video.now)),
+            (None, Some(lyric)) => of_lyric(&locked(&lyric.doing).1),
+            (None, None) => None,
+        }?;
         Duration::try_from_secs_f64(seconds).ok()
     }
 }
@@ -601,6 +689,9 @@ pub(crate) fn check_account() {
     }
 }
 
+/// The sites' own video players that are open.
+static VIDEOS: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
 /// Lyric video pages that are open: on the screens, or ready for later.
 static LYRICS: Mutex<Vec<Arc<Shared>>> = Mutex::new(Vec::new());
 
@@ -631,12 +722,16 @@ fn keep_looking() {
     static LOOKING: OnceLock<()> = OnceLock::new();
     LOOKING.get_or_init(|| {
         std::thread::Builder::new()
-            .name("lucerna-lyric-videos".into())
+            .name("lucerna-web-videos".into())
             .spawn(|| {
                 loop {
                     std::thread::sleep(Duration::from_millis(250));
-                    for shared in locked(&LYRICS).iter() {
-                        let shared = Arc::clone(shared);
+                    let mut open = locked(&LYRICS).clone();
+                    locked(&VIDEOS).retain(|shared| {
+                        open.extend(shared.upgrade());
+                        shared.strong_count() > 0
+                    });
+                    for shared in open {
                         on_ui(move || look(&shared));
                     }
                 }
@@ -782,7 +877,17 @@ fn look(shared: &Arc<Shared>) {
     let Some(mut params) = dictionary_value_create() else {
         return;
     };
-    params.set_string(Some(&"expression".into()), Some(&lyric::LOOK.into()));
+    let expression = match &shared.video {
+        Some(video) => {
+            let looping = video.looping.load(Ordering::Relaxed);
+            link::LOOK.replace("LOOP", &looping.to_string())
+        }
+        None => lyric::LOOK.to_string(),
+    };
+    params.set_string(
+        Some(&"expression".into()),
+        Some(&expression.as_str().into()),
+    );
     host.execute_dev_tools_method(0, Some(&"Runtime.evaluate".into()), Some(&mut params));
 }
 
@@ -799,9 +904,16 @@ wrap_dev_tools_message_observer! {
             _success: ::std::os::raw::c_int,
             result: Option<&[u8]>,
         ) {
-            let page = result
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-                .and_then(|answer| Page::read(answer["result"]["value"].as_str()?));
+            let answer = result
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok());
+            let said = answer.as_ref().and_then(|a| a["result"]["value"].as_str());
+            if let Some(video) = &self.shared.video {
+                if let Some(now) = said.and_then(|s| serde_json::from_str(s).ok()) {
+                    *locked(&video.now) = now;
+                }
+                return;
+            }
+            let page = said.and_then(Page::read);
             let (Some(page), Some(lyric), Some(browser)) = (page, &self.shared.lyric, browser)
             else {
                 return;
@@ -1085,9 +1197,9 @@ wrap_life_span_handler! {
                 }
             } else {
                 *slot = Some(SendBrowser(browser.clone()));
-                if let (Some(lyric), Some(host)) = (&shared.lyric, browser.host()) {
+                if let (Some(watching), Some(host)) = (shared.watching(), browser.host()) {
                     let mut answers = PageAnswers::new(shared.clone());
-                    *locked(&lyric.watching) = host
+                    *locked(watching) = host
                         .add_dev_tools_message_observer(Some(&mut answers))
                         .map(SendRegistration);
                 }

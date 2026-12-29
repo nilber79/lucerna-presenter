@@ -134,6 +134,59 @@ pub fn player(address: &str) -> Option<(Linked, String)> {
     }
 }
 
+/// Asks a site's own player where its video is, and keeps it from running
+/// into what the site shows after it: it starts over, or holds its last
+/// picture. `LOOP` stands for whether it starts over.
+pub(crate) const LOOK: &str = r#"(() => {
+  const l = window.lucernaVideo ??= { length: 0, since: 0, held: false };
+  l.loop = LOOP;
+  const now = () => {
+    const v = document.querySelector('video');
+    const other = document.querySelector('.ad-showing, .ytp-live')
+      || /[?&]list=/.test(location.search);
+    return v && isFinite(v.duration) && v.duration > 1 && !other ? v : null;
+  };
+  l.watch ??= setInterval(() => {
+    const v = now();
+    if (!v) return;
+    // The length of something live grows: that has no end.
+    if (Math.abs(v.duration - l.length) > 0.5) {
+      l.length = v.duration;
+      l.since = Date.now();
+    }
+    const left = v.duration - v.currentTime;
+    if (left > 1) l.held = false;
+    if (left > 0.25 || (v.paused && !v.ended) || Date.now() - l.since < 3000) return;
+    if (l.loop) {
+      v.currentTime = 0;
+      v.play();
+    } else {
+      v.pause();
+      l.held = true;
+    }
+  }, 50);
+  const v = now();
+  return JSON.stringify(v
+    ? { at: v.currentTime, length: v.duration, ended: l.held || v.ended } : {});
+})()"#;
+
+/// Plays the video, from the start if it was over.
+pub(crate) const PLAY: &str = r#"(() => {
+  const v = document.querySelector('video');
+  if (!v) return;
+  if (window.lucernaVideo?.held) v.currentTime = 0;
+  v.play();
+})()"#;
+
+/// Goes to a place, in seconds. A video that was over plays on from there.
+pub(crate) fn seek_to(seconds: f64) -> String {
+    format!(
+        "(() => {{ const v = document.querySelector('video'); if (!v) return; \
+         v.currentTime = {seconds:.2}; \
+         if (window.lucernaVideo?.held) {{ window.lucernaVideo.held = false; v.play(); }} }})()"
+    )
+}
+
 /// Where the name of the video at `address` can be asked for, without an
 /// account.
 pub fn name_address(address: &str) -> Option<String> {

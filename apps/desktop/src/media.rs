@@ -521,6 +521,17 @@ impl Media {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let wanted = self.wanted(cx);
         if let (Some(current), Some(wanted)) = (self.current.as_mut(), wanted.as_ref())
+            && current.media.looping != wanted.looping
+        {
+            let looping = MediaRef {
+                looping: wanted.looping,
+                ..current.media.clone()
+            };
+            if looping.same_source(wanted) && current.player.set_looping(wanted.looping) {
+                current.media = looping;
+            }
+        }
+        if let (Some(current), Some(wanted)) = (self.current.as_mut(), wanted.as_ref())
             && current.media.same_source(wanted)
         {
             // Same video or page: only its trim may have changed, which
@@ -1467,7 +1478,12 @@ pub fn seed() -> u64 {
 fn endless(media: &MediaRef) -> bool {
     is_image(&media.path)
         || media.is_live()
-        || (crate::web_pages::is_web(&media.path) && !lucerna_media::is_lyric_video(&media.path))
+        || (crate::web_pages::is_web(&media.path)
+            && !lucerna_media::is_lyric_video(&media.path)
+            && !matches!(
+                lucerna_media::player(&media.path),
+                Some((lucerna_media::Linked::Video, _))
+            ))
 }
 
 /// Whether `path` names a still image, which outputs draw without a player.
