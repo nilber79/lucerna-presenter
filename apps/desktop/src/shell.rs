@@ -169,7 +169,10 @@ impl OperatorWindow {
     /// Whether the screens still show something as it was before it was
     /// edited.
     fn screens_wait(&self, cx: &Context<Self>) -> bool {
-        self.live.read(cx).snapshot().has_edits()
+        let live = self.live.read(cx).snapshot();
+        live.has_edits()
+            // Words of the shown item that are still in their box.
+            || self.words_pending && live.shown_cursor().is_some()
             || self.outputs.read(cx).layouts_waiting(cx)
             || crate::messages::any_changed(&self.live, cx)
     }
@@ -488,43 +491,55 @@ impl OperatorWindow {
         } else {
             (t("Saved"), theme::mist())
         };
+        // A new run of show gets its name here. The Library has its own box
+        // for that, in the list.
+        let naming = self.screen != Screen::Library
+            && matches!(&self.ui.field, Some(Field::ShowName(p)) if document.path() == Some(p));
         let open = self.ui.popover == Some(Popover::Switcher);
-        let name_button = div()
-            .id("show-switcher")
-            .h(px(38.0))
-            .w(px(plan.switcher))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .rounded_md()
-            .border_1()
-            .border_color(if open {
-                theme::preview_blue()
-            } else {
-                theme::line_strong()
-            })
-            .bg(theme::raised())
-            .cursor_pointer()
-            .hover(|s| s.border_color(theme::mist()))
-            .tooltip(|_, cx| {
-                tooltip_view(
-                    tf("Switch to another run of show ({})", &[&shortcut("O")]),
-                    cx,
+        let name_button = if naming {
+            div()
+                .id("show-naming")
+                .w(px(plan.switcher))
+                .flex_none()
+                .child(self.field_editor.clone())
+        } else {
+            div()
+                .id("show-switcher")
+                .h(px(38.0))
+                .w(px(plan.switcher))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .rounded_md()
+                .border_1()
+                .border_color(if open {
+                    theme::preview_blue()
+                } else {
+                    theme::line_strong()
+                })
+                .bg(theme::raised())
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme::mist()))
+                .tooltip(|_, cx| {
+                    tooltip_view(
+                        tf("Switch to another run of show ({})", &[&shortcut("O")]),
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))
+                .child(icon("list-video", 18.0, theme::mist()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
                 )
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))
-            .child(icon("list-video", 18.0, theme::mist()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(name),
-            )
-            .child(icon("chevron-down", 16.0, theme::mist()));
+                .child(icon("chevron-down", 16.0, theme::mist()))
+        };
 
         let mut tabs = div().flex().flex_none().gap_1().ml_3();
         for screen in Screen::ALL {

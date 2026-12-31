@@ -1091,7 +1091,9 @@ impl OperatorWindow {
                             .children(if song { self.chords_button(cx) } else { None })
                             .child(div().flex_1())
                             .children(live.then(|| {
-                                detail(t("Live now: changes show when you leave the box (Esc)"))
+                                detail(t(
+                                    "Live now: the screens change when you click Update screens",
+                                ))
                             })),
                     )
                     .child(self.words_editor.clone()),
