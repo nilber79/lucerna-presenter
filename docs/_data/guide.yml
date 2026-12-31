@@ -1,0 +1,30 @@
+# The list at the left of every documentation page, in order. "Back" and
+# "Next" at the end of a page follow it too.
+- title: Start here
+  pages:
+    - { file: index, name: Overview }
+    - { file: install, name: Install and update }
+    - { file: first-service, name: Your first service }
+- title: Run a service
+  pages:
+    - { file: present, name: The Present screen }
+    - { file: screens, name: Screens and layouts }
+    - { file: stage-and-phones, name: Stage screens and phones }
+    - { file: shortcuts, name: Keyboard shortcuts }
+- title: Prepare content
+  pages:
+    - { file: songs, name: Songs }
+    - { file: slides, name: Slides and templates }
+    - { file: scripture, name: Scripture }
+    - { file: media, name: "Video, pictures and web pages" }
+    - { file: sound, name: Sound }
+- title: Go further
+  pages:
+    - { file: actions, name: "Timers, actions and calendar" }
+    - { file: equipment, name: TVs and other equipment }
+    - { file: add-ons, name: Add-ons }
+    - { file: control, name: Control from other programs }
+- title: Look after it
+  pages:
+    - { file: files, name: "Files, profiles and moving" }
+    - { file: troubleshooting, name: Fix a problem }

@@ -1,0 +1,10 @@
+# GitHub Pages turns documentation/*.md into pages with _layouts/guide.html.
+# The other pages are plain HTML and are published as they are.
+title: Lucerna Presenter
+markdown: kramdown
+kramdown:
+  input: GFM
+  smart_quotes: ["apos", "apos", "quot", "quot"]
+defaults:
+  - scope: { path: documentation }
+    values: { layout: guide }
