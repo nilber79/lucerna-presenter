@@ -59,15 +59,16 @@ impl OperatorWindow {
         window.focus(&handle, cx);
     }
 
-    /// Reads which files are in the folders of Library, Media.
+    /// Reads which files are in the folders of Library, Media, and in the
+    /// folders inside them.
     pub(crate) fn read_media_names(&mut self, cx: &mut Context<Self>) {
-        self.ui.search_media = self
-            .settings
-            .read(cx)
-            .get()
-            .media_folders
-            .iter()
-            .flat_map(|f| crate::media_library::list_media(f))
+        let folders = self.settings.read(cx).get().media_folders.clone();
+        let files = self.media_library.update(cx, |l, cx| {
+            l.look(&folders, cx);
+            l.all_files(&folders)
+        });
+        self.ui.search_media = files
+            .into_iter()
             .chain(self.web_addresses(cx).into_iter().map(Into::into))
             .collect();
     }

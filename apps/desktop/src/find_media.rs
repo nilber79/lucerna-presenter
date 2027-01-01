@@ -349,12 +349,8 @@ impl OperatorWindow {
                 cx,
             )
         });
-        let folders = &self.settings.read(cx).get().media_folders;
-        let place = folders.iter().position(|f| *f == folder);
-        if let Some(place) = place {
-            self.media_library
-                .update(cx, |l, cx| l.show_new(place, file, cx));
-        }
+        self.media_library
+            .update(cx, |l, cx| l.show_new(folder, file, cx));
     }
 
     /// Keeps the box's words on a download current.

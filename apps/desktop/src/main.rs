@@ -57,6 +57,7 @@ mod looks_page;
 mod marks;
 mod matte;
 mod media;
+mod media_folders;
 mod media_library;
 mod messages;
 mod metronome;

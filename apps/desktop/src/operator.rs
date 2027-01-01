@@ -324,7 +324,16 @@ impl OperatorWindow {
             cx.subscribe(&words_editor, |this, _, event, cx| {
                 this.words_event(*event, cx)
             }),
-            cx.observe(&media_library, |_, _, cx| cx.notify()),
+            cx.observe(&media_library, |this, _, cx| {
+                // More files may have been found since the list was opened.
+                if matches!(
+                    this.ui.popover,
+                    Some(crate::ui::Popover::Search | crate::ui::Popover::AddRow)
+                ) {
+                    this.read_media_names(cx);
+                }
+                cx.notify();
+            }),
             cx.observe(&remote, |_, _, cx| cx.notify()),
             cx.observe(&timers, |_, _, cx| cx.notify()),
             cx.observe(&sequences, |_, _, cx| cx.notify()),

@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{
@@ -17,6 +17,7 @@ use image::{Frame, RgbaImage};
 use lucerna_core::{MediaRef, PictureFilter};
 use lucerna_storage::settings::{PlaylistItem, PlaylistSetting};
 
+use crate::media_folders::{Inside, Tree, files_below, look_in, look_through, still_there};
 use crate::web_pages::tags_key;
 use crate::{
     icons::icon,
@@ -32,10 +33,21 @@ const MEDIA_EXTENSIONS: [&str; 18] = [
     "gif", "bmp", "webp", "tif", "tiff",
 ];
 
-/// The place of the cameras and screens among the folders.
-const LIVE: usize = usize::MAX;
-/// The place of the web pages among the folders.
-const WEB: usize = usize::MAX - 1;
+/// Where media is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Place {
+    /// The cameras and screens.
+    Live,
+    /// The web pages.
+    Web,
+    Folder(PathBuf),
+}
+
+/// How long the folders are left alone before they are read again.
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+
+/// How far a folder is to the right of the one it is in.
+const INDENT: f32 = 14.0;
 
 const STILL_WIDTH: u32 = 320;
 const CARD_WIDTH: f32 = 200.0;
@@ -98,12 +110,20 @@ const GHOST_WIDTH: f32 = 160.0;
 /// The media library's state: which folder and file are chosen, and the
 /// stills made so far.
 pub struct MediaLibrary {
-    folder: usize,
-    /// The folders open in Prepare's picker, by their place.
-    open: HashSet<usize>,
+    /// What is chosen in Library, Media: the first folder until something
+    /// else is.
+    place: Option<Place>,
+    /// What is open in Prepare's picker: the first folder until something
+    /// is opened or closed.
+    open: Option<HashSet<Place>>,
+    /// The folders in Library, Media whose folders are listed below them.
+    unfolded: HashSet<PathBuf>,
     pub(crate) selected: Option<PathBuf>,
     looping: bool,
-    files: HashMap<PathBuf, Vec<PathBuf>>,
+    tree: Tree,
+    /// The folders read last, when that was, and how long it took.
+    looked: Option<(Vec<PathBuf>, Instant, Duration)>,
+    looking: Option<Task<()>>,
     stills: HashMap<PathBuf, Still>,
     queue: VecDeque<PathBuf>,
     /// Stills with a filter on them.
@@ -117,11 +137,14 @@ pub struct MediaLibrary {
 impl MediaLibrary {
     pub fn new() -> Self {
         MediaLibrary {
-            folder: 0,
-            open: HashSet::from([0]),
+            place: None,
+            open: None,
+            unfolded: HashSet::new(),
             selected: None,
             looping: true,
-            files: HashMap::new(),
+            tree: Tree::new(),
+            looked: None,
+            looking: None,
             stills: HashMap::new(),
             queue: VecDeque::new(),
             filtered: HashMap::new(),
@@ -131,26 +154,70 @@ impl MediaLibrary {
         }
     }
 
-    /// The videos in `folder`, read once and then kept until
-    /// [`MediaLibrary::rescan`].
-    fn files(&mut self, folder: &Path) -> Vec<PathBuf> {
-        self.files
+    /// What is in `folder`, read now if it hasn't been yet.
+    fn inside(&mut self, folder: &Path) -> &Inside {
+        self.tree
             .entry(folder.to_path_buf())
-            .or_insert_with(|| list_media(folder))
-            .clone()
+            .or_insert_with(|| look_in(folder))
+    }
+
+    /// Reads `folders` and everything inside them beside the show, unless
+    /// that was just done. Called whenever they are shown, so new files and
+    /// folders turn up by themselves.
+    pub(crate) fn look(&mut self, folders: &[PathBuf], cx: &mut Context<Self>) {
+        let fresh = self.looked.as_ref().is_some_and(|(of, at, took)| {
+            // A slow drive gets more rest.
+            of == folders && at.elapsed() < LOOK_AGAIN.max(*took * 20)
+        });
+        if fresh || self.looking.is_some() || folders.is_empty() {
+            return;
+        }
+        let folders = folders.to_vec();
+        let read = cx.background_spawn(async move {
+            let start = Instant::now();
+            let tree = look_through(&folders);
+            (folders, tree, start.elapsed())
+        });
+        self.looking = Some(cx.spawn(async move |this, cx| {
+            let (folders, tree, took) = read.await;
+            let _ = this.update(cx, |this, cx| {
+                this.looking = None;
+                this.looked = Some((folders, Instant::now(), took));
+                if this.tree != tree {
+                    this.tree = tree;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The files in `folders` and the folders inside them, as far as they
+    /// have been read.
+    pub(crate) fn all_files(&mut self, folders: &[PathBuf]) -> Vec<PathBuf> {
+        for folder in folders {
+            self.inside(folder);
+        }
+        files_below(&self.tree, folders)
     }
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
-        self.files.clear();
+        self.looked = None;
         self.list_cameras(cx);
         cx.notify();
     }
 
-    /// Opens folder `place`, read again, with `file` chosen.
-    pub(crate) fn show_new(&mut self, place: usize, file: Option<PathBuf>, cx: &mut Context<Self>) {
-        self.files.clear();
-        self.folder = place;
-        self.open.insert(place);
+    /// Opens `folder`, read again, with `file` chosen.
+    pub(crate) fn show_new(
+        &mut self,
+        folder: PathBuf,
+        file: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tree.remove(&folder);
+        self.looked = None;
+        let place = Place::Folder(folder);
+        self.open.get_or_insert_default().insert(place.clone());
+        self.place = Some(place);
         self.selected = file;
         cx.notify();
     }
@@ -231,29 +298,50 @@ impl MediaLibrary {
         }));
     }
 
-    /// Opens the cameras and screens, or folder `index`.
-    fn open_folder(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.folder = index;
+    /// Opens `place` in Library, Media.
+    fn open_place(&mut self, place: Place, cx: &mut Context<Self>) {
         self.selected = None;
-        if index == LIVE {
-            self.list_cameras(cx);
-        }
-        if index == WEB && crate::web_pages::check_needed() {
-            lucerna_media::check_account();
-        }
+        self.prepare(&place, cx);
+        self.place = Some(place);
         cx.notify();
     }
 
-    /// Opens a folder in Prepare's picker, or closes it.
-    fn toggle_folder(&mut self, index: usize, cx: &mut Context<Self>) {
-        if !self.open.remove(&index) {
-            self.open.insert(index);
-            if index == LIVE {
-                self.list_cameras(cx);
-            }
-            if index == WEB && crate::web_pages::check_needed() {
-                lucerna_media::check_account();
-            }
+    /// Finds out what `place` needs to be shown.
+    fn prepare(&mut self, place: &Place, cx: &mut Context<Self>) {
+        match place {
+            Place::Live => self.list_cameras(cx),
+            Place::Web if crate::web_pages::check_needed() => lucerna_media::check_account(),
+            Place::Web | Place::Folder(_) => {}
+        }
+    }
+
+    /// Opens `place` in Prepare's picker, or closes it.
+    fn toggle_place(&mut self, place: Place, folders: &[PathBuf], cx: &mut Context<Self>) {
+        let mut open = self.opened(folders);
+        if !open.remove(&place) {
+            self.prepare(&place, cx);
+            open.insert(place);
+        }
+        self.open = Some(open);
+        cx.notify();
+    }
+
+    /// What is open in Prepare's picker.
+    fn opened(&self, folders: &[PathBuf]) -> HashSet<Place> {
+        self.open.clone().unwrap_or_else(|| {
+            folders
+                .first()
+                .cloned()
+                .map(Place::Folder)
+                .into_iter()
+                .collect()
+        })
+    }
+
+    /// Lists the folders inside `folder` in Library, Media, or stops that.
+    fn toggle_unfolded(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        if !self.unfolded.remove(folder) {
+            self.unfolded.insert(folder.to_path_buf());
         }
         cx.notify();
     }
@@ -310,83 +398,105 @@ enum Use {
     Choose,
 }
 
+/// A row of Prepare's picker.
+struct PickerRow {
+    depth: usize,
+    place: Place,
+    what: RowIs,
+}
+
+enum RowIs {
+    Name {
+        name: String,
+        count: usize,
+        on: bool,
+    },
+    Files(Vec<PathBuf>),
+}
+
+impl PickerRow {
+    fn new(depth: usize, place: Place, what: RowIs) -> Self {
+        PickerRow { depth, place, what }
+    }
+}
+
+/// What the picker still has to list.
+enum ToList {
+    Place(usize, Place, String),
+    Row(PickerRow),
+}
+
 impl OperatorWindow {
     /// Prepare's media: the library's folders, each opening in place, with
     /// files to drag onto a slide.
     pub(crate) fn media_picker(&self, hint: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let folders = self.settings.read(cx).get().media_folders.clone();
         let query = self.show_search.read(cx).text().trim().to_lowercase();
-        let open = self.media_library.read(cx).open.clone();
-        let places = folders
-            .iter()
-            .enumerate()
-            .map(|(n, f)| (n, "folder", folder_name(f)))
-            .chain([
-                (LIVE, "camera", t("Cameras and screens").to_string()),
-                (WEB, "globe", t("Web pages").to_string()),
-            ]);
+        self.media_library.update(cx, |l, cx| l.look(&folders, cx));
+        let rows = self.picker_rows(&folders, &query, cx);
         let mut list = div().flex().flex_col().gap(px(2.0));
-        let mut found = false;
-        for (place, picture, name) in places {
-            let files = self.found_in(self.media_in(place, &folders, cx), &query, cx);
-            // Searching looks in every folder, and shows those with a find.
-            if !query.is_empty() && files.is_empty() {
-                continue;
-            }
-            found = true;
-            let on = open.contains(&place) || !query.is_empty();
-            let count = files.len();
-            list = list.child(
-                div()
-                    .id(ElementId::Name(format!("pick-folder-{place}").into()))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .h(px(36.0))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::raised()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.media_library
-                            .update(cx, |l, cx| l.toggle_folder(place, cx));
-                    }))
-                    .child(icon(
-                        if on { "chevron-down" } else { "chevron-right" },
-                        14.0,
-                        theme::mist(),
-                    ))
-                    .child(icon(
-                        if on && picture == "folder" {
-                            "folder-open"
-                        } else {
-                            picture
-                        },
-                        17.0,
-                        theme::mist(),
-                    ))
-                    .child(
+        let found = !rows.is_empty();
+        for (n, row) in rows.into_iter().enumerate() {
+            let before = px(8.0 + INDENT * row.depth as f32);
+            let place = row.place;
+            list = match row.what {
+                RowIs::Files(files) => {
+                    let inside = if files.is_empty() {
+                        crate::ui::detail(match place {
+                            Place::Live => t(NO_LIVE),
+                            Place::Web => t("No web pages yet. Add them in Library, Media."),
+                            Place::Folder(_) => {
+                                t("No videos, pictures or sound files in this folder.")
+                            }
+                        })
+                    } else {
+                        self.media_files(&files, &format!("pick-{n}"), Use::Drag, cx)
+                    };
+                    list.child(inside.pl(before + px(8.0)).pb_2())
+                }
+                RowIs::Name { name, count, on } => {
+                    let picture = match place {
+                        Place::Live => "camera",
+                        Place::Web => "globe",
+                        Place::Folder(_) if on => "folder-open",
+                        Place::Folder(_) => "folder",
+                    };
+                    let folders = folders.clone();
+                    list.child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(name),
+                            .id(("pick-folder", n))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .pl(before)
+                            .pr_2()
+                            .h(px(36.0))
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::raised()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.media_library.update(cx, |l, cx| {
+                                    l.toggle_place(place.clone(), &folders, cx)
+                                });
+                            }))
+                            .child(icon(
+                                if on { "chevron-down" } else { "chevron-right" },
+                                14.0,
+                                theme::mist(),
+                            ))
+                            .child(icon(picture, 17.0, theme::mist()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(name),
+                            )
+                            .child(crate::ui::detail(format!("{count}")).flex_none()),
                     )
-                    .child(crate::ui::detail(format!("{count}")).flex_none()),
-            );
-            if on {
-                let inside = if files.is_empty() {
-                    crate::ui::detail(match place {
-                        LIVE => t(NO_LIVE),
-                        WEB => t("No web pages yet. Add them in Library, Media."),
-                        _ => t("No videos, pictures or sound files in this folder."),
-                    })
-                } else {
-                    self.media_files(&files, &format!("pick-{place}"), Use::Drag, cx)
-                };
-                list = list.child(inside.pl_4().pb_2());
-            }
+                }
+            };
         }
         if folders.is_empty() && query.is_empty() {
             list = list.child(
@@ -427,6 +537,94 @@ impl OperatorWindow {
                     .scrolls("media-picker-list")
                     .child(list),
             )
+    }
+
+    /// The rows of Prepare's picker: the folders, and under an open one its
+    /// folders and then its files. A search looks everywhere, and lists each
+    /// folder that has a find.
+    fn picker_rows(
+        &self,
+        folders: &[PathBuf],
+        query: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<PickerRow> {
+        let mut rows = Vec::new();
+        let open = self.media_library.read(cx).opened(folders);
+        let mut seen = HashSet::new();
+        // What is still to come, the next one last.
+        let mut next: Vec<ToList> = folders
+            .iter()
+            .map(|f| ToList::Place(0, Place::Folder(f.clone()), folder_name(f)))
+            .chain([
+                ToList::Place(0, Place::Live, t("Cameras and screens").to_string()),
+                ToList::Place(0, Place::Web, t("Web pages").to_string()),
+            ])
+            .collect();
+        next.reverse();
+        while let Some(part) = next.pop() {
+            let (depth, place, name) = match part {
+                ToList::Place(depth, place, name) => (depth, place, name),
+                ToList::Row(row) => {
+                    rows.push(row);
+                    continue;
+                }
+            };
+            let files = self.found_in(self.media_in(&place, cx), query, cx);
+            let inside = match &place {
+                Place::Folder(f) => self
+                    .media_library
+                    .update(cx, |l, _| l.inside(f).folders.clone()),
+                Place::Live | Place::Web => Vec::new(),
+            };
+            if !query.is_empty() {
+                // A folder can be in the library twice: by itself and with
+                // the one it is in.
+                if let Place::Folder(f) = &place
+                    && !seen.insert(f.clone())
+                {
+                    continue;
+                }
+                next.extend(inside.into_iter().rev().map(|f| {
+                    let name = format!("{name} / {}", folder_name(&f));
+                    ToList::Place(0, Place::Folder(f), name)
+                }));
+                if !files.is_empty() {
+                    let what = RowIs::Name {
+                        name,
+                        count: files.len(),
+                        on: true,
+                    };
+                    rows.push(PickerRow::new(0, place.clone(), what));
+                    rows.push(PickerRow::new(0, place, RowIs::Files(files)));
+                }
+                continue;
+            }
+            let on = open.contains(&place);
+            let count = match &place {
+                Place::Folder(f) => {
+                    files_below(&self.media_library.read(cx).tree, std::slice::from_ref(f)).len()
+                }
+                Place::Live | Place::Web => files.len(),
+            };
+            let what = RowIs::Name { name, count, on };
+            rows.push(PickerRow::new(depth, place.clone(), what));
+            if on {
+                // Its files come after its folders. One with only folders in
+                // it isn't empty.
+                if !files.is_empty() || inside.is_empty() {
+                    let files = PickerRow::new(depth, place, RowIs::Files(files));
+                    next.push(ToList::Row(files));
+                }
+                next.extend(
+                    inside
+                        .into_iter()
+                        .rev()
+                        .map(|f| (folder_name(&f), f))
+                        .map(|(name, f)| ToList::Place(depth + 1, Place::Folder(f), name)),
+                );
+            }
+        }
+        rows
     }
 
     /// Opens Find media.
@@ -727,19 +925,22 @@ impl OperatorWindow {
                     .any(|t| t.to_lowercase().contains(query)))
     }
 
-    /// The place of the open media folder, and what is in it.
-    fn open_media(&self, folders: &[PathBuf], cx: &mut Context<Self>) -> (usize, Vec<PathBuf>) {
-        let place = match self.media_library.read(cx).folder {
-            place @ (LIVE | WEB) => place,
-            index => index.min(folders.len().saturating_sub(1)),
-        };
-        (place, self.media_in(place, folders, cx))
+    /// What is open in Library, Media. None if no folder is there yet.
+    fn open_media(&self, folders: &[PathBuf], cx: &Context<Self>) -> Option<Place> {
+        let library = self.media_library.read(cx);
+        match &library.place {
+            Some(Place::Folder(chosen)) => still_there(&library.tree, folders, chosen),
+            Some(place) => return Some(place.clone()),
+            None => None,
+        }
+        .or_else(|| folders.first().cloned())
+        .map(Place::Folder)
     }
 
-    /// What is in the media folder at `place`.
-    fn media_in(&self, place: usize, folders: &[PathBuf], cx: &mut Context<Self>) -> Vec<PathBuf> {
+    /// The media at `place`.
+    fn media_in(&self, place: &Place, cx: &mut Context<Self>) -> Vec<PathBuf> {
         match place {
-            LIVE => {
+            Place::Live => {
                 let cameras = self.media_library.read(cx).cameras.clone();
                 let screens = self.outputs.read(cx).displays();
                 cameras
@@ -753,15 +954,14 @@ impl OperatorWindow {
                     .map(PathBuf::from)
                     .collect()
             }
-            WEB => self
+            Place::Web => self
                 .web_addresses(cx)
                 .into_iter()
                 .map(PathBuf::from)
                 .collect(),
-            _ => folders
-                .get(place)
-                .map(|f| self.media_library.update(cx, |l, _| l.files(f)))
-                .unwrap_or_default(),
+            Place::Folder(f) => self
+                .media_library
+                .update(cx, |l, _| l.inside(f).files.clone()),
         }
     }
 }
@@ -794,21 +994,15 @@ fn make_still(path: &Path) -> Option<(Option<StillPixels>, Option<Duration>)> {
 
 /// The video, picture and sound files directly in `folder`, by name.
 pub(crate) fn list_media(folder: &Path) -> Vec<PathBuf> {
-    let Ok(dir) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = dir
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| MEDIA_EXTENSIONS.contains(&e.to_lowercase().as_str()))
-                || crate::music::is_audio(&p.to_string_lossy())
-        })
-        .collect();
-    files.sort_by_key(|p| file_name(p).to_lowercase());
-    files
+    look_in(folder).files
+}
+
+/// Whether a file's name says it is a video, a picture or a sound.
+pub(crate) fn is_media(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MEDIA_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        || crate::music::is_audio(&path.to_string_lossy())
 }
 
 fn is_sound(path: &Path) -> bool {
@@ -857,22 +1051,22 @@ impl OperatorWindow {
     /// The Media screen.
     pub(crate) fn media_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let folders = self.settings.read(cx).get().media_folders.clone();
-        let (folder_index, files) = self.open_media(&folders, cx);
-        let folder = folders.get(folder_index).cloned();
+        self.media_library.update(cx, |l, cx| l.look(&folders, cx));
+        let place = self.open_media(&folders, cx);
         let side = self.media_side(cx);
         div()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .flex()
-            .child(self.media_folders(&folders, folder_index, cx))
+            .child(self.media_folders(&folders, place.as_ref(), cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(self.media_grid(folder.as_deref(), &files, cx)),
+                    .child(self.media_grid(place.as_ref(), cx)),
             )
             .children(side)
     }
@@ -880,29 +1074,91 @@ impl OperatorWindow {
     fn media_folders(
         &self,
         folders: &[PathBuf],
-        selected: usize,
+        selected: Option<&Place>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let mut list = div().flex().flex_col().gap_1();
-        for (index, folder) in folders.iter().enumerate() {
-            let on = index == selected;
+        // The folders, each with the ones inside it below it when those are
+        // listed. The next one is last.
+        let mut next: Vec<(usize, usize, PathBuf)> = folders
+            .iter()
+            .enumerate()
+            .map(|(n, f)| (n, 0, f.clone()))
+            .rev()
+            .collect();
+        let mut row = 0usize;
+        while let Some((index, depth, folder)) = next.pop() {
+            let on = selected == Some(&Place::Folder(folder.clone()));
+            let (inside, unfolded) = self.media_library.update(cx, |l, _| {
+                (
+                    l.inside(&folder).folders.clone(),
+                    l.unfolded.contains(&folder),
+                )
+            });
+            let has_more = !inside.is_empty();
+            if unfolded {
+                next.extend(inside.into_iter().rev().map(|f| (index, depth + 1, f)));
+            }
+            row += 1;
+            let (open, unfold) = (folder.clone(), folder.clone());
+            let whole = folder.display().to_string();
             list = list.child(
                 div()
-                    .id(ElementId::Name(format!("media-folder-{index}").into()))
+                    .id(("media-folder", row))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .px_3()
+                    .gap_1()
+                    .pl(px(4.0 + INDENT * depth as f32))
+                    .pr_3()
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
                     .when(on, |d| d.bg(theme::line()))
                     .hover(|s| s.bg(theme::raised()))
+                    // Where it is, since folders can have the same name.
+                    .tooltip(move |_, cx| crate::present::tooltip_view(whole.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.media_library.update(cx, |l, cx| {
-                            l.open_folder(index, cx);
-                        });
+                        let place = Place::Folder(open.clone());
+                        this.media_library
+                            .update(cx, |l, cx| l.open_place(place, cx));
                     }))
+                    // Without folders inside there is only its room, so that
+                    // the names stand in line.
+                    .child(
+                        div()
+                            .id(("media-folder-more", row))
+                            .size(px(20.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_sm()
+                            .when(has_more, |d| {
+                                d.hover(|s| s.bg(theme::line_strong()))
+                                    .tooltip(move |_, cx| {
+                                        let tip = if unfolded {
+                                            t("Hide the folders inside")
+                                        } else {
+                                            t("Show the folders inside")
+                                        };
+                                        crate::present::tooltip_view(tip.into(), cx)
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.media_library
+                                            .update(cx, |l, cx| l.toggle_unfolded(&unfold, cx));
+                                    }))
+                                    .child(icon(
+                                        if unfolded {
+                                            "chevron-down"
+                                        } else {
+                                            "chevron-right"
+                                        },
+                                        14.0,
+                                        theme::mist(),
+                                    ))
+                            }),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -913,13 +1169,11 @@ impl OperatorWindow {
                             } else {
                                 theme::mist()
                             })
-                            .child(folder_name(folder)),
+                            .child(folder_name(&folder)),
                     )
-                    .child(
+                    .children((depth == 0).then(|| {
                         div()
-                            .id(ElementId::Name(
-                                format!("media-folder-remove-{index}").into(),
-                            ))
+                            .id(("media-folder-remove", index))
                             .px_1()
                             .text_size(px(12.0))
                             .text_color(theme::slate())
@@ -944,14 +1198,14 @@ impl OperatorWindow {
                                         cx,
                                     )
                                 });
-                                this.media_library.update(cx, |l, _| l.folder = 0);
+                                this.media_library.update(cx, |l, _| l.place = None);
                             }))
-                            .child("\u{00d7}"),
-                    ),
+                            .child("\u{00d7}")
+                    })),
             );
         }
-        let source = |id: &'static str, place, picture, label: &'static str| {
-            let on = selected == place;
+        let source = |id: &'static str, place: Place, picture, label: &'static str| {
+            let on = selected == Some(&place);
             div()
                 .id(id)
                 .flex()
@@ -970,7 +1224,7 @@ impl OperatorWindow {
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.media_library
-                        .update(cx, |l, cx| l.open_folder(place, cx));
+                        .update(cx, |l, cx| l.open_place(place.clone(), cx));
                 }))
                 .child(crate::icons::icon(picture, 16.0, theme::mist()))
                 .child(label)
@@ -981,11 +1235,11 @@ impl OperatorWindow {
             .gap_1()
             .child(source(
                 "media-live",
-                LIVE,
+                Place::Live,
                 "camera",
                 t("Cameras and screens"),
             ))
-            .child(source("media-web", WEB, "globe", t("Web pages")));
+            .child(source("media-web", Place::Web, "globe", t("Web pages")));
         let clips = crate::demo::clips_dir();
         let offer_clips = clips.is_dir()
             && !folders
@@ -1046,16 +1300,26 @@ impl OperatorWindow {
             )
     }
 
-    fn media_grid(
-        &self,
-        folder: Option<&Path>,
-        files: &[PathBuf],
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let place = self.media_library.read(cx).folder;
-        let (live, web) = (place == LIVE, place == WEB);
+    fn media_grid(&self, place: Option<&Place>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (live, web) = (place == Some(&Place::Live), place == Some(&Place::Web));
+        let folder = match place {
+            Some(Place::Folder(f)) => Some(f.as_path()),
+            _ => None,
+        };
+        let files = place.map(|p| self.media_in(p, cx)).unwrap_or_default();
+        let inside = folder.map_or_else(Vec::new, |f| {
+            self.media_library
+                .update(cx, |l, _| l.inside(f).folders.clone())
+        });
         let query = self.show_search.read(cx).text().trim().to_lowercase();
-        let mut shown = self.found_in(files.to_vec(), &query, cx);
+        // A search looks in the folders inside this one too.
+        let searched = match folder {
+            Some(f) if !query.is_empty() => {
+                files_below(&self.media_library.read(cx).tree, &[f.to_path_buf()])
+            }
+            _ => files.clone(),
+        };
+        let mut shown = self.found_in(searched, &query, cx);
         let mut tags = None;
         if web {
             shown.retain(|p| self.has_picked_tag(&tags_key(&p.to_string_lossy()), cx));
@@ -1065,7 +1329,14 @@ impl OperatorWindow {
                 .collect();
             tags = self.tag_filter(all, cx);
         }
-        let nothing_found = shown.is_empty() && !files.is_empty();
+        let chips: Vec<PathBuf> = inside
+            .iter()
+            .filter(|f| folder_name(f).to_lowercase().contains(&query))
+            .cloned()
+            .collect();
+        let empty = files.is_empty() && inside.is_empty();
+        let nothing_found = shown.is_empty() && !empty && (!query.is_empty() || web);
+        let nothing_found = nothing_found && chips.is_empty();
         let grid = self.media_files(&shown, "media", Use::Choose, cx);
         let header = match folder {
             Some(folder) => tf(
@@ -1148,7 +1419,7 @@ impl OperatorWindow {
                             )
                     })),
             )
-            .children((folder.is_some() && files.is_empty()).then(|| {
+            .children((folder.is_some() && empty).then(|| {
                 div()
                     .text_color(theme::mist())
                     .child(t("No videos, pictures or sound files in this folder."))
@@ -1162,6 +1433,7 @@ impl OperatorWindow {
                     .children(tags)
             }))
             .children(nothing_found.then(|| crate::ui::detail(t("Nothing matches."))))
+            .children((!chips.is_empty()).then(|| self.folder_chips(chips, cx)))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {
@@ -1176,6 +1448,25 @@ impl OperatorWindow {
                     .child(heading(t("Playback tests")))
                     .child(self.video(cx))
             }))
+    }
+
+    /// The folders inside the open one. A click opens one.
+    fn folder_chips(&self, folders: Vec<PathBuf>, cx: &mut Context<Self>) -> Div {
+        let chips = folders.into_iter().enumerate().map(|(n, folder)| {
+            let name = folder_name(&folder);
+            push_button(format!("media-inside-{n}"), Some("folder"), name, false)
+                .max_w(px(260.0))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let folder = folder.clone();
+                    this.media_library.update(cx, |l, cx| {
+                        // It shows in the list at the left too.
+                        l.unfolded
+                            .extend(folder.ancestors().skip(1).map(Path::to_path_buf));
+                        l.open_place(Place::Folder(folder), cx)
+                    });
+                }))
+        });
+        div().flex().flex_wrap().gap_2().children(chips)
     }
 
     /// Selects a file's card and opens its right-click menu.
