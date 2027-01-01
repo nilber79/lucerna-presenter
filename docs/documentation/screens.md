@@ -1,5 +1,5 @@
 ---
-title: Screens and layouts
+title: Set up screens
 description: Choose what goes to each display in Lucerna Presenter, with outputs, layouts, looks, locks, slices and edge blending.
 ---
 An output is what Lucerna sends to one display. You can have as many as your computer has displays, and each one can show something different.
@@ -63,3 +63,7 @@ Go to **Outputs**, **Slices and blending**, and choose the output at the left.
 ## Other ways out of the computer
 
 With an add-on, an output can also go over the network with [NDI or OMT](add-ons.html#ndi-and-omt), to a [Blackmagic device](add-ons.html#blackmagic-devices), or to a video switcher as [fill and key](add-ons.html#fill-and-key).
+
+## Look something up
+
+[Outputs](ref-outputs.html) in the reference has every setting for outputs.

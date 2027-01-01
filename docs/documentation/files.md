@@ -1,5 +1,5 @@
 ---
-title: Files, profiles and moving
+title: "Back up, move and share"
 description: Where Lucerna Presenter keeps your files, how to back them up, move a service to another computer, and limit what volunteers can change.
 ---
 ## Where your files are
@@ -59,3 +59,7 @@ If you forget the PIN, close Lucerna and delete the line with `full_access_pin` 
 ## Privacy
 
 There's no account, and nothing about how you use Lucerna is sent to anyone. The [privacy page](https://github.com/nilber79/lucerna-presenter/blob/main/PRIVACY.md) lists each feature that uses the internet and what it sends.
+
+## Look something up
+
+[Files and formats](ref-files.html) in the reference has every folder and format.

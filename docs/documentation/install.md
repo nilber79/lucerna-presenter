@@ -50,4 +50,4 @@ To stop Lucerna from asking, turn off **Check daily** in the same menu.
 
 Remove Lucerna the way you remove any program on your system. On Windows, close it first.
 
-Removing the program is separate from your files. They're in the folder **Lucerna Presenter** in your Documents, and [Files, profiles and moving](files.html) says what is where.
+Removing the program is separate from your files. They're in the folder **Lucerna Presenter** in your Documents, and [Back up, move and share](files.html) says what is where.

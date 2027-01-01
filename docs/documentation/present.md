@@ -1,5 +1,5 @@
 ---
-title: The Present screen
+title: Run a service
 description: Run a service in Lucerna Presenter. Show and clear slides, fix a typo while live, use the background bar, and draw on the screens.
 ---
 This is where you'll be during a service. Your run of show is at the left, the slides of the open item are in the middle, and what the screens show is at the right.
@@ -75,3 +75,7 @@ The button beside **Done** shows a code, so the speaker can do the same from a [
 ## Find anything
 
 Press <kbd>Ctrl</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on a Mac) and type part of a name or some words from a song. It's the quickest way to a song nobody planned.
+
+## Look something up
+
+[Present](ref-present.html) in the reference has every button on the Present screen.

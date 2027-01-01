@@ -1,30 +1,68 @@
-# The list at the left of every documentation page, in order. "Back" and
-# "Next" at the end of a page follow it too.
-- title: Start here
+# The menu at the left of every documentation page, in order. "Back" and
+# "Next" at the end of a page follow it too. `home` is the page that the
+# section's name leads to; it lists the section's pages by itself when its
+# front matter has `list: true`.
+- title: Getting started
+  home: index
   pages:
     - { file: index, name: Overview }
     - { file: install, name: Install and update }
-    - { file: first-service, name: Your first service }
-- title: Run a service
+    - { file: first-service, name: Quick start }
+    - { file: concepts, name: How Lucerna works }
+- title: How-to guides
+  home: guides
   pages:
-    - { file: present, name: The Present screen }
-    - { file: screens, name: Screens and layouts }
-    - { file: stage-and-phones, name: Stage screens and phones }
-    - { file: shortcuts, name: Keyboard shortcuts }
-- title: Prepare content
+    - { file: guides, name: All guides }
+    - { file: present, name: Run a service }
+    - { file: songs, name: Add and arrange songs }
+    - { file: slides, name: Design slides }
+    - { file: scripture, name: Show scripture }
+    - { file: media, name: "Use video, pictures and web pages" }
+    - { file: sound, name: Set up sound }
+    - { file: screens, name: Set up screens }
+    - { file: stage-and-phones, name: Connect stage screens and phones }
+    - { file: actions, name: Automate a service }
+    - { file: equipment, name: Control TVs and equipment }
+    - { file: add-ons, name: Use the add-ons }
+    - { file: control, name: Use a Stream Deck or Companion }
+    - { file: files, name: "Back up, move and share" }
+- title: Reference
+  home: reference
   pages:
-    - { file: songs, name: Songs }
-    - { file: slides, name: Slides and templates }
-    - { file: scripture, name: Scripture }
-    - { file: media, name: "Video, pictures and web pages" }
-    - { file: sound, name: Sound }
-- title: Go further
+    - { file: reference, name: About the reference }
+    - { file: ref-window, name: Main window }
+    - { file: ref-present, name: Present }
+    - { file: ref-prepare, name: Prepare }
+    - { file: ref-designer, name: Slide designer }
+    - { file: ref-live-content, name: "Variables, tables and charts" }
+    - { file: ref-library, name: "Library: shows and songs" }
+    - { file: ref-library-media, name: "Library: Bibles, media and designs" }
+    - { file: ref-setup, name: Setup }
+    - { file: ref-actions, name: Actions and calendar }
+    - { file: ref-commands, name: Commands }
+    - { file: ref-sound, name: Sound }
+    - { file: ref-outputs, name: Outputs }
+    - { file: ref-connections, name: "TVs, phones and browsers" }
+    - { file: ref-add-ons, name: Add-on settings }
+    - { file: shortcuts, name: Keyboard and MIDI shortcuts }
+    - { file: ref-files, name: Files and formats }
+    - { file: ref-network, name: Network and privacy }
+- title: API
+  home: api
   pages:
-    - { file: actions, name: "Timers, actions and calendar" }
-    - { file: equipment, name: TVs and other equipment }
-    - { file: add-ons, name: Add-ons }
-    - { file: control, name: Control from other programs }
-- title: Look after it
+    - { file: api, name: Overview }
+    - { file: api-http, name: HTTP requests }
+    - { file: api-websocket, name: WebSocket }
+    - { file: api-osc, name: OSC }
+    - { file: api-midi, name: MIDI input }
+    - { file: api-actions, name: Actions }
+    - { file: api-state, name: State }
+    - { file: api-drawing, name: Picture and drawing }
+    - { file: api-audience, name: Audience page }
+    - { file: api-examples, name: Examples }
+- title: Help
+  home: troubleshooting
   pages:
-    - { file: files, name: "Files, profiles and moving" }
     - { file: troubleshooting, name: Fix a problem }
+    - { file: messages, name: Messages explained }
+    - { file: glossary, name: Glossary }

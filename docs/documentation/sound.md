@@ -1,5 +1,5 @@
 ---
-title: Sound
+title: Set up sound
 description: Set volumes in Lucerna Presenter, choose where sound plays, make separate mixes, and get sound and picture in step.
 ---
 Lucerna has a mixer. Videos, music and web pages each have a fader and a meter, and you decide where each one plays.
@@ -41,3 +41,7 @@ In **Present**, open the **Sounds** tab and drag sound files there. Each one bec
 ## A click for the musicians, and effects
 
 The [metronome](add-ons.html#metronome) and the [equalizer, compressor and limiter](add-ons.html#audio-effects) are add-ons.
+
+## Look something up
+
+[Sound](ref-sound.html) in the reference has every control and its range.

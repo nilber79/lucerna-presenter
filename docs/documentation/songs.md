@@ -1,5 +1,5 @@
 ---
-title: Songs
+title: Add and arrange songs
 description: Add songs to Lucerna Presenter by finding, typing, pasting or importing them, arrange their parts, and keep a record for your CCLI report.
 ---
 A song is made of parts, such as *Verse 1* and *Chorus*, and an arrangement that puts them in order. Lucerna makes the slides from that, so you never copy a chorus.
@@ -46,7 +46,7 @@ Under **Song details** you can fill in the author, copyright, CCLI number, key a
 
 ## Change how a song looks
 
-Drag a template onto the song from the **Templates** tab at the left of Prepare, or pick one from the template list at the top right. To put one picture or video behind the whole song, use **Background**. [Slides and templates](slides.html) has more.
+Drag a template onto the song from the **Templates** tab at the left of Prepare, or pick one from the template list at the top right. To put one picture or video behind the whole song, use **Background**. [Design slides](slides.html) has more.
 
 ## Import from other software
 
@@ -77,3 +77,7 @@ A song that's in your library already isn't added twice. PowerPoint and PDF file
 ## Report what you sang
 
 **Library**, **Song usage** lists what was on the audience's screens, for your CCLI report. A song counts once per service, after 20 seconds on a screen. Save the list as a spreadsheet from there.
+
+## Look something up
+
+[Prepare](ref-prepare.html) in the reference has every control for songs, and [Library](ref-library.html) the rest of the library.

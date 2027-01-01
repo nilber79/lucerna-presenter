@@ -1,5 +1,5 @@
 ---
-title: Keyboard shortcuts
+title: Keyboard and MIDI shortcuts
 description: The keys that run a show in Lucerna Presenter, the ones for editing, and how to choose your own.
 ---
 These keys work in every Lucerna window, but not while you type in a text box. On a Mac, use <kbd>⌘</kbd> where this page says <kbd>Ctrl</kbd>.

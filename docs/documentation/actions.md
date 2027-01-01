@@ -1,5 +1,5 @@
 ---
-title: Timers, actions and calendar
+title: Automate a service
 description: Count down to the service, do several things with one click, and have Lucerna Presenter start things by itself on the right day.
 ---
 These three work well together: a timer counts down, an action does several things at once, and the calendar runs an action on its own.
@@ -51,3 +51,7 @@ You can run an action in many ways:
 4. In the calendar, run *Pre-service* every Sunday, 30 minutes before the service.
 
 Now someone only has to start the computer and open Lucerna.
+
+## Look something up
+
+[Actions and calendar](ref-actions.html) in the reference has every step an action can have.

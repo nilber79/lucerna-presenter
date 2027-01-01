@@ -1,5 +1,5 @@
 ---
-title: Add-ons
+title: Use the add-ons
 description: "The extras in Lucerna Presenter: captions, chords, Planning Center, polls, lights, NDI, audio effects and more. How to turn each one on and use it."
 ---
 Not every church needs these, so they stay out of the way until you turn them on. All of them are free and come with Lucerna. Go to **Setup**, **Add-ons**, and click a switch.
@@ -101,3 +101,7 @@ NDI® is a registered trademark of Vizrt NDI AB.
 ## Blackmagic devices
 
 Give an output to a DeckLink card or an UltraStudio, for SDI and video switchers. It needs Blackmagic's free Desktop Video software. Pick the device and the signal in the output's row. Cameras on such a device show up in **Library**, **Media**. This wasn't tried with a real card yet.
+
+## Look something up
+
+[Add-on settings](ref-add-ons.html) in the reference has every setting of every add-on.

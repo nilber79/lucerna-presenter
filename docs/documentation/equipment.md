@@ -1,5 +1,5 @@
 ---
-title: TVs and other equipment
+title: Control TVs and equipment
 description: Turn TVs and projectors on from Lucerna Presenter, and send commands to OBS, Companion and other equipment.
 ---
 Lucerna can turn your TVs on and set their input, and send commands to other programs and equipment. All of it goes over your network, so the equipment has to be on the same one as the computer.
@@ -51,4 +51,8 @@ A variable in braces, such as `{Speaker}`, sends its value.
 3. In Lucerna, make a command of the kind OBS. Type `localhost` if OBS is on the same computer, or the other computer's IP address, and paste the password.
 4. Choose what it does. The scene's name has to be exactly as it is in OBS.
 
-To let a Stream Deck or Companion run Lucerna instead, see [Control from other programs](control.html).
+To let a Stream Deck or Companion run Lucerna instead, see [Use a Stream Deck or Companion](control.html).
+
+## Look something up
+
+[Commands](ref-commands.html) in the reference has every field of a command, and [TVs, phones and browsers](ref-connections.html) all settings for TVs.

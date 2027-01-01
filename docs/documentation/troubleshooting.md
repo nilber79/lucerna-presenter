@@ -72,7 +72,7 @@ The font isn't on this computer. Install it here too, or pick another one in the
 
 ## I deleted something
 
-Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> right away. Runs of show and songs you deleted earlier are in the **Deleted** folder. [Files, profiles and moving](files.html) says where that is, and where older versions are.
+Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> right away. Runs of show and songs you deleted earlier are in the **Deleted** folder. [Back up, move and share](files.html) says where that is, and where older versions are.
 
 ## Report a problem
 

@@ -1,5 +1,5 @@
 ---
-title: Stage screens and phones
+title: Connect stage screens and phones
 description: Give the band and the speaker their own screen, run slides from a phone, and draw on slides from a tablet.
 ---
 A stage screen shows the people on the platform what they need: the words now, the words next, a clock. It can be a display on your computer, or any tablet or phone on the same network.
@@ -51,3 +51,7 @@ What they do shows on every screen at once, and goes away when another slide com
 ## Tell the stage something
 
 Make a message in **Setup**, **Messages**, and set where it shows to the stage. *Two minutes left* is then one click away in Present, and the audience never sees it.
+
+## Look something up
+
+[TVs, phones and browsers](ref-connections.html) in the reference has all settings and pages.

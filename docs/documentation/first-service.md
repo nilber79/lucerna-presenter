@@ -1,5 +1,5 @@
 ---
-title: Your first service
+title: Quick start
 description: "A walk through Lucerna Presenter: make a run of show, add a song and a welcome slide, connect a screen and run it."
 ---
 In about 20 minutes you'll have a short service with a welcome slide and a hymn, and you'll have run it on a real screen. Connect the projector or TV before you start.
@@ -53,6 +53,6 @@ Click **Clear all** at the right, then click the switch under the output's previ
 
 ## What to do next
 
-- Give the band a screen of their own: [Stage screens and phones](stage-and-phones.html)
+- Give the band a screen of their own: [Connect stage screens and phones](stage-and-phones.html)
 - Bring the songs from your current software: [Songs](songs.html#import-from-other-software)
-- Learn everything on the main screen: [The Present screen](present.html)
+- Learn everything on the main screen: [Run a service](present.html)

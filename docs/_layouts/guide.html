@@ -1,6 +1,9 @@
 {%- assign file = page.name | remove: ".md" -%}
 {%- assign all = "" | split: "" -%}
-{%- for group in site.data.guide -%}{%- assign all = all | concat: group.pages -%}{%- endfor -%}
+{%- for group in site.data.guide -%}
+  {%- assign all = all | concat: group.pages -%}
+  {%- for p in group.pages -%}{%- if p.file == file -%}{%- assign here = group -%}{%- endif -%}{%- endfor -%}
+{%- endfor -%}
 {%- for p in all -%}{%- if p.file == file -%}{%- assign at = forloop.index0 -%}{%- endif -%}{%- endfor -%}
 {%- assign before = at | minus: 1 -%}{%- assign after = at | plus: 1 -%}
 <!DOCTYPE html>
@@ -35,7 +38,7 @@
 
 <div class="wrap guide">
   <details class="pages" open>
-    <summary>All pages</summary>
+    <summary><span>Menu</span> {{ here.title }}</summary>
     <form role="search" hidden>
       <label for="find">Search the documentation</label>
       <input id="find" type="search" autocomplete="off">
@@ -43,24 +46,48 @@
     <div id="found" aria-live="polite" hidden></div>
     <nav id="pages" aria-label="Documentation">
       {%- for group in site.data.guide %}
-      <h2>{{ group.title }}</h2>
-      <ul>
-        {%- for p in group.pages %}
-        <li><a href="{{ p.file }}.html"{% if p.file == file %} aria-current="page"{% endif %}>{{ p.name }}</a></li>
-        {%- endfor %}
-      </ul>
+      <details{% if group.title == here.title %} open{% endif %}>
+        <summary>{{ group.title }}</summary>
+        <ul>
+          {%- for p in group.pages %}
+          <li><a href="{{ p.file }}.html"{% if p.file == file %} aria-current="page"{% endif %}>{{ p.name }}</a></li>
+          {%- endfor %}
+        </ul>
+      </details>
       {%- endfor %}
     </nav>
   </details>
 
   <main>
-    <h1>{{ page.title }}</h1>
+    <div class="head">
+      {%- if file != "index" %}
+      <nav class="trail" aria-label="Where you are">
+        <a href="index.html">Documentation</a>
+        {%- if here.home == file %}<span>{{ here.title }}</span>{% elsif here.home == "index" %}<span>{{ here.title }}</span><span>{{ all[at].name }}</span>{% else %}<a href="{{ here.home }}.html">{{ here.title }}</a><span>{{ all[at].name }}</span>{% endif -%}
+      </nav>
+      {%- endif %}
+      <h1>{{ page.title }}</h1>
+    </div>
+    <details class="toc" open hidden>
+      <summary>On this page</summary>
+    </details>
+    <div class="text">
     {{ content }}
+    {%- if page.list %}
+    <dl class="list">
+      {%- for p in here.pages %}{% if p.file != file %}
+      {%- assign name = p.file | append: ".md" -%}
+      {%- assign one = site.pages | where: "dir", "/documentation/" | where: "name", name | first %}
+      <dt><a href="{{ p.file }}.html">{{ p.name }}</a></dt><dd>{{ one.description }}</dd>
+      {%- endif %}{% endfor %}
+    </dl>
+    {%- endif %}
     <nav class="turn" aria-label="Back and next">
       {%- if at > 0 %}<a href="{{ all[before].file }}.html"><small>Back</small>{{ all[before].name }}</a>{% endif -%}
       {%- if after < all.size %}<a class="on" href="{{ all[after].file }}.html"><small>Next</small>{{ all[after].name }}</a>{% endif -%}
     </nav>
-    <p class="about">Written for Lucerna 0.2.13. Something missing or wrong? <a href="https://github.com/nilber79/lucerna-presenter/issues">Tell us</a> or <a href="https://github.com/nilber79/lucerna-presenter/edit/main/docs/documentation/{{ page.name }}">edit this page</a>.</p>
+    <p class="about">Applies to Lucerna Presenter 0.2.13. Something missing or wrong? <a href="https://github.com/nilber79/lucerna-presenter/issues">Tell us</a> or <a href="https://github.com/nilber79/lucerna-presenter/edit/main/docs/documentation/{{ page.name }}">edit this page</a>.</p>
+    </div>
   </main>
 </div>
 

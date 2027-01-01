@@ -1,5 +1,5 @@
 ---
-title: Video, pictures and web pages
+title: "Use video, pictures and web pages"
 description: Use videos, pictures, cameras, playlists, web pages and SongSelect Lyric Videos in Lucerna Presenter.
 ---
 Lucerna plays files from where they are. It doesn't copy or move them, so keep them in folders you won't rename.
@@ -56,3 +56,7 @@ All of these need the internet during the service. For anything important, use a
 ## SongSelect Lyric Videos
 
 If your church has a SongSelect plan with Lyric Videos, Lucerna can play them. Make a setlist on SongSelect, then add its address under **Web pages**. The first time, click **Sign in** and use your church's own account. Do that before the service, not during it.
+
+## Look something up
+
+[Library: Bibles, media and designs](ref-library-media.html) in the reference has all settings for media and playlists.

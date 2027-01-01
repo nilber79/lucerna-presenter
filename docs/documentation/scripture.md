@@ -1,5 +1,5 @@
 ---
-title: Scripture
+title: Show scripture
 description: Get a Bible translation for Lucerna Presenter, show a passage on the spot, and plan one in the run of show.
 ---
 Lucerna can put up a passage as soon as someone names it, without changing your run of show.
@@ -37,3 +37,7 @@ Find it in the same box and click **Add to run of show**. It's then an item like
 ## Change how passages look
 
 In **Library**, **Bibles**, under **How passages look**, choose a template, how many verses go on a slide, and whether verse numbers show. **Make a verse template** gives you a template with a box for the verses and one for the reference, ready to change.
+
+## Look something up
+
+[Library: Bibles, media and designs](ref-library-media.html) in the reference has all settings for Bibles.

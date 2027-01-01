@@ -2,16 +2,48 @@
   const panel = document.querySelector(".pages");
   if (matchMedia("(max-width:860px)").matches) panel.open = false;
 
-  // The sections of this page, under its name in the list.
-  const here = document.querySelector("#pages [aria-current]");
-  const parts = document.querySelectorAll("main h2[id]");
-  if (here && parts.length > 1) {
+  // What is on this page, at the right (above the text on a small screen).
+  const toc = document.querySelector(".toc");
+  const parts = [...document.querySelectorAll(".text h2[id], .text h3[id]")];
+  if (parts.length > 1) {
+    if (matchMedia("(max-width:1240px)").matches) toc.open = false;
     const list = document.createElement("ul");
+    const links = new Map();
     for (const part of parts) {
       const link = Object.assign(document.createElement("a"), { href: `#${part.id}`, textContent: part.textContent });
+      if (part.tagName === "H3") link.className = "deep";
+      links.set(part, link);
       list.appendChild(document.createElement("li")).append(link);
     }
-    here.after(list);
+    toc.append(list);
+    toc.hidden = false;
+    const mark = () => {
+      const now = parts.findLast((p) => p.getBoundingClientRect().top < 120);
+      for (const [part, link] of links) {
+        if (link.classList.toggle("now", part === now) && toc.scrollHeight > toc.clientHeight)
+          toc.scrollTop = link.offsetTop - toc.clientHeight / 2;
+      }
+    };
+    addEventListener("scroll", mark, { passive: true });
+    mark();
+  }
+
+  // The page that is open can be far down in the menu.
+  const here = document.querySelector("#pages [aria-current]");
+  if (here && here.offsetTop > panel.clientHeight - 60) panel.scrollTop = here.offsetTop - panel.clientHeight / 2;
+
+  // A button that copies each example.
+  for (const pre of document.querySelectorAll(".text pre")) {
+    const box = document.createElement("div");
+    box.className = "mark";
+    pre.before(box);
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy" });
+    box.append(pre, button);
+    button.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(pre.textContent.trimEnd());
+      button.textContent = "Copied";
+      setTimeout(() => (button.textContent = "Copy"), 1500);
+    });
   }
 
   // Search. The index is only fetched when someone types.
@@ -33,7 +65,7 @@
       const body = new DOMParser().parseFromString(html, "text/html").body;
       const sections = [{ url, title, part: "", text: "" }];
       for (const node of body.children) {
-        if (node.tagName === "H2") sections.push({ url: `${url}#${node.id}`, title, part: node.textContent, text: "" });
+        if (/^H[23]$/.test(node.tagName)) sections.push({ url: `${url}#${node.id}`, title, part: node.textContent, text: "" });
         else sections.at(-1).text += ` ${node.textContent}`;
       }
       return sections;

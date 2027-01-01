@@ -1,5 +1,5 @@
 ---
-title: Slides and templates
+title: Design slides
 description: Design slides in Lucerna Presenter with text, pictures, tables, charts and variables, reuse a design as a template, and import PowerPoint and PDF files.
 ---
 Open any presentation in **Prepare** to design its slides. The tools are in tabs along the top, the way other slide software has them.
@@ -65,3 +65,7 @@ Save a PDF and print that:
 
 - **One song or presentation:** right-click it in the run of show and choose **Save as PDF**.
 - **The whole service:** in **Library**, **All runs of show**, right-click the run of show. You can save only the order, or the order with all the words.
+
+## Look something up
+
+[Slide designer](ref-designer.html) in the reference has every tool and property.
