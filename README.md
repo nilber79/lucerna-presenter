@@ -40,6 +40,7 @@ Windows has been used and tested the most. The downloads aren't signed yet, so W
 | `crates/import` | Reading other programs' files. |
 | `crates/bible` | Reading Bible translations and finding passages. |
 | `crates/remote` | The phone remote, the browser stage screen and the API. |
+| `crates/sync` | Combining changes made on several computers, with their history. |
 | `crates/control` | Commands to other equipment, and TVs and projectors. |
 | `apps/desktop` | The app itself. |
 | `brand` | Logos and colors. |
