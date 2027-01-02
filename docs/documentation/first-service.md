@@ -19,8 +19,9 @@ The screen in the room turns black. That's right: it's on, and nothing is live y
 
 1. Click the name at the top left, beside the Lucerna logo. This menu holds all your runs of show.
 2. Click **New**. Lucerna makes an empty one and goes to **Prepare**.
-3. To give it a name, go to **Library**, **All runs of show**, right-click it and choose **Rename**. Type a name, such as *Sunday morning*, and press <kbd>Enter</kbd>.
-4. Go back to **Prepare**.
+3. Its name is selected at the top left. Type one, such as *Sunday morning*, and press <kbd>Enter</kbd>.
+
+To change the name later, right-click it in **Library**, **All runs of show**, and choose **Rename**.
 
 You never have to save. Lucerna does it as you work.
 

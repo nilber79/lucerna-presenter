@@ -31,7 +31,7 @@ Above a song's slides is its arrangement: the parts in the order you sing them. 
 
 ## Change something that's on the screens
 
-Click the pencil above the slides to open the item in **Prepare**. Fix the typo there, and the room keeps seeing the slide as it was. When you're ready, click the gold **Update screens** button at the top. Going to another slide and back shows the change too.
+Click the pencil above the slides to open the item in **Prepare**. Fix the typo there, and the room keeps seeing the slide as it was. The gold **Update screens** button shows up at the top as soon as you type. Click it when you're ready. Going to another slide and back shows the change too.
 
 ## Change the run of show
 

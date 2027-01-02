@@ -46,8 +46,8 @@ A group is several TVs that are controlled as one. **Add group**, then drag TVs 
 | Control | Default | What it does |
 | --- | --- | --- |
 | **Let them connect** | Off | Lets phones, browsers and programs on your network connect |
-| **Phone remote**, **Stage screen**, **Drawing** | | The address of each page. The button shows a code to scan. |
-| **For programs**, **WebSocket** | | The addresses for the [API](api.html) |
+| **Phone remote**, **Stage screen**, **Drawing** | | The address of each page, with a button to copy it and one that shows a code to scan. |
+| **For programs**, **WebSocket** | | The addresses for the [API](api.html), each with a button to copy it |
 | **PIN** | Four digits | Needed for everything that changes the show |
 | **New PIN** | | Makes another one. Phones that knew the old one ask for it. |
 | **Take OSC messages** | Off | Listens for [OSC](api-osc.html) on UDP port 7382. OSC has no PIN. |

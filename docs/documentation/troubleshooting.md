@@ -34,7 +34,7 @@ That's on purpose: the screens keep what was there while you edit. Click **Updat
 - Close other programs that play video, and browsers with many tabs.
 - If 4K video flickers or stays black, turn off **4K video** on the **Outputs** page. It counts from the next video on.
 - On macOS and Linux, use 1080p. 4K isn't smooth there yet.
-- Press <kbd>F9</kbd> while it plays to see how many frames are skipped. **Copy** in that box is handy for a report.
+- Press <kbd>F9</kbd> while it plays to see, for each output, how many frames it skipped. 4K at 60 frames a second can still skip some. 1080p, or 4K at 30, is easier on the computer. **Copy** in that box is handy for a report.
 
 ## There's no sound
 

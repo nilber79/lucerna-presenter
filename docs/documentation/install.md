@@ -25,7 +25,7 @@ Lucerna has been used and tested much more on Windows than on macOS and Linux.
 
 ## macOS
 
-1. Download the `.dmg` file from the [releases page](https://github.com/nilber79/lucerna-presenter/releases). Version 0.2.13 has no macOS download, so take the one from 0.2.12 until the next version is out.
+1. Download the `.dmg` file from the [releases page](https://github.com/nilber79/lucerna-presenter/releases). If the newest version has none yet, it's still being made. Take it from the newest version that has one.
 2. Open it and drag Lucerna to **Applications**.
 3. If macOS refuses to open Lucerna, go to **System Settings**, **Privacy & Security**, and choose **Open Anyway**.
 

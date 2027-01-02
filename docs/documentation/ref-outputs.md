@@ -13,7 +13,7 @@ Every screen the computer sees.
 | Control | What it does |
 | --- | --- |
 | **Show numbers on screens** | Puts a large number on each screen for a moment |
-| Name | Click it to give the display a name of your own |
+| Name | Click it to give the display a name of your own. In lists, the display's number comes first. |
 
 Lucerna knows a display again after a restart or when it was unplugged, even if the computer numbers it differently.
 

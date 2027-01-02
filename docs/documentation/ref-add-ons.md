@@ -53,7 +53,7 @@ Lucerna only asks for permission to read Services, and changes nothing there. Lu
 | Chords button | **Prepare**, **Words** | Shows the chords among the words, or only the words |
 | **Play in** | **Song details** | **As written**, or any other key. It moves every chord. |
 | **Capo** | **Song details** | **No capo**, or fret 1 to 9. The band's screen then has the chords to finger, and the song still sounds in the key you picked. |
-| **Color** | **Setup**, **Add-ons** | The color of chords on the band's screen |
+| **Color** | **Setup**, **Add-ons** | The color of chords on the band's screen. **Original** goes back to Lucerna's own. |
 
 Chords are in square brackets before the letter they're played on, such as `[G]Morning [D/F#]light`. A chart with the chords in a line above the words is turned into that when you paste it. The German H and the signs ♯ and ♭ are understood.
 
@@ -86,13 +86,13 @@ People use a page on their own phones. They have to be on the same network as th
 
 | Setting | Values |
 | --- | --- |
-| **Page** | Its address, `http://HOST:7383`, to copy or as a code to scan |
+| **Page** | Its address, `http://HOST:7383`, with a button to copy it, or as a code to scan |
 | **Heading** | Your church's name or the event, at the top of the page |
 | **Take questions** | Whether questions can be sent now |
 | **Ask for a name** | The name is optional for people either way |
 | **Where** | Which screens show a question or a poll |
 | **Look** | **Lucerna's own**, or a message template |
-| **Color** | The bars of a poll, and the name under a question |
+| **Color** | The bars of a poll, and the name under a question. **Original** goes back to Lucerna's own. |
 | Copy, bin | Copies or deletes all questions |
 
 For each poll:
@@ -122,7 +122,7 @@ The page also has an [API](api-audience.html).
 | --- | --- |
 | **Kind** | **Snow**, **Rain**, **Confetti**, **Embers**, **Bubbles**, **Light spots**, **Stars** |
 | **Amount**, **Size**, **Speed** | More or less than usual |
-| **Color** | Where the kind has one |
+| **Color** | Where the kind has one. **Original** in the color menu goes back to the colors it came with, such as the mixed ones of confetti. |
 
 Add one on a slide with **Insert**, **Effect**, or over everything as an [overlay](ref-library-media.html#overlays).
 
@@ -225,4 +225,4 @@ Cameras on such a device are in **Library**, **Media**. Sound isn't sent.
 
 ## What was tried
 
-Most add-ons are new in 0.2.13. Some were never tried with the real equipment: NDI with other NDI programs, Blackmagic with a real device, and lighting with real lights. Try them before a service, and [tell us](https://github.com/nilber79/lucerna-presenter/issues) how it goes.
+Most add-ons came with version 0.2.13. Some were never tried with the real equipment: NDI with other NDI programs, Blackmagic with a real device, and lighting with real lights. Try them before a service, and [tell us](https://github.com/nilber79/lucerna-presenter/issues) how it goes.

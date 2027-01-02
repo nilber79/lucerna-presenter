@@ -14,7 +14,7 @@ In the examples, `HOST` is the address of the computer with Lucerna and `PIN` is
 | `on` | `true` or `false` in JSON. Everywhere, `1` and `0`, `on` and `off`, and `yes` and `no` work too. |
 | Numbers | A number, or a number as text. |
 
-An `id` stays the same when you rename the thing, so it is the safer choice for a button you don't want to touch again. Every `id` belongs to one computer: another computer can have other numbers.
+An `id` stays the same when you rename the thing, so it is the safer choice for a button you don't want to touch again. Every `id` belongs to one computer: another computer can have other numbers. The number of a deleted action, timer, playlist, message, overlay, command or TV isn't given to a new one, so an old button can't start something else.
 
 ## Overview
 

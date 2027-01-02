@@ -44,7 +44,7 @@ All your songs and presentations. A double-click opens one in Prepare.
 | **All**, **Songs**, **Presentations** | Show only one kind |
 | **Saved twice** | Lists those with the same name or the same words, to delete the ones you don't need |
 | Tag button | Renames or deletes a tag everywhere |
-| **New** | **New song**, **New presentation**, **Find a song online…** and **Import…** |
+| **New** | **Presentation**, **Song**, **Find a song online…** and **Import…** |
 
 For the one you picked:
 
@@ -55,6 +55,8 @@ For the one you picked:
 | **Delete** | Moves it to the Deleted folder. Runs of show that use it keep their copy. |
 | **Last shown** | When it was last on an audience screen |
 | **Used in** | The runs of show it is in |
+
+A right-click on a row also has **Rename**, **Make a copy** and **Save as PDF**. The copy is a presentation of its own, so changing it leaves the first one as it was.
 
 ### Find a song online
 

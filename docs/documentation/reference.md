@@ -19,6 +19,6 @@ Most buttons are pictures without words. Rest the mouse on one and its name show
 
 Some pages have parts that only show after you turn on an [add-on](ref-add-ons.html). They say so.
 
-The pages follow version 0.2.13, in English. The [Spanish](ref-setup.html#language) version has everything in the same places.
+The pages follow version {{ site.lucerna }}, in English. The [Spanish](ref-setup.html#language) version has everything in the same places.
 
 ## All pages

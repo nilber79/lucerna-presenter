@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Roadmap - Lucerna Presenter</title>
-<meta name="description" content="What is being worked on in Lucerna Presenter, and what is still to be added.">
+<meta name="description" content="What is being tested in Lucerna Presenter, and what is still to be added.">
 <meta property="og:title" content="Lucerna Presenter roadmap">
-<meta property="og:description" content="What is being worked on, and what is still to be added.">
+<meta property="og:description" content="What is being tested, and what is still to be added.">
 <meta property="og:type" content="website">
 <link rel="icon" href="img/icon.png">
 <link rel="stylesheet" href="style.css">
@@ -29,72 +29,48 @@
 
   <main class="wrap top">
     <h1>Roadmap</h1>
-    <p>What's being worked on in Lucerna, and what's still to be added. The plans have no dates, because volunteers make Lucerna. Every new version fixes what testers found and adds a few things from these lists.</p>
+    <p>What's being tested in Lucerna, and what's still to be added. The plans have no dates, because volunteers make Lucerna. Every new version fixes what testers found.</p>
     <p class="actions"><a class="button" href="https://github.com/nilber79/lucerna-presenter/issues">Suggest a feature</a> <a class="plain" href="https://github.com/users/nilber79/projects/3">See the live board on GitHub</a></p>
   </main>
 </div>
 
 <section class="wrap">
-  <h2>Being worked on now</h2>
-  <dl class="list two">
-    <div><dt>Table styles</dt><dd>Style tables on slides the way common slide software does. Planned for 0.2.11.</dd></div>
-    <div><dt>Sync between computers</dt><dd>The first version is being replaced: from 0.2.12 you export a whole run of show and open it on the other computer. A better way to sync and back up comes later.</dd></div>
-    <div><dt>MIDI input</dt><dd>Run the show from MIDI keys, pads and buttons. It's in the app since 0.2.6 and still needs testing with real equipment.</dd></div>
-    <div><dt>Web pages on macOS</dt><dd>Web pages on outputs and SongSelect Lyric Videos, on macOS 13 and newer. They're in the app since 0.2.9 and still need testing.</dd></div>
+  <h2>In the app, being tested</h2>
+  <p class="lead">You can use these today. They stay on this list until they've passed their tests, so try them at a rehearsal first and <a href="https://github.com/nilber79/lucerna-presenter/issues">tell us</a> how it goes.</p>
+  <dl class="list">
+    <div><dt>Planning Center</dt><dd>Bring in the plan, songs and order from Planning Center Services.</dd></div>
+    <div><dt>Chords and transpose</dt><dd>Chords above the words on the band's screen, in any key.</dd></div>
+    <div><dt>Live captions</dt><dd>What is being said, as text on the screens.</dd></div>
+    <div><dt>Recorded slide timing</dt><dd>Record when slides change against audio, then play it back.</dd></div>
+    <div><dt>Screen slicing and edge blending</dt><dd>Split an output across LED panels, or blend projectors into one picture.</dd></div>
+    <div><dt>Alpha keying</dt><dd>Fill and key over two ordinary display outputs, into a video switcher such as an ATEM.</dd></div>
+    <div><dt>More content sources</dt><dd>Lessons from Lessons.church as presentations, and links to Canva and Google Slides.</dd></div>
+    <div><dt>Export a whole run of show</dt><dd>One file to open on another computer, with a list of what that computer still needs.</dd></div>
+    <div><dt>MIDI input</dt><dd>Run the show from MIDI keys, pads and buttons.</dd></div>
+    <div><dt>Web pages on macOS</dt><dd>Web pages on outputs and SongSelect Lyric Videos, on macOS 13 and newer.</dd></div>
   </dl>
 </section>
 
 <section class="tint">
   <div class="wrap">
-    <h2>Planned</h2>
-    <p class="lead">These belong in Lucerna itself. They aren't started yet, and the order can change.</p>
+    <h2>In the app, waiting for real equipment</h2>
+    <p class="lead">These were built without the devices at hand. If you have one, your report helps a lot.</p>
     <dl class="list">
-      <div><dt>Light theme</dt><dd>A light look beside today's dark one.</dd></div>
-      <div><dt>Profiles and permissions</dt><dd>Limit what each volunteer can change.</dd></div>
-      <div><dt>Draw and zoom on screen</dt><dd>Highlight or enlarge part of what is showing.</dd></div>
-      <div><dt>Screen slicing and edge blending</dt><dd>Split an output across LED panels or blend projectors.</dd></div>
-      <div><dt>Recorded slide timing</dt><dd>Record when slides change against audio, then play it back.</dd></div>
-      <div><dt>Interface languages</dt><dd>Lucerna in more languages than English.</dd></div>
-      <div><dt>Smooth 4K on macOS and Linux</dt><dd>4K video at 60 frames a second works on Windows today. The other two play 1080p smoothly.</dd></div>
+      <div><dt>NDI output</dt><dd>Send an output over the network to streaming or video equipment, by NDI or OMT. Picture only.</dd></div>
+      <div><dt>Blackmagic output</dt><dd>Output through DeckLink cards and UltraStudio devices.</dd></div>
+      <div><dt>NDI, Blackmagic and OMT inputs</dt><dd>Video from the network or a capture card's own driver. Picture only.</dd></div>
+      <div><dt>Timecode</dt><dd>Slides and actions that follow LTC or MIDI timecode.</dd></div>
+      <div><dt>Lighting (DMX)</dt><dd>Send lighting scenes over sACN and Art-Net.</dd></div>
     </dl>
   </div>
 </section>
 
 <section class="wrap">
-  <h2>Ideas for add-ons</h2>
-  <p class="lead">Not every church needs these, so they would be extras you can add. They're ideas, not promises.</p>
-  <div class="ideas">
-    <div>
-      <h3>Services and media</h3>
-      <ul>
-        <li><b>Planning Center sync.</b> Bring in the plan, songs and order from Planning Center Services.</li>
-        <li><b>More content sources.</b> ChurchApps, Canva and similar services.</li>
-        <li><b>Online media.</b> YouTube, Vimeo, Pixabay and Unsplash.</li>
-        <li><b>Chords and transpose.</b> Chords above the words on the band's screen, in any key.</li>
-        <li><b>Metronome.</b> A click for musicians.</li>
-        <li><b>Visual effects.</b> Snow, particles and other moving effects.</li>
-      </ul>
-    </div>
-    <div>
-      <h3>Video in and out</h3>
-      <ul>
-        <li><b>NDI output.</b> Send an output over the network to streaming or video equipment.</li>
-        <li><b>Alpha keying.</b> Fill and key over two ordinary display outputs, into a video switcher such as an ATEM.</li>
-        <li><b>Blackmagic output.</b> Output through DeckLink cards.</li>
-        <li><b>NDI, Blackmagic and OMT inputs.</b> Video from the network or a capture card's own driver.</li>
-      </ul>
-    </div>
-    <div>
-      <h3>Sound, lights and the room</h3>
-      <ul>
-        <li><b>Audio effects.</b> EQ, compressor and similar.</li>
-        <li><b>Lighting (DMX).</b> Send lighting cues.</li>
-        <li><b>Timecode.</b> Follow LTC or MIDI timecode.</li>
-        <li><b>Live captions.</b> Speech to text on screen.</li>
-        <li><b>Audience questions and polls.</b> Take questions and run polls, or show those from other services.</li>
-      </ul>
-    </div>
-  </div>
+  <h2>Still to come</h2>
+  <dl class="list two">
+    <div><dt>Sync between computers</dt><dd>A better way to keep your library the same on several computers. Until then, you can export a run of show and open it on the other one.</dd></div>
+    <div><dt>Smoother 4K video</dt><dd>macOS and Linux play 1080p smoothly, but not 4K yet. On Windows, 4K at 60 frames a second can still skip some.</dd></div>
+  </dl>
 </section>
 
 <footer class="night">

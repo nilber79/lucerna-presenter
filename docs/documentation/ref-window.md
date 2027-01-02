@@ -20,6 +20,8 @@ The bar at the top is the same on every screen.
 
 ![The bar at the top, over the Present screen](img/present.webp)
 
+In a narrow window, the list of pages at the left of **Library**, **Setup** and **Outputs** has only icons. Hold the mouse over one to see its name.
+
 ## Run of show menu
 
 Click the name at the top left. The menu lists the runs of show that come up next by date, and the ones you opened lately.
@@ -28,7 +30,7 @@ Click the name at the top left. The menu lists the runs of show that come up nex
 | --- | --- |
 | Search box | Finds a run of show by its name |
 | A name in the list | Opens it. What is on the screens stays there. |
-| **New** | Makes an empty run of show and goes to Prepare |
+| **New** | Makes an empty run of show and goes to Prepare. Type its name right there, at the top left, and press <kbd>Enter</kbd>. |
 | **Open a file…** | Opens a `.lucerna` file, or a run of show exported on another computer (`.lucshow`) |
 | **See all** | Goes to **Library**, **All runs of show** |
 | **New from Planning Center…** | With the [Planning Center](ref-add-ons.html#planning-center) add-on |
@@ -40,7 +42,7 @@ Click the name at the top left. The menu lists the runs of show that come up nex
 
 | Text or button | Meaning |
 | --- | --- |
-| **Lucerna 0.2.13, the newest version** | There is nothing newer |
+| **Lucerna {{ site.lucerna }}, the newest version** | There is nothing newer |
 | **Version … is out** | **Download** gets it |
 | **Restart and update** | The download is ready. Lucerna closes, updates itself and opens again. On Windows only. |
 | **Check for a newer version** | Looks now |
@@ -50,7 +52,7 @@ An update is only used if its checksum is the one published with it.
 
 ## Update screens
 
-Edits don't reach the screens while the slide is live. A gold **Update screens** button appears in the bar. Click it to show the edits now. Going to another slide and back shows them too.
+Edits don't reach the screens while the slide is live. A gold **Update screens** button appears in the bar as soon as you change something on them, also while you type. Click it to show the edits now. Going to another slide and back shows them too.
 
 ## Find anything
 
@@ -63,7 +65,7 @@ Press <kbd>Ctrl</kbd>+<kbd>F</kbd>, or click the magnifying glass. Type part of 
 | Scripture | Shows the passage |
 | Actions | Runs it |
 | Playlists | Plays it |
-| Media | Shows it as the background |
+| Media, in all your folders and the ones inside them | Shows it as the background |
 | Timers | Starts it |
 | Messages, Overlays | Shows it |
 | Commands | Sends it |
@@ -87,4 +89,15 @@ The button shows the profile in use. Click it to change to another. Changing to 
 
 ## Measurements
 
-<kbd>F9</kbd> opens a window with the event log, the displays and how the video plays: its size, its speed, and how many frames were skipped. **Copy** puts all of it on the clipboard for a report.
+<kbd>F9</kbd> opens a box that says how the video plays, and closes it again. **Copy** puts the numbers on the clipboard for a report. While the box is open, the **Outputs** page also lists the displays and an event log, with **Copy list and log**.
+
+For each output that shows the video, by the output's name:
+
+| Number | Meaning |
+| --- | --- |
+| New frames, per second | How many pictures of the video reached this output. It should be near the video's own speed, which is in the line **Size**. |
+| Longest wait | The longest time between two pictures. At 60 frames a second, 17 ms is even. |
+| Came late | Pictures whose wait was more than one and a half times the average |
+| Skipped | Pictures of the video that this output never showed |
+
+If it says **No output has shown this video yet**, turn an output on. The small previews in Present aren't counted.

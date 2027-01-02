@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lucerna Presenter API",
-    "version": "0.2.13",
+    "version": "0.2.14",
     "description": "Control Lucerna Presenter over the local network. Turn it on in Outputs, Phones and browsers, Let them connect. The WebSocket (port 7381), OSC (UDP port 7382) and audience (port 7383) interfaces are described at https://nilber79.github.io/lucerna-presenter/documentation/api.html",
     "license": {
       "name": "GPL-3.0-or-later",

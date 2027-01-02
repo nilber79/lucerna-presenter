@@ -6,7 +6,7 @@ Not every church needs these, so they stay out of the way until you turn them on
 
 ![The Add-ons page](img/add-ons.webp)
 
-> Most of these are new in version 0.2.13 and haven't been used in many churches yet. Try them at a rehearsal, and [tell us](https://github.com/nilber79/lucerna-presenter/issues) how it goes. Where something was never tried with the real equipment, this page says so.
+> Most of these came with version 0.2.13 and haven't been used in many churches yet. Try them at a rehearsal, and [tell us](https://github.com/nilber79/lucerna-presenter/issues) how it goes. Where something was never tried with the real equipment, this page says so.
 
 ## Planning Center
 

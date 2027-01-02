@@ -41,7 +41,7 @@ The number is counted from 1. Where it comes from depends on the kind:
 | Controller | The value. Value 3 is the third slide. |
 | Program | The program number plus 1, because MIDI counts programs from 0 and most equipment shows them from 1. Program 3 on your equipment is the third slide. |
 
-A number that isn't there does nothing, and the event log (<kbd>F9</kbd>) says so.
+A number that isn't there does nothing, and a line in Lucerna says so.
 
 > The API counts items and slides from 0, and MIDI from 1.
 

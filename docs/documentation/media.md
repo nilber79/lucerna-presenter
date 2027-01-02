@@ -6,10 +6,10 @@ Lucerna plays files from where they are. It doesn't copy or move them, so keep t
 
 ## Add your folders
 
-1. Go to **Library**, **Media**, and click **+ Add folder**.
+1. Go to **Library**, **Media**, and click **Add folder**.
 2. Choose the folder where you keep backgrounds and videos.
 
-Everything in it shows up here, in **Prepare** under **Media**, and when you click **+** in the run of show.
+Folders inside it come along: click the arrow before a folder to see them. Everything shows up here, in **Prepare** under **Media**, and when you click **+** in the run of show.
 
 ![The media library](img/media.webp)
 
@@ -17,11 +17,11 @@ Everything in it shows up here, in **Prepare** under **Media**, and when you cli
 
 - **Behind a slide or a song:** drag it onto the slide in **Prepare**.
 - **On its own:** right-click it and choose **Add to run of show**.
-- **Right now:** select it and click **Play now**. It plays behind the live words until a slide with a background of its own goes live.
+- **Right now:** right-click it and choose **Play now**. It plays behind the live words until a slide with a background of its own goes live.
 
 In the designer, **Gradient and playback** sets whether a video loops, where it starts and ends, and how it fills the screen.
 
-On Windows, 4K video at 60 frames a second plays straight from the graphics card. On macOS and Linux, use 1080p for now.
+On Windows, 4K video plays straight from the graphics card. At 60 frames a second it can still skip some, so try yours before the service. On macOS and Linux, use 1080p for now.
 
 ## Find pictures and videos online
 

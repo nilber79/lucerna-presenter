@@ -28,6 +28,7 @@ Windows has been used and tested the most. The downloads aren't signed yet, so W
 - **Calendar.** Events that repeat and start a run of show, music or any action by themselves.
 - **Import.** ProPresenter, EasyWorship, OpenLP, OpenSong, FreeShow, ChordPro, PowerPoint, PDF and more.
 - **Control.** A phone remote, a stage screen in any browser, an API over HTTP, WebSocket and OSC, keyboard shortcuts, timers and automatic actions. Commands to OBS, Companion and other equipment over HTTP, OSC, MIDI, TCP and UDP, and the power and input of TVs and projectors (LG, Sony Bravia, Roku, PJLink).
+- **Add-ons.** Off until you want them: Planning Center, chords, live captions, questions and polls, visual and audio effects, a metronome, lighting, timecode, NDI, OMT and Blackmagic. Some still need testing with real equipment.
 
 ## Where things are
 

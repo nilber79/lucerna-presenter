@@ -64,7 +64,7 @@
 <section id="features" class="wrap">
   <h2>The whole service in one window</h2>
   <p class="lead">Your run of show is on the left, its slides are in the middle, and what each screen is showing is on the right. Click a slide and it's up.</p>
-  <figure class="shot"><img src="img/present.webp" width="2558" height="1575" alt="Lucerna's Present screen: the run of show, a grid of song slides, and live views of the outputs"></figure>
+  <figure class="shot"><img src="img/present.webp" width="2560" height="1600" alt="Lucerna's Present screen: the run of show, a grid of song slides, and live views of the outputs"></figure>
   <ul class="three">
     <li><h3>A layout for every screen</h3><p>Send slides to the room, current and next words to the band, and a clock or timer to the back wall. You can design your own layouts too.</p></li>
     <li><h3>Change your mind mid-song</h3><p>Repeat the chorus or skip a verse from the arrangement strip while the song is live. Clear the words and keep the background, or clear it all.</p></li>
@@ -109,7 +109,7 @@
     <p>Videos, music and web pages each get a fader and a meter. Send them to the room, and make separate mixes for the livestream or the stage.</p>
     <p>Buttons for short sounds sit beside your slides.</p>
   </div>
-  <figure class="shot"><img loading="lazy" src="img/sound.webp" width="1500" height="1127" alt="Lucerna's sound screen with faders and meters"></figure>
+  <figure class="shot"><img loading="lazy" src="img/sound.webp" width="1500" height="1133" alt="Lucerna's sound screen with faders and meters"></figure>
 </section>
 
 <section class="tint">
@@ -142,10 +142,13 @@
     <div><dt>TVs and projectors</dt><dd>Turn them on and off and set their input, one by one or in groups. Works with LG, Sony Bravia, Roku and PJLink.</dd></div>
     <div><dt>Other equipment</dt><dd>Send commands to OBS, Bitfocus Companion and anything that listens to HTTP, OSC, MIDI or the network. Lucerna takes commands too, so a Stream Deck can run it.</dd></div>
     <div><dt>Timers and calendar</dt><dd>Count down to a time of day, and have things start by themselves on the right days.</dd></div>
-    <div><dt>Media</dt><dd>Video, pictures, music, cameras, screen capture, web pages, and playlists that loop before the service. On Windows, 4K video plays at 60 frames a second.</dd></div>
+    <div><dt>Media</dt><dd>Video, pictures, music, cameras, screen capture, web pages, and playlists that loop before the service. On Windows, 4K video stays on the graphics card all the way to the screen.</dd></div>
     <div><dt>SongSelect Lyric Videos</dt><dd>Sign in with your church's own SongSelect account and play them in your run of show.</dd></div>
     <div><dt>Actions</dt><dd>One button that does several things in order. A slide can do things when it comes on, too.</dd></div>
     <div><dt>Overlays and messages</dt><dd>A lower third for the room, or a note that only the stage can see.</dd></div>
+    <div><dt>Questions and polls</dt><dd>People send a question or vote from their phones on your network, without an app or an account.</dd></div>
+    <div><dt>Draw and point</dt><dd>Write on the live slide, point at it or zoom in, at the computer or from a phone.</dd></div>
+    <div><dt>Volunteers</dt><dd>Profiles limit what each person can change. Lucerna's own window can be light or dark, in English or Spanish.</dd></div>
     <div><dt>Print or send it</dt><dd>Save a run of show, a song or a presentation as a PDF.</dd></div>
     <div><dt>If something goes wrong</dt><dd>Lucerna starts again with what was on the screens. You can also lock the outputs, so a stray click can't turn one off.</dd></div>
   </dl>
@@ -168,8 +171,8 @@
     <p class="actions"><a class="button" href="roadmap.html">See the roadmap</a></p>
   </div>
   <dl class="list two">
-    <div><dt>Being worked on</dt><dd>Styles for tables, and keeping your library the same on several computers.</dd></div>
-    <div><dt>Planned</dt><dd>A light theme, limits on what each volunteer can change, and Lucerna in more languages.</dd></div>
+    <div><dt>Being tested</dt><dd>Planning Center, chords for the band, live captions, slides that follow a recording, and one picture over several projectors. They're in the app already.</dd></div>
+    <div><dt>Planned</dt><dd>Keeping your library the same on several computers, and smooth 4K video on macOS and Linux.</dd></div>
   </dl>
 </section>
 
@@ -214,7 +217,7 @@
     <details open><summary>Is it really free?</summary><p>Yes. Every feature is in the free version, because it's the only version. You don't need an account, and there are no ads.</p></details>
     <details><summary>Is it only for churches?</summary><p>No. It's made for churches first, but it suits any event that puts words and pictures on a screen, such as conferences, concerts and school programs.</p></details>
     <details><summary>Does it come with songs?</summary><p>It comes with 258 hymns in the public domain. You add the rest by importing, pasting, typing or finding them online. Your church still needs its usual license to show copyrighted lyrics.</p></details>
-    <details><summary>What doesn't it do yet?</summary><p>4K video isn't smooth on macOS and Linux yet, though 1080p is. NDI, Blackmagic devices, stage lights and the Planning Center connection are new, and still need testing with real equipment and accounts. The <a href="roadmap.html">roadmap</a> lists what's planned. The file format may still change, but newer versions will open files saved by older ones.</p></details>
+    <details><summary>What doesn't it do yet?</summary><p>4K video isn't smooth on macOS and Linux yet, though 1080p is. On Windows, 4K at 60 frames a second can still skip some. NDI, Blackmagic devices, stage lights and the Planning Center connection are new, and still need testing with real equipment and accounts. The <a href="roadmap.html">roadmap</a> lists what's planned. The file format may still change, but newer versions will open files saved by older ones.</p></details>
     <details><summary>Where do I get help or report a problem?</summary><p>Start with the <a href="documentation/index.html">documentation</a>. It has a page for <a href="documentation/troubleshooting.html">fixing problems</a>. To report one, open an issue on <a href="https://github.com/nilber79/lucerna-presenter/issues">GitHub</a>. If Lucerna closed by itself, attach the newest file from its "Crash reports" folder.</p></details>
     <details><summary>Can I help build it?</summary><p>Please do. It's written in Rust, and the <a href="https://github.com/nilber79/lucerna-presenter">source code</a> has notes on building it. Testing at your church and writing down what confused you helps just as much.</p></details>
   </div>

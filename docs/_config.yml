@@ -1,6 +1,9 @@
 # GitHub Pages turns documentation/*.md into pages with _layouts/guide.html.
 # The other pages are plain HTML and are published as they are.
 title: Lucerna Presenter
+# The version that the documentation describes. documentation/openapi.json has
+# it once more.
+lucerna: 0.2.14
 markdown: kramdown
 kramdown:
   input: GFM

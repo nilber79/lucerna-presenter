@@ -10,7 +10,7 @@ Prepare is where you write and design. The left bar has what you can work with, 
 | --- | --- |
 | **Run of show** | The items of the open run of show, with the same **+** and the same menu as in [Present](ref-present.html#run-of-show) |
 | **Library** | All songs and presentations. Click one to edit it. Its **+** adds it to the run of show. |
-| **Media** | Your folders, cameras and web pages. Drag something onto a slide or into the layers. |
+| **Media** | Your folders with the folders inside them, cameras and web pages. Click a folder to open it. Drag something onto a slide or into the layers. Search looks in every folder. |
 | **Templates** | Click one to use it on the open slide. A song takes it whole. Or drag it onto a slide. |
 
 Right-click a template for **Use on this song**, **Use on this slide**, **Use on the slide with the credits**, **Use on every slide** and **Edit the template**.
@@ -56,7 +56,7 @@ An item that is **Only in this run of show** isn't in the library. Click that li
 | `[G]Morning` | With the [Chords](ref-add-ons.html#chords) add-on, a chord over the next letter |
 | `{Speaker}` | The value of the variable *Speaker* |
 
-If the item is live, the screens keep what they had. In version 0.2.13, leave the box first, with <kbd>Esc</kbd> or a click beside it. The **Update screens** button then appears.
+If the item is live, the screens keep what they had while you type. Click **Update screens** at the top to show the new words.
 
 ## Arrangement
 

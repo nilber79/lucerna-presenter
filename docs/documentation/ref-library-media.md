@@ -43,12 +43,19 @@ Lucerna plays files from where they are. It never copies, moves or changes them.
 | --- | --- |
 | **Cameras and screens** | Cameras and capture devices, and the displays of this computer. With add-ons, also sources from [NDI, OMT and Blackmagic](ref-add-ons.html#ndi). |
 | **Web pages** | See [below](#web-pages) |
-| **Folders** | The folders you added with **+ Add folder**. **×** takes a folder out, and its files stay where they are. |
-| **Look again** | Looks for new files and cameras |
+| **Folders** | The folders you added, and the folders inside them |
+| **Add folder** | Adds a folder. The ones inside it come along. |
+| **Test clips** | Adds the folder with Lucerna's own test videos. It's only there when those videos are on this computer and aren't in the list yet. |
+| **Look again** | Looks for new files and cameras right now |
 | **Find online** | See [below](#find-online) |
+
+The arrow before a folder shows or hides the folders inside it. They are also above the files, and a click opens one. **×** takes a folder out of the list, and its files stay where they are. It's only on folders you added yourself.
+
+New files and folders turn up by themselves after a few seconds. Lucerna looks up to 12 folders deep. It leaves out hidden folders and links to folders.
 
 | Control over the files | What it does |
 | --- | --- |
+| Search | Finds files by name in the open folder and the folders inside it |
 | Pictures, list | Show pictures, or a list with lengths |
 | Play | Plays the whole folder |
 | Playlist button | Makes a playlist of the folder |
@@ -63,6 +70,8 @@ For one file:
 | **Add to a playlist…** | Adds it at the end |
 | **Loop** | Whether **Play now** repeats it |
 | **Details** | The size, length and format |
+
+A right-click on a file has **Play now** and **Add to run of show** too.
 
 [Files and formats](ref-files.html#media) lists the kinds of files.
 

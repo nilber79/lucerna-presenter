@@ -109,4 +109,4 @@ Lucerna sends no CORS headers, so a page from another website can't read its ans
 
 ## Versions
 
-The API has no version number of its own. New fields and actions can appear in any version of Lucerna, so ignore fields you don't know. These pages apply to Lucerna 0.2.13.
+The API has no version number of its own. New fields and actions can appear in any version of Lucerna, so ignore fields you don't know. These pages apply to Lucerna {{ site.lucerna }}.
