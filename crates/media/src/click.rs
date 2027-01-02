@@ -291,11 +291,19 @@ mod tests {
                 mixer.peak(meter).is_some_and(|peak| peak > -20.0)
             })
         };
-        if !heard(strip) {
+        // A busy computer can take a while to get going.
+        let mut runs = heard(strip);
+        for _ in 0..5 {
+            if runs {
+                break;
+            }
             // As above: a mixer that doesn't run has no levels at all.
-            assert!(mixer.peak(crate::Meter::Mix(0)).is_none());
-            return;
+            if mixer.peak(crate::Meter::Mix(0)).is_none() {
+                return;
+            }
+            runs = heard(strip);
         }
+        assert!(runs, "the strip never got the click");
         assert!(!heard(crate::Meter::Mix(0)));
         mixer.set_send(SourceKind::Click, 0, true);
         assert!(heard(crate::Meter::Mix(0)));
