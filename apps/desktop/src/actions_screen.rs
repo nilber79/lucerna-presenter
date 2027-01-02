@@ -1114,6 +1114,7 @@ impl OperatorWindow {
             .flex()
             .child(
                 pick_side("action-from")
+                    .when(self.section_room() < 1000.0, |d| d.w(px(240.0)))
                     .child(
                         page(
                             t("Actions"),
@@ -1172,7 +1173,13 @@ impl OperatorWindow {
     /// What runs an action, and how.
     fn action_side(&self, action: &Sequence, cx: &mut Context<Self>) -> Stateful<Div> {
         let (id, in_order) = (action.id, action.in_order);
-        side("action-side", 310.0)
+        // In a small window the steps in the middle need the room.
+        let width = if self.section_room() < 1000.0 {
+            270.0
+        } else {
+            310.0
+        };
+        side("action-side", width)
             .child(heading(t("This action")))
             .child(
                 switch("action-in-order", t("Only run in order"), in_order)
@@ -1435,14 +1442,15 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(crate::ui::big_name().flex_1().child(self.field(
-                        Field::ActionName(id),
-                        &action.name,
-                        t("Name"),
-                        cx,
-                    )))
+                    .child(
+                        crate::ui::big_name()
+                            .flex_grow(1.)
+                            .flex_basis(px(110.0))
+                            .child(self.field(Field::ActionName(id), &action.name, t("Name"), cx)),
+                    )
                     .child(
                         push_button(
                             "action-run",

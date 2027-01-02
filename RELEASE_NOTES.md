@@ -10,6 +10,21 @@ If you have Lucerna already, it can update itself: open the menu under the name 
 
 **Still actively developed.** New versions come out often, and some basic features may still move or change. Go through a rehearsal with a new version before you use it in a service. Your songs and runs of show open in newer versions.
 
+**New in 0.2.14**
+
+- Folders in Library, Media and in Prepare's Media tab show the folders inside them, and search looks in those too.
+- A new run of show asks for its name right away.
+- Confetti and other visual effects can go back to their original colors: choose Original in the color menu.
+- F9 shows how smoothly each output plays a video, by the output's name, and says when no output is showing it.
+- Small laptop screens: the list of pages in Library and Setup shows only icons in a narrow window, and nothing runs off the edge in Outputs, Timers, Messages, Actions and Prepare anymore.
+- Right-click a presentation to make a copy of it, or a video, picture or song in Media to play it now.
+- Titles, buttons, icons and spacing are the same on every page. Displays are listed with their number first, and addresses have a copy button.
+- Fixed: after an action, timer, light scene or playlist was deleted, a new one could take its place on slides that still pointed to the old one.
+- Fixed: looking for a light could undo a scene started right after.
+- Fixed: Planning Center could ask to sign in again for no reason.
+- Fixed: an old message about live captions stayed after the problem was solved.
+- The macOS download is back; 0.2.13 had none.
+
 **New in 0.2.13**
 
 - One picture on several projectors: in Outputs, Slices and blending, pick how many projectors stand side by side. Set how much they overlap with a test grid on the screens, and Lucerna fades the edges so they look like one.
