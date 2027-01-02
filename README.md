@@ -4,7 +4,7 @@ Presentation software for live events: song lyrics, slides, videos, web pages, t
 
 It is a native app for Windows, macOS and Linux, written in Rust with [GPUI](https://github.com/zed-industries/gpui). It is free and always will be.
 
-**[Download Lucerna](https://github.com/nilber79/lucerna-presenter/releases/latest)** and try it at your next rehearsal.
+**[Download Lucerna](https://github.com/nilber79/lucerna-presenter/releases/latest)** and try it at your next rehearsal. The [documentation](https://nilber79.github.io/lucerna-presenter/documentation/) shows how, from the first install to a full service.
 
 | System | Download |
 | --- | --- |

@@ -1,0 +1,7 @@
+---
+layout: null
+---
+{%- assign pages = site.pages | where_exp: "p", "p.dir == '/documentation/'" | where_exp: "p", "p.name contains '.md'" -%}
+[{% for p in pages %}
+{"url": {{ p.name | replace: ".md", ".html" | jsonify }}, "title": {{ p.title | jsonify }}, "html": {{ p.content | markdownify | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}
+]

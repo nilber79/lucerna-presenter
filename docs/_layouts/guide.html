@@ -1,0 +1,102 @@
+{%- assign file = page.name | remove: ".md" -%}
+{%- assign all = "" | split: "" -%}
+{%- for group in site.data.guide -%}
+  {%- assign all = all | concat: group.pages -%}
+  {%- for p in group.pages -%}{%- if p.file == file -%}{%- assign here = group -%}{%- endif -%}{%- endfor -%}
+{%- endfor -%}
+{%- for p in all -%}{%- if p.file == file -%}{%- assign at = forloop.index0 -%}{%- endif -%}{%- endfor -%}
+{%- assign before = at | minus: 1 -%}{%- assign after = at | plus: 1 -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ page.title }} - Lucerna Presenter documentation</title>
+<meta name="description" content="{{ page.description }}">
+<meta property="og:title" content="{{ page.title }} - Lucerna Presenter documentation">
+<meta property="og:description" content="{{ page.description }}">
+<meta property="og:type" content="website">
+<link rel="icon" href="../img/icon.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<div class="night">
+  <header class="wrap">
+    <a class="logo" href="../index.html"><img src="../img/logo.svg" alt="Lucerna Presenter" width="178" height="60"></a>
+    <nav aria-label="Main">
+      <a href="../index.html#features">Features</a>
+      <a href="index.html" aria-current="{% if file == 'index' %}page{% else %}true{% endif %}">Documentation</a>
+      <a href="../roadmap.html">Roadmap</a>
+      <a href="../index.html#questions">Questions</a>
+      <a href="https://github.com/nilber79/lucerna-presenter">Source code</a>
+      <a class="button small" href="../index.html#download">Download</a>
+    </nav>
+  </header>
+</div>
+
+<div class="wrap guide">
+  <details class="pages" open>
+    <summary><span>Menu</span> {{ here.title }}</summary>
+    <form role="search" hidden>
+      <label for="find">Search the documentation</label>
+      <input id="find" type="search" autocomplete="off">
+    </form>
+    <div id="found" aria-live="polite" hidden></div>
+    <nav id="pages" aria-label="Documentation">
+      {%- for group in site.data.guide %}
+      <details{% if group.title == here.title %} open{% endif %}>
+        <summary>{{ group.title }}</summary>
+        <ul>
+          {%- for p in group.pages %}
+          <li><a href="{{ p.file }}.html"{% if p.file == file %} aria-current="page"{% endif %}>{{ p.name }}</a></li>
+          {%- endfor %}
+        </ul>
+      </details>
+      {%- endfor %}
+    </nav>
+  </details>
+
+  <main>
+    <div class="head">
+      {%- if file != "index" %}
+      <nav class="trail" aria-label="Where you are">
+        <a href="index.html">Documentation</a>
+        {%- if here.home == file %}<span>{{ here.title }}</span>{% elsif here.home == "index" %}<span>{{ here.title }}</span><span>{{ all[at].name }}</span>{% else %}<a href="{{ here.home }}.html">{{ here.title }}</a><span>{{ all[at].name }}</span>{% endif -%}
+      </nav>
+      {%- endif %}
+      <h1>{{ page.title }}</h1>
+    </div>
+    <details class="toc" open hidden>
+      <summary>On this page</summary>
+    </details>
+    <div class="text">
+    {{ content }}
+    {%- if page.list %}
+    <dl class="list">
+      {%- for p in here.pages %}{% if p.file != file %}
+      {%- assign name = p.file | append: ".md" -%}
+      {%- assign one = site.pages | where: "dir", "/documentation/" | where: "name", name | first %}
+      <dt><a href="{{ p.file }}.html">{{ p.name }}</a></dt><dd>{{ one.description }}</dd>
+      {%- endif %}{% endfor %}
+    </dl>
+    {%- endif %}
+    <nav class="turn" aria-label="Back and next">
+      {%- if at > 0 %}<a href="{{ all[before].file }}.html"><small>Back</small>{{ all[before].name }}</a>{% endif -%}
+      {%- if after < all.size %}<a class="on" href="{{ all[after].file }}.html"><small>Next</small>{{ all[after].name }}</a>{% endif -%}
+    </nav>
+    <p class="about">Applies to Lucerna Presenter 0.2.13. Something missing or wrong? <a href="https://github.com/nilber79/lucerna-presenter/issues">Tell us</a> or <a href="https://github.com/nilber79/lucerna-presenter/edit/main/docs/documentation/{{ page.name }}">edit this page</a>.</p>
+    </div>
+  </main>
+</div>
+
+<footer class="night">
+  <div class="wrap">
+    <a class="logo" href="../index.html"><img src="../img/logo.svg" alt="Lucerna Presenter" width="154" height="52"></a>
+    <p>© 2026 The Lucerna Presenter contributors. <a href="https://github.com/nilber79/lucerna-presenter/blob/main/LICENSE">GPL 3.0 or later</a>. Lucerna Presenter isn't affiliated with the other programs and services named here. Their names belong to their owners.</p>
+  </div>
+</footer>
+<script src="guide.js"></script>
+</body>
+</html>

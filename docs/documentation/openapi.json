@@ -1,0 +1,1882 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lucerna Presenter API",
+    "version": "0.2.13",
+    "description": "Control Lucerna Presenter over the local network. Turn it on in Outputs, Phones and browsers, Let them connect. The WebSocket (port 7381), OSC (UDP port 7382) and audience (port 7383) interfaces are described at https://nilber79.github.io/lucerna-presenter/documentation/api.html",
+    "license": {
+      "name": "GPL-3.0-or-later",
+      "identifier": "GPL-3.0-or-later"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://{host}:{port}",
+      "variables": {
+        "host": {
+          "default": "localhost",
+          "description": "The address shown in Outputs, Phones and browsers."
+        },
+        "port": {
+          "default": "7380"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Show",
+      "description": "Read and change the show."
+    },
+    {
+      "name": "Drawing",
+      "description": "See the slide and draw on it."
+    },
+    {
+      "name": "Pages",
+      "description": "Pages for browsers."
+    }
+  ],
+  "paths": {
+    "/api/state": {
+      "get": {
+        "tags": [
+          "Show"
+        ],
+        "operationId": "getState",
+        "summary": "The show's state",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/action": {
+      "get": {
+        "tags": [
+          "Show"
+        ],
+        "operationId": "doActionByAddress",
+        "summary": "Do an action, with its parameters in the address",
+        "security": [
+          {
+            "PinHeader": []
+          },
+          {
+            "PinQuery": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pin",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The PIN, if it is not in an X-Pin header."
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "next",
+                "previous",
+                "goto",
+                "show_passage",
+                "black",
+                "clear_slide",
+                "clear_background",
+                "clear_all",
+                "clear_timers",
+                "run_action",
+                "set_variable",
+                "send_command",
+                "start_timer",
+                "pause_timer",
+                "reset_timer",
+                "timer_on_screen",
+                "play_playlist",
+                "stop_music",
+                "mute",
+                "fader",
+                "show_message",
+                "hide_messages",
+                "overlay",
+                "hide_overlays",
+                "output",
+                "use_look",
+                "tv",
+                "tv_input"
+              ]
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "With goto."
+          },
+          {
+            "name": "slide",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "With goto."
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "With black, timer_on_screen, overlay, output, tv and mute."
+          },
+          {
+            "name": "which",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "A name or an id."
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "With set_variable."
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "With set_variable."
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "With show_passage."
+          },
+          {
+            "name": "strip",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "With mute and fader."
+          },
+          {
+            "name": "db",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "With fader."
+          },
+          {
+            "name": "input",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "With tv_input."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Understood and passed on. The body is JSON, although its type says plain text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "{\"ok\":true}"
+              }
+            }
+          },
+          "400": {
+            "description": "The action can not be read.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "unknown action \"fly\""
+              }
+            }
+          },
+          "403": {
+            "description": "The PIN is wrong or missing.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Wrong or missing PIN"
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Show"
+        ],
+        "operationId": "doAction",
+        "summary": "Do an action",
+        "security": [
+          {
+            "PinHeader": []
+          },
+          {
+            "PinQuery": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "At most 4096 bytes.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Action"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Understood and passed on. The body is JSON, although its type says plain text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "{\"ok\":true}"
+              }
+            }
+          },
+          "400": {
+            "description": "The action can not be read.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "\"goto\" needs a number \"slide\""
+              }
+            }
+          },
+          "403": {
+            "description": "The PIN is wrong or missing.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Wrong or missing PIN"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/picture": {
+      "get": {
+        "tags": [
+          "Drawing"
+        ],
+        "operationId": "getPicture",
+        "summary": "The live slide as a picture",
+        "security": [
+          {
+            "PinHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "seen",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "The X-Version of the last picture you got. It has to come first in the address."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A newer picture.",
+            "headers": {
+              "X-Version": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "204": {
+            "description": "Nothing newer yet. Ask again."
+          },
+          "403": {
+            "description": "The PIN is wrong or missing.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Wrong or missing PIN"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/draw": {
+      "post": {
+        "tags": [
+          "Drawing"
+        ],
+        "operationId": "draw",
+        "summary": "Draw, point and zoom on the live slide",
+        "security": [
+          {
+            "PinHeader": []
+          },
+          {
+            "PinQuery": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "At most 256 KB.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Drawing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Understood and passed on. The body is JSON, although its type says plain text.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "{\"ok\":true}"
+              }
+            }
+          },
+          "400": {
+            "description": "The drawing can not be read.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Not a drawing"
+              }
+            }
+          },
+          "403": {
+            "description": "The PIN is wrong or missing.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Wrong or missing PIN"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "Pages"
+        ],
+        "operationId": "remotePage",
+        "summary": "The phone remote",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/stage": {
+      "get": {
+        "tags": [
+          "Pages"
+        ],
+        "operationId": "stagePage",
+        "summary": "The stage screen",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/draw": {
+      "get": {
+        "tags": [
+          "Pages"
+        ],
+        "operationId": "drawPage",
+        "summary": "Drawing from a phone or tablet",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/api": {
+      "get": {
+        "tags": [
+          "Pages"
+        ],
+        "operationId": "help",
+        "summary": "A short description of the API in the running version",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "text/plain": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "PinHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Pin"
+      },
+      "PinQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "pin"
+      }
+    },
+    "schemas": {
+      "Action_next": {
+        "type": "object",
+        "title": "next",
+        "description": "Goes to the next slide. After the last slide of an item it goes on to the following item. If nothing is live, it puts the first slide up. An action or playlist row that is set to run with Next runs, just as it does for the operator.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "next"
+          }
+        },
+        "examples": [
+          {
+            "action": "next"
+          }
+        ]
+      },
+      "Action_previous": {
+        "type": "object",
+        "title": "previous",
+        "description": "Goes back one slide.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "previous"
+          }
+        },
+        "examples": [
+          {
+            "action": "previous"
+          }
+        ]
+      },
+      "Action_goto": {
+        "type": "object",
+        "title": "goto",
+        "description": "Puts one particular slide on the screens. A row or slide that doesn't exist is ignored, and so is a heading, because it has no slides.",
+        "required": [
+          "action",
+          "item",
+          "slide"
+        ],
+        "properties": {
+          "action": {
+            "const": "goto"
+          },
+          "item": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The row in the run of show, counted from 0. Headings, actions and playlists count too."
+          },
+          "slide": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The slide in that item, counted from 0."
+          }
+        },
+        "examples": [
+          {
+            "action": "goto",
+            "item": 4,
+            "slide": 1
+          }
+        ]
+      },
+      "Action_show_passage": {
+        "type": "object",
+        "title": "show_passage",
+        "description": "Shows a Bible passage from the translation in use, without changing the run of show. While a passage is up, next and previous go from verse to verse, cursor is null and aside holds the passage's name.",
+        "required": [
+          "action",
+          "reference"
+        ],
+        "properties": {
+          "action": {
+            "const": "show_passage"
+          },
+          "reference": {
+            "type": "string",
+            "description": "A reference, the way you type it in Present: John 3:16 or john 3 16-18."
+          }
+        },
+        "examples": [
+          {
+            "action": "show_passage",
+            "reference": "John 3:16-17"
+          }
+        ]
+      },
+      "Action_black": {
+        "type": "object",
+        "title": "black",
+        "description": "Turns the screens black, or brings them back. Nothing is cleared: what was on the screens is still there afterward.",
+        "required": [
+          "action",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "black"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true for black, false to show everything again."
+          }
+        },
+        "examples": [
+          {
+            "action": "black",
+            "on": true
+          }
+        ]
+      },
+      "Action_clear_slide": {
+        "type": "object",
+        "title": "clear_slide",
+        "description": "Takes the slide's words off. The background keeps playing.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "clear_slide"
+          }
+        },
+        "examples": [
+          {
+            "action": "clear_slide"
+          }
+        ]
+      },
+      "Action_clear_background": {
+        "type": "object",
+        "title": "clear_background",
+        "description": "Takes the background off. The words stay.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "clear_background"
+          }
+        },
+        "examples": [
+          {
+            "action": "clear_background"
+          }
+        ]
+      },
+      "Action_clear_all": {
+        "type": "object",
+        "title": "clear_all",
+        "description": "Clears slide, background, messages, overlays, timers and music, and stops running actions. live stays true and the cursor stays where it was, so next goes on with the following slide.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "clear_all"
+          }
+        },
+        "examples": [
+          {
+            "action": "clear_all"
+          }
+        ]
+      },
+      "Action_clear_timers": {
+        "type": "object",
+        "title": "clear_timers",
+        "description": "Takes timers off the audience's screens. They keep counting on stage screens.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "clear_timers"
+          }
+        },
+        "examples": [
+          {
+            "action": "clear_timers"
+          }
+        ]
+      },
+      "Action_run_action": {
+        "type": "object",
+        "title": "run_action",
+        "description": "Runs an action made in Setup, Actions. An action that is running starts over.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "run_action"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the action. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "run_action",
+            "which": "Pre-service"
+          }
+        ]
+      },
+      "Action_set_variable": {
+        "type": "object",
+        "title": "set_variable",
+        "description": "Gives a variable a value. Every slide, message and stage screen that uses it changes at once. A variable that doesn't exist yet is made.",
+        "required": [
+          "action",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "action": {
+            "const": "set_variable"
+          },
+          "name": {
+            "type": "string",
+            "description": "The variable's name, without braces."
+          },
+          "value": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The new value. An empty text empties it."
+          }
+        },
+        "examples": [
+          {
+            "action": "set_variable",
+            "name": "Speaker",
+            "value": "Anna"
+          }
+        ]
+      },
+      "Action_send_command": {
+        "type": "object",
+        "title": "send_command",
+        "description": "Sends a command made in Setup, Commands to other equipment. The answer doesn't say whether the equipment took it. Lucerna shows problems to the operator.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "send_command"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the command. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "send_command",
+            "which": "House lights down"
+          }
+        ]
+      },
+      "Action_start_timer": {
+        "type": "object",
+        "title": "start_timer",
+        "description": "Starts a timer from the beginning.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "start_timer"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the timer. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "start_timer",
+            "which": "Sermon"
+          }
+        ]
+      },
+      "Action_pause_timer": {
+        "type": "object",
+        "title": "pause_timer",
+        "description": "Pauses a running timer, or lets a paused one go on.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "pause_timer"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the timer. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "pause_timer",
+            "which": "Sermon"
+          }
+        ]
+      },
+      "Action_reset_timer": {
+        "type": "object",
+        "title": "reset_timer",
+        "description": "Stops a timer and sets it back to its start.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "reset_timer"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the timer. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "reset_timer",
+            "which": "Sermon"
+          }
+        ]
+      },
+      "Action_timer_on_screen": {
+        "type": "object",
+        "title": "timer_on_screen",
+        "description": "Shows a timer to the audience, or takes it off. Stage screens show running timers either way.",
+        "required": [
+          "action",
+          "which",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "timer_on_screen"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the timer. Capitals make no difference."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true to show it, false to take it off."
+          }
+        },
+        "examples": [
+          {
+            "action": "timer_on_screen",
+            "which": "Sermon",
+            "on": true
+          }
+        ]
+      },
+      "Action_play_playlist": {
+        "type": "object",
+        "title": "play_playlist",
+        "description": "Plays a playlist. One with only music plays as music; any other plays as the background.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "play_playlist"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the playlist. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "play_playlist",
+            "which": "Welcome loop"
+          }
+        ]
+      },
+      "Action_stop_music": {
+        "type": "object",
+        "title": "stop_music",
+        "description": "Fades out the music and stops it.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "stop_music"
+          }
+        },
+        "examples": [
+          {
+            "action": "stop_music"
+          }
+        ]
+      },
+      "Action_mute": {
+        "type": "object",
+        "title": "mute",
+        "description": "Mutes a strip of the mixer, or lets it be heard again. The metronome's strip and mixes of your own can't be reached this way.",
+        "required": [
+          "action",
+          "strip",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "mute"
+          },
+          "strip": {
+            "type": "string",
+            "description": "video, music, web or main.",
+            "enum": [
+              "video",
+              "music",
+              "web",
+              "main"
+            ]
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true to mute, false to unmute."
+          }
+        },
+        "examples": [
+          {
+            "action": "mute",
+            "strip": "music",
+            "on": true
+          }
+        ]
+      },
+      "Action_fader": {
+        "type": "object",
+        "title": "fader",
+        "description": "Sets a strip's fader.",
+        "required": [
+          "action",
+          "strip",
+          "db"
+        ],
+        "properties": {
+          "action": {
+            "const": "fader"
+          },
+          "strip": {
+            "type": "string",
+            "description": "video, music, web or main.",
+            "enum": [
+              "video",
+              "music",
+              "web",
+              "main"
+            ]
+          },
+          "db": {
+            "type": "number",
+            "description": "The level in decibels, from -60 (silent) to 10. It is rounded to a whole number, and anything outside is brought to the nearest end.",
+            "minimum": -60,
+            "maximum": 10
+          }
+        },
+        "examples": [
+          {
+            "action": "fader",
+            "strip": "main",
+            "db": -6
+          }
+        ]
+      },
+      "Action_show_message": {
+        "type": "object",
+        "title": "show_message",
+        "description": "Shows a message made in Setup, Messages, to the audience, the stage or both, as it is set there. A message with a time under Goes away after leaves by itself.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "show_message"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the message. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "show_message",
+            "which": "Two minutes"
+          }
+        ]
+      },
+      "Action_hide_messages": {
+        "type": "object",
+        "title": "hide_messages",
+        "description": "Takes every message off, and audience questions and polls with them.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "hide_messages"
+          }
+        },
+        "examples": [
+          {
+            "action": "hide_messages"
+          }
+        ]
+      },
+      "Action_overlay": {
+        "type": "object",
+        "title": "overlay",
+        "description": "Shows an overlay, or takes it off.",
+        "required": [
+          "action",
+          "which",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "overlay"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the overlay. Capitals make no difference."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true to show it, false to take it off."
+          }
+        },
+        "examples": [
+          {
+            "action": "overlay",
+            "which": "Logo",
+            "on": true
+          }
+        ]
+      },
+      "Action_hide_overlays": {
+        "type": "object",
+        "title": "hide_overlays",
+        "description": "Takes every overlay off.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "const": "hide_overlays"
+          }
+        },
+        "examples": [
+          {
+            "action": "hide_overlays"
+          }
+        ]
+      },
+      "Action_output": {
+        "type": "object",
+        "title": "output",
+        "description": "Turns an output on or off. It works while the outputs are locked in Lucerna's window. An output without a display can't be turned on.",
+        "required": [
+          "action",
+          "which",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "output"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the output. Capitals make no difference."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true to turn it on, false to turn it off."
+          }
+        },
+        "examples": [
+          {
+            "action": "output",
+            "which": "Audience",
+            "on": true
+          }
+        ]
+      },
+      "Action_use_look": {
+        "type": "object",
+        "title": "use_look",
+        "description": "Sets all outputs the way a look has them.",
+        "required": [
+          "action",
+          "which"
+        ],
+        "properties": {
+          "action": {
+            "const": "use_look"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the look. Capitals make no difference."
+          }
+        },
+        "examples": [
+          {
+            "action": "use_look",
+            "which": "Worship"
+          }
+        ]
+      },
+      "Action_tv": {
+        "type": "object",
+        "title": "tv",
+        "description": "Turns a TV, a projector or a group of them on or off.",
+        "required": [
+          "action",
+          "which",
+          "on"
+        ],
+        "properties": {
+          "action": {
+            "const": "tv"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the TV or the group, or all for every one."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true to turn it on, false to turn it off."
+          }
+        },
+        "examples": [
+          {
+            "action": "tv",
+            "which": "all",
+            "on": true
+          }
+        ]
+      },
+      "Action_tv_input": {
+        "type": "object",
+        "title": "tv_input",
+        "description": "Puts a TV, a projector or a group on an HDMI input.",
+        "required": [
+          "action",
+          "which",
+          "input"
+        ],
+        "properties": {
+          "action": {
+            "const": "tv_input"
+          },
+          "which": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The name or the id of the TV or the group. Capitals make no difference."
+          },
+          "input": {
+            "type": "integer",
+            "description": "The HDMI input, from 1 to 9.",
+            "minimum": 1,
+            "maximum": 9
+          }
+        },
+        "examples": [
+          {
+            "action": "tv_input",
+            "which": "Lobby TV",
+            "input": 2
+          }
+        ]
+      },
+      "Action": {
+        "description": "One action with its parameters. Booleans may also be 1 and 0 or \"on\" and \"off\", and numbers may be text.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Action_next"
+          },
+          {
+            "$ref": "#/components/schemas/Action_previous"
+          },
+          {
+            "$ref": "#/components/schemas/Action_goto"
+          },
+          {
+            "$ref": "#/components/schemas/Action_show_passage"
+          },
+          {
+            "$ref": "#/components/schemas/Action_black"
+          },
+          {
+            "$ref": "#/components/schemas/Action_clear_slide"
+          },
+          {
+            "$ref": "#/components/schemas/Action_clear_background"
+          },
+          {
+            "$ref": "#/components/schemas/Action_clear_all"
+          },
+          {
+            "$ref": "#/components/schemas/Action_clear_timers"
+          },
+          {
+            "$ref": "#/components/schemas/Action_run_action"
+          },
+          {
+            "$ref": "#/components/schemas/Action_set_variable"
+          },
+          {
+            "$ref": "#/components/schemas/Action_send_command"
+          },
+          {
+            "$ref": "#/components/schemas/Action_start_timer"
+          },
+          {
+            "$ref": "#/components/schemas/Action_pause_timer"
+          },
+          {
+            "$ref": "#/components/schemas/Action_reset_timer"
+          },
+          {
+            "$ref": "#/components/schemas/Action_timer_on_screen"
+          },
+          {
+            "$ref": "#/components/schemas/Action_play_playlist"
+          },
+          {
+            "$ref": "#/components/schemas/Action_stop_music"
+          },
+          {
+            "$ref": "#/components/schemas/Action_mute"
+          },
+          {
+            "$ref": "#/components/schemas/Action_fader"
+          },
+          {
+            "$ref": "#/components/schemas/Action_show_message"
+          },
+          {
+            "$ref": "#/components/schemas/Action_hide_messages"
+          },
+          {
+            "$ref": "#/components/schemas/Action_overlay"
+          },
+          {
+            "$ref": "#/components/schemas/Action_hide_overlays"
+          },
+          {
+            "$ref": "#/components/schemas/Action_output"
+          },
+          {
+            "$ref": "#/components/schemas/Action_use_look"
+          },
+          {
+            "$ref": "#/components/schemas/Action_tv"
+          },
+          {
+            "$ref": "#/components/schemas/Action_tv_input"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "action",
+          "mapping": {
+            "next": "#/components/schemas/Action_next",
+            "previous": "#/components/schemas/Action_previous",
+            "goto": "#/components/schemas/Action_goto",
+            "show_passage": "#/components/schemas/Action_show_passage",
+            "black": "#/components/schemas/Action_black",
+            "clear_slide": "#/components/schemas/Action_clear_slide",
+            "clear_background": "#/components/schemas/Action_clear_background",
+            "clear_all": "#/components/schemas/Action_clear_all",
+            "clear_timers": "#/components/schemas/Action_clear_timers",
+            "run_action": "#/components/schemas/Action_run_action",
+            "set_variable": "#/components/schemas/Action_set_variable",
+            "send_command": "#/components/schemas/Action_send_command",
+            "start_timer": "#/components/schemas/Action_start_timer",
+            "pause_timer": "#/components/schemas/Action_pause_timer",
+            "reset_timer": "#/components/schemas/Action_reset_timer",
+            "timer_on_screen": "#/components/schemas/Action_timer_on_screen",
+            "play_playlist": "#/components/schemas/Action_play_playlist",
+            "stop_music": "#/components/schemas/Action_stop_music",
+            "mute": "#/components/schemas/Action_mute",
+            "fader": "#/components/schemas/Action_fader",
+            "show_message": "#/components/schemas/Action_show_message",
+            "hide_messages": "#/components/schemas/Action_hide_messages",
+            "overlay": "#/components/schemas/Action_overlay",
+            "hide_overlays": "#/components/schemas/Action_hide_overlays",
+            "output": "#/components/schemas/Action_output",
+            "use_look": "#/components/schemas/Action_use_look",
+            "tv": "#/components/schemas/Action_tv",
+            "tv_input": "#/components/schemas/Action_tv_input"
+          }
+        }
+      },
+      "Done": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "description": "The action was understood and passed on. It does not say that what \"which\" names exists."
+      },
+      "Named": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Cursor": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "item",
+          "slide"
+        ],
+        "properties": {
+          "item": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "slide": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "State": {
+        "type": "object",
+        "required": [
+          "version",
+          "live",
+          "aside",
+          "black",
+          "slide_cleared",
+          "cursor",
+          "next",
+          "current_text",
+          "next_text",
+          "notes",
+          "background",
+          "media_loop",
+          "variables",
+          "timers",
+          "run_of_show",
+          "items",
+          "lists",
+          "stage_message",
+          "stage_layouts"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Goes up with every change, and starts again when Lucerna starts."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether something from the run of show or a passage has been put up."
+          },
+          "aside": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of what is shown from outside the run of show, such as a Bible passage."
+          },
+          "black": {
+            "type": "boolean",
+            "description": "Whether the screens are black."
+          },
+          "slide_cleared": {
+            "type": "boolean",
+            "description": "Whether the words were cleared."
+          },
+          "cursor": {
+            "$ref": "#/components/schemas/Cursor",
+            "description": "The live slide."
+          },
+          "next": {
+            "$ref": "#/components/schemas/Cursor",
+            "description": "The slide that comes next."
+          },
+          "current_text": {
+            "type": "string",
+            "description": "The words of the live slide."
+          },
+          "next_text": {
+            "type": "string",
+            "description": "The words of the next slide."
+          },
+          "notes": {
+            "type": "string",
+            "description": "The stage notes of the live slide."
+          },
+          "background": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file name of the background."
+          },
+          "media_loop": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The playlist in the background and its place, such as \"Welcome loop, 2 of 4\"."
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "timers": {
+            "type": "array",
+            "description": "The running timers.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "time",
+                "overtime"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "As shown, such as 4:59."
+                },
+                "overtime": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "run_of_show": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the open run of show."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "kind",
+                "slides"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "song",
+                    "presentation"
+                  ]
+                },
+                "slides": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "lists": {
+            "$ref": "#/components/schemas/Lists"
+          },
+          "stage_message": {
+            "type": "string",
+            "description": "The message on the stage screens."
+          },
+          "stage_layouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageLayout"
+            }
+          }
+        }
+      },
+      "Lists": {
+        "type": "object",
+        "description": "Everything that \"which\" can name.",
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "timers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "overlays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "looks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "tvs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            }
+          },
+          "scripture": {
+            "type": "boolean",
+            "description": "Whether a Bible is installed."
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "on"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "StageLayout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "background": {
+            "type": "string"
+          },
+          "chord_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message_box": {
+            "type": "boolean",
+            "description": "Whether one of its boxes shows messages."
+          },
+          "boxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageBox"
+            }
+          }
+        }
+      },
+      "StageBox": {
+        "type": "object",
+        "description": "Positions and sizes are shares of the screen; text sizes and widths of lines are shares of its height.",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "turn": {
+            "type": "number",
+            "description": "Degrees."
+          },
+          "text": {
+            "type": "string"
+          },
+          "chords": {},
+          "clock": {
+            "enum": [
+              "seconds",
+              "short",
+              "seconds_am_pm",
+              "short_am_pm",
+              "seconds_24",
+              "short_24",
+              "day",
+              "date",
+              null
+            ]
+          },
+          "slide": {
+            "type": "boolean",
+            "description": "Whether the box shows a whole slide."
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Whether a timer in it is over its time."
+          },
+          "size": {
+            "type": "number"
+          },
+          "color": {
+            "type": "string"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "outline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outline_width": {
+            "type": "number"
+          },
+          "fill": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "border": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "border_width": {
+            "type": "number"
+          },
+          "corner_radius": {
+            "type": "number"
+          },
+          "align": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "valign": {
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ]
+          }
+        }
+      },
+      "Point": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "Shares of the picture from its top left corner: [0.5, 0.5] is the middle."
+      },
+      "Drawing": {
+        "type": "object",
+        "required": [
+          "pen",
+          "steps"
+        ],
+        "properties": {
+          "pen": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A number of your own choice that keeps your lines apart from those of others."
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 4000,
+            "items": {
+              "type": "object",
+              "required": [
+                "do"
+              ],
+              "properties": {
+                "do": {
+                  "enum": [
+                    "line",
+                    "erase",
+                    "point",
+                    "zoom",
+                    "move",
+                    "undo",
+                    "clear",
+                    "whole"
+                  ]
+                },
+                "start": {
+                  "type": "boolean",
+                  "description": "With line: begins a new line."
+                },
+                "color": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "description": "Yellow, red, blue, green, white, black."
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "description": "Thin, medium, thick."
+                },
+                "high": {
+                  "type": "boolean",
+                  "description": "Draws like a highlighter."
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Point"
+                  }
+                },
+                "at": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Point"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "by": {
+                  "description": "With zoom a factor from 0.1 to 10, with move a distance as [x, y].",
+                  "oneOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Point"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
