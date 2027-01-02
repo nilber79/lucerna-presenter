@@ -61,10 +61,6 @@ pub(crate) fn name_cell(width: f32) -> Div {
         .font_weight(FontWeight::MEDIUM)
 }
 
-pub(crate) fn new_id(used: impl Iterator<Item = u32>) -> u32 {
-    used.max().unwrap_or(0) + 1
-}
-
 /// "5:00" as seconds; "5" is five minutes, "1:30:00" an hour and a half.
 pub(crate) fn parse_length(text: &str) -> Option<u32> {
     let parts: Vec<u32> = text
@@ -142,6 +138,9 @@ impl OperatorWindow {
         if timers.is_empty() {
             list = list.child(detail(t("No timers yet.")).p_3());
         }
+        let narrow = self.section_room() < 1000.0;
+        // One has days, so every row leaves room for them.
+        let any_until = timers.iter().any(|t| matches!(t.kind, TimerKind::Until(_)));
         for (index, timer) in timers.into_iter().enumerate() {
             let id = timer.id;
             let kind = match timer.kind {
@@ -160,89 +159,131 @@ impl OperatorWindow {
                 TimerKind::CountUp => None,
             };
             let until = matches!(timer.kind, TimerKind::Until(_));
-            let row =
-                row()
-                    .child(name_cell(200.0).child(self.field(
+            let row = row()
+                .child(
+                    name_cell(if narrow {
+                        96.0
+                    } else if any_until {
+                        150.0
+                    } else {
+                        200.0
+                    })
+                    .child(self.field(
                         Field::TimerName(id),
                         &timer.name,
                         t("Name"),
                         cx,
-                    )))
-                    .child(self.dropdown(
-                        format!("timer-kind-{id}"),
-                        kind,
-                        160.0,
-                        vec![
-                            choice(t("Count down"), set(TimerKind::Countdown(300))),
-                            choice(t("To a time of day"), set(TimerKind::Until(10 * 3600))),
-                            choice(t("Count up"), set(TimerKind::CountUp)),
-                        ],
-                        cx,
-                    ))
-                    .child(div().w(px(110.0)).flex().gap_2().children(length.map(
-                        |(text, word)| {
-                            div().flex().gap_2().child(detail(word)).child(self.field(
-                                Field::TimerLength(id),
-                                &text,
-                                "5:00",
-                                cx,
+                    )),
+                )
+                .child(self.dropdown(
+                    format!("timer-kind-{id}"),
+                    kind,
+                    if narrow { 140.0 } else { 160.0 },
+                    vec![
+                        choice(t("Count down"), set(TimerKind::Countdown(300))),
+                        choice(t("To a time of day"), set(TimerKind::Until(10 * 3600))),
+                        choice(t("Count up"), set(TimerKind::CountUp)),
+                    ],
+                    cx,
+                ))
+                .child(
+                    div()
+                        .w(px(if narrow { 96.0 } else { 110.0 }))
+                        .flex()
+                        .gap_2()
+                        .children(length.map(|(text, word)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(detail(word))
+                                .child(self.field(Field::TimerLength(id), &text, "5:00", cx))
+                        })),
+                )
+                .children((any_until && !narrow).then(|| {
+                    div()
+                        .w(px(200.0))
+                        .flex_none()
+                        .children(until.then(|| self.timer_days(id, timer.days, cx)))
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(20.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if timer.overtime {
+                            theme::alert()
+                        } else if timer.running {
+                            theme::soft_white()
+                        } else {
+                            theme::mist()
+                        })
+                        .child(timer.text.clone()),
+                )
+                .child(
+                    div()
+                        .w(px(72.0))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .children(until.then(|| {
+                            let on = !timer.off;
+                            switch(
+                                format!("lt-on-{id}"),
+                                if on { t("On") } else { t("Off") },
+                                on,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
+                                },
                             ))
-                        },
-                    )))
-                    .children(until.then(|| self.timer_days(id, timer.days, cx)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(20.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(if timer.overtime {
-                                theme::alert()
-                            } else if timer.running {
-                                theme::soft_white()
-                            } else {
-                                theme::mist()
-                            })
-                            .child(timer.text.clone()),
-                    )
-                    .children(until.then(|| {
-                        let on = !timer.off;
-                        switch(
-                            format!("lt-on-{id}"),
-                            if on { t("On") } else { t("Off") },
-                            on,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
                         }))
-                    }))
-                    .children((!until).then(|| {
-                        icon_button(
-                            format!("lt-run-{id}"),
-                            if timer.running { "pause" } else { "play" },
-                            if timer.running {
-                                t("Pause")
-                            } else {
-                                t("Start")
-                            },
-                            timer.running,
-                            true,
-                        )
+                        .children((!until).then(|| {
+                            icon_button(
+                                format!("lt-run-{id}"),
+                                if timer.running { "pause" } else { "play" },
+                                if timer.running {
+                                    t("Pause")
+                                } else {
+                                    t("Start")
+                                },
+                                timer.running,
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
+                                },
+                            ))
+                        })),
+                )
+                .child(
+                    crate::arrange::listed_button(format!("lt-listed-{id}"), timer.hidden)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.timers.update(cx, |t, cx| t.toggle_run(id, cx))
-                        }))
-                    }))
-                    .child(
-                        crate::arrange::listed_button(format!("lt-listed-{id}"), timer.hidden)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.timers.update(cx, |t, cx| t.toggle_hidden(id, cx))
-                            })),
-                    )
-                    .child(self.delete_button(
-                        format!("lt-delete-{id}"),
-                        t("Delete this timer"),
-                        cx,
-                        move |this, cx| this.timers.update(cx, |t, cx| t.remove(id, cx)),
-                    ));
+                            this.timers.update(cx, |t, cx| t.toggle_hidden(id, cx))
+                        })),
+                )
+                .child(self.delete_button(
+                    format!("lt-delete-{id}"),
+                    t("Delete this timer"),
+                    cx,
+                    move |this, cx| this.timers.update(cx, |t, cx| t.remove(id, cx)),
+                ));
+            // In a small window the days have a line of their own.
+            let row = if narrow && until {
+                let days = self.timer_days(id, timer.days, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(theme::line())
+                    .child(row.border_b_0())
+                    .child(days.px_3())
+            } else {
+                row
+            };
             list = list.child(self.arranged(Arranged::Timers, index, &timer.name, row, cx));
         }
         listing("timers-section")
@@ -409,7 +450,7 @@ impl OperatorWindow {
         files: Vec<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) -> u32 {
-        let id = new_id(self.settings.read(cx).get().playlists.iter().map(|p| p.id));
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         self.settings.update(cx, |s, cx| {
             s.update(
                 |s| {
@@ -890,20 +931,12 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(
-                                Field::PlaylistName(id),
-                                &playlist.name,
-                                t("Name"),
-                                cx,
-                            )),
-                    )
+                    .child(crate::ui::big_name().flex_1().child(self.field(
+                        Field::PlaylistName(id),
+                        &playlist.name,
+                        t("Name"),
+                        cx,
+                    )))
                     .child(
                         push_button(
                             "playlist-play",

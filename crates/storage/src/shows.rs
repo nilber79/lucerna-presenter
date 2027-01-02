@@ -18,8 +18,8 @@ pub struct ShowEntry {
     pub date: Option<String>,
     /// The operator's words for finding it.
     pub tags: Vec<String>,
-    /// What is in it: each row's name, and "song", "header", "action",
-    /// "playlist" or "slides".
+    /// What is in it: each row's name, and "Song", "Heading", "Action",
+    /// "Playlist", "Video", "Web page" or "Presentation".
     pub rows: Vec<(String, &'static str)>,
     /// When the file last changed, in seconds since 1970.
     pub changed: u64,
@@ -48,7 +48,7 @@ impl ShowEntry {
 
     /// How many rows it has, headings aside.
     pub fn size(&self) -> usize {
-        self.rows.iter().filter(|(_, k)| *k != "header").count()
+        self.rows.iter().filter(|(_, k)| *k != "Heading").count()
     }
 }
 
@@ -74,6 +74,16 @@ struct HeadItem {
     song: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     row: Option<crate::format::RowData>,
+    #[serde(default)]
+    slides: Vec<HeadSlide>,
+}
+
+#[derive(Deserialize)]
+struct HeadSlide {
+    #[serde(default)]
+    elements: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    background: Option<crate::format::MediaData>,
 }
 
 /// Reads one file's entry; `None` if it isn't a readable run of show.
@@ -97,11 +107,26 @@ pub fn read(path: &Path) -> Option<ShowEntry> {
             .into_iter()
             .map(|i| {
                 let kind = match i.row {
-                    Some(RowData::Header) => "header",
-                    Some(RowData::Action(_)) => "action",
-                    Some(RowData::Playlist(_)) => "playlist",
-                    None if i.song.is_some() => "song",
-                    None => "slides",
+                    Some(RowData::Header) => "Heading",
+                    Some(RowData::Action(_)) => "Action",
+                    Some(RowData::Playlist(_)) => "Playlist",
+                    None if i.song.is_some() => "Song",
+                    None => match &i.slides[..] {
+                        // One video or page and nothing else.
+                        [
+                            HeadSlide {
+                                background: Some(b),
+                                elements,
+                            },
+                        ] if elements.is_empty() && !b.looping => {
+                            if b.path.contains("://") {
+                                "Web page"
+                            } else {
+                                "Video"
+                            }
+                        }
+                        _ => "Presentation",
+                    },
                 };
                 (i.name, kind)
             })
@@ -231,7 +256,7 @@ mod tests {
         let list = list(dir.path(), std::slice::from_ref(&path));
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].size(), 2);
-        assert_eq!(list[0].rows[0], ("Worship".to_string(), "header"));
+        assert_eq!(list[0].rows[0], ("Worship".to_string(), "Heading"));
         assert!(list[0].matches("youth holy"));
         assert!(!list[0].matches("easter"));
         assert!(free_path(dir.path(), "Sunday: 27").ends_with("Sunday- 27 2.lucerna"));

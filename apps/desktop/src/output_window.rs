@@ -197,11 +197,15 @@ impl Render for OutputWindow {
             if !shows_slides {
                 return (None, false, None);
             }
-            media.audience_drew();
             let backdrop = if snapshot.blanked {
                 None
             } else {
-                media.backdrop(cx)
+                let backdrop = media.backdrop(cx);
+                // Its key is another window with the same picture.
+                if !output.is_key_on(&self.display) {
+                    media.output_drew(&output.name);
+                }
+                backdrop
             };
             let overlay = media.overlay().then(|| media.measurements());
             (backdrop, media.animating(), overlay)

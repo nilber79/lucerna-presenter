@@ -1106,11 +1106,8 @@ impl Media {
         let started = Instant::now();
         let (sequence, ready_at) = (frame.sequence, frame.ready_at);
         let image = current.stream.surface(frame, sequence);
-        let skipped = current
-            .sequence
-            .map_or(0, |last| sequence.saturating_sub(last + 1));
-        self.measure
-            .new_frame(skipped, started.elapsed(), ready_at.elapsed());
+        self.measure.last_convert = started.elapsed();
+        self.measure.last_latency = ready_at.elapsed();
         current.sequence = Some(sequence);
         current.image = Some(image.clone());
         Some(image)
@@ -1166,10 +1163,12 @@ impl Media {
             .insert(window.to_string(), (Instant::now(), took));
     }
 
-    /// Called by the audience output each time it draws, to measure how
-    /// often outputs redraw.
-    pub fn audience_drew(&mut self) {
-        self.measure.audience_drew();
+    /// Called by an output each time it has drawn what
+    /// [`backdrop`](Self::backdrop) gave it, to measure how well a video
+    /// gets there.
+    pub fn output_drew(&mut self, output: &str) {
+        let sequence = self.current.as_ref().and_then(|c| c.sequence);
+        self.measure.output_drew(output, sequence);
     }
 
     /// Error from the last video that failed to open or play.
@@ -1227,15 +1226,23 @@ impl Media {
         }
         let m = &mut self.measure;
         m.prune();
-        lines.extend(m.whole.line(m.skipped_total));
-        lines.push(format!(
-            "In the last second: {} new frames, longest wait {:.0} ms, {} skipped by us, {} \
-             output redraws",
-            m.frames.len(),
-            ms(m.longest_wait()),
-            m.skipped_recent(),
-            m.draws.len()
-        ));
+        if m.outputs.is_empty() {
+            lines.push(
+                "No output has shown this video yet: turn one on to see how well it plays there"
+                    .into(),
+            );
+        }
+        for (output, on) in &m.outputs {
+            lines.extend(on.whole.line(on.skipped).map(|l| format!("{output}: {l}")));
+            lines.push(format!(
+                "{output}, last second: {} new frames, longest wait {:.0} ms, {} skipped, drawn \
+                 {} times",
+                on.frames.len(),
+                ms(on.longest_wait()),
+                on.frames.iter().map(|(_, skipped)| skipped).sum::<u64>(),
+                on.draws.len()
+            ));
+        }
         lines.push(format!(
             "Dropped by player: decoder {}, output {}",
             opt(stats.decoder_drops),
@@ -1302,16 +1309,60 @@ fn ms(duration: Duration) -> f64 {
 struct Measure {
     /// How much work each window was in the last second.
     windows: std::collections::BTreeMap<String, (Instant, gpui::WindowTimings)>,
-    frames: VecDeque<(Instant, u64)>,
-    draws: VecDeque<Instant>,
-    skipped_total: u64,
-    whole: Whole,
+    /// How the video gets to each output that has shown it.
+    outputs: std::collections::BTreeMap<String, OnOutput>,
     last_convert: Duration,
     last_latency: Duration,
     system: Option<System>,
     /// When CPU time was last read, and the app's total CPU time then (ms).
     cpu_checked: Option<(Instant, u64)>,
     cpu: Option<f32>,
+}
+
+/// What one output showed of a video.
+#[derive(Default)]
+struct OnOutput {
+    sequence: Option<u64>,
+    /// The new frames of the last second, and how many were passed over
+    /// before each.
+    frames: VecDeque<(Instant, u64)>,
+    draws: VecDeque<Instant>,
+    skipped: u64,
+    whole: Whole,
+}
+
+impl OnOutput {
+    fn drew(&mut self, now: Instant, sequence: Option<u64>) {
+        self.draws.push_back(now);
+        if let Some(new) = sequence.filter(|s| self.sequence != Some(*s)) {
+            let passed = self
+                .sequence
+                .map_or(0, |last| new.saturating_sub(last.saturating_add(1)));
+            self.sequence = Some(new);
+            self.skipped += passed;
+            self.frames.push_back((now, passed));
+            self.whole.frame(now);
+        }
+        self.prune(now);
+    }
+
+    /// The longest time between two new frames in the last second. At 60
+    /// frames a second even motion stays near 17 ms.
+    fn longest_wait(&self) -> Duration {
+        let next = self.frames.iter().skip(1);
+        let waits = self.frames.iter().zip(next).map(|(a, b)| b.0 - a.0);
+        waits.max().unwrap_or_default()
+    }
+
+    fn prune(&mut self, now: Instant) {
+        let old = |t: &Instant| now.duration_since(*t) > WINDOW;
+        while self.frames.front().is_some_and(|(t, _)| old(t)) {
+            self.frames.pop_front();
+        }
+        while self.draws.front().is_some_and(old) {
+            self.draws.pop_front();
+        }
+    }
 }
 
 /// The new frames of a video since it started, still there after it ended.
@@ -1348,8 +1399,8 @@ impl Whole {
         let seconds = self.playing.as_secs_f64();
         (self.shown > 0 && seconds > 0.0).then(|| {
             format!(
-                "Since it started: {} new frames in {seconds:.0} s, {:.1} per second; longest \
-                 wait {:.0} ms, {} came late, {skipped} skipped by us",
+                "{} new frames in {seconds:.0} s, {:.1} per second; longest wait {:.0} ms, {} \
+                 came late, {skipped} skipped",
                 self.shown,
                 self.shown as f64 / seconds,
                 ms(self.longest),
@@ -1363,10 +1414,7 @@ impl Measure {
     fn new() -> Self {
         Self {
             windows: Default::default(),
-            frames: VecDeque::new(),
-            draws: VecDeque::new(),
-            skipped_total: 0,
-            whole: Whole::default(),
+            outputs: Default::default(),
             last_convert: Duration::ZERO,
             last_latency: Duration::ZERO,
             system: System::new().ok(),
@@ -1377,57 +1425,26 @@ impl Measure {
 
     /// Clears the video numbers for a new video; CPU keeps its history.
     fn reset(&mut self) {
-        self.frames.clear();
-        self.draws.clear();
-        self.skipped_total = 0;
-        self.whole = Whole::default();
+        self.outputs.clear();
         self.last_convert = Duration::ZERO;
         self.last_latency = Duration::ZERO;
     }
 
-    fn new_frame(&mut self, skipped: u64, convert: Duration, latency: Duration) {
-        let now = Instant::now();
-        self.frames.push_back((now, skipped));
-        self.whole.frame(now);
-        self.skipped_total += skipped;
-        self.last_convert = convert;
-        self.last_latency = latency;
-        self.prune();
-    }
-
-    /// The longest time between two new frames in the last second. At 60
-    /// frames a second even motion stays near 17 ms.
-    fn longest_wait(&self) -> Duration {
-        let next = self.frames.iter().skip(1);
-        let waits = self.frames.iter().zip(next).map(|(a, b)| b.0 - a.0);
-        waits.max().unwrap_or_default()
-    }
-
-    fn audience_drew(&mut self) {
-        self.draws.push_back(Instant::now());
-        self.prune();
+    fn output_drew(&mut self, output: &str, sequence: Option<u64>) {
+        // Without a frame it has shown nothing of the video.
+        if sequence.is_some() && !self.outputs.contains_key(output) {
+            self.outputs.insert(output.to_string(), OnOutput::default());
+        }
+        if let Some(on) = self.outputs.get_mut(output) {
+            on.drew(Instant::now(), sequence);
+        }
     }
 
     fn prune(&mut self) {
         let now = Instant::now();
-        while self
-            .frames
-            .front()
-            .is_some_and(|(t, _)| now.duration_since(*t) > WINDOW)
-        {
-            self.frames.pop_front();
+        for on in self.outputs.values_mut() {
+            on.prune(now);
         }
-        while self
-            .draws
-            .front()
-            .is_some_and(|t| now.duration_since(*t) > WINDOW)
-        {
-            self.draws.pop_front();
-        }
-    }
-
-    fn skipped_recent(&self) -> u64 {
-        self.frames.iter().map(|(_, s)| s).sum()
     }
 
     /// The app's CPU use, as a share of one core (100% = one core busy),
@@ -1526,6 +1543,22 @@ mod tests {
             "{line}"
         );
         assert!(Whole::default().line(0).is_none());
+    }
+
+    #[test]
+    fn each_output_has_numbers_of_its_own() {
+        let now = Instant::now();
+        let at = |n: u64| now + Duration::from_millis(20 * n);
+        let mut smooth = OnOutput::default();
+        let mut slow = OnOutput::default();
+        for n in 0..30 {
+            smooth.drew(at(n), Some(n));
+            slow.drew(at(n), Some(n / 3 * 3));
+        }
+        assert_eq!((smooth.frames.len(), smooth.skipped), (30, 0));
+        assert_eq!((slow.frames.len(), slow.skipped), (10, 18));
+        assert_eq!(slow.draws.len(), 30);
+        assert_eq!(slow.longest_wait(), Duration::from_millis(60));
     }
 
     #[test]

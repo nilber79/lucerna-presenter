@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use gpui::{Context, Div, ElementId, FontWeight, Stateful, Task, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, Stateful, Task, div, prelude::*, px};
 use lucerna_core::{Item, ItemKind, PlanLink, plan};
 use lucerna_import::planning::{self as plans, Entry, Kind, Plan, ServiceType};
 use lucerna_storage::library;
@@ -776,7 +776,7 @@ impl OperatorWindow {
     /// Whether Lucerna is connected, and the button to change that.
     fn connection_line(&self, cx: &mut Context<Self>) -> Div {
         let box_ = &self.ui.planning;
-        let line = div().flex().items_center().gap_3();
+        let line = div().flex().items_center().gap_3().text_size(px(12.0));
         if let Some((stop, _)) = &box_.signing_in {
             let stop = stop.clone();
             return line
@@ -861,12 +861,7 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
+            .child(crate::ui::big_name().child(title))
             .child(body.h(px(height)))
             .child(self.planning_buttons(cx))
     }

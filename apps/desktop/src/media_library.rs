@@ -1252,7 +1252,8 @@ impl OperatorWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .p_4()
+            .px_4()
+            .py_5()
             .border_r_1()
             .border_color(theme::line())
             .scrolls("media-folders")
@@ -1275,28 +1276,24 @@ impl OperatorWindow {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(small_action(
-                        "media-add-folder",
-                        t("+ Add folder"),
-                        cx,
-                        add_folder,
-                    ))
+                    .child(
+                        push_button("media-add-folder", Some("plus"), t("Add folder"), false)
+                            .on_click(cx.listener(|this, _, _, cx| add_folder(this, cx)))
+                    )
                     .children(offer_clips.then(|| {
-                        small_action("media-add-clips", t("+ Test clips"), cx, move |this, cx| {
+                        push_button("media-add-clips", Some("plus"), t("Test clips"), false).on_click(cx.listener(move |this, _, _, cx| {
                             let clips = crate::demo::clips_dir();
                             let clips = clips.canonicalize().unwrap_or(clips);
                             this.settings
                                 .update(cx, |s, cx| s.update(|s| s.media_folders.push(clips), cx));
-                        })
+                        }))
                     }))
-                    .child(small_action(
-                        "media-rescan",
-                        t("Look again"),
-                        cx,
-                        |this, cx| {
-                            this.media_library.update(cx, |l, cx| l.rescan(cx));
-                        },
-                    )),
+                    .child(
+                        push_button("media-rescan", Some("refresh-cw"), t("Look again"), false)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.media_library.update(cx, |l, cx| l.rescan(cx));
+                            }))
+                    ),
             )
     }
 
@@ -1368,7 +1365,7 @@ impl OperatorWindow {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(160.0))
                             .truncate()
                             .text_size(px(18.0))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -1377,7 +1374,7 @@ impl OperatorWindow {
                     .child(
                         div()
                             .w(px(220.0))
-                            .flex_none()
+                            .min_w(px(100.0))
                             .child(search_box(&self.show_search)),
                     )
                     .child(self.media_look(cx))
@@ -1481,14 +1478,16 @@ impl OperatorWindow {
             l.selected = Some(picked);
             cx.notify();
         });
-        let rows = vec![context_row(
-            "plus",
-            t("Add to run of show"),
-            move |this, _, cx| {
+        let play = path.to_path_buf();
+        let rows = vec![
+            context_row("play", t("Play now"), move |this, _, cx| {
+                this.play_media_file(&play, cx)
+            }),
+            context_row("plus", t("Add to run of show"), move |this, _, cx| {
                 let after = this.after_selected(cx);
                 this.add_media_row(&add, after, cx)
-            },
-        )];
+            }),
+        ];
         self.open_context(at, file_name(path), rows, cx);
     }
 
@@ -1583,6 +1582,17 @@ impl OperatorWindow {
         cx.notify();
     }
 
+    /// Plays a sound, or shows a video or picture behind the live slides.
+    fn play_media_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if is_sound(path) {
+            let path = path.to_string_lossy().into_owned();
+            self.music.update(cx, |m, cx| m.play_file(&path, cx));
+        } else {
+            self.media
+                .update(cx, |m, cx| m.replace_with(path.to_path_buf(), cx));
+        }
+    }
+
     /// The chosen file at the right: what it is, and what to do with it.
     fn media_side(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (path, looping) = {
@@ -1626,12 +1636,7 @@ impl OperatorWindow {
         }
         let play = path.clone();
         let mut side = crate::library_screen::side("media-side", 310.0)
-            .child(
-                div()
-                    .text_size(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(file_name(&path)),
-            )
+            .child(crate::ui::big_name().child(div().min_w_0().child(file_name(&path))))
             .child(still)
             .children(web.then(|| self.web_address_line(&media.path, cx)))
             .children(web.then(|| self.design_tags_line(tags_key(&media.path), cx)))
@@ -1648,15 +1653,7 @@ impl OperatorWindow {
                             )
                         })
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let path = play.clone();
-                        if sound {
-                            let path = path.to_string_lossy().into_owned();
-                            this.music.update(cx, |m, cx| m.play_file(&path, cx));
-                        } else {
-                            this.media.update(cx, |m, cx| m.replace_with(path, cx));
-                        }
-                    })),
+                    .on_click(cx.listener(move |this, _, _, cx| this.play_media_file(&play, cx))),
             );
         if crate::run_list::can_be_a_row(&path) {
             let add = path.clone();
@@ -1779,28 +1776,4 @@ fn add_folder(this: &mut OperatorWindow, cx: &mut Context<OperatorWindow>) {
         }
     })
     .detach();
-}
-
-fn small_action(
-    id: &'static str,
-    label: &'static str,
-    cx: &mut Context<OperatorWindow>,
-    run: impl Fn(&mut OperatorWindow, &mut Context<OperatorWindow>) + 'static,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px_3()
-        .py(px(6.0))
-        .rounded_md()
-        .bg(theme::raised())
-        .border_1()
-        .border_color(theme::line_strong())
-        .text_size(px(12.0))
-        .cursor_pointer()
-        .hover(|s| s.border_color(theme::mist()))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            run(this, cx);
-            cx.notify();
-        }))
-        .child(label)
 }

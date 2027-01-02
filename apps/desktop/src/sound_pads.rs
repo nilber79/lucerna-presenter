@@ -278,7 +278,7 @@ impl OperatorWindow {
             s.update(
                 |s| {
                     for path in sounds {
-                        let id = s.sound_pads.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+                        let id = s.fresh_id();
                         s.sound_pads.push(SoundPad {
                             id,
                             name: song_name(&path.to_string_lossy()),

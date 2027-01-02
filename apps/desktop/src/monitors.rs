@@ -669,6 +669,8 @@ impl OperatorWindow {
                     .id("side-list")
                     .flex_1()
                     .min_h_0()
+                    // Room for the scroll bar beside the buttons.
+                    .pr_3()
                     .scrolls("side-list")
                     .child(list)
                     .children(

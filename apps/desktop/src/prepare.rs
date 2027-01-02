@@ -735,9 +735,12 @@ impl OperatorWindow {
     fn editor_header(&self, item: &Item, cx: &mut Context<Self>) -> Div {
         let bench = self.work().read(cx).bench().cloned();
         let header = div()
-            .h(px(52.0))
+            .min_h(px(52.0))
+            .py_1()
             .flex_none()
             .flex()
+            // What has no room goes on a line of its own.
+            .flex_wrap()
             .items_center()
             .gap_3()
             .px_4()

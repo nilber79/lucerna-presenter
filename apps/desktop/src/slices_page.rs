@@ -138,7 +138,7 @@ impl OperatorWindow {
             .cloned();
         self.ui.slicing.output = picked.as_ref().map(|o| o.id);
         let Some(output) = picked else {
-            return div().size_full().p_6().child(detail(t(
+            return div().size_full().p_5().child(detail(t(
                 "No outputs yet. Add one on the Outputs page first, then come back here.",
             )));
         };
@@ -233,7 +233,7 @@ impl OperatorWindow {
         pick_side("slices")
             .child(
                 page(
-                    t("Slices"),
+                    t("Slices and blending"),
                     t("A slice is a part of an output\u{2019}s picture with a place of its own. Use \
                      slices to spread one picture over several projectors, or to send parts of it \
                      to the panels of an LED wall. The preview in Present keeps showing the whole \
@@ -355,12 +355,7 @@ impl OperatorWindow {
         };
         listing("slices-start")
             .children(self.locked_note(cx))
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(output.name.clone()),
-            )
+            .child(crate::ui::big_name().child(output.name.clone()))
             .child(detail(t(
                 "The whole picture is on one display. To spread it out or cut it up, start with \
                  one of these. Everything can be changed afterward.",
@@ -375,7 +370,7 @@ impl OperatorWindow {
         let picture = outputs.picture(output);
         let grid = outputs.grid() == Some(id);
         let displays = outputs.displays().to_vec();
-        let room = (self.outputs_room() - crate::library_screen::PICK_WIDTH - SETTINGS).max(200.0);
+        let room = (self.section_room() - crate::library_screen::PICK_WIDTH - SETTINGS).max(200.0);
         // Both rows of pictures fit in the window at usual sizes.
         let tall = ((f32::from(self.viewport.height) - 330.0) / 2.0).max(130.0);
         let by = (room / picture.0.max(1) as f32).min(tall / picture.1.max(1) as f32);
@@ -447,14 +442,7 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .gap_3()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(output.name.clone()),
-            )
+            .child(crate::ui::big_name().child(output.name.clone()))
             .child(self.output_switch(output, cx))
             .child(div().flex_1())
             .child(
@@ -679,17 +667,14 @@ impl OperatorWindow {
             .iter()
             .map(|d| {
                 let key = d.key.clone();
-                choice(
-                    format!("{} ({})", d.name, d.number),
-                    move |this: &mut Self, _, cx| {
-                        let key = Some(key.clone());
-                        this.change_slice(id, index, |s| s.display = key, cx);
-                    },
-                )
+                choice(d.listed(), move |this: &mut Self, _, cx| {
+                    let key = Some(key.clone());
+                    this.change_slice(id, index, |s| s.display = key, cx);
+                })
             })
             .collect();
         let shown = match (display, &slice.display) {
-            (Some(d), _) => d.name.clone(),
+            (Some(d), _) => d.listed(),
             (None, Some(_)) => t("Not connected").into(),
             (None, None) => t("Choose a display").into(),
         };

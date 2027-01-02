@@ -48,7 +48,7 @@ impl OperatorWindow {
              An action can use it too."),
         )
         .child(
-            push_button("add-look", Some("plus"), t("New look"), false)
+            push_button("add-look", Some("plus"), t("New look"), true)
                 .tooltip(|_, cx| {
                     tooltip_view(t("It starts with how the outputs are set now").into(), cx)
                 })
@@ -188,7 +188,7 @@ impl OperatorWindow {
             .child(head);
         if open {
             // The page's and the card's own edges.
-            let columns = Columns::new(self.outputs_room() - 26.0, 1);
+            let columns = Columns::new(self.section_room() - 26.0, 1);
             let mut table = div()
                 .flex()
                 .flex_col()
@@ -310,16 +310,13 @@ impl OperatorWindow {
             Some(key) => displays
                 .iter()
                 .find(|d| &d.key == key)
-                .map_or(t("Not connected").into(), |d| d.name.clone()),
+                .map_or(t("Not connected").into(), |d| d.listed()),
         };
         let screens = displays
             .iter()
             .map(|d| {
                 let key = d.key.clone();
-                sets(
-                    format!("{} ({})", d.name, d.number),
-                    Box::new(move |o| o.display = Some(key.clone())),
-                )
+                sets(d.listed(), Box::new(move |o| o.display = Some(key.clone())))
             })
             .collect();
         let mut layouts: Vec<_> = crate::layouts::all(cx)

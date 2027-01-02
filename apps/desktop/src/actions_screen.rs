@@ -2,7 +2,7 @@
 //! or by themselves at a time or when something ends.
 
 use crate::language::{t, tf, tr};
-use gpui::{Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, Stateful, div, prelude::*, px};
 use lucerna_core::{
     ALL_TVS, Cursor, Sequence, Step, Timecode, Trigger, audience::CLOSE_VOTING, lights::ALL_OFF,
     may_run_alone,
@@ -1437,15 +1437,12 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::ActionName(id), &action.name, t("Name"), cx)),
-                    )
+                    .child(crate::ui::big_name().flex_1().child(self.field(
+                        Field::ActionName(id),
+                        &action.name,
+                        t("Name"),
+                        cx,
+                    )))
                     .child(
                         push_button(
                             "action-run",
@@ -1586,7 +1583,7 @@ impl OperatorWindow {
                     )),
             };
             list = list.child(
-                row.child(
+                div().flex().gap_2().child(row.flex_1().min_w_0()).child(
                     icon_button(
                         format!("trigger-remove-{index}"),
                         "x",
@@ -1595,6 +1592,7 @@ impl OperatorWindow {
                         true,
                     )
                     .size(px(28.0))
+                    .mt(px(5.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_triggers(
                             id,

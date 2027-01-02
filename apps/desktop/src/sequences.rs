@@ -916,7 +916,7 @@ impl Sequences {
 
     /// Adds an empty sequence and returns its id.
     pub fn add(&mut self, cx: &mut Context<Self>) -> u32 {
-        let id = self.list.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         self.list.push(Sequence {
             id,
             name: t("New action").into(),

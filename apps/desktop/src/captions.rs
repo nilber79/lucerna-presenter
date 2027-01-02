@@ -504,6 +504,8 @@ impl OperatorWindow {
     ) {
         self.settings
             .update(cx, |s, cx| s.update(|s| change(&mut s.captions), cx));
+        // What was wrong before may be right now.
+        self.captions.update(cx, |c, _| c.failed = None);
         cx.notify();
     }
 

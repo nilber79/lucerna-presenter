@@ -17,10 +17,18 @@ pub struct AppSettings {
 impl AppSettings {
     /// Loads settings from disk, or defaults.
     pub fn load() -> Self {
+        let mut settings = Settings::load(&folders::settings_file());
+        settings.last_id = settings.highest_id();
         AppSettings {
-            settings: Settings::load(&folders::settings_file()),
+            settings,
             soon: None,
         }
+    }
+
+    /// An id for something new, that nothing has or had. It is written
+    /// with the new thing itself.
+    pub fn fresh_id(&mut self) -> u32 {
+        self.settings.fresh_id()
     }
 
     /// The current settings.

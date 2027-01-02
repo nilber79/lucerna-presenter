@@ -20,6 +20,10 @@ pub const RECENT_LIMIT: usize = 8;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The highest id that anything in here was ever given. What was deleted
+    /// keeps its own: a slide or action that used it must not find
+    /// something else in its place.
+    pub last_id: u32,
     /// Recently opened or saved presentations, newest first.
     pub recent: Vec<PathBuf>,
     /// The audio output for media, by the id the media layer gives it.
@@ -1091,6 +1095,32 @@ impl Default for MixSettings {
 }
 
 impl Settings {
+    /// An id for something new, that nothing has or had.
+    pub fn fresh_id(&mut self) -> u32 {
+        self.last_id = self.highest_id() + 1;
+        self.last_id
+    }
+
+    /// The highest id that is or was in use.
+    pub fn highest_id(&self) -> u32 {
+        let lights = &self.lights;
+        (self.timers.iter().map(|x| x.id))
+            .chain(self.sequences.iter().map(|x| x.id))
+            .chain(self.events.iter().map(|x| x.id))
+            .chain(self.playlists.iter().map(|x| x.id))
+            .chain(self.sound_pads.iter().map(|x| x.id))
+            .chain(lights.lights.iter().map(|x| x.id))
+            .chain(lights.scenes.iter().map(|x| x.id))
+            .chain(self.audience.polls.iter().map(|x| x.id))
+            .chain(self.messages.iter().map(|x| x.id))
+            .chain(self.overlays.iter().map(|x| x.id))
+            .chain(self.profiles.iter().map(|x| x.id))
+            .chain(self.commands.iter().map(|x| x.id))
+            .chain(self.tvs.iter().map(|x| x.id))
+            .chain(self.tv_groups.iter().map(|x| x.id))
+            .fold(self.last_id, u32::max)
+    }
+
     /// The profile in use; `None` is full access.
     pub fn current_profile(&self) -> Option<&ProfileSetting> {
         self.profiles.iter().find(|p| p.id == self.profile)
@@ -1110,6 +1140,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             recent: Vec::new(),
+            last_id: 0,
             audio_device: None,
             audio_device_name: None,
             volume: 1.0,
@@ -1540,5 +1571,24 @@ mod tests {
             [new.path().to_path_buf(), PathBuf::from("/elsewhere")]
         );
         assert_eq!(settings.sequences[0].steps[0].text, there.to_string_lossy());
+    }
+
+    #[test]
+    fn ids_of_deleted_things_are_not_given_again() {
+        let mut settings = Settings::default();
+        let first = settings.fresh_id();
+        settings.sound_pads.push(SoundPad {
+            id: first,
+            ..SoundPad::default()
+        });
+        settings.sound_pads.clear();
+        assert_ne!(settings.fresh_id(), first);
+        // Files from before have no number, only what is in them.
+        let mut old = Settings::default();
+        old.messages.push(MessageSetting {
+            id: 7,
+            ..MessageSetting::default()
+        });
+        assert_eq!(old.fresh_id(), 8);
     }
 }

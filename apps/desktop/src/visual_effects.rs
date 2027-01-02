@@ -170,7 +170,7 @@ impl OperatorWindow {
         panel
             .child(line(
                 t("Kind"),
-                self.dropdown("effect-kind", name(effect.kind), 168.0, kinds, cx),
+                self.dropdown("effect-kind", name(effect.kind), 150.0, kinds, cx),
             ))
             .child(line(t("Amount"), amount))
             .child(line(t("Size"), size))
@@ -184,6 +184,14 @@ impl OperatorWindow {
                     cx,
                 ),
             ))
+    }
+
+    /// Whether the picked effect has the color it comes with.
+    pub(crate) fn effect_has_own_color(&self, cx: &gpui::App) -> bool {
+        let picked = self.design.as_ref().and_then(|d| d.selected);
+        picked
+            .and_then(|at| self.design_slide(cx)?.elements.get(at).cloned())
+            .is_some_and(|e| matches!(e.kind, ElementKind::Effect(e) if e.color.is_none()))
     }
 
     /// Whether an effect is picked in the designer, which then moves.

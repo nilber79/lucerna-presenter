@@ -573,10 +573,15 @@ impl Document {
                 if missing.is_empty() {
                     String::new()
                 } else {
-                    tf(
-                        "Opened, but {} media file(s) are missing: {}",
-                        &[&missing.len(), &missing.join(", ")],
-                    )
+                    let names: Vec<String> = missing
+                        .iter()
+                        .map(|path| crate::background_bar::media_name(path))
+                        .collect();
+                    let names = names.join(", ");
+                    match missing.len() {
+                        1 => tf("Opened, but a media file is missing: {}", &[&names]),
+                        n => tf("Opened, but {} media files are missing: {}", &[&n, &names]),
+                    }
                 }
             }
             Err(error) => tf("Could not open {}: {error}", &[&path.display(), &error]),
@@ -1652,6 +1657,30 @@ impl Document {
         }
         self.follow_library(None, cx);
         true
+    }
+
+    /// Copies a presentation in the library. Gives the file of the copy.
+    pub fn copy_in_library(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if !self.may_change(cx) {
+            return None;
+        }
+        let folder = folders::library();
+        let id = format!("{:016x}", new_id());
+        let result = library::open(path).and_then(|mut item| {
+            let taken = |name: &str| self.library.iter().any(|e| e.name == name);
+            let wanted = tf("{name} copy", &[&item.name]);
+            item.name = crate::design_pages::free(&wanted, taken);
+            item.library_id = Some(id.clone());
+            library::save(&folder, &item)
+        });
+        if let Err(error) = &result {
+            self.message = said(tf("Could not copy it: {error}", &[&error]));
+        }
+        self.library = library::list(&folder);
+        cx.notify();
+        result.ok()?;
+        let copy = self.library.iter().find(|e| e.library_id == id);
+        copy.map(|e| e.path.clone())
     }
 
     /// Deletes a presentation from the library; its file goes to Lucerna's

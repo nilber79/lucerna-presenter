@@ -1078,8 +1078,10 @@ fn number(
     local: &[Value],
     add: &mut [Value],
     became: &HashMap<String, String>,
+    // The highest id that was ever in use here.
+    last: u32,
 ) -> HashMap<u32, u32> {
-    let first = local.iter().map(id_of).max().unwrap_or(0) + 1;
+    let first = local.iter().map(id_of).fold(last, u32::max) + 1;
     for (id, value) in (first..).zip(add.iter_mut()) {
         value["id"] = id.into();
     }
@@ -1254,6 +1256,7 @@ impl Package {
             });
         }
         let settings = here.settings;
+        let last = settings.last_id;
         let whole = plain(settings);
         let local = |key: &str| whole[key].as_array().cloned().unwrap_or_default();
         let mut told = Told::default();
@@ -1302,12 +1305,12 @@ impl Package {
         ] {
             let there = local(key);
             let (mut new, became) = settle(word, carried, &there, &mut told);
-            ids.insert(kind, number(carried, &there, &mut new, &became));
+            ids.insert(kind, number(carried, &there, &mut new, &became, last));
             *add = new;
         }
         let sounds = local("sound_pads");
         let (mut new, became) = settle("Sound button", &c.sounds, &sounds, &mut told);
-        number(&c.sounds, &sounds, &mut new, &became);
+        number(&c.sounds, &sounds, &mut new, &became, last);
         out.sounds = new;
         for value in &c.variables {
             let name = text_of(value, "name");
@@ -1374,7 +1377,7 @@ impl Package {
         let (mut new, became) = settle("Message", &c.messages, &there, &mut told);
         ids.insert(
             Kind::Message,
-            number(&c.messages, &there, &mut new, &became),
+            number(&c.messages, &there, &mut new, &became, last),
         );
         out.messages = new;
 
@@ -1392,7 +1395,10 @@ impl Package {
         let carried = joined(&c.overlays, &c.overlay_designs);
         let there = joined(&local("overlays"), &folder("Overlays"));
         let (mut new, became) = settle("Overlay", &carried, &there, &mut told);
-        ids.insert(Kind::Overlay, number(&carried, &there, &mut new, &became));
+        ids.insert(
+            Kind::Overlay,
+            number(&carried, &there, &mut new, &became, last),
+        );
         for value in &mut new {
             let design = value["design"].take();
             if !design.is_null() {
@@ -1459,7 +1465,7 @@ impl Package {
                 break;
             }
         }
-        let mut next = there.iter().map(id_of).max().unwrap_or(0) + 1;
+        let mut next = there.iter().map(id_of).fold(last, u32::max) + 1;
         let mut new = Vec::new();
         for action in &carried {
             let name = text_of(action, "name").to_string();

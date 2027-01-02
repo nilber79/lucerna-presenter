@@ -76,6 +76,14 @@ pub struct DisplayInfo {
     pub place: Area,
 }
 
+impl DisplayInfo {
+    /// Its number and name for lists, the number first, since a long name is
+    /// cut at its end and two displays can have names that start the same.
+    pub fn listed(&self) -> String {
+        format!("{} \u{b7} {}", self.number, self.name)
+    }
+}
+
 struct Output {
     id: OutputId,
     name: String,

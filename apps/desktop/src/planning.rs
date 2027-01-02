@@ -74,6 +74,9 @@ struct Access {
 #[derive(Clone, Default)]
 pub(crate) struct Client {
     access: Arc<Mutex<Option<Access>>>,
+    /// Held while it is renewed: what renews it works only once, so two
+    /// questions at the same time must not both use it.
+    renewing: Arc<Mutex<()>>,
     /// The permission is another one than what is kept.
     changed: Arc<AtomicBool>,
 }
@@ -348,6 +351,7 @@ impl Client {
 
     /// The words to show that Lucerna may ask, renewed if they ended.
     fn pass(&self) -> Result<String, String> {
+        let _only_one = self.renewing.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(access) = self.lock().clone() else {
             return Err(signed_out());
         };
@@ -416,7 +420,10 @@ impl Client {
                 }
                 // It ended early: one more try with a new one.
                 401 if tries == 1 => {
-                    if let Some(access) = self.lock().as_mut() {
+                    // Unless another question has renewed it meanwhile.
+                    if let Some(access) = self.lock().as_mut()
+                        && pass.ends_with(&access.access)
+                    {
                         access.until = 0;
                     }
                 }

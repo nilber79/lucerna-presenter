@@ -2,13 +2,12 @@
 //! and the button in the top bar that sends them.
 
 use crate::language::{t, tf, tr};
-use gpui::{Context, Div, ElementId, FontWeight, IntoElement, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, IntoElement, Stateful, div, prelude::*, px};
 use lucerna_storage::settings::CommandSetting;
 
 use crate::{
     arrange::{Arranged, listed_button},
     icons::icon,
-    library_lists::new_id,
     library_screen::{Section, labeled, page, pick_side},
     operator::OperatorWindow,
     present::info,
@@ -123,7 +122,7 @@ impl OperatorWindow {
 
     /// Adds a command and gives its id.
     fn add_command(&mut self, command: CommandSetting, cx: &mut Context<Self>) -> u32 {
-        let id = new_id(self.settings.read(cx).get().commands.iter().map(|c| c.id));
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         self.settings.update(cx, |s, cx| {
             s.update(|s| s.commands.push(CommandSetting { id, ..command }), cx)
         });
@@ -274,15 +273,12 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::CommandName(id), &command.name, t("Name"), cx)),
-            )
+            .child(crate::ui::big_name().flex_1().child(self.field(
+                Field::CommandName(id),
+                &command.name,
+                t("Name"),
+                cx,
+            )))
             .child(
                 push_button("command-send", Some("send"), t("Send now"), true).on_click(
                     cx.listener(move |this, _, _, cx| {

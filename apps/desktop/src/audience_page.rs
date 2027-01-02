@@ -1,7 +1,7 @@
 //! Where the operator works with questions and polls from the people in the
 //! room: under the messages in Present, and on a page of their own in Setup.
 
-use gpui::{ClipboardItem, Context, Div, ElementId, FontWeight, Stateful, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, Div, ElementId, Stateful, div, prelude::*, px};
 use lucerna_core::{
     Color, OverlayKind,
     audience::{AudienceLook, MOST_OPTIONS, Poll},
@@ -14,7 +14,6 @@ use crate::{
     commands_page::told,
     icons::icon,
     language::{t, tf},
-    library_lists::new_id,
     library_screen::{Section, labeled, page, pick_side},
     lights::{alert, editor, head},
     metronome::add_on,
@@ -45,6 +44,14 @@ fn name_of(poll: &Poll) -> String {
     } else {
         poll.question.clone()
     }
+}
+
+/// When a question came in, as the rest of Lucerna writes dates.
+fn asked_at(saved: &str) -> String {
+    jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", saved).map_or_else(
+        |_| saved.to_string(),
+        |at| crate::language::date(at, crate::language::tr!("%b %-d, %-I:%M %p")),
+    )
 }
 
 impl OperatorWindow {
@@ -329,8 +336,7 @@ impl OperatorWindow {
     }
 
     fn add_poll(&mut self, like: Option<Poll>, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        let polls = &self.settings.read(cx).get().audience.polls;
-        let id = new_id(polls.iter().map(|p| p.id));
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         let poll = Poll {
             id,
             ..like.unwrap_or_default()
@@ -504,8 +510,9 @@ impl OperatorWindow {
         let mut list = div().flex().flex_col();
         for q in asked.iter().rev() {
             let id = q.id;
-            let mut about = vec![q.at.clone()];
+            let mut about = Vec::new();
             about.extend((!q.by.is_empty()).then(|| q.by.clone()));
+            about.push(asked_at(&q.at));
             about.extend(q.shown.then(|| t("Was shown").to_string()));
             list = list.child(
                 div()
@@ -520,7 +527,7 @@ impl OperatorWindow {
                             .flex_1()
                             .min_w_0()
                             .child(q.text.clone())
-                            .child(detail(about.join(", "))),
+                            .child(detail(about.join(" \u{b7} "))),
                     )
                     .child(
                         icon_button(
@@ -539,12 +546,7 @@ impl OperatorWindow {
         }
         let any = !asked.is_empty();
         editor("audience-page")
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("Questions and the page")),
-            )
+            .child(crate::ui::big_name().child(t("Questions and the page")))
             .children(problem.map(alert))
             .child(labeled(t("Page"), page_row))
             .child(labeled(

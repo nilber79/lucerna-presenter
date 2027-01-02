@@ -88,7 +88,7 @@ pub fn add(
 
 fn add_setting(settings: &Entity<AppSettings>, name: String, cx: &mut App) -> u32 {
     settings.update(cx, |s, cx| {
-        let id = s.get().overlays.iter().map(|o| o.id).max().unwrap_or(0) + 1;
+        let id = s.fresh_id();
         s.update(
             |s| {
                 s.overlays.push(OverlaySetting {

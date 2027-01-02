@@ -13,11 +13,12 @@ use lucerna_media::{AudioDevice, MIXES, Meter, SourceKind};
 use lucerna_storage::settings::Settings;
 
 use crate::{
+    icons::icon,
     operator::{OperatorWindow, action_button, note, small_label},
     present::tooltip_view,
     scrollbar::Scrolls,
     theme,
-    ui::{float, push_button},
+    ui::{detail, float, push_button},
 };
 
 /// The fader's travel, top to bottom.
@@ -172,7 +173,7 @@ impl OperatorWindow {
             .min_w_0()
             .h_full()
             .scrolls("sound-page")
-            .p_6()
+            .p_5()
             .flex()
             .flex_col()
             .gap_4()
@@ -208,7 +209,7 @@ impl OperatorWindow {
                     .flex_wrap()
                     .gap_4()
                     .child(self.trim_card(cx))
-                    .child(self.timing_card(&settings)),
+                    .child(self.timing_card(&settings, cx)),
             );
         div()
             .flex_1()
@@ -531,7 +532,7 @@ impl OperatorWindow {
                     this.toggle_sound_menu(SoundMenu::Device(index), cx);
                 }))
                 .child(div().flex_1().min_w_0().truncate().child(label))
-                .child(div().text_size(px(10.0)).child("\u{25be}")),
+                .child(icon("chevron-down", 12.0, theme::mist())),
         );
         if open {
             let mut choices = vec![(None, None, t("System default").to_string())];
@@ -596,6 +597,7 @@ impl OperatorWindow {
                 .w_full()
                 .px_1()
                 .flex()
+                .items_center()
                 .justify_between()
                 .rounded_sm()
                 .border_1()
@@ -614,7 +616,7 @@ impl OperatorWindow {
                     this.toggle_sound_menu(SoundMenu::Pair(index), cx);
                 }))
                 .child(tf("Outputs {}", &[&pair_label(pair)]))
-                .child("\u{25be}"),
+                .child(icon("chevron-down", 12.0, theme::mist())),
         );
         if open {
             let mut menu = menu_box("sound-pair-menu", 120.0);
@@ -687,24 +689,16 @@ impl OperatorWindow {
                         .items_center()
                         .gap_2()
                         .child(div().w(px(40.0)).child(t("Trim")))
-                        .child(action_button(
-                            "trim-down",
-                            "−",
-                            false,
-                            set((trim - 1).max(MediaRef::TRIM_MIN_DB)),
-                        ))
-                        .child(
-                            div()
-                                .w(px(48.0))
-                                .text_center()
-                                .text_size(px(12.0))
-                                .child(trim_label(trim)),
-                        )
-                        .child(action_button(
-                            "trim-up",
-                            "+",
-                            false,
-                            set((trim + 1).min(MediaRef::TRIM_MAX_DB)),
+                        .child(self.stepper(
+                            "trim",
+                            (trim as f32, 1.0),
+                            trim_label(trim),
+                            cx,
+                            move |this, to, cx| {
+                                let to = to.round() as i32;
+                                let to = to.clamp(MediaRef::TRIM_MIN_DB, MediaRef::TRIM_MAX_DB);
+                                this.document.update(cx, |d, cx| d.set_trim(cursor, to, cx));
+                            },
                         ))
                         .child(action_button("trim-reset", t("0 dB"), trim == 0, set(0))),
                 );
@@ -722,7 +716,7 @@ impl OperatorWindow {
     }
 
     /// Lines the sound up with the picture on this computer's screens.
-    fn timing_card(&self, settings: &Settings) -> Div {
+    fn timing_card(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
         let delay = settings.sound_delay_ms;
         let timing = if delay == 0 {
             t("Sound on time").to_string()
@@ -741,19 +735,18 @@ impl OperatorWindow {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(action_button(
-                    "delay-down",
-                    "−",
-                    false,
-                    self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms - 10).max(-500)),
+                .child(self.stepper(
+                    "sound-delay",
+                    (delay as f32, 10.0),
+                    format!("{delay} ms"),
+                    cx,
+                    |this, to, cx| {
+                        let to = to.round().clamp(-500.0, 500.0) as i32;
+                        this.settings
+                            .update(cx, |s, cx| s.update(|s| s.sound_delay_ms = to, cx));
+                    },
                 ))
-                .child(div().w(px(150.0)).text_center().child(timing))
-                .child(action_button(
-                    "delay-up",
-                    "+",
-                    false,
-                    self.on_settings(|s| s.sound_delay_ms = (s.sound_delay_ms + 10).min(500)),
-                )),
+                .child(detail(timing)),
         )
     }
 }

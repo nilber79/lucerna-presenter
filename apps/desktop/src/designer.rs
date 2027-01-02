@@ -1203,7 +1203,7 @@ impl OperatorWindow {
                      change the name, pick the new one in the layout too: Outputs, Layouts, Text \
                      from.",
                     ),
-                    div().w(px(168.0)).flex().child(self.boxed_field(
+                    div().w(px(150.0)).flex().child(self.boxed_field(
                         Field::BoxName,
                         placeholder_name(&name),
                         t("Name"),
@@ -1222,7 +1222,7 @@ impl OperatorWindow {
                     e.source
                         .as_ref()
                         .map_or(t("Your own words"), |s| Shows::of(s).name()),
-                    168.0,
+                    150.0,
                     self.source_choices(cx),
                     cx,
                 ),
@@ -1429,7 +1429,7 @@ impl OperatorWindow {
             .collect();
         let informed = matches!(kind, Shows::LiveWords | Shows::NextWords);
         // The information icon takes some of the line.
-        let width = if informed { 142.0 } else { 168.0 };
+        let width = if informed { 124.0 } else { 150.0 };
         let list = self.dropdown(id, now, width, choices, cx);
         Some(if informed {
             info_line(
@@ -1494,7 +1494,7 @@ impl OperatorWindow {
                  empty, or depending on something else, such as a variable. Here in the designer \
                  it always shows.",
             ),
-            self.dropdown("show-when", now, 168.0, choices, cx),
+            self.dropdown("show-when", now, 150.0, choices, cx),
         ));
         let Some(Condition { of: Some(of), test }) = &e.show_when else {
             return panel;
@@ -1531,12 +1531,12 @@ impl OperatorWindow {
             .collect();
         panel = panel.child(line(
             t("If it"),
-            self.dropdown("show-test", name(test), 168.0, choices, cx),
+            self.dropdown("show-test", name(test), 150.0, choices, cx),
         ));
         if matches!(test, Test::Is(_) | Test::IsNot(_)) {
             panel = panel.child(line(
                 "",
-                div().w(px(168.0)).flex().child(self.boxed_field(
+                div().w(px(150.0)).flex().child(self.boxed_field(
                     Field::ShowValue,
                     &value,
                     t("Type the words"),
@@ -1590,10 +1590,13 @@ impl OperatorWindow {
     /// How the element comes in when the slide is shown.
     /// How the selected thing comes in, for the ribbon.
     pub(crate) fn animation_tools(&self, one: Option<&Element>, cx: &mut Context<Self>) -> Div {
+        let group = |tools| crate::ribbon::tall(t("Animations"), tools);
         let Some(element) = one else {
-            return div()
-                .px_3()
-                .child(detail(t("Select one thing on the slide to animate it.")));
+            return group(
+                div()
+                    .px_3()
+                    .child(detail(t("Select one thing on the slide to animate it."))),
+            );
         };
         let shown = element
             .entrance
@@ -1664,7 +1667,7 @@ impl OperatorWindow {
                         .on_click(cx.listener(|this, _, _, cx| this.play_entrances(cx))),
                 );
         }
-        row
+        group(row)
     }
 
     /// Plays how the slide comes in, on the canvas.
@@ -1751,7 +1754,7 @@ impl OperatorWindow {
              event. In a list, Tab at the start of a line makes it a sub-bullet and Shift+Tab \
              takes it back. Ctrl+Enter starts a new line without a new bullet.",
             ),
-            self.dropdown("tab-stops", shown, 168.0, choices, cx),
+            self.dropdown("tab-stops", shown, 150.0, choices, cx),
         ));
         for (n, stop) in style.tabs.iter().copied().enumerate() {
             out = out.child(line(
@@ -1827,7 +1830,7 @@ impl OperatorWindow {
                         Some(s) if s.up => t("Up"),
                         Some(_) => t("To the left"),
                     },
-                    128.0,
+                    150.0,
                     [
                         (t("No"), None),
                         (t("To the left"), Some(false)),
@@ -1879,7 +1882,7 @@ impl OperatorWindow {
                 self.dropdown(
                     "picture-fit",
                     fit_name(p.fit),
-                    128.0,
+                    150.0,
                     fit_choices(|this, fit, cx| this.edit_picture(cx, |p| p.fit = fit)),
                     cx,
                 ),
@@ -2099,7 +2102,7 @@ impl OperatorWindow {
                 self.dropdown(
                     "media-fit",
                     fit_name(media.fit),
-                    128.0,
+                    150.0,
                     fit_choices(move |this, fit, cx| set(this, cx, &|m| m.fit = fit)),
                     cx,
                 ),
@@ -2286,7 +2289,7 @@ impl OperatorWindow {
                     s.cue
                         .fade_ms
                         .map_or(t("As the presentation").into(), fade_label),
-                    168.0,
+                    150.0,
                     for_slide,
                     cx,
                 ),
@@ -2304,7 +2307,7 @@ impl OperatorWindow {
                 self.dropdown(
                     "item-fade",
                     whole.map_or(default.into(), fade_label),
-                    168.0,
+                    150.0,
                     for_all,
                     cx,
                 ),

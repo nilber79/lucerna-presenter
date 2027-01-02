@@ -13,7 +13,7 @@ use crate::{
     actions_screen::{DAYS, Home, event_steps, step_icon},
     calendar::{WEEKS, falls_on, next, runs_on, when},
     icons::icon,
-    library_lists::{new_id, parse_time},
+    library_lists::parse_time,
     library_screen::{Section, labeled, page, parse_date, side},
     operator::{OperatorWindow, Screen},
     sequences::{to_step, to_step_setting},
@@ -48,7 +48,7 @@ impl OperatorWindow {
 
     /// Adds an event on `day` and starts typing its name.
     fn new_event(&mut self, day: String, window: &mut Window, cx: &mut Context<Self>) {
-        let id = new_id(self.settings.read(cx).get().events.iter().map(|e| e.id));
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         self.ui.picked_day = Some(day.clone());
         self.ui.picked_id = Some(id);
         self.settings.update(cx, |s, cx| {
@@ -237,7 +237,7 @@ impl OperatorWindow {
                     cell = cell.child(
                         entry(
                             format!("cal-{}", path.display()),
-                            "list-video",
+                            "list-ordered",
                             &show.name,
                             false,
                         )
@@ -296,7 +296,7 @@ impl OperatorWindow {
             list = list.child(
                 crate::ui::menu_row(
                     format!("day-show-{}", path.display()),
-                    "list-video",
+                    "list-ordered",
                     show.name.clone(),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -321,12 +321,7 @@ impl OperatorWindow {
             );
         }
         side("calendar-side", 350.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(show_date(&text)),
-            )
+            .child(crate::ui::big_name().child(show_date(&text)))
             .children(empty.then(|| {
                 detail(t(
                     "Nothing on this day. Double-click a day to add an event.",
@@ -408,15 +403,12 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.field(Field::EventName(id), &event.name, t("Name"), cx)),
-                    )
+                    .child(crate::ui::big_name().flex_1().child(self.field(
+                        Field::EventName(id),
+                        &event.name,
+                        t("Name"),
+                        cx,
+                    )))
                     .child(self.delete_button(
                         "event-delete",
                         t("Delete this event, on every day"),

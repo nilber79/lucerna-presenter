@@ -225,6 +225,7 @@ pub(crate) fn page(title: &'static str, tip: &'static str) -> Div {
         .flex_wrap()
         .items_center()
         .gap_3()
+        .min_h(px(crate::ui::HEAD))
         .child(
             div()
                 .flex_none()
@@ -267,7 +268,7 @@ pub(crate) fn pick_side(id: &'static str) -> Stateful<Div> {
         .flex()
         .flex_col()
         .gap_3()
-        .py_4()
+        .py_5()
         .border_r_1()
         .border_color(theme::line())
 }
@@ -469,18 +470,37 @@ impl OperatorWindow {
             .child(div().flex_1().min_w_0().h_full().flex().child(body))
     }
 
-    fn library_nav(&self, cx: &mut Context<Self>) -> Div {
+    /// How wide the list of pages is: in a small window only its icons.
+    fn nav_width(&self) -> f32 {
+        if self.viewport.width < px(1160.0) {
+            60.0
+        } else {
+            226.0
+        }
+    }
+
+    /// How much room there is beside the list of pages, without the edges
+    /// of the page.
+    pub(crate) fn section_room(&self) -> f32 {
+        f32::from(self.viewport.width) - self.nav_width() - 40.0
+    }
+
+    fn library_nav(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let small = self.nav_width() < 100.0;
         let mut nav = div()
-            .w(px(226.0))
+            .id("section-nav")
+            .w(px(self.nav_width()))
             .flex_none()
             .h_full()
             .flex()
             .flex_col()
             .gap_1()
             .p_3()
+            .when(small, |d| d.px_2())
             .bg(theme::deep_navy())
             .border_r_1()
-            .border_color(theme::line());
+            .border_color(theme::line())
+            .scrolls("section-nav");
         let groups = match self.screen {
             Screen::Setup => SETUP,
             Screen::Outputs => OUTPUTS,
@@ -498,10 +518,14 @@ impl OperatorWindow {
             _ => false,
         };
         let sections: Vec<_> = sections.filter(|(_, _, s)| !off(*s)).collect();
+        let mut first = true;
         for (heading, n, section) in sections {
-            if n == 0 {
+            if n == 0 && !small {
                 nav = nav.child(crate::ui::heading(t(heading)).px_3().pt_3().pb_1());
+            } else if n == 0 && !first {
+                nav = nav.child(div().flex_none().h(px(1.0)).my_2().bg(theme::line()));
             }
+            first = false;
             let looks = section == Section::Templates;
             let on = self.ui.section == section || looks && LOOKS.contains(&self.ui.section);
             let count = self.section_count(section, cx);
@@ -509,12 +533,17 @@ impl OperatorWindow {
                 div()
                     .id(ElementId::Name(format!("section-{section:?}").into()))
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_3()
                     .px_3()
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
+                    .when(small, |d| {
+                        let name = section.label();
+                        d.tooltip(move |_, cx| crate::present::tooltip_view(name.into(), cx))
+                    })
                     .when(on, |d| d.bg(theme::selected()))
                     .when(!on, |d| d.hover(|s| s.bg(theme::raised())))
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to(section, cx)))
@@ -527,8 +556,10 @@ impl OperatorWindow {
                             theme::mist()
                         },
                     ))
-                    .child(div().flex_1().child(section.label()))
-                    .children(count.map(|n| detail(n.to_string()))),
+                    .when(!small, |d| {
+                        d.child(div().flex_1().child(section.label()))
+                            .children(count.map(|n| detail(n.to_string())))
+                    }),
             );
         }
         nav
@@ -677,6 +708,9 @@ impl OperatorWindow {
     ) -> Stateful<Div> {
         let open = self.document.read(cx).path().map(|p| p.to_path_buf());
         let cell = |width: f32| div().w(px(width)).flex_none().truncate();
+        // The names need the room most.
+        let room = self.section_room() - 330.0;
+        let (has_tags, has_size) = (room >= 640.0, room >= 480.0);
         let mut table = div()
             .id("shows")
             .flex_1()
@@ -696,8 +730,8 @@ impl OperatorWindow {
                     .text_color(theme::mist())
                     .child(div().flex_1().child(t("Name")))
                     .child(cell(130.0).child(t("Date")))
-                    .child(cell(60.0).child(t("Items")))
-                    .child(cell(150.0).child(t("Tags"))),
+                    .children(has_size.then(|| cell(60.0).child(t("Items"))))
+                    .children(has_tags.then(|| cell(150.0).child(t("Tags")))),
             );
         if found.is_empty() {
             table = table.child(detail(t("No run of show matches.")).p_3());
@@ -756,12 +790,12 @@ impl OperatorWindow {
                         Some(date) => show_date(date),
                         None => String::new(),
                     }))
-                    .child(cell(60.0).child(show.size().to_string()))
-                    .child(
+                    .children(has_size.then(|| cell(60.0).child(show.size().to_string())))
+                    .children(has_tags.then(|| {
                         cell(150.0)
                             .text_color(theme::mist())
-                            .child(show.tags.join(", ")),
-                    ),
+                            .child(show.tags.join(", "))
+                    })),
             );
         }
         table
@@ -791,6 +825,7 @@ impl OperatorWindow {
                                 "Video" => "video",
                                 "Action" => "zap",
                                 "Playlist" => "list-video",
+                                "Web page" => "globe",
                                 _ => "file-text",
                             },
                             15.0,
@@ -807,13 +842,7 @@ impl OperatorWindow {
                   cx: &mut Context<Self>| { this.move_show_date(&path, days, cx) }
         };
         side("show-side", 330.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex()
-                    .child(show.name.clone()),
-            )
+            .child(crate::ui::big_name().child(show.name.clone()))
             .child(
                 div()
                     .flex()
@@ -1000,7 +1029,8 @@ impl OperatorWindow {
     ) {
         self.ui.picked_show = Some(path.to_path_buf());
         let print = path.to_path_buf();
-        let (edit, rename, add, delete) = (
+        let (edit, rename, copy, add, delete) = (
+            path.to_path_buf(),
             path.to_path_buf(),
             path.to_path_buf(),
             path.to_path_buf(),
@@ -1014,6 +1044,14 @@ impl OperatorWindow {
             }),
             context_row("text-cursor-input", t("Rename"), move |this, window, cx| {
                 this.edit_field(Field::LibraryName(rename.clone()), &name, window, cx)
+            }),
+            context_row("copy", t("Make a copy"), move |this, _, cx| {
+                let copy = this
+                    .document
+                    .update(cx, |d, cx| d.copy_in_library(&copy, cx));
+                if copy.is_some() {
+                    this.ui.picked_show = copy;
+                }
             }),
             context_row("plus", t("Add to run of show"), move |this, _, cx| {
                 this.add_from_library(&add, cx)
@@ -1398,12 +1436,7 @@ impl OperatorWindow {
             .collect();
         let (edit, add, delete) = (path.clone(), path.clone(), path.clone());
         side("presentation-side", 330.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(entry.name.clone()),
-            )
+            .child(crate::ui::big_name().child(entry.name.clone()))
             .child(
                 div()
                     .flex()

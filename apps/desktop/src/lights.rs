@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
-use gpui::{Context, Div, ElementId, Entity, FontWeight, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, ElementId, Entity, Stateful, div, prelude::*, px};
 use lucerna_control::dmx::{DmxKind, DmxSender, DmxTo};
 use lucerna_core::{
     Color,
@@ -16,7 +16,6 @@ use crate::{
     commands_page::told,
     icons::icon,
     language::{t, tf},
-    library_lists::new_id,
     library_screen::{labeled, page, pick_side},
     metronome::add_on,
     monitors::side_row,
@@ -49,6 +48,10 @@ pub struct Lights {
     shines: Option<BTreeMap<u32, Shine>>,
     /// The scene that was last gone to.
     scene: Option<u32>,
+    /// A light is being looked for: which one, a number for this time, and
+    /// how the lights were before.
+    flashing: Option<(u32, Option<BTreeMap<u32, Shine>>)>,
+    flashes: u32,
     /// What the sender was told, to notice changes.
     told: Option<(DmxTo, Vec<Light>)>,
 }
@@ -72,6 +75,8 @@ impl Lights {
             sender: None,
             shines: None,
             scene: None,
+            flashing: None,
+            flashes: 0,
             told: None,
         }
     }
@@ -88,6 +93,7 @@ impl Lights {
             self.sender = None;
             self.shines = None;
             self.scene = None;
+            self.flashing = None;
             self.told = None;
             return;
         }
@@ -141,6 +147,7 @@ impl Lights {
             return Some(t("Lighting is turned off in Setup, Add-ons").into());
         }
         let fade = if id == ALL_OFF {
+            self.end_flash();
             // They keep their colors, or a light would turn white on its way down.
             let shines = self.shines.get_or_insert_default();
             shines.values_mut().for_each(|shine| shine.level = 0);
@@ -151,6 +158,7 @@ impl Lights {
             };
             let fade = Duration::from_millis(scene.fade_ms.into());
             let shines = scene.lights.clone();
+            self.end_flash();
             self.shines.get_or_insert_default().extend(shines);
             fade
         };
@@ -164,32 +172,40 @@ impl Lights {
         if let Some(sender) = &self.sender {
             sender.release();
         }
+        self.flashing = None;
         self.shines = None;
         self.scene = None;
         cx.notify();
     }
 
+    /// The lights count again as they were before one was looked for.
+    fn end_flash(&mut self) {
+        if let Some((_, before)) = self.flashing.take() {
+            self.shines = before;
+        }
+    }
+
     /// Turns one light up for a moment, to see which it is.
     fn flash(&mut self, id: u32, cx: &mut Context<Self>) {
-        let before = self.shines.clone();
+        self.end_flash();
+        self.flashes += 1;
+        let this_time = self.flashes;
+        self.flashing = Some((this_time, self.shines.clone()));
         self.shines.get_or_insert_default().insert(id, Shine::FULL);
         self.send(Duration::ZERO, cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
-                if this.shines.as_ref().and_then(|s| s.get(&id)) != Some(&Shine::FULL) {
+                // A scene or another light may have come in between.
+                let Some((_, before)) = this.flashing.take_if(|(time, _)| *time == this_time)
+                else {
                     return;
-                }
-                match before {
-                    Some(before) => {
-                        this.shines = Some(before);
-                        this.send(Duration::ZERO, cx);
-                    }
-                    None => {
-                        this.shines = Some(BTreeMap::new());
-                        this.send(Duration::ZERO, cx);
-                        this.release(cx);
-                    }
+                };
+                let was_dark = before.is_none();
+                this.shines = Some(before.unwrap_or_default());
+                this.send(Duration::ZERO, cx);
+                if was_dark {
+                    this.release(cx);
                 }
             });
         })
@@ -300,8 +316,8 @@ impl OperatorWindow {
     }
 
     fn add_light(&mut self, like: Option<&Light>, cx: &mut Context<Self>) -> u32 {
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         let lights = &self.settings.read(cx).get().lights.lights;
-        let id = new_id(lights.iter().map(|l| l.id));
         let like = like.or(lights.last()).cloned();
         let universe = like.as_ref().map_or(1, |l| l.universe);
         let light = Light {
@@ -324,8 +340,8 @@ impl OperatorWindow {
     }
 
     fn add_scene(&mut self, like: Option<LightScene>, cx: &mut Context<Self>) -> u32 {
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         let setting = &self.settings.read(cx).get().lights;
-        let id = new_id(setting.scenes.iter().map(|s| s.id));
         let scene = like.unwrap_or_else(|| LightScene {
             name: t("New scene").into(),
             fade_ms: 2000,
@@ -966,7 +982,7 @@ pub(crate) fn editor(id: &'static str) -> Stateful<Div> {
         .flex_1()
         .min_w_0()
         .h_full()
-        .p_6()
+        .p_5()
         .flex()
         .flex_col()
         .gap_3()
@@ -975,13 +991,9 @@ pub(crate) fn editor(id: &'static str) -> Stateful<Div> {
 
 /// Its first line: the name, and then what can be done.
 pub(crate) fn head(name: impl IntoElement) -> Div {
-    div().flex().items_center().gap_2().child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .text_size(px(18.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(name),
-    )
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(crate::ui::big_name().flex_1().child(name))
 }

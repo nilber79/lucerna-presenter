@@ -529,7 +529,7 @@ impl OperatorWindow {
                     )
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))
-                .child(icon("list-video", 18.0, theme::mist()))
+                .child(icon("list-ordered", 18.0, theme::mist()))
                 .child(
                     div()
                         .flex_1()
@@ -665,6 +665,9 @@ impl OperatorWindow {
             .child(
                 div()
                     .flex_none()
+                    // Always as wide, so nothing beside it moves.
+                    .min_w(px(48.0))
+                    .text_right()
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(clock),
@@ -1000,10 +1003,15 @@ impl OperatorWindow {
                     .flex()
                     .gap_2()
                     .child(
-                        push_button("start-switch", Some("list-video"), t("Open\u{2026}"), true)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_switcher(window, cx)),
-                            ),
+                        push_button(
+                            "start-switch",
+                            Some("list-ordered"),
+                            t("Open\u{2026}"),
+                            true,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_switcher(window, cx)),
+                        ),
                     )
                     .child(
                         push_button("start-new", Some("plus"), t("New run of show"), false)

@@ -2,7 +2,7 @@
 //! library in the designer without a run of show.
 
 use crate::language::{t, tf};
-use gpui::{Context, Div, ElementId, Entity, FontWeight, Stateful, div, prelude::*, px, size};
+use gpui::{Context, Div, ElementId, Entity, Stateful, div, prelude::*, px, size};
 use lucerna_core::{Cursor, Item, Layout, Slide, Song, SongPart, Template};
 
 use crate::{
@@ -411,7 +411,7 @@ impl OperatorWindow {
                 } else if verses {
                     t("None yet. A new one has a box for the verses and one for the reference.")
                 } else {
-                    t("No templates yet. Make one here, or save any slide as one while you design it.")
+                    t("No templates for slides yet. Make one here, or save any slide as one while you design it.")
                 },
             ));
         }
@@ -513,12 +513,7 @@ impl OperatorWindow {
             (true, "bar-stage", t("On the stage")),
         ];
         side("template-side", 330.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t(BAR)),
-            )
+            .child(crate::ui::big_name().child(t(BAR)))
             .child(detail(t(
                 "Comes with Lucerna. A message has this look until you choose another one for it.",
             )))
@@ -594,13 +589,12 @@ impl OperatorWindow {
         let width = 290.0;
         let (edit, copy, delete) = (name.clone(), template.clone(), name.clone());
         side("template-side", 330.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex()
-                    .child(self.field(Field::TemplateName(name.clone()), &name, t("Name"), cx)),
-            )
+            .child(crate::ui::big_name().child(self.field(
+                Field::TemplateName(name.clone()),
+                &name,
+                t("Name"),
+                cx,
+            )))
             .child(
                 div()
                     .flex()
@@ -857,7 +851,7 @@ impl OperatorWindow {
             div().child(name.clone())
         };
         side("layout-side", 330.0)
-            .child(title.text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD))
+            .child(crate::ui::big_name().child(title))
             .children((!layout.purpose.is_empty()).then(|| detail(layout.purpose.clone())))
             .children(back.then(|| {
                 detail(t(

@@ -11,7 +11,7 @@ use crate::{
     design_pages::{CARD, card},
     document::Bench,
     layout_view,
-    library_lists::{listing, name_cell, new_id, row},
+    library_lists::{listing, name_cell, row},
     library_screen::{labeled, page, side},
     messages,
     operator::OperatorWindow,
@@ -371,6 +371,8 @@ impl OperatorWindow {
                 .text_color(theme::mist())
                 .child(label)
         };
+        // In a small window each message takes two lines.
+        let narrow = self.section_room() < 1000.0;
         let mut list = div().flex().flex_col();
         if all.is_empty() {
             list = list.child(
@@ -380,7 +382,7 @@ impl OperatorWindow {
                 ))
                 .p_3(),
             );
-        } else {
+        } else if !narrow {
             list = list.child(
                 row()
                     .min_h(px(30.0))
@@ -429,30 +431,49 @@ impl OperatorWindow {
                     &m.text,
                     t("Type the message"),
                     cx,
-                )))
-                .child(self.place_choice(kind, id, &m.place, 150.0, cx))
-                .child(look)
-                .child(self.stays(kind, id, m.hide_after, cx).w(px(112.0)))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(136.0))
-                        .flex()
-                        .gap_2()
-                        .child(self.show_button(kind, id, cx))
-                        .child(self.listed(kind, id, m.hidden, cx))
-                        .child(self.delete_button(
-                            format!("message-delete-{id}"),
-                            t("Delete this message"),
-                            cx,
-                            move |this, cx| {
-                                messages::hide(&this.live, kind, id, cx);
-                                this.settings.update(cx, |s, cx| {
-                                    s.update(|s| s.messages.retain(|m| m.id != id), cx)
-                                });
-                            },
-                        )),
-                );
+                )));
+            let place = self.place_choice(kind, id, &m.place, 150.0, cx);
+            let stays = self.stays(kind, id, m.hide_after, cx).w(px(112.0));
+            let buttons = div()
+                .flex_none()
+                .w(px(136.0))
+                .flex()
+                .gap_2()
+                .child(self.show_button(kind, id, cx))
+                .child(self.listed(kind, id, m.hidden, cx))
+                .child(self.delete_button(
+                    format!("message-delete-{id}"),
+                    t("Delete this message"),
+                    cx,
+                    move |this, cx| {
+                        messages::hide(&this.live, kind, id, cx);
+                        this.settings.update(cx, |s, cx| {
+                            s.update(|s| s.messages.retain(|m| m.id != id), cx)
+                        });
+                    },
+                ));
+            let row = if narrow {
+                div()
+                    .flex()
+                    .flex_col()
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(theme::line())
+                    .child(row.border_b_0().child(buttons))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_3()
+                            .child(place)
+                            .child(look)
+                            .child(detail(t("Goes away after")))
+                            .child(stays),
+                    )
+            } else {
+                row.child(place).child(look).child(stays).child(buttons)
+            };
             list = list.child(self.arranged(Arranged::Messages, index, &m.name, row, cx));
         }
         listing("messages-section")
@@ -469,7 +490,7 @@ impl OperatorWindow {
                     push_button("message-new", Some("plus"), t("New message"), true).on_click(
                         cx.listener(|this, _, window, cx| {
                             let id =
-                                new_id(this.settings.read(cx).get().messages.iter().map(|m| m.id));
+                                this.settings.update(cx, |s, _| s.fresh_id());
                             this.settings.update(cx, |s, cx| {
                                 s.update(
                                     |s| {
@@ -669,13 +690,12 @@ impl OperatorWindow {
         let (edit, copy, name) = (o.name.clone(), design.clone(), o.name.clone());
         let copied = tf("{} copy", &[&o.name]);
         side("overlay-side", 330.0)
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex()
-                    .child(self.field(Field::OverlayName(id), &o.name, t("Name"), cx)),
-            )
+            .child(crate::ui::big_name().child(self.field(
+                Field::OverlayName(id),
+                &o.name,
+                t("Name"),
+                cx,
+            )))
             .child(
                 div()
                     .flex()

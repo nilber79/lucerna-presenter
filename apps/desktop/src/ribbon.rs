@@ -55,7 +55,7 @@ fn label(text: &'static str) -> Div {
 }
 
 /// A group whose tools are as high as the ribbon, with its name under them.
-fn tall(name: &'static str, tools: Div) -> Div {
+pub(crate) fn tall(name: &'static str, tools: Div) -> Div {
     div()
         .flex()
         .flex_col()

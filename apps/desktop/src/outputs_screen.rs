@@ -54,6 +54,7 @@ pub(crate) fn title(name: &'static str, about: &'static str) -> Div {
         .flex()
         .items_center()
         .gap_3()
+        .min_h(px(crate::ui::HEAD))
         .child(
             div()
                 .flex_none()
@@ -75,7 +76,7 @@ pub(crate) fn section_page(id: &'static str) -> Stateful<Div> {
         .flex()
         .flex_col()
         .gap_8()
-        .p_6()
+        .p_5()
         .scrolls(id)
 }
 
@@ -97,7 +98,7 @@ impl Columns {
 
     /// Shares `room` between them, with `extra` columns for on or off.
     pub(crate) fn new(room: f32, extra: usize) -> Columns {
-        let parts = [125.0, 125.0 * extra as f32, 155.0, 175.0, 155.0, 125.0];
+        let parts = [115.0, 115.0 * extra as f32, 165.0, 182.0, 175.0, 98.0];
         let room = room - Self::GAP * (4 + extra) as f32;
         let by = (room / parts.iter().sum::<f32>()).clamp(0.7, 1.35);
         let [name, extra, display, layout, size, fade] = parts.map(|w| (w * by).floor());
@@ -107,7 +108,8 @@ impl Columns {
             display,
             layout,
             size,
-            fade,
+            // Enough to read "Cut".
+            fade: fade.max(78.0),
         }
     }
 
@@ -132,7 +134,7 @@ impl Columns {
 /// How wide an output's picture is in its row.
 const PICTURE: f32 = 96.0;
 /// The room for its switch and the button that removes it.
-const BUTTONS: f32 = 146.0;
+const BUTTONS: f32 = 126.0;
 
 /// A row that can be picked, with a border around it.
 pub(crate) fn listed_row(id: String, picked: bool) -> Stateful<Div> {
@@ -286,12 +288,7 @@ impl OperatorWindow {
             .flex_col()
             .items_center()
             .gap_4()
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
+            .child(crate::ui::big_name().child(title))
             .children(
                 addresses
                     .first()
@@ -301,17 +298,11 @@ impl OperatorWindow {
             .when(!connected, |d| d.child(self.connect_switch(cx)))
     }
 
-    /// How much room there is beside the list of pages.
-    pub(crate) fn outputs_room(&self) -> f32 {
-        // The pages' list, and the edges of the page.
-        f32::from(self.viewport.width) - 226.0 - 48.0
-    }
-
     /// The displays, and what Lucerna sends to each.
     pub(crate) fn outputs_section(&self, cx: &mut Context<Self>) -> Div {
         let outputs = self.outputs.read(cx).list();
         let columns = Columns::new(
-            self.outputs_room() - PICTURE - BUTTONS - 2.0 * Columns::GAP - 26.0,
+            self.section_room() - PICTURE - BUTTONS - 2.0 * Columns::GAP - 26.0,
             0,
         );
         let mut rows = div().flex().flex_col().gap_2();
@@ -342,7 +333,7 @@ impl OperatorWindow {
                                 )
                                 .children(cfg!(windows).then(|| self.card_switch(cx)))
                                 .child(
-                                    push_button("add-output", Some("plus"), t("Add output"), false)
+                                    push_button("add-output", Some("plus"), t("Add output"), true)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.change_outputs(cx, |o, cx| {
                                                 o.add(cx);
@@ -579,13 +570,10 @@ impl OperatorWindow {
             .filter(|_| sliced == 0)
             .map(|d| {
                 let key = d.key.clone();
-                choice(
-                    format!("{} ({})", d.name, d.number),
-                    move |this: &mut Self, _, cx| {
-                        let key = key.clone();
-                        this.change_outputs(cx, |o, cx| o.set_target(id, key, cx));
-                    },
-                )
+                choice(d.listed(), move |this: &mut Self, _, cx| {
+                    let key = key.clone();
+                    this.change_outputs(cx, |o, cx| o.set_target(id, key, cx));
+                })
             })
             .collect();
         screens.push(choice(
@@ -593,7 +581,7 @@ impl OperatorWindow {
             move |this: &mut Self, _, cx| this.open_slices(id, cx),
         ));
         let on = match (sliced, output.displays.len()) {
-            (0, _) => display.map_or(t("Choose a display").into(), |d| d.name.clone()),
+            (0, _) => display.map_or(t("Choose a display").into(), |d| d.listed()),
             (n, 1) => tf("{n} slices", &[&n]),
             (n, on) => tf("{n} slices, {on} displays", &[&n, &on]),
         };
@@ -915,7 +903,7 @@ impl OperatorWindow {
             Some(on) => displays
                 .iter()
                 .find(|d| d.key == *on)
-                .map_or_else(|| t("Not connected").into(), |d| d.name.clone()),
+                .map_or_else(|| t("Not connected").into(), |d| d.listed()),
         };
         let mut choices = vec![choice(t("No key"), move |this: &mut Self, _, cx| {
             this.change_outputs(cx, |o, cx| o.set_key(id, None, cx));
@@ -926,16 +914,13 @@ impl OperatorWindow {
             .filter(|d| output.target.as_ref() != Some(&d.key));
         choices.extend(others.map(|d| {
             let display = d.key.clone();
-            choice(
-                format!("{} ({})", d.name, d.number),
-                move |this: &mut Self, _, cx| {
-                    let key = KeySetting {
-                        display: Some(display.clone()),
-                        backgrounds,
-                    };
-                    this.change_outputs(cx, |o, cx| o.set_key(id, Some(key), cx));
-                },
-            )
+            choice(d.listed(), move |this: &mut Self, _, cx| {
+                let key = KeySetting {
+                    display: Some(display.clone()),
+                    backgrounds,
+                };
+                this.change_outputs(cx, |o, cx| o.set_key(id, Some(key), cx));
+            })
         }));
         let with = key.filter(|k| k.display.is_some()).map(|key| {
             let turned = KeySetting {
@@ -1002,14 +987,26 @@ impl OperatorWindow {
             let address = |a: String| {
                 let copy = a.clone();
                 div()
-                    .id(ElementId::Name(format!("copy-{a}").into()))
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(theme::soft_gold()))
-                    .tooltip(|_, cx| tooltip_view(t("Click to copy").into(), cx))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
-                    })
-                    .child(a)
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(px(32.0))
+                    .items_center()
+                    .gap_2()
+                    .child(div().min_w_0().truncate().child(a.clone()))
+                    .child(
+                        icon_button(
+                            format!("copy-{a}"),
+                            "copy",
+                            t("Copy the address"),
+                            false,
+                            true,
+                        )
+                        .size(px(28.0))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+                        }),
+                    )
             };
             col = col
                 .child(labeled(

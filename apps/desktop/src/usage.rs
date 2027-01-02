@@ -222,25 +222,28 @@ impl OperatorWindow {
                 ),
             );
         }
-        let cells =
-            |name: gpui::AnyElement, ccli: String, author: String, times: String, last: String| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_3()
-                    .px_3()
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(detail(ccli).w(px(90.0)).truncate())
-                    .child(detail(author).w(px(220.0)).truncate())
-                    .child(div().w(px(60.0)).child(times))
-                    .child(detail(last).w(px(130.0)))
-            };
+        let cells = |name: gpui::AnyElement,
+                     ccli: String,
+                     author: String,
+                     times: gpui::AnyElement,
+                     last: String| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(detail(ccli).w(px(90.0)).truncate())
+                .child(detail(author).w(px(220.0)).truncate())
+                .child(div().w(px(60.0)).flex_none().child(times))
+                .child(detail(last).w(px(130.0)))
+        };
         let head = cells(
             heading(t("Name")).into_any_element(),
             t("CCLI number").into(),
             t("Author").into(),
-            t("Times").into(),
+            detail(t("Times")).into_any_element(),
             t("Last shown").into(),
         )
         .py_2()
@@ -273,7 +276,7 @@ impl OperatorWindow {
                         .into_any_element(),
                     last.ccli.clone(),
                     last.author.clone(),
-                    total.times.to_string(),
+                    total.times.to_string().into_any_element(),
                     show_date(&last.date),
                 )
                 .h(px(40.0))

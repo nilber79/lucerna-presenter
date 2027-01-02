@@ -392,6 +392,21 @@ pub(crate) fn choice(
 }
 
 /// The first number in what was typed: "5", "-3.5 dB" or "HDMI 2".
+/// The name of what a page or column is about, as its first line. As high
+/// as a page's own title, so they line up side by side.
+pub(crate) fn big_name() -> Div {
+    div()
+        .min_w_0()
+        .min_h(px(HEAD))
+        .flex()
+        .items_center()
+        .text_size(px(18.0))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// The height of the first line of a page, with or without buttons.
+pub(crate) const HEAD: f32 = 40.0;
+
 fn typed_number(text: &str) -> Option<f32> {
     let text = text.replace('\u{2212}', "-").replace(',', ".");
     let start = text.find(|c: char| c.is_ascii_digit() || c == '.')?;
@@ -441,7 +456,7 @@ pub(crate) fn switch(
                 .flex()
                 .when(on, |d| d.bg(theme::preview_blue()).justify_end())
                 .when(!on, |d| d.bg(theme::slate()))
-                .child(div().size(px(14.0)).rounded_full().bg(theme::soft_white())),
+                .child(div().size(px(14.0)).rounded_full().bg(gpui::white())),
         )
         .child(label.into())
 }

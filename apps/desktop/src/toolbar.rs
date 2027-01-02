@@ -785,6 +785,8 @@ impl OperatorWindow {
             )
             .child(match current {
                 Some(c) => c.to_hex(),
+                // Confetti as it comes.
+                None if target == HexTarget::Effect => t("Several").into(),
                 None => t("None").into(),
             });
         self.color_drop(id, target, current, button, true, None, cx)
@@ -835,6 +837,13 @@ impl OperatorWindow {
                 | HexTarget::Outline
                 | HexTarget::Shadow
         );
+        // What has a color of its own can go back to it.
+        let own = match target {
+            HexTarget::Effect => Some(self.effect_has_own_color(cx)),
+            HexTarget::Chords => Some(self.settings.read(cx).get().chords.color.is_none()),
+            HexTarget::Audience => Some(self.settings.read(cx).get().audience.color.is_none()),
+            _ => None,
+        };
         let content = div()
             .flex()
             .flex_col()
@@ -856,13 +865,18 @@ impl OperatorWindow {
                         cx,
                     ))
                     .child(div().flex_1())
-                    .children(none.then(|| {
-                        crate::ui::pill(format!("{id}-none"), t("No color"), current.is_none())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ui.menu = None;
-                                this.apply_color(target, None, cx);
-                            }))
-                    })),
+                    .children(
+                        none.then(|| (t("No color"), current.is_none()))
+                            .or(own.map(|own| (t("Original"), own)))
+                            .map(|(label, on)| {
+                                crate::ui::pill(format!("{id}-none"), label, on).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.ui.menu = None;
+                                        this.apply_color(target, None, cx);
+                                    }),
+                                )
+                            }),
+                    ),
             )
             .children(more.map(|more| {
                 more.px_1()

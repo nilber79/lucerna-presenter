@@ -12,7 +12,6 @@ use crate::{
     commands_page::{named, told},
     equipment::Tv,
     icons::icon,
-    library_lists::new_id,
     library_screen::{Section, labeled, side},
     operator::OperatorWindow,
     outputs_screen::{listed_row, section_page, title},
@@ -397,10 +396,8 @@ impl OperatorWindow {
     }
 
     /// An id that no TV and no group has.
-    fn new_tv_id(&self, cx: &Context<Self>) -> u32 {
-        let settings = self.settings.read(cx).get();
-        let groups = settings.tv_groups.iter().map(|g| g.id);
-        new_id(settings.tvs.iter().map(|t| t.id).chain(groups))
+    fn new_tv_id(&self, cx: &mut Context<Self>) -> u32 {
+        self.settings.update(cx, |s, _| s.fresh_id())
     }
 
     /// The page where TVs and projectors are set up: the groups and TVs, and
@@ -570,15 +567,12 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::TvName(id), name, t("Name"), cx)),
-            )
+            .child(crate::ui::big_name().flex_1().child(self.field(
+                Field::TvName(id),
+                name,
+                t("Name"),
+                cx,
+            )))
             .child(
                 self.delete_button(format!("tv-delete-{id}"), tip, cx, move |this, cx| {
                     let delete = delete.clone();

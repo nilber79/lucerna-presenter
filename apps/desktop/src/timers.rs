@@ -367,10 +367,11 @@ impl Timers {
 
     /// Adds a five-minute countdown.
     pub fn add(&mut self, cx: &mut Context<Self>) -> u32 {
-        let id = self.timers.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
+        let number = self.timers.len() + 1;
         self.timers.push(Timer::new(
             id,
-            &tf("Timer {id}", &[&id]),
+            &tf("Timer {id}", &[&number]),
             TimerKind::Countdown(300),
         ));
         self.save(cx);

@@ -5,16 +5,14 @@
 //! against someone who edits Lucerna's files.
 
 use crate::language::{t, tf, tr};
-use gpui::{
-    Context, Div, ElementId, FontWeight, SharedString, Stateful, Window, div, prelude::*, px,
-};
+use gpui::{Context, Div, ElementId, SharedString, Stateful, Window, div, prelude::*, px};
 use lucerna_storage::settings::{ProfileSetting, Right};
 use sha2::{Digest, Sha256};
 
 use crate::{
     document::Bench,
     icons::icon,
-    library_lists::{listing, new_id},
+    library_lists::listing,
     library_screen::{Section, page, pick_side},
     operator::{OperatorWindow, Screen},
     present::tooltip_view,
@@ -310,8 +308,8 @@ impl OperatorWindow {
     }
 
     fn new_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.settings.update(cx, |s, _| s.fresh_id());
         let profiles = &self.settings.read(cx).get().profiles;
-        let id = new_id(profiles.iter().map(|p| p.id));
         let name =
             crate::design_pages::free(t("Volunteer"), |n| profiles.iter().any(|p| p.name == n));
         let profile = ProfileSetting {
@@ -403,15 +401,12 @@ impl OperatorWindow {
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.field(Field::ProfileName(id), &profile.name, t("Name"), cx)),
-            )
+            .child(crate::ui::big_name().flex_1().child(self.field(
+                Field::ProfileName(id),
+                &profile.name,
+                t("Name"),
+                cx,
+            )))
             .child(
                 push_button("profile-use", None, t("Use it now"), false)
                     .on_click(cx.listener(move |this, _, _, cx| this.use_profile(id, cx))),
@@ -475,12 +470,7 @@ impl OperatorWindow {
             t("No PIN. Click to type one.")
         };
         listing("full-access-editor")
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t(FULL)),
-            )
+            .child(crate::ui::big_name().child(t(FULL)))
             .child(detail(t("Can change everything, these profiles too.")))
             .child(
                 div()

@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
-use gpui::{Context, Div, FontWeight, PathPromptOptions, Task, div, prelude::*, px};
+use gpui::{Context, Div, PathPromptOptions, Task, div, prelude::*, px};
 use lucerna_storage::package::{self, Export, Here, Note, Opening, Package, Sources};
 
 use crate::{
@@ -777,14 +777,11 @@ fn with_here<T>(
 }
 
 fn title(words: String) -> Div {
-    div().flex().items_center().gap_2().child(
-        div()
-            .min_w_0()
-            .truncate()
-            .text_size(px(18.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(words),
-    )
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(crate::ui::big_name().child(words))
 }
 
 /// One of the two lists, with its heading.
