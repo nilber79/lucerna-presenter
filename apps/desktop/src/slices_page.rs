@@ -370,7 +370,8 @@ impl OperatorWindow {
         let picture = outputs.picture(output);
         let grid = outputs.grid() == Some(id);
         let displays = outputs.displays().to_vec();
-        let room = (self.section_room() - crate::library_screen::PICK_WIDTH - SETTINGS).max(200.0);
+        let room =
+            (self.section_room(cx) - crate::library_screen::PICK_WIDTH - SETTINGS).max(200.0);
         // Both rows of pictures fit in the window at usual sizes.
         let tall = ((f32::from(self.viewport.height) - 330.0) / 2.0).max(130.0);
         let by = (room / picture.0.max(1) as f32).min(tall / picture.1.max(1) as f32);

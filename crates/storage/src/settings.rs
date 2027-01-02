@@ -167,6 +167,9 @@ pub struct Settings {
     pub places_in_percent: bool,
     /// Prepare's left bar is folded away.
     pub prepare_left_hidden: bool,
+    /// Whether the list of pages in Library, Setup and Outputs shows only
+    /// its icons.
+    pub pages_folded: bool,
     /// Words that are spelled wrong aren't marked.
     pub no_spell_check: bool,
     /// Where the weather variables are for.
@@ -1178,6 +1181,7 @@ impl Default for Settings {
             full_access_pin: String::new(),
             places_in_percent: false,
             prepare_left_hidden: false,
+            pages_folded: false,
             no_spell_check: false,
             weather: WeatherSetting::default(),
             pixabay_key: String::new(),

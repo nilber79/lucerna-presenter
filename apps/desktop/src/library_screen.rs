@@ -462,17 +462,45 @@ impl OperatorWindow {
             Section::Tvs => self.tvs_section(cx).into_any_element(),
             Section::Browsers => self.browsers_section(cx).into_any_element(),
         };
+        // What happened, such as where a deleted thing is now. Runs of show
+        // has a place for that itself.
+        let shows = self.ui.section == Section::Shows;
+        let message = self.document.read(cx).message().filter(|_| !shows);
+        let message = message.map(str::to_string);
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .child(self.library_nav(cx))
-            .child(div().flex_1().min_w_0().h_full().flex().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().flex().child(body))
+                    .children(message.map(|m| {
+                        div()
+                            .flex_none()
+                            .px_5()
+                            .py_2()
+                            .border_t_1()
+                            .border_color(theme::line())
+                            .child(detail(m))
+                    })),
+            )
     }
 
-    /// How wide the list of pages is: in a small window only its icons.
-    fn nav_width(&self) -> f32 {
-        if self.viewport.width < px(1160.0) {
+    /// Whether the window is too small for the names in the list of pages.
+    fn nav_must_fold(&self) -> bool {
+        self.viewport.width < px(1160.0)
+    }
+
+    /// How wide the list of pages is: only its icons in a small window, or
+    /// when the operator wants that.
+    fn nav_width(&self, cx: &gpui::App) -> f32 {
+        if self.nav_must_fold() || self.settings.read(cx).get().pages_folded {
             60.0
         } else {
             226.0
@@ -481,15 +509,15 @@ impl OperatorWindow {
 
     /// How much room there is beside the list of pages, without the edges
     /// of the page.
-    pub(crate) fn section_room(&self) -> f32 {
-        f32::from(self.viewport.width) - self.nav_width() - 40.0
+    pub(crate) fn section_room(&self, cx: &gpui::App) -> f32 {
+        f32::from(self.viewport.width) - self.nav_width(cx) - 40.0
     }
 
     fn library_nav(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let small = self.nav_width() < 100.0;
+        let small = self.nav_width(cx) < 100.0;
         let mut nav = div()
             .id("section-nav")
-            .w(px(self.nav_width()))
+            .w(px(self.nav_width(cx)))
             .flex_none()
             .h_full()
             .flex()
@@ -562,7 +590,32 @@ impl OperatorWindow {
                     }),
             );
         }
-        nav
+        if self.nav_must_fold() {
+            return nav;
+        }
+        let fold = icon_button(
+            "fold-pages",
+            if small {
+                "panel-left-open"
+            } else {
+                "panel-left-close"
+            },
+            if small {
+                t("Show the names of the pages")
+            } else {
+                t("Show only the icons")
+            },
+            false,
+            true,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.settings.update(cx, |s, cx| {
+                s.update(|s| s.pages_folded = !s.pages_folded, cx)
+            });
+            cx.notify();
+        }));
+        nav.child(div().flex_1())
+            .child(div().flex().flex_none().pt_2().px_1().child(fold))
     }
 
     fn section_count(&self, section: Section, cx: &Context<Self>) -> Option<usize> {
@@ -709,7 +762,7 @@ impl OperatorWindow {
         let open = self.document.read(cx).path().map(|p| p.to_path_buf());
         let cell = |width: f32| div().w(px(width)).flex_none().truncate();
         // The names need the room most.
-        let room = self.section_room() - 330.0;
+        let room = self.section_room(cx) - 330.0;
         let (has_tags, has_size) = (room >= 640.0, room >= 480.0);
         let mut table = div()
             .id("shows")
@@ -1038,7 +1091,16 @@ impl OperatorWindow {
         );
         let title = name.to_string();
         let name = name.to_string();
-        let rows = vec![
+        // What Lucerna downloaded for it, such as a lesson's videos.
+        let media: Vec<std::path::PathBuf> = lucerna_storage::library::open(path)
+            .map(|item| lucerna_storage::media_of(&[item]))
+            .unwrap_or_default()
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .filter(|p| crate::media_library::is_own(p) && p.exists())
+            .collect();
+        let whole = path.to_path_buf();
+        let mut rows = vec![
             context_row("pencil", t("Edit"), move |this, _, cx| {
                 this.edit_library(&edit, cx)
             }),
@@ -1065,6 +1127,20 @@ impl OperatorWindow {
                 this.ui.picked_show = None;
             }),
         ];
+        if !media.is_empty() {
+            rows.push(context_row(
+                "trash-2",
+                t("Delete with its videos and pictures"),
+                move |this, _, cx| {
+                    let done = this.document.update(cx, |d, cx| {
+                        d.delete_from_library(&whole, cx);
+                        d.delete_media(media.clone(), cx)
+                    });
+                    this.ui.picked_show = None;
+                    this.look_again_after(done, cx);
+                },
+            ));
+        }
         self.open_context(at, title, rows, cx);
     }
 

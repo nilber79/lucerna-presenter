@@ -205,6 +205,98 @@ pub fn discard(path: &Path, bin: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Moves a media file, or a folder of them, into `bin` under its own name.
+pub fn discard_media(path: &Path, bin: &Path) -> Result<(), StorageError> {
+    std::fs::create_dir_all(bin).map_err(|e| StorageError::io(e, bin))?;
+    let name = path
+        .file_name()
+        .map(Path::new)
+        .unwrap_or(Path::new("Media"));
+    let (stem, ending) = match name.extension().filter(|_| path.is_file()) {
+        Some(ending) => (
+            name.file_stem().unwrap_or_default().to_string_lossy(),
+            format!(".{}", ending.to_string_lossy()),
+        ),
+        None => (name.to_string_lossy(), String::new()),
+    };
+    let mut to = bin.join(name);
+    let mut n = 2;
+    while to.exists() {
+        to = bin.join(format!("{stem} {n}{ending}"));
+        n += 1;
+    }
+    if std::fs::rename(path, &to).is_ok() {
+        return Ok(());
+    }
+    // Lucerna's own folder can be on another drive.
+    copy_all(path, &to)?;
+    let gone = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    gone.map_err(|e| StorageError::io(e, path))
+}
+
+fn copy_all(from: &Path, to: &Path) -> Result<(), StorageError> {
+    if !from.is_dir() {
+        std::fs::copy(from, to).map_err(|e| StorageError::io(e, from))?;
+        return Ok(());
+    }
+    std::fs::create_dir_all(to).map_err(|e| StorageError::io(e, to))?;
+    for entry in std::fs::read_dir(from).map_err(|e| StorageError::io(e, from))? {
+        let entry = entry.map_err(|e| StorageError::io(e, from))?;
+        copy_all(&entry.path(), &to.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+/// Every file of Lucerna's in `folder` and the folders inside it.
+pub fn files_below(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(files_below(&path));
+        } else if path
+            .extension()
+            .is_some_and(|e| e.to_string_lossy().starts_with("luc"))
+        {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// The first of `files` that mentions the media at `path`: a file, or a
+/// folder with something in it. It looks for the name with the folder it is
+/// in, as files write it on any system.
+pub fn first_user_of<'a>(path: &Path, files: &'a [PathBuf]) -> Option<&'a Path> {
+    let part = |p: Option<&std::ffi::OsStr>| {
+        let text = serde_json::to_string(&p.unwrap_or_default().to_string_lossy());
+        let text = text.unwrap_or_default();
+        // Without the quotes around it.
+        text.get(1..text.len().saturating_sub(1))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (folder, name) = (
+        part(path.parent().and_then(Path::file_name)),
+        part(path.file_name()),
+    );
+    let end = |slash: &str| {
+        if path.is_dir() {
+            slash.to_string()
+        } else {
+            "\"".into()
+        }
+    };
+    let wanted = ["/", "\\\\"].map(|s| format!("{folder}{s}{name}{}", end(s)));
+    files.iter().map(PathBuf::as_path).find(|file| {
+        std::fs::read_to_string(file).is_ok_and(|text| wanted.iter().any(|w| text.contains(w)))
+    })
+}
+
 /// Copies `path` into `folder` with the time in its name and keeps the
 /// newest `keep` copies of it.
 pub fn back_up(path: &Path, folder: &Path, stamp: &str, keep: usize) -> Result<(), StorageError> {
@@ -234,6 +326,38 @@ mod tests {
     use lucerna_core::{Item, ItemKind, Presentation, Song, SongPart};
 
     use super::*;
+
+    #[test]
+    fn media_in_use_is_found_and_deleted_media_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let lesson = dir.path().join("Media").join("Lesson \"1\"");
+        std::fs::create_dir_all(&lesson).unwrap();
+        let (used, unused) = (lesson.join("Intro.mp4"), lesson.join("Intro.mp4.mp4"));
+        std::fs::write(&used, "a").unwrap();
+        std::fs::write(&unused, "b").unwrap();
+        let show = dir.path().join("Sunday.lucerna");
+        let mut slide = lucerna_core::Slide::text(1, "x");
+        slide.background = Some(lucerna_core::MediaRef::looping(used.to_string_lossy()));
+        let item = Item::new(1, "Lesson", vec![slide]);
+        crate::save(&show, &Presentation::new(1, "Sunday", vec![item])).unwrap();
+        let files = [dir.path().join("gone.lucerna"), show.clone()];
+        assert_eq!(first_user_of(&used, &files), Some(show.as_path()));
+        assert_eq!(first_user_of(&lesson, &files), Some(show.as_path()));
+        assert_eq!(first_user_of(&unused, &files), None);
+        // As a file from Windows has it.
+        std::fs::write(&show, r#"{"path": "C:\\Media\\Lesson \"1\"\\Intro.mp4"}"#).unwrap();
+        assert_eq!(first_user_of(&used, &files), Some(show.as_path()));
+
+        let bin = dir.path().join("Deleted");
+        discard_media(&unused, &bin).unwrap();
+        std::fs::write(&unused, "c").unwrap();
+        discard_media(&unused, &bin).unwrap();
+        discard_media(&lesson, &bin).unwrap();
+        assert!(bin.join("Intro.mp4.mp4").exists());
+        assert!(bin.join("Intro.mp4 2.mp4").exists());
+        assert!(bin.join("Lesson \"1\"").join("Intro.mp4").exists());
+        assert!(!lesson.exists());
+    }
 
     #[test]
     fn lists_names_dates_and_rows() {

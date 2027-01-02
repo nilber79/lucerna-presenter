@@ -113,6 +113,8 @@ pub struct MediaLibrary {
     /// What is chosen in Library, Media: the first folder until something
     /// else is.
     place: Option<Place>,
+    /// What was open in Library, Media before, the last one at the end.
+    been: Vec<Place>,
     /// What is open in Prepare's picker: the first folder until something
     /// is opened or closed.
     open: Option<HashSet<Place>>,
@@ -138,6 +140,7 @@ impl MediaLibrary {
     pub fn new() -> Self {
         MediaLibrary {
             place: None,
+            been: Vec::new(),
             open: None,
             unfolded: HashSet::new(),
             selected: None,
@@ -302,8 +305,29 @@ impl MediaLibrary {
     fn open_place(&mut self, place: Place, cx: &mut Context<Self>) {
         self.selected = None;
         self.prepare(&place, cx);
+        if let Place::Folder(folder) = &place {
+            // What is in it, and where it is, shows in the list at the left.
+            self.unfolded
+                .extend(folder.ancestors().map(Path::to_path_buf));
+        }
         self.place = Some(place);
         cx.notify();
+    }
+
+    /// Opens `place` from `here`, which the back button then goes to.
+    fn go_to_place(&mut self, place: Place, here: Option<Place>, cx: &mut Context<Self>) {
+        if here.as_ref() == Some(&place) {
+            return;
+        }
+        self.been.extend(here);
+        self.open_place(place, cx);
+    }
+
+    /// Opens what was open before.
+    fn go_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(place) = self.been.pop() {
+            self.open_place(place, cx);
+        }
     }
 
     /// Finds out what `place` needs to be shown.
@@ -1036,6 +1060,13 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Whether `path` is in the folder where Lucerna keeps what it downloads.
+/// Only that can be deleted here; other folders are the operator's.
+pub(crate) fn is_own(path: &Path) -> bool {
+    let own = crate::find_media::folder();
+    path != own && path.starts_with(&own)
+}
+
 fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1100,7 +1131,7 @@ impl OperatorWindow {
                 next.extend(inside.into_iter().rev().map(|f| (index, depth + 1, f)));
             }
             row += 1;
-            let (open, unfold) = (folder.clone(), folder.clone());
+            let (open, unfold, menu) = (folder.clone(), folder.clone(), folder.clone());
             let whole = folder.display().to_string();
             list = list.child(
                 div()
@@ -1118,10 +1149,16 @@ impl OperatorWindow {
                     // Where it is, since folders can have the same name.
                     .tooltip(move |_, cx| crate::present::tooltip_view(whole.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let place = Place::Folder(open.clone());
-                        this.media_library
-                            .update(cx, |l, cx| l.open_place(place, cx));
+                        this.visit(Place::Folder(open.clone()), cx)
                     }))
+                    .when(is_own(&folder), |d| {
+                        d.on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.media_folder_menu(&menu, e.position, cx)
+                            }),
+                        )
+                    })
                     // Without folders inside there is only its room, so that
                     // the names stand in line.
                     .child(
@@ -1222,10 +1259,7 @@ impl OperatorWindow {
                 } else {
                     theme::mist()
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.media_library
-                        .update(cx, |l, cx| l.open_place(place.clone(), cx));
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.visit(place.clone(), cx)))
                 .child(crate::icons::icon(picture, 16.0, theme::mist()))
                 .child(label)
         };
@@ -1326,24 +1360,12 @@ impl OperatorWindow {
                 .collect();
             tags = self.tag_filter(all, cx);
         }
-        let chips: Vec<PathBuf> = inside
-            .iter()
-            .filter(|f| folder_name(f).to_lowercase().contains(&query))
-            .cloned()
-            .collect();
+        let only_folders = files.is_empty() && !inside.is_empty();
         let empty = files.is_empty() && inside.is_empty();
         let nothing_found = shown.is_empty() && !empty && (!query.is_empty() || web);
-        let nothing_found = nothing_found && chips.is_empty();
         let grid = self.media_files(&shown, "media", Use::Choose, cx);
         let header = match folder {
-            Some(folder) => tf(
-                "{} \u{00b7} {} file{}",
-                &[
-                    &folder_name(folder),
-                    &files.len(),
-                    &(if files.len() == 1 { "" } else { "s" }),
-                ],
-            ),
+            Some(_) => String::new(),
             None if live => t("Cameras and screens").into(),
             None if web => t("Web pages and lyric videos").into(),
             None => t("No folders yet").into(),
@@ -1362,15 +1384,15 @@ impl OperatorWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
+                    .child(self.media_ways(folder, cx))
+                    .child(match folder {
+                        Some(folder) => self.media_trail(folder, files.len(), cx),
+                        None => crate::ui::big_name()
                             .flex_1()
                             .min_w(px(160.0))
                             .truncate()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
                             .child(header),
-                    )
+                    })
                     .child(
                         div()
                             .w(px(220.0))
@@ -1430,7 +1452,11 @@ impl OperatorWindow {
                     .children(tags)
             }))
             .children(nothing_found.then(|| crate::ui::detail(t("Nothing matches."))))
-            .children((!chips.is_empty()).then(|| self.folder_chips(chips, cx)))
+            .children((only_folders && query.is_empty()).then(|| {
+                crate::ui::detail(t(
+                    "No files right here. Pick one of the folders inside it at the left.",
+                ))
+            }))
             .child(grid)
             // How well videos play, for tests: F9 shows it.
             .children(self.media.read(cx).overlay().then(|| {
@@ -1447,23 +1473,157 @@ impl OperatorWindow {
             }))
     }
 
-    /// The folders inside the open one. A click opens one.
-    fn folder_chips(&self, folders: Vec<PathBuf>, cx: &mut Context<Self>) -> Div {
-        let chips = folders.into_iter().enumerate().map(|(n, folder)| {
-            let name = folder_name(&folder);
-            push_button(format!("media-inside-{n}"), Some("folder"), name, false)
-                .max_w(px(260.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let folder = folder.clone();
-                    this.media_library.update(cx, |l, cx| {
-                        // It shows in the list at the left too.
-                        l.unfolded
-                            .extend(folder.ancestors().skip(1).map(Path::to_path_buf));
-                        l.open_place(Place::Folder(folder), cx)
-                    });
-                }))
-        });
-        div().flex().flex_wrap().gap_2().children(chips)
+    /// Opens `place` in Library, Media; the back button comes back here.
+    fn visit(&mut self, place: Place, cx: &mut Context<Self>) {
+        let folders = self.settings.read(cx).get().media_folders.clone();
+        let here = self.open_media(&folders, cx);
+        self.media_library
+            .update(cx, |l, cx| l.go_to_place(place, here, cx));
+    }
+
+    /// The buttons to what was open before, and to the folder that `folder`
+    /// is in.
+    fn media_ways(&self, folder: Option<&Path>, cx: &mut Context<Self>) -> Div {
+        let can_go_back = !self.media_library.read(cx).been.is_empty();
+        let up = folder
+            .filter(|f| self.media_root(f, cx).as_deref() != Some(*f))
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        div()
+            .flex()
+            .flex_none()
+            .child(
+                icon_button("media-back", "arrow-left", t("Back"), false, can_go_back).when(
+                    can_go_back,
+                    |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.media_library.update(cx, |l, cx| l.go_back(cx))
+                        }))
+                    },
+                ),
+            )
+            .child(
+                icon_button(
+                    "media-up",
+                    "arrow-up",
+                    t("Up to the folder this one is in"),
+                    false,
+                    up.is_some(),
+                )
+                .when_some(up, |d, up| {
+                    d.on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.visit(Place::Folder(up.clone()), cx)
+                        }),
+                    )
+                }),
+            )
+    }
+
+    /// The folder of the library that `folder` is in: the one farthest up.
+    fn media_root(&self, folder: &Path, cx: &Context<Self>) -> Option<PathBuf> {
+        let folders = &self.settings.read(cx).get().media_folders;
+        let above = folders.iter().filter(|f| folder.starts_with(f));
+        above.min_by_key(|f| f.components().count()).cloned()
+    }
+
+    /// Where `folder` is, from the library's folder down. A click on a name
+    /// opens that folder.
+    fn media_trail(&self, folder: &Path, files: usize, cx: &mut Context<Self>) -> Div {
+        let root = self
+            .media_root(folder, cx)
+            .unwrap_or_else(|| folder.to_path_buf());
+        let mut way: Vec<PathBuf> = folder
+            .ancestors()
+            .take_while(|f| f.starts_with(&root))
+            .map(Path::to_path_buf)
+            .collect();
+        way.reverse();
+        let last = way.len().saturating_sub(1);
+        // With little room only this folder's own name; Up leads the way.
+        let first = if self.section_room(cx) < 1000.0 {
+            last
+        } else {
+            0
+        };
+        let mut trail = crate::ui::big_name()
+            .flex_1()
+            .min_w(px(160.0))
+            .flex()
+            .items_center()
+            .gap_1()
+            .overflow_hidden();
+        for (n, at) in way.into_iter().enumerate().skip(first) {
+            let whole = at.display().to_string();
+            if n > first {
+                trail = trail.child(icon("chevron-right", 14.0, theme::mist()));
+            }
+            trail = trail.child(
+                div()
+                    .id(("media-trail", n))
+                    .min_w(px(24.0))
+                    .truncate()
+                    .px_1()
+                    .rounded_sm()
+                    .tooltip(move |_, cx| crate::present::tooltip_view(whole.clone(), cx))
+                    .when(n < last, |d| {
+                        d.text_color(theme::mist())
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::line()))
+                    })
+                    .child(folder_name(&at))
+                    .when(n < last, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.visit(Place::Folder(at.clone()), cx)
+                        }))
+                    }),
+            );
+        }
+        let count = if files == 1 {
+            t("1 file").to_string()
+        } else {
+            tf("{files} files", &[&files])
+        };
+        trail.child(crate::ui::detail(count).flex_none().pl_2())
+    }
+
+    /// The right-click menu of a folder in Lucerna's own media folder.
+    fn media_folder_menu(
+        &mut self,
+        folder: &Path,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let gone = folder.to_path_buf();
+        let rows = vec![context_row(
+            "trash-2",
+            t("Delete this folder"),
+            move |this, _, cx| this.delete_media(gone.clone(), cx),
+        )];
+        self.open_context(at, folder_name(folder), rows, cx);
+    }
+
+    /// Puts a file or folder of Lucerna's own media folder into its Deleted
+    /// folder, unless something still uses it.
+    fn delete_media(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let done = self
+            .document
+            .update(cx, |d, cx| d.delete_media(vec![path], cx));
+        self.look_again_after(done, cx);
+    }
+
+    /// Reads the media folders again once `done` is.
+    pub(crate) fn look_again_after(&mut self, done: Option<Task<()>>, cx: &mut Context<Self>) {
+        let Some(done) = done else { return };
+        let library = self.media_library.clone();
+        cx.spawn(async move |_, cx| {
+            done.await;
+            library.update(cx, |l, cx| {
+                l.selected = None;
+                l.rescan(cx)
+            });
+        })
+        .detach();
     }
 
     /// Selects a file's card and opens its right-click menu.
@@ -1479,7 +1639,7 @@ impl OperatorWindow {
             cx.notify();
         });
         let play = path.to_path_buf();
-        let rows = vec![
+        let mut rows = vec![
             context_row("play", t("Play now"), move |this, _, cx| {
                 this.play_media_file(&play, cx)
             }),
@@ -1488,6 +1648,12 @@ impl OperatorWindow {
                 this.add_media_row(&add, after, cx)
             }),
         ];
+        if is_own(path) {
+            let gone = path.to_path_buf();
+            rows.push(context_row("trash-2", t("Delete"), move |this, _, cx| {
+                this.delete_media(gone.clone(), cx)
+            }));
+        }
         self.open_context(at, file_name(path), rows, cx);
     }
 

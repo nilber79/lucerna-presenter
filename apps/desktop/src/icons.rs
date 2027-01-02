@@ -20,7 +20,7 @@ icons! {
     "align-center" "align-center-horizontal" "align-center-vertical"
     "align-end-horizontal" "align-end-vertical" "align-horizontal-space-around"
     "align-left" "align-right" "align-start-horizontal" "align-start-vertical"
-    "align-vertical-space-around" "arrow-down" "arrow-up" "blend" "bold" "book-open"
+    "align-vertical-space-around" "arrow-down" "arrow-left" "arrow-up" "blend" "bold" "book-open"
     "bring-to-front" "calendar" "camera" "check" "chevron-down" "chevron-left"
     "chevron-right" "chevron-up" "circle" "clock" "columns-2" "copy" "crop" "download"
     "ellipsis" "eraser" "external-link" "eye" "eye-off" "file-text" "folder" "folder-open" "git-branch" "globe"

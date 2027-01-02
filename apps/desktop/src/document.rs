@@ -1697,6 +1697,58 @@ impl Document {
         cx.notify();
     }
 
+    /// Puts media of Lucerna's own into its Deleted folder, unless a
+    /// presentation, run of show, template or setting still uses it. Gives
+    /// what to wait for before the folders are read again.
+    pub fn delete_media(
+        &mut self,
+        media: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        if !self.may_change(cx) {
+            return None;
+        }
+        let mut files: Vec<PathBuf> = self.shows.iter().map(|s| s.path.clone()).collect();
+        files.extend(self.path.clone());
+        files.push(folders::settings_file());
+        let work = cx.background_spawn(async move {
+            files.extend(shows::files_below(&folders::library()));
+            let (mut kept, mut why) = (None, None);
+            for path in media {
+                if let Some(user) = shows::first_user_of(&path, &files) {
+                    kept = Some(if user == folders::settings_file() {
+                        t("Setup").to_string()
+                    } else {
+                        let name = user.file_stem().unwrap_or_default();
+                        name.to_string_lossy().into_owned()
+                    });
+                } else if let Err(error) = shows::discard_media(&path, &folders::deleted()) {
+                    why = Some(error);
+                } else if let Some(folder) = path.parent()
+                    && folder != crate::find_media::folder()
+                {
+                    // Only goes if nothing is left in it.
+                    let _ = std::fs::remove_dir(folder);
+                }
+            }
+            (kept, why)
+        });
+        Some(cx.spawn(async move |this, cx| {
+            let (kept, why) = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.message = said(match (why, kept) {
+                    (Some(error), _) => tf("Could not delete it: {error}", &[&error]),
+                    (None, Some(user)) => tf(
+                        "\u{201c}{user}\u{201d} still uses that media, so it stays.",
+                        &[&user],
+                    ),
+                    _ => t("Deleted. A copy is in Lucerna\u{2019}s Deleted folder.").into(),
+                });
+                cx.notify();
+            });
+        }))
+    }
+
     /// Every tag in the library and the runs of show, with how many use it.
     pub fn all_tags(&self) -> Vec<(String, usize)> {
         let mut tags = std::collections::BTreeMap::new();

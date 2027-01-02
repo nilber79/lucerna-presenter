@@ -138,7 +138,7 @@ impl OperatorWindow {
         if timers.is_empty() {
             list = list.child(detail(t("No timers yet.")).p_3());
         }
-        let narrow = self.section_room() < 1000.0;
+        let narrow = self.section_room(cx) < 1000.0;
         // One has days, so every row leaves room for them.
         let any_until = timers.iter().any(|t| matches!(t.kind, TimerKind::Until(_)));
         for (index, timer) in timers.into_iter().enumerate() {

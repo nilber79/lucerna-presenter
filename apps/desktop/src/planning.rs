@@ -431,7 +431,15 @@ impl Client {
                     self.set(None);
                     return Err(signed_out());
                 }
-                403 | 404 => {
+                403 => {
+                    return Err(t(
+                        "You are signed in, but this account can\u{2019}t see Services, the part \
+                         of Planning Center with the plans. Sign in with one that can, or have \
+                         someone give this account access there.",
+                    )
+                    .into());
+                }
+                404 => {
                     return Err(t(
                         "Planning Center doesn\u{2019}t show this to you. Someone who may see it \
                          has to sign in, or give you the permission there.",

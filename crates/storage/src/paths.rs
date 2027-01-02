@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use lucerna_core::Presentation;
+use lucerna_core::{Item, Presentation};
 
 /// Web addresses and `data:` pages are kept exactly as they are.
 fn is_address(path: &str) -> bool {
@@ -53,19 +53,26 @@ fn is_plain_relative(path: &Path) -> bool {
 /// Local media files used by `presentation` that don't exist, each listed
 /// once, in running order.
 pub fn missing_media(presentation: &Presentation) -> Vec<String> {
-    let mut missing = Vec::new();
-    for slide in presentation.items.iter().flat_map(|item| &item.slides) {
+    let mut media = media_of(&presentation.items);
+    media.retain(|path| !Path::new(path).exists());
+    media
+}
+
+/// Local videos and pictures that `items` use, each listed once, in order.
+pub fn media_of(items: &[Item]) -> Vec<String> {
+    let mut found = Vec::new();
+    for slide in items.iter().flat_map(|item| &item.slides) {
         let pictures = slide.elements.iter().filter_map(|e| match &e.kind {
             lucerna_core::ElementKind::Picture(p) => Some(&p.path),
             _ => None,
         });
         for path in slide.background.iter().map(|m| &m.path).chain(pictures) {
-            if !is_address(path) && !Path::new(path).exists() && !missing.contains(path) {
-                missing.push(path.clone());
+            if !is_address(path) && !found.contains(path) {
+                found.push(path.clone());
             }
         }
     }
-    missing
+    found
 }
 
 #[cfg(test)]

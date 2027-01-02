@@ -188,7 +188,7 @@ impl OperatorWindow {
             .child(head);
         if open {
             // The page's and the card's own edges.
-            let columns = Columns::new(self.section_room() - 26.0, 1);
+            let columns = Columns::new(self.section_room(cx) - 26.0, 1);
             let mut table = div()
                 .flex()
                 .flex_col()

@@ -302,7 +302,7 @@ impl OperatorWindow {
     pub(crate) fn outputs_section(&self, cx: &mut Context<Self>) -> Div {
         let outputs = self.outputs.read(cx).list();
         let columns = Columns::new(
-            self.section_room() - PICTURE - BUTTONS - 2.0 * Columns::GAP - 26.0,
+            self.section_room(cx) - PICTURE - BUTTONS - 2.0 * Columns::GAP - 26.0,
             0,
         );
         let mut rows = div().flex().flex_col().gap_2();

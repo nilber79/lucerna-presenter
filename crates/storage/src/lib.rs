@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 pub use error::StorageError;
 use lucerna_core::Presentation;
 pub use migrate::CURRENT_VERSION;
-pub use paths::missing_media;
+pub use paths::{media_of, missing_media};
 
 /// The extension of presentation files, without the dot.
 pub const EXTENSION: &str = "lucerna";

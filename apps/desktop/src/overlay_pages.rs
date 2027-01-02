@@ -372,7 +372,7 @@ impl OperatorWindow {
                 .child(label)
         };
         // In a small window each message takes two lines.
-        let narrow = self.section_room() < 1000.0;
+        let narrow = self.section_room(cx) < 1000.0;
         let mut list = div().flex().flex_col();
         if all.is_empty() {
             list = list.child(

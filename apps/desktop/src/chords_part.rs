@@ -13,7 +13,7 @@ use crate::{
     operator::OperatorWindow,
     settings::AppSettings,
     slide_editor::HexTarget,
-    ui::{choice, detail, icon_button, switch},
+    ui::{choice, detail, icon_button, push_button, switch},
 };
 
 /// The highest fret to put a capo at.
@@ -157,7 +157,7 @@ impl OperatorWindow {
             return card;
         }
         let color = setting.color.as_deref().and_then(Color::from_hex);
-        card.child(labeled(
+        card.child(self.chords_shown_on(cx)).child(labeled(
             t("Color"),
             self.color_button(
                 "chords-color",
@@ -166,6 +166,40 @@ impl OperatorWindow {
                 cx,
             ),
         ))
+    }
+
+    /// Which outputs show the chords: they need a layout with them.
+    fn chords_shown_on(&self, cx: &mut Context<Self>) -> Div {
+        let outputs = self.outputs.read(cx);
+        let layouts = outputs.layouts(cx);
+        let with: Vec<String> = outputs
+            .list()
+            .iter()
+            .filter(|o| {
+                let layout = layouts.iter().find(|(id, _)| *id == o.id);
+                layout.is_some_and(|(_, l)| shows_chords(l))
+            })
+            .map(|o| o.name.clone())
+            .collect();
+        let told = if with.is_empty() {
+            t("No output shows chords yet. In Outputs, give the band\u{2019}s output the layout Words with \
+               chords, or your own with a box for them.")
+            .to_string()
+        } else {
+            tf("Shown on: {}", &[&with.join(", ")])
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(detail(told).flex_1().min_w_0())
+            .child(
+                push_button("chords-outputs", Some("monitor"), t("Outputs"), false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.go_to(crate::library_screen::Section::Outputs, cx)
+                    }),
+                ),
+            )
     }
 
     /// The chords got another color; none is Lucerna's own.
@@ -184,4 +218,11 @@ impl OperatorWindow {
         follow(&settings, cx);
         cx.notify();
     }
+}
+
+/// Whether `layout` has a box with chords.
+fn shows_chords(layout: &lucerna_core::Layout) -> bool {
+    use lucerna_core::BoxContent::{CurrentChords, NextChords};
+    let chords = |b: &lucerna_core::LayoutBox| matches!(b.content, CurrentChords | NextChords);
+    layout.boxes.iter().any(chords)
 }
